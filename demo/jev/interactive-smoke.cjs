@@ -118,6 +118,8 @@ async function expectShopToFit(page) {
     let hunts = 0;
     page.on('request', request => { if(request.url() === origin+'/api/hunt') hunts++; });
     await page.goto(origin+'/cats');
+    const join=async(name)=>{await page.locator('#nickname').fill(name);await page.getByRole('button',{name:'Join the hunt'}).click();};
+    await join('Local detective');
     await expect(page.locator('#watch')).toBeEnabled();
     assert.equal(runs,beforeCats);
     assert.equal(hunts,0,'Opening the game must not run a test');
@@ -227,15 +229,15 @@ async function expectShopToFit(page) {
       await expect(page.locator(`[data-level="${index+1}"]`)).toBeEnabled();
       await page.locator('#start').click();
     }
-    for (const [scenario, seconds, result] of [['cat-decoys', 30, 'You found them all!'], ['mice', 20, 'Master detective!']]) {
+    for (const [scenario, seconds, result] of [['cat-decoys', 30, 'You found them all!'], ['mice', 20, 'Part 2 unlocked!'], ...['lilies','tide','rail','glasshouse','orbit','parade'].map((scene,i)=>[scene,[34,31,28,25,22,20][i],i===5?'Master detective!':'You found them all!'])]) {
       await expect(page.frameLocator('#scene').locator('body')).toHaveAttribute('data-scenario', scenario);
       await expect(page.locator('#watch')).toBeHidden();
       await expect(page.locator('#timed')).toBeHidden();
       await page.locator('#start').click();
       await expect(page.locator('#clock')).toHaveText(`${seconds}s left`);
-      for (const spot of (await targets()).filter(p => !p.decoy)) await tapTarget(spot);
+      for (const spot of (await targets()).filter(p => !p.decoy)) await page.frameLocator('#scene').locator(`[data-target="${spot.id}"]`).click({force:true});
       await expect(page.locator('#card-title')).toHaveText(result);
-      if (scenario === 'cat-decoys') await page.locator('#start').click();
+      if (result !== 'Master detective!') await page.locator('#start').click();
     }
     assert.equal(hunts,8,'Exactly eight explicit healthy/broken runs');
     await page.screenshot({path:path.join(output,'game-complete.png'),fullPage:true});
@@ -257,9 +259,8 @@ async function expectShopToFit(page) {
     await expect(page.locator('#counter')).toHaveText('1 / 9 cats found');
     // Finished levels stay unlocked across reloads; forget them so a practice
     // peek is checked from a locked level. Mobile zoom stays within the page.
-    await expect.poll(()=>page.evaluate(()=>localStorage.getItem('9lives-hunt-unlocked'))).not.toBeNull();
-    await page.evaluate(()=>localStorage.removeItem('9lives-hunt-unlocked'));
-    await page.reload();await expect(page.locator('#watch')).toBeEnabled();
+    await page.reload();await expect(page.locator('[data-level="11"]')).toBeEnabled();
+    await page.locator('#new-player').click();await join('Fresh detective');
     await page.setViewportSize({width:390,height:844});
     await page.locator('#start').click();await page.locator('#reveal').click();
     await expect(page.frameLocator('#scene').locator('.found')).toHaveCount(9);
@@ -280,7 +281,6 @@ async function expectShopToFit(page) {
     // UI fixtures only: provider availability never makes a request on page load,
     // and a malformed "passed" summary must not paint a green result.
     await page.route('**/api/config',route=>route.fulfill({json:{live:true,images:true,remaining:6,runsRemaining:20}}));
-    await page.evaluate(()=>localStorage.removeItem('9lives-hunt-unlocked'));
     await page.reload();await expect(page.locator('#engine-mode')).toHaveText('Live Jev');
     await expect(page.locator('#look-title')).toHaveText('Jev looks');
     await expect(page.locator('#engine-note')).toContainText('6 left');
@@ -390,7 +390,7 @@ async function expectShopToFit(page) {
     }
     assert.throws(() => captureVariant(working.replace('totalCents: 1200', 'totalCents: 9999'),
       'wrong-total'), 'A visible confirmation cannot pass an order with the wrong total');
-    console.log('PASS: six progressive hunt levels, optional and mandatory timers, decoys, separate player score, manual bug/repaired scores and mode resets on the four recorded scenarios, eight real healthy/broken 9lives runs, assertion-attributed failures, real owned cancellation, mobile/zoom, malformed evidence rejection; independent order assertions survive changed/misleading messages and reject wrong totals; no status labels; live shop fit at five widths, stable capture/button alignment, real failed and successful checkout assertions, saved evidence, offline continuation, theme persistence, mobile layout, cancellation controls; synthetic AI presentation only. No provider calls.');
+    console.log('PASS: 12 progressive hunt levels, optional and mandatory timers, decoys, separate player score, manual bug/repaired scores and mode resets on the four recorded scenarios, eight real healthy/broken 9lives runs, assertion-attributed failures, real owned cancellation, mobile/zoom, malformed evidence rejection; independent order assertions survive changed/misleading messages and reject wrong totals; no status labels; live shop fit at five widths, stable capture/button alignment, real failed and successful checkout assertions, saved evidence, offline continuation, theme persistence, mobile layout, cancellation controls; synthetic AI presentation only. No provider calls.');
     console.log('Screenshots:', output);
   } finally {
     await browser?.close();

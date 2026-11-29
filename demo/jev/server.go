@@ -181,6 +181,9 @@ func (s *demoServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Write(fixtureHTML(scenario))
 	default:
 		assets := map[string]string{"/assets/heading.woff2": "website/public/brand/space-grotesk-latin.woff2", "/assets/body.woff2": "website/public/brand/dm-sans-latin.woff2", "/assets/logo.svg": "website/public/brand/logo-wordmark-color.svg", "/assets/logo-dark.svg": "website/public/brand/logo-wordmark-white.svg"}
+		for _, asset := range []string{"expedition/atlas.webp", "expedition/boards.mjs", "rooms/expedition.html"} {
+			assets["/hunt/"+asset] = "website/public/hunt/" + asset
+		}
 		file := assets[r.URL.Path]
 		if file == "" {
 			s.mu.Lock()

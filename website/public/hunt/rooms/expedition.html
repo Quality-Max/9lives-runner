@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>The moving hunt</title>
+<style>
+*{box-sizing:border-box}body{margin:0;overflow:hidden}
+main{position:relative;width:850px;height:600px;background:#57705e url('/hunt/expedition/atlas.webp');background-size:200% 300%;overflow:hidden}
+button{position:absolute;margin:0;width:78px;height:78px;display:grid;place-items:center;border:0;background:transparent;cursor:pointer;color:#17291e;font:45px/1 system-ui,"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif;touch-action:manipulation}
+.icon{filter:drop-shadow(0 2px 2px #24221dbb)}b,.mark{position:absolute;bottom:0;right:1px;font:700 20px/29px system-ui;text-align:center;min-width:29px;border-radius:50%;background:#fff4d8;color:#312d25;border:2px solid #312d25}
+.mark{top:0;bottom:auto;background:#d8ffb3}.found .icon{opacity:.52}
+button:focus-visible,button.peek{outline:4px solid #fffbdf;box-shadow:0 0 0 7px #32573e;border-radius:50%}
+@keyframes hop{0%,25%,100%{transform:translate(-28px,12px)}55%{transform:translate(0,-33px) rotate(-9deg)}75%,85%{transform:translate(28px,12px)}}
+@keyframes current{from{transform:translate(-66px,6px)}to{transform:translate(66px,-10px)}}
+@keyframes rail{0%,15%{transform:translateX(-72px)}85%,100%{transform:translateX(72px)}}
+@keyframes flutter{0%,100%{transform:translate(-28px,18px) rotate(-12deg)}35%{transform:translate(30px,-30px) rotate(12deg)}70%{transform:translate(-12px,-12px)}}
+@keyframes glow{from{opacity:.48;filter:grayscale(1) brightness(1.4)}to{opacity:1;filter:grayscale(1) brightness(2) drop-shadow(0 0 10px ivory)}}
+@keyframes orbit{from{transform:rotate(0deg) translateX(48px) rotate(0deg)}to{transform:rotate(360deg) translateX(48px) rotate(-360deg)}}
+@keyframes rise{0%{transform:translate(-34px,46px) rotate(-7deg)}50%{transform:translate(32px,0) rotate(7deg)}100%{transform:translate(-10px,-46px) rotate(-4deg)}}
+@media(prefers-reduced-motion:no-preference){
+button{animation:var(--move) var(--period) ease-in-out var(--delay) infinite alternate;animation-play-state:paused}
+button[data-move=orbit]{animation-timing-function:linear;animation-direction:normal}
+button.reverse{animation-direction:alternate-reverse}
+main[data-playing=true] button:not(.found),main[data-playing=true] button:not(.found) .icon{animation-play-state:running}
+button[data-move=flutter] .icon{animation:glow 1.6s ease-in-out var(--delay) infinite alternate paused}
+}
+</style>
+<main id="room" aria-label="Moving picture hunt"></main>
+<script type="module">
+import {boards} from '/hunt/expedition/boards.mjs';
+const scene = new URL(location.href).searchParams.get('scene');
+const index = boards.findIndex(board => board.scenario === scene);
+const board = boards[index];
+const room = document.querySelector('main');
+document.body.dataset.scenario = board.scenario;
+room.style.backgroundPosition = (index % 2 * 100) + '% ' + (Math.floor(index / 2) * 50) + '%';
+room.setAttribute('aria-label',board.title);
+const found = new Set();
+let revealed = false;
+const targets = [...board.symbols].map((symbol,id) => ({id, decoy:symbol !== 'F'}));
+const real = targets.filter(target => !target.decoy);
+const tell = data => parent.postMessage({type:'cat-spot',scenario:scene,...data},location.origin);
+function mark(button) {
+  if (button.querySelector('.mark')) return;
+  const check = document.createElement('span');
+  check.className = 'mark';
+  check.textContent = '✓';
+  button.append(check);
+}
+// The route changes between scenes, so a relay takes players across the picture.
+const routes = ['047281563','520617384','480627315','276031854','814307526','682054137'];
+const places = [[102,83],[353,71],[632,103],[80,249],[379,233],[661,275],[130,409],[389,448],[630,414]];
+function arrange(target,slot,button){
+  target.id=slot;
+  button.dataset.target=slot;
+  const [x,y]=places[Number(routes[index][slot])];
+  button.style.left=x+'px';button.style.top=y+'px';
+}
+for (const target of targets) {
+  const {id, decoy} = target;
+  const button = document.createElement('button');
+  button.dataset.target = id;
+  button.dataset.move = board.motion;
+  arrange(target,id,button);
+  button.style.setProperty('--move',board.motion);
+  button.style.setProperty('--period',(3.8 - index*.27 + (id%3)*.2) + 's');
+  button.style.setProperty('--delay',(-id*.61) + 's');
+  button.classList.toggle('reverse',board.motion === 'current' ? decoy : id%2 === 1);
+  const icon = document.createElement('span');
+  icon.className = 'icon';
+  icon.textContent = decoy ? board.fake : board.real;
+  button.append(icon);
+  let label = decoy ? ({lilies:'Turtle',tide:'Tropical fish',rail:'Parcel',glasshouse:'Cricket',orbit:'Ringed planet',parade:'Firework'})[scene] : board.first;
+  if (board.ordered && !decoy) {
+    const badge = document.createElement('b');
+    badge.textContent = real.indexOf(target)+1;
+    button.append(badge);
+    label += ' ' + badge.textContent;
+  }
+  button.setAttribute('aria-label',label);
+  button.onclick = () => {
+    if (revealed || room.dataset.playing !== 'true') return;
+    if (decoy) return tell({kind:'decoy'});
+    if (found.has(target.id)) return tell({kind:'repeat'});
+    if (board.ordered && real[found.size].id !== target.id) return tell({kind:'order',next:found.size+1});
+    found.add(target.id);
+    button.classList.add('found');
+    mark(button);
+    tell({kind:'cat',found:found.size,complete:found.size === real.length,place:'in the scene'});
+  };
+  room.append(button);
+}
+room.onclick = event => { if(event.target===room && !revealed && room.dataset.playing==='true') tell({kind:'miss'}); };
+window.catGame = {
+  layout:cells => {const buttons=room.querySelectorAll('button');targets.forEach((target,i)=>arrange(target,cells[i],buttons[i]));},
+  targets:() => targets, completed:() => [...found],
+  play:active => room.dataset.playing=String(active),
+  reveal:() => { revealed=true; for(const t of real) room.querySelector('[data-target="'+t.id+'"]').classList.add('peek'); }
+};
+</script></html>
