@@ -70,7 +70,27 @@ const lastLevel=levels.length-1, playerKey='9lives-hunt-player-v1';
 let player;
 try {player=JSON.parse(sessionStorage.getItem(playerKey));} catch {}
 let level=0,unlocked=0,found=0,running=false,ready=false,sceneReady=false,busy=false,watching=false,controller=null,remaining=0,deadline=0,timerOn=false,cardAction='start',pollTimer=null,config={live:false,images:false,remaining:0};
-let saving=false,roundTicket=null;
+let saving=false,activeRound=null;
+const sending=new WeakMap();
+function sendFinds(round){
+ if(sending.has(round))return sending.get(round);
+ const send=(async()=>{
+  while(round.queue.length){
+   const update=await boardRequest({action:'find',level:round.level,ticket:round.ticket,spot:round.spots[round.queue[0]]});
+   round.ticket=update.round;round.queue.shift();
+   if(player?.pending===round)remember();
+  }
+ })().finally(()=>sending.delete(round));
+ sending.set(round,send);return send;
+}
+function recordFinds(){
+ const frame=$('scene').contentWindow,game=frame.catGame;
+ const marks=Array.from(frame.document.querySelectorAll('#marks rect'));
+ const ids=game.completed?game.completed():game.targets().filter(t=>marks.some(m=>Math.abs(+m.getAttribute('x')+5-t.box.X*8.5)<0.01 && Math.abs(+m.getAttribute('y')+5-t.box.Y*6)<0.01)).map(t=>t.id);
+ for(const id of ids)if(!activeRound.seen.includes(id)){activeRound.seen.push(id);activeRound.queue.push(id);}
+ // A failed send stays queued. The next find or the save button retries it.
+ sendFinds(activeRound).catch(()=>{});
+}
 function remember(){try{if(player)sessionStorage.setItem(playerKey,JSON.stringify(player));else sessionStorage.removeItem(playerKey);}catch{}}
 async function boardRequest(data){
  const res=await fetch('/api/hunt-board',data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{cache:'no-store'});
@@ -129,7 +149,7 @@ function controls(){const locked=saving||Boolean(player?.pending),blocked=!runni
 function showCard(title,copy,button,action,choice){$('card-title').textContent=title;$('card-copy').textContent=copy;$('start').textContent=button;cardAction=action;$('timer-choice').hidden=!choice;$('curtain').hidden=false}
 function prepare(next=level){
  if(busy||saving)return;
- roundTicket=null;level=next;found=0;running=false;watching=false;deadline=0;timerOn=false;sceneReady=false;
+ activeRound=null;level=next;found=0;running=false;watching=false;deadline=0;timerOn=false;sceneReady=false;
  const round=current(),broken=bugPlanted();
  $('scene').src=round.motion?'/hunt/rooms/expedition.html?scene='+round.scenario:sceneURL(round.scenario);
  $('scene').title=`Level ${level+1}: find ${round.noun}`;
@@ -152,7 +172,11 @@ $('start').onclick=async()=>{
  if(cardAction==='retry'||cardAction==='again'){prepare(cardAction==='again'?0:level);return}
  if(replay&&player.next===level+1){
   saving=true;controls();
-  try{roundTicket=(await boardRequest({action:'start',level:level+1,ticket:player.ticket})).round;}
+  try{
+   const challenge=await boardRequest({action:'start',level:level+1,ticket:player.ticket});
+   $('scene').contentWindow.catGame.layout?.(challenge.cells);
+   activeRound={level:level+1,ticket:challenge.round,spots:challenge.spots,seen:[],queue:[]};
+  }
   catch(e){$('feedback').textContent=e.message;return;}
   finally{saving=false;controls();}
  }
@@ -173,13 +197,11 @@ window.addEventListener('message',event=>{
   found=d.found;
   $('counter').textContent=`${found} / ${round.goal} ${round.noun} found`;
   $('feedback').textContent=d.complete?'You found them all!':`Found one ${d.place}! Where is the next one?`;
+  if(activeRound)recordFinds();
   if(!d.complete)return;
   pauseClock();running=false;
   if(player.next===level+1){
-   const frame=$('scene').contentWindow, game=frame.catGame;
-   const marks=Array.from(frame.document.querySelectorAll('#marks rect'));
-   const ids=game.completed?game.completed():game.targets().filter(t=>marks.some(m=>Math.abs(+m.getAttribute('x')+5-t.box.X*8.5)<0.01 && Math.abs(+m.getAttribute('y')+5-t.box.Y*6)<0.01)).map(t=>t.id);
-   player.pending={action:'finish',level:level+1,ticket:roundTicket,ids};remember();
+   player.pending=activeRound||{level:level+1};remember();
    saveWin();
   }else winCard();
   return;
@@ -200,7 +222,8 @@ function winCard(score){
 async function saveWin(){
  saving=true;controls();
  try{
-  const result=replay?await boardRequest(player.pending):{next:level+2};
+  if(replay)await sendFinds(player.pending);
+  const result=replay?await boardRequest({action:'finish',level:player.pending.level,ticket:player.pending.ticket}):{next:level+2};
   player.next=result.next;player.ticket=result.ticket;delete player.pending;remember();
   unlocked=Math.min(lastLevel,player.next-1);
   if(result.winners)showRows(result.winners);

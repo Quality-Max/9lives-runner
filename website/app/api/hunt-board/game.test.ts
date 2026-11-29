@@ -1,136 +1,158 @@
-import { describe, expect, it } from 'vitest';
-import { handleBoard, insertWinner, newSigningKey } from './game.mjs';
-import { winningIds } from '../../../public/hunt/expedition/boards.mjs';
+import { describe, expect, it } from "vitest";
+import {
+  handleBoard,
+  insertWinner,
+  newSigningKey,
+  winningIds,
+} from "./game.mjs";
 
-type PublicBoard = { winners: { name: string; score: number }[] };
-type Finished = PublicBoard & { next: number; score: number };
-async function body<T>(response: Response): Promise<T> {
-  return (await response.json()) as T;
-}
-
-function board() {
-  const origin = 'https://game.example';
-  const key = newSigningKey();
-  type Winner = {
-    id: string;
-    name: string;
-    elapsed: number;
-    score: number;
-    at: number;
-  };
-  let rows: Winner[] = [];
-  let now = 100000;
+type Winner = {
+  id: string;
+  name: string;
+  score: number;
+  elapsed: number;
+  at: number;
+};
+type Reply = {
+  ticket: string;
+  round: string;
+  next: number;
+  score: number;
+  spots: string[];
+  cells: number[];
+  winners: { name: string; score: number }[];
+};
+function game() {
+  const key = newSigningKey(),
+    finishes = new Map<string, number>();
+  let rows: Winner[] = [],
+    now = 100000;
   const store = {
     key: () => key,
     rows: () => rows,
     win: (winner: Winner) => (rows = insertWinner(rows, winner)),
+    confirm: (nonce: string, time: number | null) => {
+      if (time !== null && !finishes.has(nonce)) finishes.set(nonce, time);
+      return finishes.get(nonce) ?? null;
+    },
   };
-  const post = (body: object) =>
-    handleBoard(
+  const origin = "https://game.example";
+  const post = async (data: object) => {
+    const response = await handleBoard(
       new Request(origin, {
-        method: 'POST',
-        headers: { origin, 'content-type': 'application/json' },
-        body: JSON.stringify(body),
+        method: "POST",
+        headers: { origin, "content-type": "application/json" },
+        body: JSON.stringify(data),
       }),
       store,
       now,
     );
-  const get = async () =>
-    body<PublicBoard>(await handleBoard(new Request(origin), store, now));
-  const advance = (duration: number) => {
-    now += duration;
+    return { status: response.status, data: (await response.json()) as Reply };
   };
-  const join = async (name: string) =>
-    (await body<{ ticket: string }>(await post({ action: 'join', name })))
-      .ticket;
-  const start = async (ticket: string, level: number) =>
-    (
-      await body<{ round: string }>(
-        await post({ action: 'start', level, ticket }),
-      )
-    ).round;
-  return { post, get, advance, join, start };
+  return {
+    post,
+    advance: (ms: number) => {
+      now += ms;
+    },
+    winners: async () =>
+      (
+        (await (
+          await handleBoard(new Request(origin), store, now)
+        ).json()) as Reply
+      ).winners,
+  };
 }
 
-describe('public hunt leaderboard', () => {
-  it('issues separate sessions and requires ordered completed levels', async () => {
-    const { post, get, join, start, advance } = board();
-    const ticket = await join('Детектив');
-    expect(typeof ticket).toBe('string');
-    expect(ticket === (await join('Детектив'))).toBe(false);
-    expect((await post({ action: 'join', name: '   ' })).status).toBe(400);
-    expect((await post({ action: 'start', ticket, level: 12 })).status).toBe(
+describe("ranked hunts", () => {
+  it("rejects incomplete, foreign and expired checkpoints and duplicate finds", async () => {
+    const { post, advance, winners } = game();
+    const join = async () =>
+      (await post({ action: "join", name: "Детектив" })).data.ticket;
+    const ticket = await join();
+    expect(ticket === (await join())).toBe(false);
+    expect((await post({ action: "join", name: "  " })).status).toBe(400);
+    expect((await post({ action: "start", ticket, level: 12 })).status).toBe(
       400,
     );
-    expect(
-      (await post({ action: 'start', ticket: ticket + '.extra', level: 1 }))
-        .status,
-    ).toBe(400);
-    const round = await start(ticket, 1);
-    expect(
-      (await post({ action: 'start', ticket: round, level: 1 })).status,
-    ).toBe(400);
-    for (const ids of [[], Array(9).fill(0)]) {
-      expect(
-        (await post({ action: 'finish', ticket: round, level: 1, ids })).status,
-      ).toBe(400);
-    }
-    advance(8 * 86400000);
+    const start = async () =>
+      (await post({ action: "start", level: 1, ticket })).data;
+    const a = await start(),
+      b = await start();
+    const find = (ticket: string, spot: string) =>
+      post({ action: "find", level: 1, ticket, spot });
     expect(
       (
         await post({
-          action: 'finish',
-          ticket: round,
+          action: "finish",
           level: 1,
+          ticket: a.round,
           ids: winningIds(1),
         })
       ).status,
     ).toBe(400);
-    expect(await get()).toEqual({ winners: [] });
+    expect((await find(a.round, b.spots[0])).status).toBe(400);
+    const first = await find(a.round, a.spots[0]);
+    expect(first.status).toBe(200);
+    expect((await find(first.data.round, a.spots[0])).status).toBe(400);
+    advance(8 * 86400000);
+    expect((await find(first.data.round, a.spots[1])).status).toBe(400);
+    expect(await winners()).toEqual([]);
   });
-
-  it('publishes the ten fastest finishers, with stable ties and a single entry on retry', async () => {
-    const { post, get, join, start, advance } = board();
-    for (let player = 0; player < 12; player++) {
-      let ticket = await join('Player ' + player);
+  it("keeps the ten fastest finishers and preserves accepted finish times across retries", async () => {
+    const { post, advance, winners } = game();
+    let displaced: object = {};
+    let firstScore = 0;
+    for (let i = 0; i < 12; i++) {
+      let ticket = (await post({ action: "join", name: "Player " + i })).data
+        .ticket;
       for (let level = 1; level <= 12; level++) {
-        const round = await start(ticket, level);
-        const finish = {
-          action: 'finish',
-          level,
-          ticket: round,
-          ids: winningIds(level),
-        };
-        if (player === 0 && level === 9) {
+        const start = (await post({ action: "start", level, ticket })).data;
+        let round = start.round;
+        const ids = winningIds(level).map((id) => start.cells[id]);
+        if (level === 9) {
           expect(
-            (await post({ ...finish, ids: [...finish.ids].reverse() })).status,
+            (
+              await post({
+                action: "find",
+                level,
+                ticket: round,
+                spot: start.spots[ids[1]],
+              })
+            ).status,
           ).toBe(400);
-          advance(33000);
-          expect((await post(finish)).status).toBe(409);
-          finish.ticket = await start(ticket, level);
         }
-        advance((12 - Math.max(1, player)) * 100);
-        const response = await post(finish);
-        expect(response.status).toBe(200);
-        if (level < 12) {
-          const result = await body<{ next: number; ticket: string }>(response);
-          ticket = result.ticket;
-          expect(result.next).toBe(level + 1);
-        } else {
-          const result = await body<Finished>(response);
-          expect(result.next).toBe(13);
-          advance(30000);
-          const repeat = await body<Finished>(await post(finish));
-          expect(repeat.score).toBe(result.score);
-          expect(repeat.winners).toEqual(result.winners);
+        advance((12 - i) * 100);
+        for (const id of ids) {
+          const click = {
+            action: "find",
+            level,
+            ticket: round,
+            spot: start.spots[id],
+          };
+          const result = await post(click);
+          expect(result.status).toBe(200);
+          round = result.data.round;
+          if (id === ids.at(-1)) {
+            advance(40000);
+            expect((await post(click)).data.round === round).toBe(true);
+          }
+        }
+        const finish = { action: "finish", level, ticket: round };
+        const result = await post(finish);
+        expect(result.data.next).toBe(level + 1);
+        ticket = result.data.ticket;
+        if (i === 0 && level === 12) {
+          displaced = finish;
+          firstScore = result.data.score;
         }
       }
     }
-    const { winners } = await get();
-    expect(winners.map((row: { name: string }) => row.name)).toEqual(
-      Array.from({ length: 10 }, (_, i) => 'Player ' + (11 - i)),
+    expect((await post(displaced)).data.score).toBe(firstScore);
+    const rows = await winners();
+    expect(rows.map((r) => r.name)).toEqual(
+      Array.from({ length: 10 }, (_, i) => "Player " + (11 - i)),
     );
-    expect(Object.keys(winners[0]).sort()).toEqual(['name', 'score']);
-    expect(winners[0].score).toBe(7100 + Math.round(60000 / 60.8));
+    expect(Object.keys(rows[0]).sort()).toEqual(["name", "score"]);
+    expect(rows[0].score).toBe(7100 + Math.round(60000 / 60.8));
   });
 });

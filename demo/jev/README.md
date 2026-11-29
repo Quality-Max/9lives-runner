@@ -138,7 +138,7 @@ finished levels through reloads when session storage is available.
 The public top ten lists the nickname and score of players who finish all 12 levels.
 All 71 finds earn 7,100 points in total. The speed bonus is 60,000 divided by
 60 plus the combined duration of completed rounds on levels 5–12 in seconds, rounded to the nearest point.
-Shorter times rank first, then earlier finishes. The score API uses a project-bound
+Each ranked round records individual finds, and Part 2 shuffles the targets for each attempt. The server keeps the time of the last accepted find so retrying a finish preserves its score. Shorter times rank first, then earlier finishes. The score API uses a project-bound
 private Vercel Blob store. Local practice is independent of the public rankings.
 
 `node scripts/sync-hunt.cjs` regenerates `website/public/hunt.html` and the

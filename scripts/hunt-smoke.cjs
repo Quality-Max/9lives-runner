@@ -15,7 +15,9 @@ const types = { '.html': 'text/html; charset=utf-8', '.json': 'application/json'
   mkdirSync(out, { recursive: true });
   const {handleBoard,insertWinner,newSigningKey}=await import('../website/app/api/hunt-board/game.mjs');
   const key=newSigningKey(); let rows=[];
-  const store={key:()=>key,rows:()=>rows,win:winner=>rows=insertWinner(rows,winner)};
+  const finishes=new Map();
+  const store={key:()=>key,rows:()=>rows,win:winner=>rows=insertWinner(rows,winner),
+    confirm:(nonce,at)=>{if(at!==null && !finishes.has(nonce))finishes.set(nonce,at);return finishes.get(nonce)??null;}};
   const server = createServer(async (req, res) => {
     if(req.url==='/api/hunt-board'){
       const body=[];for await(const part of req)body.push(part);
@@ -166,10 +168,11 @@ const types = { '.html': 'text/html; charset=utf-8', '.json': 'application/json'
     for(let level=7;level<=12;level++){
       await next();
       const moving=await playRound(true);
-      const actor=page.frameLocator('#scene').locator('[data-target="0"]');
+      const actor=page.frameLocator('#scene').locator('[data-target="'+moving.targets.find(t=>!t.decoy).id+'"]');
       const sample=async fraction=>actor.evaluate((button,progress)=>{
         const animation=button.getAnimations()[0];
         if(!animation)throw Error('Expected moving target');
+        if(progress===0 && animation.playState!=='running')throw Error('Target is paused during gameplay');
         animation.pause();animation.currentTime=animation.effect.getTiming().duration*progress;
         const {x,y}=button.getBoundingClientRect();return [x,y];
       },fraction);

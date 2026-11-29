@@ -47,14 +47,18 @@ function mark(button) {
 // The route changes between scenes, so a relay takes players across the picture.
 const routes = ['047281563','520617384','480627315','276031854','814307526','682054137'];
 const places = [[102,83],[353,71],[632,103],[80,249],[379,233],[661,275],[130,409],[389,448],[630,414]];
+function arrange(target,slot,button){
+  target.id=slot;
+  button.dataset.target=slot;
+  const [x,y]=places[Number(routes[index][slot])];
+  button.style.left=x+'px';button.style.top=y+'px';
+}
 for (const target of targets) {
   const {id, decoy} = target;
   const button = document.createElement('button');
   button.dataset.target = id;
   button.dataset.move = board.motion;
-  const [x,y] = places[Number(routes[index][id])];
-  button.style.left = x + 'px';
-  button.style.top = y + 'px';
+  arrange(target,id,button);
   button.style.setProperty('--move',board.motion);
   button.style.setProperty('--period',(3.8 - index*.27 + (id%3)*.2) + 's');
   button.style.setProperty('--delay',(-id*.61) + 's');
@@ -74,9 +78,9 @@ for (const target of targets) {
   button.onclick = () => {
     if (revealed || room.dataset.playing !== 'true') return;
     if (decoy) return tell({kind:'decoy'});
-    if (found.has(id)) return tell({kind:'repeat'});
-    if (board.ordered && real[found.size].id !== id) return tell({kind:'order',next:found.size+1});
-    found.add(id);
+    if (found.has(target.id)) return tell({kind:'repeat'});
+    if (board.ordered && real[found.size].id !== target.id) return tell({kind:'order',next:found.size+1});
+    found.add(target.id);
     button.classList.add('found');
     mark(button);
     tell({kind:'cat',found:found.size,complete:found.size === real.length,place:'in the scene'});
@@ -85,6 +89,7 @@ for (const target of targets) {
 }
 room.onclick = event => { if(event.target===room && !revealed && room.dataset.playing==='true') tell({kind:'miss'}); };
 window.catGame = {
+  layout:cells => {const buttons=room.querySelectorAll('button');targets.forEach((target,i)=>arrange(target,cells[i],buttons[i]));},
   targets:() => targets, completed:() => [...found],
   play:active => room.dataset.playing=String(active),
   reveal:() => { revealed=true; for(const t of real) room.querySelector('[data-target="'+t.id+'"]').classList.add('peek'); }

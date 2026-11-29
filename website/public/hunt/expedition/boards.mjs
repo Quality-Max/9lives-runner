@@ -95,15 +95,3 @@ export const boards = [
   hint: board.copy,
   decoy: 'That one is a lookalike.',
 }));
-
-export function winningIds(level) {
-  const board = boards[level - 7];
-  if (board)
-    return [...board.symbols].flatMap((symbol, id) =>
-      symbol === 'F' ? [id] : [],
-    );
-  if ([1, 2].includes(level)) return [0, 1, 2, 3, 4, 5, 6, 7, 8];
-  if ([3, 5, 6].includes(level)) return [1, 2, 4, 5, 6, 8];
-  if (level === 4) return [4];
-  return [];
-}
