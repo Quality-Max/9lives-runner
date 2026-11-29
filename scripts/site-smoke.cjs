@@ -69,9 +69,12 @@ function policy(path) {
         await page.goBack({ waitUntil: 'networkidle' });
       }
       if (name === 'home') {
+        // Homepage navigation runs without a deployed leaderboard store.
+        await page.route('**/api/hunt-board', route => route.fulfill({json:{winners:[]}}));
         await page.getByRole('link', { name: 'Play The Great Little Hunt' }).click();
         await page.waitForURL('**/hunt.html');
-        await page.getByRole('button', { name: 'Let’s play' }).waitFor();
+        await page.getByRole('button', { name: 'Join the hunt' }).waitFor();
+        assert.ok(await page.getByLabel('Player name').isVisible());
       }
       assert.equal(errors, 0, `${name} errors`);
       await context.close();

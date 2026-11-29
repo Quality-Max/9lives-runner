@@ -8,12 +8,20 @@ const { extname, resolve } = require('node:path');
 const root = resolve(__dirname, '..');
 const site = resolve(root, 'website/public');
 const config = require('../website/vercel.json');
-const types = { '.html': 'text/html; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.js': 'text/javascript', '.ico': 'image/x-icon' };
+const types = { '.html': 'text/html; charset=utf-8', '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.js': 'text/javascript', '.ico': 'image/x-icon', '.mjs':'text/javascript', '.webp':'image/webp' };
 
 (async () => {
   const out = resolve(root, '.context');
   mkdirSync(out, { recursive: true });
-  const server = createServer((req, res) => {
+  const {handleBoard,insertWinner,newSigningKey}=await import('../website/app/api/hunt-board/game.mjs');
+  const key=newSigningKey(); let rows=[];
+  const store={key:()=>key,rows:()=>rows,win:winner=>rows=insertWinner(rows,winner)};
+  const server = createServer(async (req, res) => {
+    if(req.url==='/api/hunt-board'){
+      const body=[];for await(const part of req)body.push(part);
+      const response=await handleBoard(new Request('http://'+req.headers.host+req.url,{method:req.method,headers:req.headers,body:req.method==='POST'?Buffer.concat(body):undefined}),store);
+      res.writeHead(response.status,Object.fromEntries(response.headers)).end(await response.text());return;
+    }
     const path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
     const file = resolve(site, '.' + path);
     if (!file.startsWith(site + '/') || !existsSync(file) || !statSync(file).isFile()) return res.writeHead(404).end();
@@ -32,10 +40,17 @@ const types = { '.html': 'text/html; charset=utf-8', '.json': 'application/json'
     page.on('response', response => { if (response.status() >= 400) errors.push(`${response.status()} ${response.url()}`); });
     await page.goto(origin + '/hunt.html', { waitUntil: 'networkidle' });
     assert.equal(await page.locator('#engine-mode').textContent(), 'Recorded run');
+    const join=async (tab,name)=>{
+      await tab.getByLabel('Player name').fill(name);
+      await tab.getByRole('button',{name:'Join the hunt'}).click();
+      await tab.locator('#player-name',{hasText:name}).waitFor();
+    };
+    assert.ok(await page.locator('#game').isHidden());
+    await join(page,'River detective');
     const watch = page.getByRole('button', { name: 'Watch 9lives play' });
     await watch.waitFor();
     assert.ok(await watch.isEnabled(), 'Watch is ready without a server');
-    assert.equal(await page.locator('[data-level]').count(), 6);
+    assert.equal(await page.locator('[data-level]').count(), 12);
 
     // The player's own game runs in the framed room under its own policy.
     const race = page.getByLabel('Race the clock');
@@ -86,11 +101,12 @@ const types = { '.html': 'text/html; charset=utf-8', '.json': 'application/json'
 
     // Reach both timed levels by playing the existing boards.
     const start = page.locator('#start');
-    const playRound = async () => {
+    const playRound = async (moving=false) => {
       await start.click();
+      await page.locator('#curtain').waitFor({state:'hidden'});
       const board = page.frameLocator('#scene');
       const targets = await board.locator('body').evaluate(() => window.catGame.targets());
-      return { targets, spot: id => board.locator(`[data-target="${id}"]`).click() };
+      return { targets, spot: id => board.locator(`[data-target="${id}"]`).click({force:moving}) };
     };
     const findAll = async ({ targets, spot }) => {
       for (const target of targets.filter(p => !p.decoy)) await spot(target.id);
@@ -103,7 +119,7 @@ const types = { '.html': 'text/html; charset=utf-8', '.json': 'application/json'
       await page.getByRole('button', { name: 'Next level →' }).waitFor();
     }
     await next();
-    assert.equal(await page.locator('#picture-note').textContent(), 'Your game · Level 5 of 6');
+    assert.equal(await page.locator('#picture-note').textContent(), 'Your game · Level 5 of 12');
     assert.ok(await race.isHidden(), 'The Copycats timer is mandatory');
     assert.ok(await watch.isHidden(), 'No recorded run is offered for this challenge');
     const pantry = page.getByRole('button', { name: /Pantry sprint/ });
@@ -146,11 +162,45 @@ const types = { '.html': 'text/html; charset=utf-8', '.json': 'application/json'
     assert.equal(await page.locator('#counter').textContent(), '1 / 6 mice found');
     await start.click();
     await findAll(await playRound());
+    await page.getByRole('heading',{name:'Part 2 unlocked!'}).waitFor();
+    for(let level=7;level<=12;level++){
+      await next();
+      const moving=await playRound(true);
+      const actor=page.frameLocator('#scene').locator('[data-target="0"]');
+      const sample=async fraction=>actor.evaluate((button,progress)=>{
+        const animation=button.getAnimations()[0];
+        if(!animation)throw Error('Expected moving target');
+        animation.pause();animation.currentTime=animation.effect.getTiming().duration*progress;
+        const {x,y}=button.getBoundingClientRect();return [x,y];
+      },fraction);
+      const first=await sample(0),second=await sample(.55);
+      assert.ok(Math.hypot(second[0]-first[0],second[1]-first[1])>5,'Target moved on level '+level);
+      await actor.evaluate(button=>button.getAnimations()[0].play());
+      if(level===9||level===12){
+        await moving.spot(moving.targets.filter(t=>!t.decoy)[1].id);
+        await feedback.getByText('Look for number 1 first.',{exact:false}).waitFor();
+      }
+      if(level===11){
+        await page.emulateMedia({reducedMotion:'reduce'});
+        assert.equal(await actor.evaluate(button=>button.getAnimations().length),0);
+        await actor.press('Enter');
+        await page.locator('#counter',{hasText:'1 / 6 moons found'}).waitFor();
+        await page.emulateMedia({reducedMotion:'no-preference'});
+      }
+      if (level === 7 || level === 12) await page.locator('#viewport').screenshot({path:resolve(out, 'hunt-level-'+level+'.png')});
+      await findAll(moving);
+    }
     await page.getByRole('heading', { name: 'Master detective!' }).waitFor();
     await page.getByRole('button', { name: 'Play from the beginning' }).click();
-    assert.equal(await page.locator('#picture-note').textContent(), 'Your game · Level 1 of 6');
+    assert.equal(await page.locator('#picture-note').textContent(), 'Your game · Level 1 of 12');
     await page.reload({ waitUntil: 'networkidle' });
-    assert.ok(await pantry.isEnabled(), 'The sixth level stayed unlocked after reload');
+    assert.ok(await page.locator('[data-level="11"]').isEnabled());
+    const observer=await browser.newPage();
+    await observer.goto(origin+'/hunt.html');
+    await observer.locator('#winners li',{hasText:'River detective'}).waitFor();
+    await join(observer,'Second player');
+    assert.ok(await observer.locator('[data-level="1"]').isDisabled(),'Fresh player starts with fresh progress');
+    await observer.close();
 
     // All eight published recordings still load.
     for (const scenario of ['cats', 'dogs', 'mice', 'striped']) for (const variant of ['healthy', 'broken']) {
@@ -168,15 +218,16 @@ const types = { '.html': 'text/html; charset=utf-8', '.json': 'application/json'
     assert.deepEqual(errors, []);
     // Private browsing or blocked storage still plays from level 1.
     const blocked = await browser.newContext();
-    await blocked.addInitScript(() => Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('Blocked', 'SecurityError'); } }));
+    await blocked.addInitScript(() => Object.defineProperty(window, 'sessionStorage', { get() { throw new DOMException('Blocked', 'SecurityError'); } }));
     const privatePage = await blocked.newPage();
     const privateErrors = [];
     privatePage.on('pageerror', error => privateErrors.push(error.message));
     await privatePage.goto(origin + '/hunt.html', { waitUntil: 'networkidle' });
+    await join(privatePage,'Private player');
     await privatePage.getByRole('button', { name: 'Let’s play' }).waitFor();
     assert.ok(await privatePage.getByRole('button', { name: /Dogs/ }).isDisabled());
     assert.deepEqual(privateErrors, []);
     await blocked.close();
-    console.log('PASS: website hunt under production headers: six playable levels, timer pause, expiry, penalties, retry, practice and remembered unlocks, healthy and planted-bug replays, portable receipt, stop without result, all eight recordings, five widths and blocked storage.');
+    console.log('PASS: website hunt under production headers: 12 playable levels, moving targets, ordered relays, reduced motion, shared winners and independent players, timer pause, expiry, penalties, retry, practice and remembered unlocks, healthy and planted-bug replays, portable receipt, stop without result, all eight recordings, five widths and blocked storage.');
   } finally { await browser.close(); await new Promise(done => server.close(done)); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

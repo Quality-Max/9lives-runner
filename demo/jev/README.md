@@ -33,7 +33,7 @@ open the saved execution evidence. Light/dark theme follows the existing 9lives 
 ## Play The Great Little Hunt
 
 Open **[the game](http://127.0.0.1:4175/cats)**, or follow the game link from the
-shop. Press **Let’s play**. Finish a level to unlock the next:
+shop. Enter a player name, then press **Let’s play**. Finish a level to unlock the next:
 
 1. **Cats:** nine sleepy cats in a cozy room.
 2. **Dogs:** nine smaller dogs scattered around a park.
@@ -44,8 +44,17 @@ shop. Press **Let’s play**. Finish a level to unlock the next:
 6. **Pantry sprint:** 20 seconds to find all six mice again. A click on cheese
    or an empty spot takes three seconds off the clock.
 
+Part 2 opens after Pantry sprint.
+
+7. **Lily leapers** gives you 34 seconds to catch five jumping frogs.
+8. **Against the tide** sends six salmon upstream through shoals of tropical fish in 31 seconds.
+9. **Last post** gives you 28 seconds to collect five moving letters in postmark order.
+10. **Night shift** gives you 25 seconds to spot six glowing moths in the greenhouse.
+11. **Clockwork sky** gives you 22 seconds to find six orbiting moons. Wrong spots cost two seconds.
+12. **Lantern relay** gives you 20 seconds to collect six rising lanterns in order. Wrong spots cost two seconds.
+
 Select **Race the clock** before starting any of the first four levels to play
-with a 75, 60, 50 or 40 second countdown, respectively. The last two levels are
+with a 75, 60, 50 or 40 second countdown, respectively. Levels 5–12 are
 always timed. Retry a level when time runs out. Zoom in for small figures, or
 use Tab and Enter/Space on the hiding spots.
 **Show hiding places** is practice and cannot unlock the next level.
@@ -120,13 +129,17 @@ go run ./demo/jev --scenario striped --live --images
 
 ### The website copy
 
-[9lives.run/hunt.html](https://9lives.run/hunt.html) is a static copy of this
-game. Visitors play every level in their own browser.
+[9lives.run/hunt.html](https://9lives.run/hunt.html) hosts the ranked edition of this game. Visitors play every level in their own browser.
 **Watch 9lives play** replays eight recorded live runs (the first four levels,
 normal and with the planted bug), showing their screenshots, messages, click outlines and receipts. The page
-labels them as recordings. It makes no Jev request and needs no server or key.
-Each visitor's game runs in their own tab. The browser remembers only which
-levels they have unlocked; blocked storage simply starts at level 1.
+labels them as recordings. Replays make no Jev requests. A new player gets a separate session. The tab remembers
+finished levels through reloads when session storage is available.
+
+The public top ten lists the nickname and score of players who finish all 12 levels.
+All 71 finds earn 7,100 points in total. The speed bonus is 60,000 divided by
+60 plus the combined duration of completed rounds on levels 5–12 in seconds, rounded to the nearest point.
+Shorter times rank first, then earlier finishes. The score API uses a project-bound
+private Vercel Blob store. Local practice is independent of the public rankings.
 
 `node scripts/sync-hunt.cjs` regenerates `website/public/hunt.html` and the
 rooms from `cats.html` and `cat-room.html`. The website build runs it, and
