@@ -97,6 +97,14 @@ for (const mode of modes) {
   const frames=raw.trim().split('\n').filter(Boolean).map(JSON.parse);
   // Which step each test stopped at, before any case check can fail.
   facts.steps=stepFacts(frames);
+  // A case whose open never completed, in any of its tests, did not run: name
+  // that stop before any case check reads its outcome or sequence, and before
+  // the survivor check, since its probe had no session to check the emulator
+  // with (the emulator-set check above finds an emulator left behind). The
+  // setup-mismatch cases fail open by design.
+  const setupModes=['install-fail','unavailable','digest','version','width-mismatch','version-mismatch'];
+  const openStop=facts.steps.map(test=>test.failed).find(failed=>failed?.step===1&&failed.operation==='open');
+  assert(setupModes.includes(mode)||!openStop,`${mode}: open did not complete (${openStop?.reason ?? 'unknown'})`);
   if (isolation) {
     assert.notEqual(r.status,0,'isolation: intentional assertion failure must fail the job');
     assert.equal(run.outcome,'failed');assert.equal(receipt.validated,true);
@@ -145,13 +153,6 @@ for (const mode of modes) {
     assert.notEqual(r.status,0,mode);assert.notEqual(run.outcome,'passed',mode);
     if (rejectionReasons[mode]) assert.equal(facts.driverReason,rejectionReasons[mode],`${mode}: unexpected Android rejection stage`);
   }
-  const setupModes=['install-fail','unavailable','digest','version','width-mismatch','version-mismatch'];
-  // A case whose open never completed did not run, and its probe had no
-  // session to check the emulator with: name the stop rather than a survivor.
-  // The emulator-set check above already finds an emulator left behind.
-  const first=facts.steps?.[0]?.failed;
-  const openStop=first?.step===1&&first.operation==='open' ? first.reason ?? 'unknown' : undefined;
-  assert(setupModes.includes(mode)||openStop===undefined,`${mode}: open did not complete (${openStop})`);
   if (!setupModes.includes(mode)) assert.equal(facts.deviceStopped,true, `${mode}: owned emulator survived`);
   // failure-capture leaves closing to the fixture, after its capture: the
   // stop is read by a hook that runs after that teardown.
