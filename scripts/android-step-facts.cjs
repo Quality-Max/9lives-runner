@@ -7,6 +7,10 @@
 // prints these on every result line, qualified or not.
 const word = /^[a-z][a-z-]{0,39}$/;
 const reasonWord = /^[a-z][a-z_]{0,63}$/;
+// The statuses the engine accepts on each frame, kept by name (Playwright's
+// `timedOut` is camel case); anything else is `other`.
+const stepStatuses = new Set(['passed', 'failed']);
+const testStatuses = new Set(['passed', 'failed', 'timedOut', 'skipped']);
 
 function stepFacts(frames) {
   const tests = new Map();
@@ -20,12 +24,12 @@ function stepFacts(frames) {
         entry.failed = {
           step: entry.steps,
           operation: word.test(frame.operation) ? frame.operation : 'other',
-          ...(frame.status !== 'failed' ? {status: word.test(String(frame.status)) ? frame.status : 'other'} : {}),
+          ...(frame.status !== 'failed' ? {status: stepStatuses.has(frame.status) ? frame.status : 'other'} : {}),
           ...(reasonWord.test(String(frame.reason ?? '')) ? {reason: frame.reason} : {}),
         };
       }
     }
-    if (frame.type === 'test_end') entry.status = word.test(String(frame.status)) ? frame.status : 'other';
+    if (frame.type === 'test_end') entry.status = testStatuses.has(frame.status) ? frame.status : 'other';
   }
   return [...tests.values()].map(({status, steps, failed}) => ({status: status ?? 'none', steps, ...(failed ? {failed} : {})}));
 }

@@ -31,11 +31,21 @@ test('each test of a stream names its first failed step, in stream order', () =>
   ]);
 });
 
-test('a timeout keeps its own reason and a non-failed status is named', () => {
+test('an operation timeout keeps its own reason', () => {
   const timedOut = traced('a', ['open', 'reset', 'assert-text'], {step: 'failed', reason: 'operation_timeout', test: 'failed'});
   assert.deepEqual(stepFacts(timedOut)[0].failed, {step: 3, operation: 'assert-text', reason: 'operation_timeout'});
+});
+
+test('a test-budget timeout keeps Playwright\x27s timedOut status, and every engine status is kept', () => {
+  // The test budget ran out during the last step: the test ends `timedOut`.
+  const budget = traced('a', ['open', 'reset', 'assert-text'], {step: 'failed', reason: 'deadline', test: 'timedOut'});
+  assert.deepEqual(stepFacts(budget), [{status: 'timedOut', steps: 3, failed: {step: 3, operation: 'assert-text', reason: 'deadline'}}]);
+  for (const status of ['passed', 'failed', 'skipped']) {
+    assert.equal(stepFacts([{type: 'test_end', testId: 'a', status}])[0].status, status);
+  }
+  // A status the engine never accepts is not passed through.
   const interrupted = traced('b', ['open', 'tap'], {step: 'interrupted', test: 'interrupted'});
-  assert.deepEqual(stepFacts(interrupted), [{status: 'interrupted', steps: 2, failed: {step: 2, operation: 'tap', status: 'interrupted'}}]);
+  assert.deepEqual(stepFacts(interrupted), [{status: 'other', steps: 2, failed: {step: 2, operation: 'tap', status: 'other'}}]);
 });
 
 test('only fixed words are kept: other text becomes `other` or is dropped', () => {
