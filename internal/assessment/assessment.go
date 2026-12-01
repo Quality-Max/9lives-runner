@@ -28,10 +28,10 @@ import (
 //go:embed analyzer.cjs
 var analyzer string
 
-const Policy = "assessment-source-v18"
+const Policy = "assessment-source-v19"
 
 // helperVersion is the version of the analyzer's facts.
-const helperVersion = 15
+const helperVersion = 16
 
 // unmapped-outcome codes: a test that maps none of its requirement's
 // outcomes is its own defect; an outcome mapped nowhere in the file is one
@@ -94,9 +94,14 @@ type Assertion struct {
 	// "target:" and a @9l/playwright target assertion (9l.target/6).
 	Matcher string `json:"matcher"`
 }
+
+// AnalysisLimit is the first place a reason prevents complete analysis of a
+// test; Site is the test's call site when that place is inside an inlined
+// helper.
 type AnalysisLimit struct {
 	Location
-	Code string `json:"code"`
+	Site *Location `json:"site,omitempty"`
+	Code string    `json:"code"`
 }
 
 // Sleep is a fixed wait; Site is the test's call site when it is inside an
@@ -614,7 +619,7 @@ func validFacts(f Facts, source []byte, titles bool) bool {
 		seen[t.Location] = true
 		codes := map[string]bool{}
 		for _, limit := range t.Limits {
-			if !valid(limit.Location) || analysisLimits[limit.Code] == "" || codes[limit.Code] {
+			if !valid(limit.Location) || (limit.Site != nil && !valid(*limit.Site)) || analysisLimits[limit.Code] == "" || codes[limit.Code] {
 				return false
 			}
 			codes[limit.Code] = true
@@ -744,6 +749,7 @@ func Build(source, contract []byte, c Contract, facts Facts) Report {
 		for _, limit := range fact.Limits {
 			add("analysis-limit", "unsupported", "assertionAdequacy", "", "", analysisLimits[limit.Code], "Review the unsupported syntax and related helpers manually.", limit.Location)
 			t.Findings[len(t.Findings)-1].Code = limit.Code
+			t.Findings[len(t.Findings)-1].Site = limit.Site
 		}
 		// Without a contract, references are reported but cannot be checked.
 		references := fact.Requirements

@@ -217,7 +217,19 @@ discovery. Limit findings carry one bounded code and location per reason:
 `dynamic-callback`, `declaration-generation`, `nested-function`,
 `conditional-flow`, `loop`, `shadowed-binding`, `runtime-skip`,
 `unresolved-helper`, `unknown-matcher` and `possibly-soft`. `conditional-flow` marks a branch
-that can skip an assertion: `if`, `switch`, `try`, `?:`, `&&`, `||` and `??`.
+that can skip an assertion: every `if` and `switch`; a `try` with a `catch`
+clause, or one whose `finally` block holds a `return`, `break`, `continue` or
+`throw` outside nested functions (any of which can discard a failure or leave
+the block early); and a `?:`, `&&`, `||` or `??` whose operand that may be
+skipped, a branch of `?:` or the right side of the others, holds a call, a
+`new`, a tagged template, an `await` or a `yield`, nested functions included,
+since only those can run a recognized assertion, a wait or a helper. A `try`
+with only `finally` catches nothing: a failure in it still fails the test
+after the `finally` block runs, so it is no limit. A short circuit between
+reads, comparisons and literals, such as `days.find((d) => d !== a && d > 0)`,
+skips nothing that is analyzed and is no limit either; `cond &&
+expect(x).toBe(1)` and `x ?? await helper()` remain limits. The condition
+itself and the left side always run and do not count.
 A `for`, `for…of`, `for…in`, `while` or `do` loop is not a branch. A loop
 whose body holds assertions, actions and calls gives no limit of its own;
 each assertion in it is recorded once, and whether or how often the loop runs
@@ -244,9 +256,11 @@ function being scanned; any other binding of the name, in any scope, leaves
 the call unresolved. The helper's direct `expect` facts, waits and limits are
 attributed to the calling test, in execution order, up to four levels deep and
 64 inlined calls per test. Each fact keeps the helper's own location and, for
-assertions and waits, carries the test's call site as `site` (`via` in text
-output), so a wait in a shared helper is listed under every calling test but
-counted once in the summary. Inlining also stops before it could exhaust
+assertions, waits and analysis limits, carries the test's call site as `site`
+(`via` in text output), so a wait in a shared helper is listed under every
+calling test but counted once in the summary, and a limit inside a helper
+names the call in the test that reached it. A test reports each limit code
+once, at the first place it is found, with that place's `site`. Inlining also stops before it could exhaust
 the fact limit left after the file's own matcher and wait calls, or a fixed
 work budget; an abandoned call is rolled back
 and reported as `unresolved-helper` rather than failing the file. A
@@ -510,7 +524,14 @@ failure, not a finding.
 
 Findings carry locations, requirement/outcome IDs, rationale and suggested
 action. Reports bind source, contract, TypeScript and policy versions; changed
-inputs invalidate prior assessments. Policy `assessment-source-v18` adds the
+inputs invalidate prior assessments. Policy `assessment-source-v19` no longer
+reports a `try` with only a `finally` that cannot end it early, or a `?:`,
+`&&`, `||` or `??` whose skippable side holds no call, `new`, tagged
+template, `await` or `yield`, as `conditional-flow`, and gives an analysis
+limit inside an inlined helper the test's call site as the finding's
+optional `site`; the helper version is 16 and its limits gain that optional
+`site`, report version 3 and suite version 1 are unchanged, as finding `site`
+was already optional. Policy `assessment-source-v18` adds the
 `screen-test-id` rule (`unobserved-test-id`, `repeated-test-id`) for
 `--screens`, the per-test `testIds` fact and the report's optional `screens`;
 the helper version is 15, report version 3 and suite version 1 are unchanged.

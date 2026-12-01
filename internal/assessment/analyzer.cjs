@@ -35,6 +35,8 @@ function createAnalyzer(ts) {
   // driver and rejects when the state is not reached, so it is asynchronous.
   const targetControlMatchers = new Set(['toBeVisible', 'toBeHidden', 'toHaveText', 'toHaveState', 'toHaveError']);
   const targetAppMatchers = new Set(['toHaveKeyboard']);
+  // Operators whose right operand runs only for some values of the left.
+  const shortCircuits = new Set([ts.SyntaxKind.AmpersandAmpersandToken, ts.SyntaxKind.BarBarToken, ts.SyntaxKind.QuestionQuestionToken]);
   // Page, frame, locator, handle and context methods whose function arguments
   // Playwright serializes and runs in the browser.
   const browserMethods = new Set(['evaluate', 'evaluateHandle', 'evaluateAll', '$eval', '$$eval', 'waitForFunction', 'addInitScript']);
@@ -336,7 +338,7 @@ function createAnalyzer(ts) {
           ...(aliases.size ? { aliases: Object.fromEntries([...aliases].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) } : {}) };
       }
       // Strict JSON on the Go side has no null: a module without one omits it.
-      return { version: 15, compiler: ts.version, ...(exported ? { targetTest: exported } : {}) };
+      return { version: 16, compiler: ts.version, ...(exported ? { targetTest: exported } : {}) };
     }
     const location = node => {
       const pos = file.getLineAndCharacterOfPosition(node.getStart(file));
@@ -584,10 +586,12 @@ function createAnalyzer(ts) {
           // Titles are source text; include literal ones only when requested.
           if (options.titles && node.arguments[0] && (ts.isStringLiteral(node.arguments[0]) || ts.isNoSubstitutionTemplateLiteral(node.arguments[0]))) fact.title = [...node.arguments[0].text].slice(0, 200).join('');
           factScopes.set(fact, scopes);
-          const limited = (code, at) => {
+          // A limit inside an inlined helper also carries the test's call site,
+          // as its assertions and waits do.
+          const limited = (code, at, site = null) => {
             fact.unsupported = true;
             // One location per reason keeps diagnostics deterministic and bounded.
-            if (!fact.limits.some(limit => limit.code === code)) fact.limits.push({ code, ...location(at) });
+            if (!fact.limits.some(limit => limit.code === code)) fact.limits.push({ code, ...location(at), ...(site ? { site } : {}) });
           };
           for (let ancestor = node.parent; ancestor && ancestor !== file; ancestor = ancestor.parent) {
             const suiteCallback = ts.isFunctionLike(ancestor) && ts.isCallExpression(ancestor.parent)
@@ -619,13 +623,14 @@ function createAnalyzer(ts) {
             // `targets` holds the names bound to the app fixture ('app') and to a
             // control a const took from app.getByTestId(...) ('control').
             function scanFunction(fn, roots, declarationsAt, ctx, targets = new Map()) {
+              const limit = (code, at) => limited(code, at, ctx.site);
               const spend = () => { if (ctx.depth > 0 && ++budget.visits > inlineVisits) throw new Exhausted(); };
               // Conservatively exclude matcher facts if an imported binding is
               // redeclared in this function or an enclosing scope.
               const shadowed = new Set();
               const declare = child => {
                 if (isDeclaration(child) && bindsAlias(child.name)) {
-                  limited('shadowed-binding', child);
+                  limit('shadowed-binding', child);
                   boundNames(child.name).forEach(name => shadowed.add(name));
                 }
               };
@@ -781,7 +786,7 @@ function createAnalyzer(ts) {
               const caught = (child, mode) => {
                 if (mode) return handled(child, mode);
                 const thrown = handled(child, 'throw'), rejected = handled(child, 'reject');
-                if (thrown !== rejected) limited('unknown-matcher', child);
+                if (thrown !== rejected) limit('unknown-matcher', child);
                 return thrown && rejected;
               };
               // expect.soft, or an expect configured as soft, records its failure
@@ -939,6 +944,30 @@ function createAnalyzer(ts) {
                 while (ts.isPropertyAccessExpression(expression) || ts.isCallExpression(expression)) expression = expression.expression;
                 return ts.isIdentifier(expression) ? expression : null;
               };
+              // Whether evaluating an operand that may be skipped can run a
+              // recognized assertion, a wait or a call that could hold one:
+              // any call, construction, tagged template, decorator, await or
+              // yield in it, nested functions included. Comparisons, reads and literals,
+              // such as d !== a && d > 0, skip nothing that is analyzed.
+              const mayRun = node => {
+                if (ts.isCallExpression(node) || ts.isNewExpression(node) || ts.isTaggedTemplateExpression(node)
+                  || ts.isAwaitExpression(node) || ts.isYieldExpression(node) || ts.isDecorator(node)) return true;
+                return !!ts.forEachChild(node, part => mayRun(part) || undefined);
+              };
+              // A try statement skips the rest of its block when its catch
+              // clause handles a failure. Without a catch clause the failure
+              // passes on after the finally block, so nothing is skipped
+              // unless that block can end the statement another way: a
+              // return, break, continue or throw in it, outside nested
+              // functions, discards the failure or replaces it.
+              const skipsInTry = statement => {
+                if (statement.catchClause || !statement.finallyBlock) return true;
+                return !!(function redirects(node) {
+                  if (ts.isReturnStatement(node) || ts.isBreakStatement(node) || ts.isContinueStatement(node) || ts.isThrowStatement(node)) return true;
+                  if (ts.isFunctionLike(node) || ts.isClassLike(node)) return false;
+                  return ts.forEachChild(node, part => redirects(part) || undefined);
+                })(statement.finallyBlock);
+              };
               // The outermost nested function being scanned, if any.
               let nested = null;
               const browserSide = child => ts.isCallExpression(child.parent) && child.parent.arguments.includes(child)
@@ -965,14 +994,15 @@ function createAnalyzer(ts) {
                     const before = fact.assertions.length + fact.sleeps.length;
                     ts.forEachChild(child, scan);
                     nested = null;
-                    if (fact.assertions.length + fact.sleeps.length > before) limited('nested-function', child);
+                    if (fact.assertions.length + fact.sleeps.length > before) limit('nested-function', child);
                     return;
                   }
                 }
                 // Helpers, branches and shadowed identifiers prevent complete
                 // analysis. A loop is not a branch; see the loop case below.
-                if (ts.isIfStatement(child) || ts.isTryStatement(child) || ts.isConditionalExpression(child) || ts.isSwitchStatement(child)
-                  || (ts.isBinaryExpression(child) && [ts.SyntaxKind.AmpersandAmpersandToken, ts.SyntaxKind.BarBarToken, ts.SyntaxKind.QuestionQuestionToken].includes(child.operatorToken.kind))) limited('conditional-flow', child);
+                if (ts.isIfStatement(child) || ts.isSwitchStatement(child) || (ts.isTryStatement(child) && skipsInTry(child))
+                  || (ts.isConditionalExpression(child) && (mayRun(child.whenTrue) || mayRun(child.whenFalse)))
+                  || (ts.isBinaryExpression(child) && shortCircuits.has(child.operatorToken.kind) && mayRun(child.right))) limit('conditional-flow', child);
                 // Hazards are present in source whether or not their code runs, so
                 // they do not make a nested function a limit. A location is
                 // reported once per test, at its first call site.
@@ -989,7 +1019,7 @@ function createAnalyzer(ts) {
                 if (ts.isCallExpression(child)) {
                   // Body-level skips can depend on runtime conditions or fixture
                   // values. Do not infer their disabled state from source alone.
-                  if (tests.has(root(child.expression)) && ts.isPropertyAccessExpression(child.expression) && ['skip', 'fixme'].includes(child.expression.name.text)) limited('runtime-skip', child);
+                  if (tests.has(root(child.expression)) && ts.isPropertyAccessExpression(child.expression) && ['skip', 'fixme'].includes(child.expression.name.text)) limit('runtime-skip', child);
                   if (ts.isPropertyAccessExpression(child.expression) && child.expression.name.text === 'waitForTimeout') {
                     record();
                     fact.sleeps.push(at(child));
@@ -1005,7 +1035,7 @@ function createAnalyzer(ts) {
                   if (!combinator && !expects.has(root(child.expression)) && !tests.has(root(child.expression)) && !roots.has(root(child.expression)) && !(start && targetKind(start))) {
                     const helper = ts.isIdentifier(child.expression) ? resolveHelper(child.expression.text, child, fn) : null;
                     if (!helper || (!helper.marked && (ctx.depth >= 4 || ctx.stack.has(helper.fn) || order.expansions >= 64))) {
-                      limited('unresolved-helper', child);
+                      limit('unresolved-helper', child);
                     } else if (helper.marked) {
                       // A reviewed assertion helper counts as one attributable
                       // assertion; its body is not inferred.
@@ -1015,7 +1045,7 @@ function createAnalyzer(ts) {
                       // Only an async helper is known to return a promise; for any
                       // other unconsumed marked helper the timing is unknown.
                       const pending = !settled && !ctx.floating;
-                      if (pending && !(helper.fn && isAsync(helper.fn))) limited('unknown-matcher', child);
+                      if (pending && !(helper.fn && isAsync(helper.fn))) limit('unknown-matcher', child);
                       assertion(child, annotations(anchor, 'outcome'), ctx.floating || (pending && !!helper.fn && isAsync(helper.fn)), false,
                         'assertion-helper', caught(child, helper.fn && isAsync(helper.fn) ? 'reject' : null));
                     } else {
@@ -1049,7 +1079,7 @@ function createAnalyzer(ts) {
                         fact.unsupported = saved.unsupported;
                         order.waited = saved.waited;
                         budget.facts = saved.facts;
-                        limited('unresolved-helper', child);
+                        limit('unresolved-helper', child);
                       }
                     }
                   }
@@ -1084,7 +1114,7 @@ function createAnalyzer(ts) {
                       const matcher = child.expression.name.text;
                       const asyncMatcher = asyncMatchers.has(matcher) || modifiers.includes('resolves') || modifiers.includes('rejects') || polls(chain);
                       // An unawaited matcher of unknown timing may be an unawaited promise.
-                      if (!asyncMatcher && !syncMatchers.has(matcher) && !awaited && !ctx.floating) limited('unknown-matcher', child);
+                      if (!asyncMatcher && !syncMatchers.has(matcher) && !awaited && !ctx.floating) limit('unknown-matcher', child);
                       // Matcher names outside the pinned API are source identifiers
                       // and are reported only as custom.
                       const known = asyncMatchers.has(matcher) || syncMatchers.has(matcher) ? matcher : 'custom';
@@ -1093,7 +1123,7 @@ function createAnalyzer(ts) {
                       const soft = softness(chain);
                       let isCaught = soft !== 'soft' && caught(child, asyncMatcher ? 'reject' : syncMatchers.has(matcher) ? 'throw' : null);
                       if (isCaught && soft === 'unknown') {
-                        limited('possibly-soft', child);
+                        limit('possibly-soft', child);
                         isCaught = false;
                       }
                       assertion(child, annotations(anchor, 'outcome'), ctx.floating || (asyncMatcher && !awaited), absence(matcher, modifiers, child.arguments),
@@ -1117,7 +1147,7 @@ function createAnalyzer(ts) {
                     scan(part);
                     if (!once.has(part) && fact.sleeps.length > before) repeated = true;
                   });
-                  if (repeated) limited('loop', child);
+                  if (repeated) limit('loop', child);
                   return;
                 }
                 ts.forEachChild(child, scan);
@@ -1156,7 +1186,7 @@ function createAnalyzer(ts) {
     const modifiers = new Set(results.flatMap(f => [...f.conditionalSkips, ...f.afterHookFails].map(s => `${s.line}:${s.column}`)));
     if (results.reduce((n, f) => n + f.assertions.length + f.sleeps.length + f.limits.length, modifiers.size) > 2048) throw new AnalysisError('limit');
     const unrecognized = tests.size === 0 ? [...foreignTests].sort().slice(0, 8) : [];
-    return { version: 15, compiler: ts.version, tests: results, ...(hazardBudget.truncated ? { hazardsTruncated: true } : {}), ...(unrecognized.length ? { unrecognizedTestImports: unrecognized } : {}) };
+    return { version: 16, compiler: ts.version, tests: results, ...(hazardBudget.truncated ? { hazardsTruncated: true } : {}), ...(unrecognized.length ? { unrecognizedTestImports: unrecognized } : {}) };
   }
 
   return analyze;
@@ -1181,7 +1211,7 @@ async function main(parserPath = process.argv[1]) {
   } catch (error) {
     // Diagnostics may contain literal source or credentials. Emit no raw errors.
     const code = error instanceof AnalysisError ? error.code : 'helper-failed';
-    process.stdout.write(JSON.stringify({ version: 15, error: code }));
+    process.stdout.write(JSON.stringify({ version: 16, error: code }));
     process.exitCode = 2;
   }
 }

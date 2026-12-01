@@ -18,6 +18,18 @@ SDK versions.
   pass while the app was not in front or every later tap went nowhere,
   though the driver reported the taps done; the test then failed at a later
   assertion for the wrong reason (#276, #244).
+- `9l assess` no longer reports `analysis-limit/conditional-flow` for flow
+  that cannot skip an assertion: a `try` with only a `finally` (unless that
+  block holds a `return`, `break`, `continue` or `throw`), and a `?:`, `&&`,
+  `||` or `??` whose side that may be skipped holds no call, `new`, tagged
+  template, `await` or `yield`, such as `days.find((d) => d !== a && d > 0)`.
+  A `try` with a `catch`, `cond && expect(x).toBe(1)` and
+  `x ?? await helper()` remain limits. An analysis limit found inside an
+  inlined same-file helper now carries the test's call site as `site` (`via`
+  in text output), as assertions and waits do. Policy
+  `assessment-source-v19`, analyzer helper version 16; report version 3 and
+  suite version 1 are unchanged, as finding `site` was already optional
+  (#141).
 
 ## 0.8.0 — 2026-11-27
 
