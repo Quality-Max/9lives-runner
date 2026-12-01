@@ -55,6 +55,12 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run build:vercel
+      # The runner image's packages.microsoft.com apt source has answered 403
+      # with an unsigned InRelease, failing `--with-deps` before any test ran.
+      # Chromium's system packages come from Ubuntu's archive, so this job
+      # drops that source rather than rerun.
+      - name: Drop the runner's Microsoft apt source
+        run: sudo grep -rls packages.microsoft.com /etc/apt/sources.list.d/ | xargs -r sudo rm -f
       - name: Install browser qualification tools
         working-directory: .
         run: |
