@@ -84,9 +84,10 @@ type AttachmentRootReporter interface {
 }
 
 // AnnotationReporter adapters list each test's annotations from a report
-// that already validated.
+// that already validated, at most MaxReportedAnnotations of them; truncated
+// says that the report had more.
 type AnnotationReporter interface {
-	Annotations(report []byte) []TestAnnotation
+	Annotations(report []byte) (annotations []TestAnnotation, truncated bool)
 }
 
 // TitleReporter adapters name tests of an engine stream, which carries only

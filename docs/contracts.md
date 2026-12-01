@@ -103,6 +103,14 @@ findings and 2 when any input could not be assessed.
   `skippedTests` and `flakyTests`, not from the length of the list. See
   [cli.md](cli.md).
 
+- A validated receipt lists its tests' annotations in `annotations` (`test`,
+  `type`, `description`), at most 100, the tests' own before Playwright's
+  built-in ones (`skip`, `fixme`, `fail`, `slow`, `serial`).
+  `annotationsTruncated` is `true` when the report had more and some were
+  left out; it is additive in receipt version 2, and receipts written
+  before it never set it, even when their list was cut. See
+  [cli.md](cli.md).
+
 - With `9l run --verify`, a receipt lists the engine's independent
   postcondition checks in `verifications` (`id`, `outcomeId`, `method`,
   `result`, `reason`, `httpStatus` and `observedBy`, always `engine`) and

@@ -200,7 +200,7 @@ func (Adapter) SelectLine(job runner.Job, line int) (runner.Job, error) {
 	return playwright.SelectLine(job, line)
 }
 
-func (Adapter) Annotations(report []byte) []runner.TestAnnotation {
+func (Adapter) Annotations(report []byte) ([]runner.TestAnnotation, bool) {
 	return playwright.New().Annotations(report)
 }
 

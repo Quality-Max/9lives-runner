@@ -146,7 +146,10 @@ type Receipt struct {
 	// Annotations are the tests' own annotations from the validated report,
 	// such as a test recording why it returned early. A passed receipt with
 	// annotations may not have exercised everything its tests can check.
-	Annotations []TestAnnotation `json:"annotations,omitempty"`
+	// At most MaxReportedAnnotations are listed, the tests' own before
+	// built-in ones; AnnotationsTruncated says that the report had more.
+	Annotations          []TestAnnotation `json:"annotations,omitempty"`
+	AnnotationsTruncated bool             `json:"annotationsTruncated,omitempty"`
 	// FailureSummary says why an attempt that did not pass ended, on every
 	// such receipt, with or without --failure-details. It holds closed
 	// tokens, counts and test digests only; see FailureSummary.

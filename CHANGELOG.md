@@ -23,9 +23,11 @@ SDK versions.
   tests with `serial`, which is now treated as built-in like `skip`, `fixme`,
   `fail` and `slow`. The receipt also keeps the tests' own annotations first
   within its 100 per job, so a large serial suite's built-in annotations no
-  longer push out a test's note that it returned early. When the tests' own
-  annotations alone fill the 100, the summary says that more may have been
-  left out (#39).
+  longer push out a test's note that it returned early. A receipt whose
+  annotations were cut at 100 now says so with the optional
+  `annotationsTruncated` field, additive in receipt version 2; when the
+  tests' own annotations alone fill such a list, the summary says that more
+  may have been left out (#39).
 
 ## 0.8.0 — 2026-11-27
 

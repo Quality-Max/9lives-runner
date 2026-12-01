@@ -715,11 +715,11 @@ func TestTitles(raw []byte) map[string]string {
 // early. Static annotations stand in for a test without attempts. Of at most
 // runner.MaxReportedAnnotations, the tests' own annotations are kept first,
 // so built-in ones such as a serial block's cannot crowd them out; the kept
-// ones stay in report order.
-func (Adapter) Annotations(raw []byte) []runner.TestAnnotation {
+// ones stay in report order. truncated says that the cap left some out.
+func (Adapter) Annotations(raw []byte) (annotations []runner.TestAnnotation, truncated bool) {
 	var parsed failureReport
 	if json.Unmarshal(raw, &parsed) != nil {
-		return nil
+		return nil, false
 	}
 	type candidate struct {
 		annotation runner.TestAnnotation
@@ -748,11 +748,13 @@ func (Adapter) Annotations(raw []byte) []runner.TestAnnotation {
 					builtin := runner.BuiltinAnnotation(annotation.Type)
 					if builtin {
 						if builtins == runner.MaxReportedAnnotations {
+							truncated = true
 							continue
 						}
 						builtins++
 					} else {
 						if authored == runner.MaxReportedAnnotations {
+							truncated = true
 							continue
 						}
 						authored++
@@ -773,17 +775,18 @@ func (Adapter) Annotations(raw []byte) []runner.TestAnnotation {
 		walk(file, nil)
 	}
 	room := runner.MaxReportedAnnotations - authored
-	annotations := []runner.TestAnnotation{}
+	annotations = []runner.TestAnnotation{}
 	for _, kept := range candidates {
 		if kept.builtin {
 			if room == 0 {
+				truncated = true
 				continue
 			}
 			room--
 		}
 		annotations = append(annotations, kept.annotation)
 	}
-	return annotations
+	return annotations, truncated
 }
 
 // boundedText is text without terminal escapes or line breaks, redacted

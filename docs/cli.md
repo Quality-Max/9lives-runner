@@ -154,10 +154,11 @@
   <description>`, except Playwright's own `skip`, `fixme`, `fail`, `slow` and
   `serial` (on every test of a serial block), which stay in the receipt only.
   Within the 100, the tests' own annotations are kept first and built-in ones
-  fill only the room left, in report order. When the tests' own annotations
-  alone fill the 100, the summary says that more may have been left out. A
-  passed job with such a note may not have exercised everything its tests can
-  check. With `--sdk`, annotations need
+  fill only the room left, in report order; `annotationsTruncated` is `true`
+  when the report had more and some were left out. When the tests' own
+  annotations alone fill a truncated list, the summary says that more may
+  have been left out. A passed job with such a note may not have exercised
+  everything its tests can check. With `--sdk`, annotations need
   `--failure-details`, because the engine protocol carries no titles.
 - Assertion steps: with `--sdk`, the receipt records `reportedAssertions`,
   the assertion steps the worker reported as passed in each executed test's

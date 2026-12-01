@@ -373,11 +373,12 @@ func TestPrintResultHidesSerialAnnotations(t *testing.T) {
 	}
 }
 
-// Built-in annotations give way to the tests' own, so only a receipt full of
-// the tests' own annotations may have left some out, and says so.
+// Built-in annotations give way to the tests' own, so only a truncated
+// receipt full of the tests' own annotations may have left some out, and
+// says so; one that lists every annotation says nothing.
 func TestPrintResultSaysWhenTheTestsOwnAnnotationsFillTheCap(t *testing.T) {
 	notice := "the receipt keeps at most 100 of the tests' own annotations per job; more may have been left out\n"
-	summary := func(builtin, own int) string {
+	summary := func(builtin, own int, truncated bool) string {
 		annotations := []runner.TestAnnotation{}
 		for i := 0; i < builtin; i++ {
 			annotations = append(annotations, runner.TestAnnotation{Test: fmt.Sprintf("step %d", i), Type: "serial"})
@@ -387,14 +388,17 @@ func TestPrintResultSaysWhenTheTestsOwnAnnotationsFillTheCap(t *testing.T) {
 		}
 		var out bytes.Buffer
 		printResult(&out, runner.RunSummary{Outcome: runner.OutcomePassed, Complete: true, Passed: 1, Receipts: []runner.Receipt{{
-			Status: runner.StatusPassed, Spec: "tests/checkout.spec.ts", Annotations: annotations,
+			Status: runner.StatusPassed, Spec: "tests/checkout.spec.ts", Annotations: annotations, AnnotationsTruncated: truncated,
 		}}})
 		return out.String()
 	}
-	if got := summary(0, runner.MaxReportedAnnotations); !strings.Contains(got, notice) || !strings.Contains(got, "… 80 more annotation(s) in the receipt\n") {
+	if got := summary(0, runner.MaxReportedAnnotations, true); !strings.Contains(got, notice) || !strings.Contains(got, "… 80 more annotation(s) in the receipt\n") {
 		t.Fatalf("full receipt:\n%s", got)
 	}
-	if got := summary(runner.MaxReportedAnnotations-1, 1); strings.Contains(got, notice) {
+	if got := summary(0, runner.MaxReportedAnnotations, false); strings.Contains(got, notice) {
+		t.Fatalf("complete receipt:\n%s", got)
+	}
+	if got := summary(runner.MaxReportedAnnotations-1, 1, true); strings.Contains(got, notice) {
 		t.Fatalf("receipt filled by built-ins:\n%s", got)
 	}
 }
