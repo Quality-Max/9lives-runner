@@ -214,6 +214,60 @@ func TestAnnotationsComeFromTheLastAttemptBoundedAndRedacted(t *testing.T) {
 	}
 }
 
+// A serial block gives every test a built-in serial annotation. However many
+// there are, they must not crowd a test's own note out of the receipt.
+func TestBuiltinAnnotationsNeverCrowdOutTheTestsOwn(t *testing.T) {
+	serialSuite := func(serial, authored int) []byte {
+		specs := []any{}
+		for i := 0; i < serial; i++ {
+			specs = append(specs, map[string]any{"title": fmt.Sprintf("step %d", i), "tests": []any{map[string]any{"status": "expected",
+				"results": []any{map[string]any{"status": "passed", "annotations": []any{map[string]any{"type": "serial"}}}}}}})
+		}
+		for i := 0; i < authored; i++ {
+			specs = append(specs, map[string]any{"title": fmt.Sprintf("returns early %d", i), "tests": []any{map[string]any{"status": "expected",
+				"results": []any{map[string]any{"status": "passed", "annotations": []any{
+					map[string]any{"type": "serial"},
+					map[string]any{"type": "returned-early", "description": "feature flag off"},
+				}}}}}})
+		}
+		raw, _ := json.Marshal(map[string]any{"suites": []any{map[string]any{"title": "f.spec.ts", "suites": []any{map[string]any{"title": "checkout", "specs": specs}}}}})
+		return raw
+	}
+	count := func(annotations []runner.TestAnnotation) (builtin, own int) {
+		for _, annotation := range annotations {
+			if runner.BuiltinAnnotation(annotation.Type) {
+				builtin++
+			} else {
+				own++
+			}
+		}
+		return builtin, own
+	}
+
+	got := New().Annotations(serialSuite(runner.MaxReportedAnnotations+50, 1))
+	builtin, own := count(got)
+	if len(got) != runner.MaxReportedAnnotations || own != 1 || builtin != runner.MaxReportedAnnotations-1 {
+		t.Fatalf("kept %d annotations, %d built-in, %d own", len(got), builtin, own)
+	}
+	last := got[len(got)-1]
+	if last.Test != "checkout › returns early 0" || last.Type != "returned-early" || last.Description != "feature flag off" {
+		t.Fatalf("own annotation not kept in report order: %+v", last)
+	}
+
+	// More of the tests' own annotations than the cap: none of the
+	// built-in ones is kept.
+	got = New().Annotations(serialSuite(10, runner.MaxReportedAnnotations+5))
+	if builtin, own := count(got); len(got) != runner.MaxReportedAnnotations || builtin != 0 || own != runner.MaxReportedAnnotations {
+		t.Fatalf("kept %d annotations, %d built-in, %d own", len(got), builtin, own)
+	}
+
+	// Under the cap everything is kept, in report order.
+	got = New().Annotations(serialSuite(2, 1))
+	if len(got) != 4 || got[0].Type != "serial" || got[3].Type != "returned-early" {
+		t.Fatalf("annotations=%+v", got)
+	}
+}
+
 func TestFailureContextIsRedactedBeforeClipping(t *testing.T) {
 	// The context leaves the machine in provider prompts, MCP results and
 	// session JSON: secrets in error text must be redacted, and the 3,000-byte

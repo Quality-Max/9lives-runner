@@ -352,6 +352,53 @@ func TestPrintResultShowsTestAnnotationsButNotBuiltinPins(t *testing.T) {
 	}
 }
 
+// Playwright 1.64 annotates every test of a serial block with serial; a
+// serial suite must not print a note per test. abort carries the author's
+// message, so it is still shown.
+func TestPrintResultHidesSerialAnnotations(t *testing.T) {
+	var out bytes.Buffer
+	printResult(&out, runner.RunSummary{Outcome: runner.OutcomePassed, Complete: true, Passed: 3, Receipts: []runner.Receipt{{
+		Status: runner.StatusPassed, Spec: "tests/checkout.spec.ts",
+		Annotations: []runner.TestAnnotation{
+			{Test: "checkout › add to cart", Type: "serial"},
+			{Test: "checkout › pay", Type: "serial"},
+			{Test: "checkout › pay", Type: "abort", Description: "payment sandbox down"},
+		},
+	}}})
+	if strings.Contains(out.String(), "serial") || !strings.Contains(out.String(), "note  checkout › pay — abort: payment sandbox down\n") {
+		t.Fatalf("text summary:\n%s", out.String())
+	}
+	if strings.Contains(out.String(), "more may have been left out") {
+		t.Fatalf("cap notice without a full receipt:\n%s", out.String())
+	}
+}
+
+// Built-in annotations give way to the tests' own, so only a receipt full of
+// the tests' own annotations may have left some out, and says so.
+func TestPrintResultSaysWhenTheTestsOwnAnnotationsFillTheCap(t *testing.T) {
+	notice := "the receipt keeps at most 100 of the tests' own annotations per job; more may have been left out\n"
+	summary := func(builtin, own int) string {
+		annotations := []runner.TestAnnotation{}
+		for i := 0; i < builtin; i++ {
+			annotations = append(annotations, runner.TestAnnotation{Test: fmt.Sprintf("step %d", i), Type: "serial"})
+		}
+		for i := 0; i < own; i++ {
+			annotations = append(annotations, runner.TestAnnotation{Test: fmt.Sprintf("returns early %d", i), Type: "returned-early"})
+		}
+		var out bytes.Buffer
+		printResult(&out, runner.RunSummary{Outcome: runner.OutcomePassed, Complete: true, Passed: 1, Receipts: []runner.Receipt{{
+			Status: runner.StatusPassed, Spec: "tests/checkout.spec.ts", Annotations: annotations,
+		}}})
+		return out.String()
+	}
+	if got := summary(0, runner.MaxReportedAnnotations); !strings.Contains(got, notice) || !strings.Contains(got, "… 80 more annotation(s) in the receipt\n") {
+		t.Fatalf("full receipt:\n%s", got)
+	}
+	if got := summary(runner.MaxReportedAnnotations-1, 1); strings.Contains(got, notice) {
+		t.Fatalf("receipt filled by built-ins:\n%s", got)
+	}
+}
+
 // --keep-attachments that found nothing to copy says so; without the flag,
 // or when the failures are not listed, nothing is claimed.
 func TestPrintResultSaysWhenKeepAttachmentsFoundNothing(t *testing.T) {
