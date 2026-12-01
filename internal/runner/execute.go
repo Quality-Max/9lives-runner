@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/Quality-Max/9lives-runner/internal/jevcost"
@@ -78,7 +79,7 @@ func (err SetupError) Unwrap() error { return err.Err }
 
 func Execute(ctx context.Context, plan Plan, opts ExecuteOptions) (RunSummary, error) {
 	started := time.Now().UTC()
-	summary := RunSummary{Version: RunSummaryVersion, Outcome: OutcomeIncomplete, RunID: plan.RunID, StartedAt: started, Complete: len(plan.Jobs) > 0 && len(plan.Skipped) == 0, PlannedJobs: len(plan.Jobs), SkippedInputs: len(plan.Skipped), Skipped: plan.Skipped, Receipts: []Receipt{}}
+	summary := RunSummary{Version: RunSummaryVersion, Outcome: OutcomeIncomplete, RunID: plan.RunID, StartedAt: started, Complete: len(plan.Jobs) > 0 && len(plan.Skipped) == 0, PlannedJobs: len(plan.Jobs), SkippedInputs: len(plan.Skipped), Skipped: plan.Skipped, Receipts: []Receipt{}, PassEnv: DescribePassedEnvironment(opts.PassEnv)}
 	if err := validateRunID(plan.RunID); err != nil {
 		summary.Complete = false
 		return summary, SetupError{err}
@@ -1023,6 +1024,74 @@ func inherited(key string) bool {
 // InheritedByWorkers reports whether test processes receive the named
 // variable from the caller's environment without --pass-env.
 func InheritedByWorkers(name string) bool { return inherited(name) }
+
+// DescribePassedEnvironment reports which of the listed names are set in the
+// caller's environment, and so are forwarded to test processes, and which are
+// unset. It reads presence only and returns names, never values; it returns
+// nil when no name is listed.
+func DescribePassedEnvironment(names []string) *PassedEnvironment {
+	if len(names) == 0 {
+		return nil
+	}
+	report := &PassedEnvironment{Forwarded: []string{}, Unset: []string{}}
+	seen := map[string]bool{}
+	for _, name := range names {
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		if !reportableEnvName(name) {
+			report.Omitted++
+			continue
+		}
+		if _, ok := os.LookupEnv(name); ok {
+			report.Forwarded = append(report.Forwarded, name)
+		} else {
+			report.Unset = append(report.Unset, name)
+		}
+	}
+	slices.Sort(report.Forwarded)
+	slices.Sort(report.Unset)
+	// Unset names are the ones a caller needs to see, so they keep their
+	// place when the bound is reached.
+	if len(report.Unset) > MaxPassEnvNames {
+		report.Omitted += len(report.Unset) - MaxPassEnvNames
+		report.Unset = report.Unset[:MaxPassEnvNames]
+	}
+	if room := MaxPassEnvNames - len(report.Unset); len(report.Forwarded) > room {
+		report.Omitted += len(report.Forwarded) - room
+		report.Forwarded = report.Forwarded[:room]
+	}
+	return report
+}
+
+// Validate reports whether a persisted record is the bounded, sorted,
+// name-only record the runner writes.
+func (report PassedEnvironment) Validate() error {
+	if report.Forwarded == nil || report.Unset == nil || report.Omitted < 0 || len(report.Forwarded)+len(report.Unset) > MaxPassEnvNames {
+		return errors.New("passEnv is not a bounded name record")
+	}
+	all := map[string]bool{}
+	for _, list := range [][]string{report.Forwarded, report.Unset} {
+		if !slices.IsSorted(list) {
+			return errors.New("passEnv names are not sorted")
+		}
+		for _, name := range list {
+			if !reportableEnvName(name) || all[name] {
+				return errors.New("passEnv holds an invalid or duplicate name")
+			}
+			all[name] = true
+		}
+	}
+	return nil
+}
+
+func reportableEnvName(name string) bool {
+	if name == "" || len(name) > maxPassEnvNameBytes || !utf8.ValidString(name) || strings.ContainsRune(name, '=') {
+		return false
+	}
+	return !strings.ContainsFunc(name, func(r rune) bool { return unicode.IsControl(r) || unicode.IsSpace(r) || r == utf8.RuneError })
+}
 
 // passedEnvironment reads the variables a caller explicitly forwarded. Values
 // stay in memory; Job.Env is never persisted in the plan or receipts.

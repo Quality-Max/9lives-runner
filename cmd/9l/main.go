@@ -1301,6 +1301,7 @@ func printPlan(w io.Writer, plan runner.Plan, format string) int {
 func printResult(w io.Writer, result runner.RunSummary) {
 	clearable := false
 	fmt.Fprintf(w, "run %s: %d passed, %d failed, %d canceled, %d timed out, %d errors (%s)\n", result.RunID, result.Passed, result.Failed, result.Canceled, result.TimedOut, result.Errors, time.Duration(result.DurationMS)*time.Millisecond)
+	printPassEnv(w, result.PassEnv)
 	for _, receipt := range result.Receipts {
 		fmt.Fprintf(w, "  %-8s %s", strings.ToUpper(string(receipt.Status)), receipt.Spec)
 		if receipt.ReceiptPath != "" {
@@ -1374,6 +1375,23 @@ func printResult(w io.Writer, result runner.RunSummary) {
 		fmt.Fprintf(w, "  INCOMPLETE: %d input(s) were skipped and not run; a skipped input is never a pass\n", result.SkippedInputs)
 	case !result.Complete:
 		fmt.Fprintln(w, "  INCOMPLETE: one or more planned jobs did not finish successfully")
+	}
+}
+
+// printPassEnv names the --pass-env variables the run forwarded and those it
+// could not forward because they were unset. Names only, never values.
+func printPassEnv(w io.Writer, passEnv *runner.PassedEnvironment) {
+	if passEnv == nil {
+		return
+	}
+	if len(passEnv.Forwarded) > 0 {
+		fmt.Fprintf(w, "  --pass-env forwarded: %s\n", strings.Join(passEnv.Forwarded, ", "))
+	}
+	if len(passEnv.Unset) > 0 {
+		fmt.Fprintf(w, "  --pass-env NOT SET, not forwarded: %s\n", strings.Join(passEnv.Unset, ", "))
+	}
+	if passEnv.Omitted > 0 {
+		fmt.Fprintf(w, "  --pass-env: %d more listed name(s) not shown\n", passEnv.Omitted)
 	}
 }
 

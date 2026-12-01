@@ -578,6 +578,30 @@ type RunSummary struct {
 	Errors   int              `json:"errors"`
 	Receipts []Receipt        `json:"receipts"`
 	JevUsage *jevcost.Summary `json:"jevUsage,omitempty"`
+	// PassEnv names the variables --pass-env listed for this run: which were
+	// set in the caller's environment and forwarded, and which were unset and
+	// so not forwarded. It holds names only, never values. Absent when no
+	// name was listed. It does not change the outcome.
+	PassEnv *PassedEnvironment `json:"passEnv,omitempty"`
+}
+
+// MaxPassEnvNames bounds the names a PassedEnvironment reports; the rest are
+// counted in Omitted.
+const MaxPassEnvNames = 64
+
+// maxPassEnvNameBytes bounds one reported name. A longer name, or one with
+// control characters or invalid UTF-8, is counted in Omitted, not reported.
+const maxPassEnvNameBytes = 128
+
+// PassedEnvironment reports which --pass-env names reached test processes.
+// Each list is sorted and free of duplicates. A variable set to the empty
+// string is forwarded as empty and listed in Forwarded.
+type PassedEnvironment struct {
+	Forwarded []string `json:"forwarded"`
+	Unset     []string `json:"unset"`
+	// Omitted counts distinct listed names left out of both lists because
+	// they exceed MaxPassEnvNames or cannot be shown safely.
+	Omitted int `json:"omitted,omitempty"`
 }
 
 type RunStatus struct {

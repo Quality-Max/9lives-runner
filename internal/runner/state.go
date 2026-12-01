@@ -162,6 +162,7 @@ func LoadStatus(root, runID string) (RunStatus, error) {
 		upgradeResult(&result, plan)
 		dropMalformedFailureSummaries(&result)
 		dropMalformedTestLists(&result)
+		dropMalformedPassEnv(&result)
 		status.Result = &result
 		if result.Complete {
 			status.State = "completed"
@@ -223,6 +224,7 @@ func LoadResult(root, runID string) (RunSummary, error) {
 	if err == nil {
 		dropMalformedFailureSummaries(&result)
 		dropMalformedTestLists(&result)
+		dropMalformedPassEnv(&result)
 	}
 	return result, err
 }
@@ -236,6 +238,14 @@ func dropMalformedFailureSummaries(result *RunSummary) {
 		if summary := result.Receipts[index].FailureSummary; summary != nil && summary.Validate() != nil {
 			result.Receipts[index].FailureSummary = nil
 		}
+	}
+}
+
+// dropMalformedPassEnv withholds a persisted --pass-env record that is not
+// the bounded, sorted, name-only record the runner writes.
+func dropMalformedPassEnv(result *RunSummary) {
+	if result.PassEnv != nil && result.PassEnv.Validate() != nil {
+		result.PassEnv = nil
 	}
 }
 

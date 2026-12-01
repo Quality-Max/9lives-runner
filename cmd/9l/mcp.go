@@ -693,6 +693,8 @@ type mcpRunResult struct {
 	Failures       []runner.TestFailure `json:"failures,omitempty"`
 	FailureContext string               `json:"failureContext,omitempty"`
 	Receipt        string               `json:"receipt,omitempty"`
+	// PassEnv names the --pass-env variables forwarded and those unset.
+	PassEnv *runner.PassedEnvironment `json:"passEnv,omitempty"`
 }
 
 const mcpMaxFailureContext = 8 << 10
@@ -711,7 +713,7 @@ func (s *mcpServer) runTest(ctx context.Context, spec string, timeout time.Durat
 	if errors.As(err, &setup) {
 		return nil, toolError{setup.Error()}
 	}
-	result := mcpRunResult{Version: MCPToolResultVersion, Spec: spec, RunID: summary.RunID}
+	result := mcpRunResult{Version: MCPToolResultVersion, Spec: spec, RunID: summary.RunID, PassEnv: summary.PassEnv}
 	switch runExitCode(summary, err != nil) {
 	case exitPassed:
 		result.Status = "passed"
@@ -744,6 +746,9 @@ type mcpHealResult struct {
 	Diff  string `json:"diff,omitempty"`
 	Note  string `json:"note,omitempty"`
 	Error string `json:"error,omitempty"`
+	// PassEnv names the --pass-env variables forwarded to every healing run
+	// and those unset.
+	PassEnv *runner.PassedEnvironment `json:"passEnv,omitempty"`
 }
 
 func (s *mcpServer) healTest(ctx context.Context, spec string, apply bool, proposals int, timeout time.Duration) (any, error) {
@@ -770,7 +775,7 @@ func (s *mcpServer) healTest(ctx context.Context, spec string, apply bool, propo
 	if err != nil && session.State == "" {
 		return nil, toolError{"healing did not start: " + bounded(err.Error())}
 	}
-	result := mcpHealResult{Version: MCPToolResultVersion, Spec: spec, Session: session}
+	result := mcpHealResult{Version: MCPToolResultVersion, Spec: spec, Session: session, PassEnv: runner.DescribePassedEnvironment(s.passEnv)}
 	result.Original.Failure = bounded(session.Original.Failure)
 	result.Tier1, result.Verified = boundedRun(session.Tier1), boundedRun(session.Verified)
 	candidatePath := session.SavedPath
@@ -835,10 +840,17 @@ func (s *mcpServer) confirmFinding(ctx context.Context, options confirmOptions) 
 	if err != nil {
 		return nil, toolError{"confirmation failed: " + bounded(err.Error())}
 	}
-	if saved == "" {
-		return nil, failedResult{map[string]any{"version": MCPToolResultVersion, "report": report, "error": "the confirmation report could not be saved"}}
+	result := map[string]any{"version": MCPToolResultVersion, "report": report}
+	// Both revisions run with the same --pass-env names.
+	if passEnv := runner.DescribePassedEnvironment(options.passEnv); passEnv != nil {
+		result["passEnv"] = passEnv
 	}
-	return map[string]any{"version": MCPToolResultVersion, "report": report, "reportPath": saved}, nil
+	if saved == "" {
+		result["error"] = "the confirmation report could not be saved"
+		return nil, failedResult{result}
+	}
+	result["reportPath"] = saved
+	return result, nil
 }
 
 // firstFailureContext reads the first error-context attachment, sanitized

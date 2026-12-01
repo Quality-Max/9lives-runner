@@ -18,7 +18,16 @@
   proxy and CA-certificate variables). Application settings and credentials
   are forwarded only when named: `9l run tests/ --pass-env BASE_URL,TEST_USER`.
   Values are read from the caller's environment and never written to the plan
-  or receipts.
+  or receipts. A listed name that is not set in the caller's environment is
+  not forwarded, and the run result says so: the JSON result of `9l run`,
+  `9l result` and `9l run --repeat` carries `passEnv` with sorted `forwarded`
+  and `unset` name lists (names only, never values; a variable set to an
+  empty string counts as forwarded; at most 64 names, with `omitted`
+  counting the rest and any name longer than 128 bytes or with spaces or
+  control characters), and the text output prints
+  `--pass-env NOT SET, not forwarded: NAME`. `passEnv` is absent without
+  `--pass-env`. It is a diagnostic only: an unset name does not change the
+  outcome, so a spec that falls back to its own defaults can still pass.
 - Visual mode: `9l run --headed` shows the browser while tests run (both
   adapters; Playwright's own `--headed` flag, which overrides `headless` in the
   config). Headed runs execute one job at a time unless `--workers` is given,

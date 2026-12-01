@@ -480,6 +480,44 @@
       ],
       "type": "object"
     },
+    "PassedEnvironment": {
+      "properties": {
+        "forwarded": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "omitted": {
+          "type": "integer"
+        },
+        "unset": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "forwarded",
+        "unset"
+      ],
+      "type": "object"
+    },
     "ProvenanceAssessment": {
       "properties": {
         "after": {
@@ -1137,6 +1175,9 @@
         "incomplete"
       ],
       "type": "string"
+    },
+    "passEnv": {
+      "$ref": "#/$defs/PassedEnvironment"
     },
     "passed": {
       "type": "integer"

@@ -86,6 +86,13 @@ findings and 2 when any input could not be assessed.
   `passed`, so it cannot separate a failure from an incomplete run.
 - `plannedJobs` and `skippedInputs` come from the plan. A run with skipped
   inputs or fewer receipts than planned jobs is incomplete.
+- With `--pass-env`, `passEnv` names the listed variables: `forwarded`
+  (set in the caller's environment) and `unset` (not forwarded), both
+  sorted, never values, at most 64 names together, with `omitted` counting
+  the rest. It is additive in run result version 2 (and in run status 2 and
+  run repeat 1), absent without `--pass-env` and in results written before
+  it, and does not affect `outcome`. A saved record that is not this
+  bounded name list is withheld when read back.
 - Results written by CLI 0.1.1 or earlier have no `version`; `9l result`
   fills in version 1 fields from the persisted plan and receipts.
 - Each receipt that did not pass carries `failureSummary`: a `stop` token

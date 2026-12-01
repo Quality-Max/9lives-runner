@@ -8,6 +8,16 @@ SDK versions.
 
 ### Fixed
 
+- `9l run --pass-env` and `9l mcp --pass-env` no longer drop a listed
+  variable that is not set without saying so. The run result (`9l run`,
+  `9l result`, `9l status` and `9l run --repeat`, JSON and text) and the
+  `run_test`, `heal_test` and `confirm_finding` MCP results now carry
+  `passEnv`: sorted `forwarded` and `unset` name lists, bounded and never
+  values. A spec meant for a second stack on other ports could fall back to
+  its default stack because a listed variable was unset, and nothing in the
+  result showed it. The new field is optional; contract versions are
+  unchanged and an unset name does not change the outcome (#135).
+  [Controlled environment](docs/cli.md)
 - Android: `app.reset()` on an owned emulator no longer passes when the app
   did not come back. It now requires `am start -W` to report the relaunch and
   waits, within its bound, until the input dispatcher focuses the app's
