@@ -53,7 +53,7 @@ selected or its tool cache.
 | Tool | Arguments | Result |
 | --- | --- | --- |
 | `run_test` | `spec`, optional `run_timeout` (seconds) | `status` `passed`, `failed` or `incomplete`; test counts; `reason`; bounded `failure` context; `failures` (each failed test's title, failing line, error start, `expectedStatus`, last `status` and attachments; a `test.fail()` test that passed has `status` `passed` and the message `Expected to fail, but passed.`); `failureContext` (the first failure's Playwright `error-context.md`, redacted, at most 8 KiB); receipt path; `passEnv` |
-| `heal_test` | `spec`, optional `apply` (default false), `max_proposals` (1–5, default 1), `run_timeout` | Native healing session: `state`, run results (`original`, and `tier1` and `verified`, each `null` when that stage was not attempted), `savedPath` or `applied`, `diff`, a `note` for `needs_human`, and `passEnv` |
+| `heal_test` | `spec`, optional `apply` (default false), `max_proposals` (1–5, default 1), `run_timeout` | Native healing session: `state`, run results (`original`, `tier1`, `verified`), `attemptHistory`, `attemptHistoryTruncated`, `acceptedAttempt` when verified, `savedPath` or `applied`, `diff`, a `note` for `needs_human`, and `passEnv` |
 | `assess_test` | `path` (spec or directory), optional `requirements`, `screens` (saved inspect results to [check test IDs against](test-assessment.md#test-ids-against-inspected-screens)) | The [assessment](test-assessment.md) report under `report`; a suite with unassessed files also carries `error` |
 | `confirm_finding` | `spec`, `unfixed` (Git revision), optional `fixed` (default the working tree), `finding_id`, `finding`, `run_timeout` (seconds, per run) | The [confirmation](confirm.md) report under `report` and its `reportPath`, and `passEnv`; only `verdict` `confirmed` means the reproduction failed before and passed after |
 | `scan_url` | `url`, optional `checks`, `max_links` (0–250, default 50), `baseline` (a previous result or a path to one), `weight_budget`, `viewport`, `screenshot`, `allow_private_network`, `storage_state_path` with `acknowledge_private_content: true`, `format` (`json`, `markdown`, `issue`), `min_severity`, `timeout` (seconds) | The [scan](cli.md) result: `score` with `scoring` (scale, severity weights, grade thresholds and grade), `findings` with stable `id`s, reproduction steps and fixes, `metrics`, and with a baseline a `delta` of `new`, `fixed` and `unchanged`. `markdown` and `issue` return the rendered text instead of JSON |
@@ -76,7 +76,8 @@ configured API key; no provider, or `--provider none`, means Tier 1 only;
 installed-CLI and API-key detection).
 The server names that provider in its `initialize` instructions, and each
 result records `provider` and `providerCalls`; a failed call carries
-`providerDiagnostic`. Every candidate runs in an
+`providerDiagnostic`. The ordered, redacted attempt history uses the same
+fields as the [CLI session](native-tier2.md). Every admitted candidate runs in an
 isolated copy first. Without `apply`, a verified candidate is saved as
 `<spec>.healed`; `apply: true` is the caller's explicit approval to write it
 in place, which still happens only if the spec is unchanged since it was

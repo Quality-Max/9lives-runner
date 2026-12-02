@@ -27,7 +27,7 @@ role and any `exact` option must stay the same, and chained (`getByRole('form').
 or regular-expression locators are not edited. The failed locator is read from
 Playwright's call log (`waiting for getByRole('button', { name: 'Anmelden' })`);
 imports, assertions, comments, tests, control flow, and unrelated actions are
-byte-for-byte preserved. Every proposal, including the last allowed one, runs
+byte-for-byte preserved. Every admitted proposal, including the last allowed one, runs
 in a fresh copy and receipt directory. A failed, malformed, timed-out, or
 zero-test candidate is never saved or applied. Before each Tier 2 call the
 session checks that the spec holds exactly one direct
@@ -49,6 +49,31 @@ blocked command-owned reader is reclaimed with the terminating CLI process. The 
 terminal approval: it applies only when the caller passes `apply: true`, and
 otherwise saves the verified candidate as `<spec>.healed` (see
 [MCP server](mcp.md)).
+
+Both surfaces include `attemptHistory` in the session JSON, ordered by when
+proposals were tried. Each entry has an `id` (`tier1`, `grounded`, or `tier2-N`),
+`origin` (`offline` or `provider`), `disposition`, and a machine-readable
+`reason`. When the source guard proves a locator-only change, `locator`
+contains its allowlisted `method` and `redacted: true`. History excludes the
+old and new locator literals, raw provider output, and page snapshots.
+
+- `rejected` records a malformed proposal, an edit outside the locator
+  literal, or a proposed change to an unsupported action. An abstention,
+  equivalent offline selector skipped before verification, or alternative
+  never proposed leaves no entry.
+- `failed`, `timed_out`, `canceled`, `verification_error`, and `passed`
+  describe verification outcomes. A Playwright action timeout that finishes
+  with a failed test is `failed`. A runner deadline is `timed_out`. An
+  interrupted provider call or proposal stopped before verification carries
+  a reason identifying that stage. A failed provider call is `provider_error`.
+- `receipt` links to the persisted runner receipt when the verification
+  process actually started and a receipt is available.
+
+History retains up to 32 entries. After that it keeps the first 31 entries and
+the latest entry, with `attemptHistoryTruncated` reporting the number omitted.
+`acceptedAttempt` identifies the passing attempt when there is one. `savedPath`
+and `applied` report the separate decision and outcome of writing that repair.
+Text output includes the attempt lines, any omission count, and the accepted ID.
 
 Providers resolve in explicit option, `NINELIVES_PROVIDER`, installed CLI,
 then configured-key order. `--provider none` (or `NINELIVES_PROVIDER=none`)
@@ -87,9 +112,8 @@ printed or stored in receipts. When a call fails, the session's
 it printed, redacted and capped at 512 bytes, so a cause such as
 `claude provider failed (exit 1): Not logged in · Please run /login` is
 visible.
-A refused answer is explained too: the `reason` names the parse error, with
-the response's first 160 characters in `providerDiagnostic`, or the lines the
-candidate changed beyond the failed locator's literal.
+A refused answer is explained by the parse error or the line numbers the
+candidate changed beyond the failed locator literal. The answer text is discarded.
 
 Prompt contracts label Playwright and Cypress files as JavaScript and Selenium
 files as Python + pytest. The current native execution kernel only executes

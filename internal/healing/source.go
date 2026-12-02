@@ -420,13 +420,19 @@ func replaceSelector(code, old, next, framework string) (string, bool) {
 // only by the literal selector of one safe failed-locator action. Tier 2 uses
 // this before it executes provider output.
 func ExactLocatorSelectorReplacement(source, candidate, old, framework string) bool {
+	return LocatorReplacementMethod(source, candidate, old, framework) != ""
+}
+
+// LocatorReplacementMethod proves the same boundary and exposes only the
+// allowlisted locator method. Neither original nor proposed text is returned.
+func LocatorReplacementMethod(source, candidate, old, framework string) string {
 	matches, ok := sourceLocators(source, old, framework)
 	if !ok || len(matches) != 1 || assertionOwnsMatch(source, matches[0], framework) || !sourceArgumentContextSafe(matches[0]) || !directActionMatch(source, matches[0]) {
-		return false
+		return ""
 	}
 	m := matches[0]
 	if !strings.HasPrefix(candidate, source[:m.start]) || !strings.HasSuffix(candidate, source[m.end:]) || len(candidate) <= m.start+len(source)-m.end {
-		return false
+		return ""
 	}
 	replacement := candidate[m.start : len(candidate)-len(source[m.end:])]
 	// A different, non-empty value only: an empty or whitespace-only getBy
@@ -434,10 +440,17 @@ func ExactLocatorSelectorReplacement(source, candidate, old, framework string) b
 	// Playwright matches names as substrings, so a bare space hits nearly
 	// every named control.
 	if replacement == source[m.start:m.end] || strings.TrimSpace(replacement) == "" || strings.ContainsAny(replacement, "\\\\\r\n") || strings.ContainsRune(replacement, rune(m.quote)) {
-		return false
+		return ""
 	}
 	expected, ok := replaceSelector(source, old, replacement, framework)
-	return ok && expected == candidate
+	if !ok || expected != candidate {
+		return ""
+	}
+	if framework == "selenium" || framework == "cypress" {
+		return "selector"
+	}
+	locator, _ := parseLocatorExpression(old) // already checked by sourceLocators
+	return locator.method
 }
 
 // EditableLocatorAction reports whether ExactLocatorSelectorReplacement can

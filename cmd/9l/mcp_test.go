@@ -431,6 +431,14 @@ exit 1
 		verified["passed"] != true || payload["savedPath"] != nil || payload["applied"] != false {
 		t.Fatalf("failed save reported as %v (isError=%v)", payload, isError)
 	}
+	history, _ := payload["attemptHistory"].([]any)
+	if payload["acceptedAttempt"] != "tier2-1" || len(history) != 1 || payload["attemptHistoryTruncated"] != float64(0) {
+		t.Fatalf("failed save lost history: %v", payload)
+	}
+	attempt, _ := history[0].(map[string]any)
+	if attempt["id"] != payload["acceptedAttempt"] || attempt["disposition"] != "passed" || attempt["receipt"] == nil || attempt["receipt"] != verified["receipt"] {
+		t.Fatalf("attempt=%v verification=%v", attempt, verified)
+	}
 	if source, _ := os.ReadFile(filepath.Join(root, "login.spec.ts")); string(source) != original {
 		t.Fatal("source changed")
 	}
