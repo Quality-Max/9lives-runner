@@ -1039,7 +1039,7 @@ test('debugging leftovers and structural or positional selectors are hazards', (
     });`);
   assert.deepEqual(kinds(facts.tests[0]), ['debugger-statement@4', 'page-pause@2<5', 'xpath@6', 'xpath@7', 'xpath@8', 'positional-css@9',
     'position@10', 'position@11', 'position@12', 'position@13', 'positional-css@14', 'xpath@15', 'xpath@16']);
-  assert.equal(facts.version, 17);
+  assert.equal(facts.version, 18);
 });
 
 test('values, keys, role locators and non-page pauses are not hazards', () => {
@@ -1126,7 +1126,7 @@ test('after-hook test.fail() modifiers are attributed to the suite as conditiona
   // A test.fail('title', ...) declaration is not in the inventory, as before.
   assert.deepEqual(facts.tests.map(t => t.afterHookFails.map(f => [f.line, f.conditional])), [[[2, false], [2, true]], [[2, false], [2, true]], [[4, true], [5, true], [6, false]], []]);
   assert(facts.tests.every(t => !t.disabled && t.conditionalSkips.length === 0));
-  assert.equal(facts.version, 17);
+  assert.equal(facts.version, 18);
 });
 
 test('createTargetTest tests credit target assertions on the app fixture and its controls', () => {
@@ -1379,7 +1379,7 @@ test('controls aliases tied to copy and taps at literal coordinates are native h
   // booking_join is a resource ID, and a point from bounds() is not a literal.
   assert.deepEqual(kinds(facts.tests[0]), ['copy-alias@13', 'copy-alias@14', 'partial-copy-alias@15', 'data-alias@16', 'copy-alias@17',
     'copy-alias@18', 'literal-coordinates@20', 'literal-coordinates@21', 'literal-coordinates@24']);
-  assert.equal(facts.version, 17);
+  assert.equal(facts.version, 18);
 });
 
 test('native hazards need the target app and the android driver', () => {
@@ -1427,7 +1427,7 @@ test('target tests record the literal test IDs they use, but not aliases, pages 
     });`);
   const ids = facts.tests[0].testIds.map(t => (t.site ? `${t.id}@${t.line}<${t.site.line}` : `${t.id}@${t.line}`));
   assert.deepEqual(ids, ['booking_join@14', 'home.title@16', 'booking_card@12<21']);
-  assert.equal(facts.version, 17);
+  assert.equal(facts.version, 18);
 });
 
 test('toHaveError on a target control is a credited target assertion', () => {
@@ -1438,4 +1438,55 @@ test('toHaveError on a target control is a credited target assertion', () => {
       await app.getByTestId('email').toHaveError('Enter an email address');
     });`);
   assert.deepEqual(facts.tests[0].assertions.map(a => a.matcher), ['target:toHaveError']);
+});
+
+test('early exits count recognized assertions in the continuation they bypass', () => {
+  const cases = [
+    ['if (count === 0) return; expect(count).toBe(1); check();', [['return', 'count === 0', 2]]],
+    ['if (outer) { if (inner) return; expect(x).toBe(1); } expect(y).toBe(2);', [['return', 'inner', 2]]],
+    ['if (ready) { expect(x).toBe(1); } else return; expect(y).toBe(2);', [['return', 'else of ready', 1]]],
+    ['try { if (flag) return; expect(x).toBe(1); } finally { expect(y).toBe(2); } expect(z).toBe(3);', [['return', 'flag', 2]]],
+    ['for (const row of rows) { if (bad) break; check(); expect(row).toBeTruthy(); } expect(y).toBe(2);', [['break', 'bad', 2]]],
+    ['outer: for (const row of rows) { while (more) { if (bad) break outer; } expect(row).toBeTruthy(); }', [['break', 'bad', 1]]],
+    ['outer: for (const row of rows) { while (more) { break outer; } expect(row).toBeTruthy(); }', [['break', 'more', 1]]],
+    ['outer: for (const row of rows) { switch (state) { case "private": break outer; } expect(row).toBeTruthy(); }', [['break', 'switch state case <expression>', 1]]],
+    ['while (pending) { return; } check();', [['return', 'pending', 1]]],
+    ['try { action(); } catch { return; } check();', [['return', 'catch branch', 1]]],
+    ['if (flag) return expect(x).toBe(1); expect(y).toBe(2);', [['return', 'flag', 1]]],
+    ['if (flag) return; expect(x).toBe(1); if (other) return; expect(y).toBe(2);', [['return', 'flag', 2], ['return', 'other', 1]]],
+    ['if (flag) return; try { expect(x).toBe(1); } catch {}', []],
+    ['if (flag) return; rows.forEach(() => expect(x).toBe(1));', []],
+    ['expect(x).toBe(1); if (flag) return;', []],
+    ['if (flag) { return; expect(x).toBe(1); }', []],
+    ['if (flag) return; else return; expect(x).toBe(1);', []],
+    ['if (false) return; expect(x).toBe(1);', []],
+    ['if (!true) return; expect(x).toBe(1);', []],
+    ['if (true) return; expect(x).toBe(1);', []],
+    ['if (flag) return; if (false) expect(x).toBe(1);', []],
+    ['if (flag) return; for (; false;) expect(x).toBe(1);', []],
+    ['rows.forEach(() => { if (flag) return; }); nested(); expect(x).toBe(1);', []],
+    ['for (const row of rows) { while (more) { if (bad) break; } expect(row).toBeTruthy(); }', []],
+    ['for (const row of rows) { switch (state) { case 0: break; } expect(row).toBeTruthy(); }', []],
+    ['for (const row of rows) { expect(row).toBeTruthy(); if (bad) break; } expect(y).toBe(2);', []],
+    ['for (const row of rows) { if (bad) continue; expect(row).toBeTruthy(); }', []],
+  ];
+  for (const [body, expected] of cases) {
+    const { tests: [fact] } = analyze(`import {test, expect} from '@playwright/test';
+      function check() { expect(otherValue).toBe(2); }
+      function nested() { if (flag) return; }
+      test('exit', () => { ${body} });`);
+    assert.deepEqual((fact.earlyExits ?? []).map(e => [e.kind, e.condition, e.assertions]), expected, body);
+  }
+});
+
+test('early exit condition context omits literal values and is bounded', () => {
+  const source = `import {test, expect} from '@playwright/test';
+    test('exit', () => {
+      if (${'x'.repeat(1000)} /* private comment */ === 'private value') return;
+      expect(x).toBe(1);
+    });`;
+  const { tests: [fact] } = analyze(source);
+  assert.deepEqual(fact.earlyExits.map(e => [e.line, e.column, e.condition, e.assertions]), [
+    [3, source.split('\n')[2].lastIndexOf('return') + 1, 'xxxxxxxxxxxxxxxxxxxxxxxx... === <expression>', 1],
+  ]);
 });

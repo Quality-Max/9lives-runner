@@ -28,10 +28,10 @@ import (
 //go:embed analyzer.cjs
 var analyzer string
 
-const Policy = "assessment-source-v20"
+const Policy = "assessment-source-v21"
 
 // helperVersion is the version of the analyzer's facts.
-const helperVersion = 17
+const helperVersion = 18
 
 // unmapped-outcome codes: a test that maps none of its requirement's
 // outcomes is its own defect; an outcome mapped nowhere in the scope is one
@@ -156,6 +156,15 @@ type AfterHookFail struct {
 	Conditional bool `json:"conditional"`
 }
 
+// EarlyExit is a conditional return from the test callback or a break from an
+// enclosing loop that bypasses recognized assertions in its continuation.
+type EarlyExit struct {
+	Location
+	Kind       string `json:"kind"`
+	Condition  string `json:"condition"`
+	Assertions int    `json:"assertions"`
+}
+
 // TestID is a literal test ID a target test passes to app.getByTestId(...)
 // that is not a controls alias, at its first use in the test.
 type TestID struct {
@@ -173,6 +182,7 @@ type Fact struct {
 	TestIDs          []TestID          `json:"testIds"`
 	ConditionalSkips []ConditionalSkip `json:"conditionalSkips"`
 	AfterHookFails   []AfterHookFail   `json:"afterHookFails"`
+	EarlyExits       []EarlyExit       `json:"earlyExits"`
 	Disabled         *bool             `json:"disabled"`
 	Exclusive        bool              `json:"exclusive"`
 	Unsupported      bool              `json:"unsupported"`
@@ -628,6 +638,7 @@ var moduleName = regexp.MustCompile(`^(?:[@A-Za-z0-9._/-]{1,214}|\(unnamed modul
 var sourceDigest = regexp.MustCompile(`^[a-f0-9]{64}$`)
 
 var matcherName = regexp.MustCompile(`^(?:to[A-Z][A-Za-z]{0,62}|target:to(?:BeVisible|BeHidden|HaveText|HaveState|HaveError|HaveKeyboard)|custom|assertion-helper)$`)
+var guardContext = regexp.MustCompile(`^[ -~]{1,120}$`)
 
 func validFacts(f Facts, source []byte, titles bool) bool {
 	if f.Version != helperVersion || f.Compiler != parserVersion || f.Tests == nil || len(f.Tests) > 256 || len(f.UnrecognizedTestImports) > 8 || len(f.UnrecognizedTestImports) > 0 && len(f.Tests) > 0 {
@@ -675,7 +686,7 @@ func validFacts(f Facts, source []byte, titles bool) bool {
 	seen, modifiers := map[Location]bool{}, map[Location]bool{}
 	total, hazards := 0, 0
 	for _, t := range f.Tests {
-		if !valid(t.Location) || seen[t.Location] || t.Requirements == nil || t.Assertions == nil || t.Sleeps == nil || t.Hazards == nil || t.ConditionalSkips == nil || len(t.ConditionalSkips) > 16 || t.AfterHookFails == nil || len(t.AfterHookFails) > 16 || t.Disabled == nil ||
+		if !valid(t.Location) || seen[t.Location] || t.Requirements == nil || t.Assertions == nil || t.Sleeps == nil || t.Hazards == nil || t.ConditionalSkips == nil || len(t.ConditionalSkips) > 16 || t.AfterHookFails == nil || len(t.AfterHookFails) > 16 || t.EarlyExits == nil || t.Disabled == nil ||
 			(!titles && t.Title != "") || len(t.Title) > 1024 || !utf8.ValidString(t.Title) || !ids(t.Requirements) || t.Limits == nil || len(t.Limits) > len(analysisLimits) || t.Unsupported != (len(t.Limits) > 0) {
 			return false
 		}
@@ -687,10 +698,22 @@ func validFacts(f Facts, source []byte, titles bool) bool {
 			}
 			codes[limit.Code] = true
 		}
+		credited := 0
 		for _, a := range t.Assertions {
 			if !validSite(a.Location, a.Site) || !ids(a.Outcomes) || !matcherName.MatchString(a.Matcher) {
 				return false
 			}
+			if !a.Caught {
+				credited++
+			}
+		}
+		exits := map[Location]bool{}
+		for _, e := range t.EarlyExits {
+			if !valid(e.Location) || exits[e.Location] || (e.Kind != "return" && e.Kind != "break") ||
+				!guardContext.MatchString(e.Condition) || e.Assertions < 1 || e.Assertions > credited {
+				return false
+			}
+			exits[e.Location] = true
 		}
 		for _, p := range t.Sleeps {
 			if !validSite(p.Location, p.Site) {
@@ -728,7 +751,7 @@ func validFacts(f Facts, source []byte, titles bool) bool {
 			applied[p.Location] = true
 			modifiers[p.Location] = true
 		}
-		total += len(t.Assertions) + len(t.Sleeps) + len(t.Limits)
+		total += len(t.Assertions) + len(t.Sleeps) + len(t.Limits) + len(t.EarlyExits)
 	}
 	// A shared suite modifier counts once, however many tests it applies to.
 	// A truncated file spent the whole hazard budget.
@@ -824,6 +847,17 @@ func build(source, contract []byte, c Contract, facts Facts) (Report, outcomeMap
 			add("analysis-limit", "unsupported", "assertionAdequacy", "", "", analysisLimits[limit.Code], "Review the unsupported syntax and related helpers manually.", limit.Location)
 			t.Findings[len(t.Findings)-1].Code = limit.Code
 			t.Findings[len(t.Findings)-1].Site = limit.Site
+		}
+		for _, exit := range fact.EarlyExits {
+			noun := "assertions"
+			if exit.Assertions == 1 {
+				noun = "assertion"
+			}
+			message := fmt.Sprintf("This %s on the %q path can bypass %d later recognized %s. Use test.skip(condition, reason) or a 9l-partial annotation.",
+				exit.Kind, exit.Condition, exit.Assertions, noun)
+			add("vacuous-path", "suspected", "assertionAdequacy", "", "", message,
+				"Use test.skip(condition, reason) when the test cannot run, or add a 9l-partial annotation on this path when it checks only part of the intended behavior.", exit.Location)
+			t.Findings[len(t.Findings)-1].Code = "early-" + exit.Kind + "-skips-assertions"
 		}
 		// Without a contract, references are reported but cannot be checked.
 		references := fact.Requirements

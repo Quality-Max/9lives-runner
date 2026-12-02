@@ -37,6 +37,117 @@ function createAnalyzer(ts) {
   const targetAppMatchers = new Set(['toHaveKeyboard']);
   // Operators whose right operand runs only for some values of the left.
   const shortCircuits = new Set([ts.SyntaxKind.AmpersandAmpersandToken, ts.SyntaxKind.BarBarToken, ts.SyntaxKind.QuestionQuestionToken]);
+  // Render the shape of the guard without raw source, comments or literal
+  // payloads. Names, expression depth and total output are bounded.
+  function describeGuard(node, depth = 0) {
+    if (depth >= 6) return '...';
+    const show = child => describeGuard(child, depth + 1);
+    if (ts.isIdentifier(node) && /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(node.text)) {
+      return node.text.length > 24 ? node.text.slice(0, 24) + '...' : node.text;
+    }
+    if (ts.isNumericLiteral(node) && node.text === '0') return '0';
+    if (ts.isParenthesizedExpression(node)) return '(' + show(node.expression) + ')';
+    if (ts.isBinaryExpression(node)) return show(node.left) + ' ' + ts.tokenToString(node.operatorToken.kind) + ' ' + show(node.right);
+    if (ts.isPrefixUnaryExpression(node)) return ts.tokenToString(node.operator) + show(node.operand);
+    if (ts.isPropertyAccessExpression(node)) return show(node.expression) + (node.questionDotToken ? '?.' : '.') + show(node.name);
+    if (ts.isCallExpression(node)) return show(node.expression) + (node.questionDotToken ? '?.' : '') + (node.arguments.length ? '(...)' : '()');
+    if (ts.isAwaitExpression(node)) return 'await ' + show(node.expression);
+    return '<expression>';
+  }
+
+  // Reuse credited assertion calls from the existing scan. Only statements in
+  // the continuation up to the exit's target are bypassed: a sibling branch,
+  // an enclosing finally, or the statement after a break's loop is outside it.
+  function earlyExitFacts(body, assertions, location, bare) {
+    const following = new Map(), exits = [];
+    let seen = 0;
+    const truth = node => {
+      node = bare(node);
+      const kind = node?.kind;
+      if (kind === ts.SyntaxKind.PrefixUnaryExpression && node.operator === ts.SyntaxKind.ExclamationToken) {
+        const operand = truth(node.operand);
+        return operand === null ? null : !operand;
+      }
+      return kind === ts.SyntaxKind.TrueKeyword ? true : kind === ts.SyntaxKind.FalseKeyword ? false : null;
+    };
+    function sequence(statements) {
+      const after = [];
+      let stops = false;
+      for (const statement of statements) {
+        stops = walk(statement);
+        after.push(seen);
+        if (stops) break;
+      }
+      for (let i = 0; i < after.length && after[i] < seen; i++) following.set(statements[i], seen - after[i]);
+      return stops;
+    }
+    function walk(node) {
+      if (ts.isFunctionLike(node) || ts.isClassLike(node)) return false;
+      seen += assertions.get(node) || 0;
+      if (ts.isBlock(node)) return sequence(node.statements);
+      if (ts.isIfStatement(node)) {
+        walk(node.expression);
+        const value = truth(node.expression);
+        const thenStops = value !== false && walk(node.thenStatement);
+        const elseStops = value !== true && !!node.elseStatement && walk(node.elseStatement);
+        return value === true ? thenStops : value === false ? elseStops : thenStops && elseStops;
+      }
+      if (ts.isCaseClause(node) || ts.isDefaultClause(node)) {
+        if (ts.isCaseClause(node)) walk(node.expression);
+        return sequence(node.statements);
+      }
+      if (ts.isTryStatement(node)) {
+        const tryStops = walk(node.tryBlock);
+        const catchStops = !node.catchClause || walk(node.catchClause.block);
+        const finallyStops = !!node.finallyBlock && walk(node.finallyBlock);
+        return finallyStops || (tryStops && catchStops);
+      }
+      if ((ts.isWhileStatement(node) || ts.isForStatement(node)) && truth(ts.isWhileStatement(node) ? node.expression : node.condition) === false) {
+        if (ts.isForStatement(node) && node.initializer) walk(node.initializer);
+        walk(ts.isWhileStatement(node) ? node.expression : node.condition);
+        return false;
+      }
+      if (ts.isReturnStatement(node) || ts.isBreakStatement(node)) exits.push(node);
+      ts.forEachChild(node, child => { walk(child); });
+      return ts.isReturnStatement(node) || ts.isBreakStatement(node) || ts.isThrowStatement(node) || ts.isContinueStatement(node);
+    }
+    walk(body);
+    const facts = [];
+    for (const exit of exits) {
+      const breaking = ts.isBreakStatement(exit);
+      let target = body;
+      if (breaking) {
+        for (target = exit.parent; target !== body; target = target.parent) {
+          if (exit.label) {
+            if (ts.isLabeledStatement(target) && target.label.text === exit.label.text) break;
+          } else if (ts.isIterationStatement(target, false) || ts.isSwitchStatement(target)) break;
+        }
+        while (ts.isLabeledStatement(target)) target = target.statement;
+        if (!ts.isIterationStatement(target, false)) continue;
+      }
+      let count = 0, condition = '';
+      for (let part = exit; part !== target; part = part.parent) {
+        const parent = part.parent;
+        count += following.get(part) || 0;
+        if (condition || parent === target) continue;
+        if (ts.isIfStatement(parent) && truth(parent.expression) === null) {
+          condition = (part === parent.elseStatement ? 'else of ' : '') + describeGuard(parent.expression);
+        } else if (ts.isCaseClause(parent)) {
+          condition = 'switch ' + describeGuard(parent.parent.parent.expression) + ' case ' + describeGuard(parent.expression);
+        } else if (ts.isDefaultClause(parent)) condition = 'default switch case';
+        else if (ts.isCatchClause(parent)) condition = 'catch branch';
+        else if (ts.isForOfStatement(parent)) condition = 'iteration of ' + describeGuard(parent.expression);
+        else if (ts.isForInStatement(parent)) condition = 'iteration over ' + describeGuard(parent.expression);
+        else if (ts.isWhileStatement(parent) || ts.isForStatement(parent)) {
+          const guard = ts.isWhileStatement(parent) ? parent.expression : parent.condition;
+          if (guard && truth(guard) === null) condition = describeGuard(guard);
+        }
+      }
+      if (count && condition) facts.push({ ...location(exit), kind: breaking ? 'break' : 'return',
+        condition: condition.length > 120 ? condition.slice(0, 117) + '...' : condition, assertions: count });
+    }
+    return facts;
+  }
   // Page, frame, locator, handle and context methods whose function arguments
   // Playwright serializes and runs in the browser.
   const browserMethods = new Set(['evaluate', 'evaluateHandle', 'evaluateAll', '$eval', '$$eval', 'waitForFunction', 'addInitScript']);
@@ -556,7 +667,7 @@ function createAnalyzer(ts) {
           ...(aliases.size ? { aliases: Object.fromEntries([...aliases].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) } : {}) };
       }
       // Strict JSON on the Go side has no null: a module without one omits it.
-      return { version: 17, compiler: ts.version, ...(exported ? { targetTest: exported } : {}) };
+      return { version: 18, compiler: ts.version, ...(exported ? { targetTest: exported } : {}) };
     }
     const location = (node, info) => {
       const owner = info?.file || file;
@@ -832,7 +943,7 @@ function createAnalyzer(ts) {
           const callback = node.arguments[node.arguments.length - 1];
           const statement = ts.isExpressionStatement(node.parent) ? node.parent : node;
           const disabled = inheritedDisabled || (ts.isPropertyAccessExpression(expr) && ['skip', 'fixme'].includes(expr.name.text));
-          const fact = { ...location(node), requirements: annotations(statement, 'requirement'), assertions: [], sleeps: [], hazards: [], testIds: [], conditionalSkips: [], afterHookFails: [], disabled, exclusive: ts.isPropertyAccessExpression(expr) && expr.name.text === 'only', unsupported: false, limits: [] };
+          const fact = { ...location(node), requirements: annotations(statement, 'requirement'), assertions: [], sleeps: [], hazards: [], testIds: [], conditionalSkips: [], afterHookFails: [], earlyExits: [], disabled, exclusive: ts.isPropertyAccessExpression(expr) && expr.name.text === 'only', unsupported: false, limits: [] };
           // Titles are source text; include literal ones only when requested.
           if (options.titles && node.arguments[0] && (ts.isStringLiteral(node.arguments[0]) || ts.isNoSubstitutionTemplateLiteral(node.arguments[0]))) fact.title = [...node.arguments[0].text].slice(0, 200).join('');
           factScopes.set(fact, scopes);
@@ -866,6 +977,7 @@ function createAnalyzer(ts) {
             // Whether the last recognized fact was a fixed wait, in execution order
             // through resolved helpers.
             const order = { waited: false, expansions: 0 };
+            const assertionAnchors = new WeakMap();
             // Scan one function body: the test callback, or a resolved helper whose
             // facts are attributed to the test's call site. `floating` means a
             // promise on the path from the test is neither awaited nor returned;
@@ -1293,7 +1405,7 @@ function createAnalyzer(ts) {
                 })(statement.finallyBlock);
               };
               // The outermost nested function being scanned, if any.
-              let nested = null;
+              let nested = null, hasExit = false;
               const browserSide = child => ts.isCallExpression(child.parent) && child.parent.arguments.includes(child)
                 && ts.isPropertyAccessExpression(child.parent.expression) && browserMethods.has(child.parent.expression.name.text)
                 && (roots.has(root(child.parent.expression)) || browserValue(child.parent.expression.expression));
@@ -1301,7 +1413,12 @@ function createAnalyzer(ts) {
               // test, so it is no completion signal after a fixed wait.
               const assertion = (child, outcomes, unawaited, isAbsence, matcher, isCaught) => {
                 record();
-                fact.assertions.push({ ...at(child), outcomes, unawaited, absence: isAbsence, afterWait: order.waited, caught: isCaught, matcher });
+                const evidence = { ...at(child), outcomes, unawaited, absence: isAbsence, afterWait: order.waited, caught: isCaught, matcher };
+                fact.assertions.push(evidence);
+                if (!nested && !terminated && !isCaught) {
+                  const anchor = ctx.depth === 0 ? child : ctx.anchor;
+                  if (anchor) assertionAnchors.set(evidence, anchor);
+                }
                 if (!isCaught) order.waited = false;
               };
               // Cross-file facts require a direct, unconditional call. Stops
@@ -1317,6 +1434,7 @@ function createAnalyzer(ts) {
               };
               function scan(child) {
                 spend();
+                if (ctx.depth === 0 && !nested && (ts.isReturnStatement(child) || ts.isBreakStatement(child))) hasExit = true;
                 let scannedArguments = false;
                 if (!nested && hasRelativeImports && (ts.isThrowStatement(child) || (ts.isReturnStatement(child) && child.parent !== fn.body))) uncertain = true;
                 if (ctx.info && (ts.isThrowStatement(child) || (ts.isReturnStatement(child) && child.parent !== fn.body)
@@ -1428,6 +1546,7 @@ function createAnalyzer(ts) {
                         waited: order.waited, facts: budget.facts, importBytes: budget.importBytes };
                       try {
                         const complete = scanFunction(helper.fn, helperRoots, helper.fn, { site: ctx.site || location(child), info: helper.info,
+                          anchor: nested ? null : ctx.depth === 0 ? child : ctx.anchor,
                           instance: helper.instance, fields: helper.instance?.fields, reachable, floating: ctx.floating || (isAsync(helper.fn) && !settled),
                           returned: settled, depth: ctx.depth + 1, stack: new Set([...ctx.stack, helper.fn]),
                           caught: { throw: handled(child, 'throw'), reject: handled(child, 'reject') } }, helperTargets);
@@ -1540,6 +1659,16 @@ function createAnalyzer(ts) {
                   if (ts.isReturnStatement(statement) || ts.isThrowStatement(statement)) terminated = true;
                 }
               } else scan(fn.body);
+              if (hasExit) {
+                // Expansions that did not satisfy the existing provenance
+                // checks were rolled back and cannot contribute here.
+                const counts = new Map();
+                for (const evidence of fact.assertions) {
+                  const anchor = assertionAnchors.get(evidence);
+                  if (anchor) counts.set(anchor, (counts.get(anchor) || 0) + 1);
+                }
+                if (counts.size) fact.earlyExits = earlyExitFacts(fn.body, counts, location, bare);
+              }
               return !uncertain;
             }
             const reachable = !fact.limits.some(limit => limit.code === 'declaration-generation');
@@ -1570,9 +1699,9 @@ function createAnalyzer(ts) {
     }
     // A shared modifier counts once, however many tests it applies to.
     const modifiers = new Set(results.flatMap(f => [...f.conditionalSkips, ...f.afterHookFails].map(s => `${s.line}:${s.column}`)));
-    if (results.reduce((n, f) => n + f.assertions.length + f.sleeps.length + f.limits.length, modifiers.size) > 2048) throw new AnalysisError('limit');
+    if (results.reduce((n, f) => n + f.assertions.length + f.sleeps.length + f.limits.length + f.earlyExits.length, modifiers.size) > 2048) throw new AnalysisError('limit');
     const unrecognized = tests.size === 0 ? [...foreignTests].sort().slice(0, 8) : [];
-    return { version: 17, compiler: ts.version, tests: results,
+    return { version: 18, compiler: ts.version, tests: results,
       ...(graph.sources.size ? { helperSources: Object.fromEntries(graph.sources) } : {}), ...(hazardBudget.truncated ? { hazardsTruncated: true } : {}), ...(unrecognized.length ? { unrecognizedTestImports: unrecognized } : {}) };
   }
 
@@ -1664,7 +1793,7 @@ async function main(parserPath = process.argv[1]) {
   } catch (error) {
     // Diagnostics may contain literal source or credentials. Emit no raw errors.
     const code = error instanceof AnalysisError ? error.code : 'helper-failed';
-    process.stdout.write(JSON.stringify({ version: 17, error: code }));
+    process.stdout.write(JSON.stringify({ version: 18, error: code }));
     process.exitCode = 2;
   }
 }

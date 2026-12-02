@@ -22,7 +22,7 @@ go build -o .context/9l ./cmd/9l
 
 `--requirements` is optional. Without it, the code-level checks still run
 (fixed waits, exclusive, disabled and conditionally skipped tests, missing and
-unawaited assertions, debugging leftovers, fragile selectors,
+unawaited assertions, early exits that bypass assertions, debugging leftovers, fragile selectors,
 analysis limits). Requirement references are not
 checked, `purpose` and `intentAlignment` stay unknown, `requirementsSHA256` is
 omitted and the report lists the missing contract as a limit. An empty
@@ -231,6 +231,24 @@ reads, comparisons and literals, such as `days.find((d) => d !== a && d > 0)`,
 skips nothing that is analyzed and is no limit either; `cond &&
 expect(x).toBe(1)` and `x ?? await helper()` remain limits. The condition
 itself and the left side always run and do not count.
+
+`vacuous-path/early-return-skips-assertions` identifies a conditional
+`return` from the test callback that can bypass recognized assertions in
+following statements. `vacuous-path/early-break-skips-assertions` identifies
+the same risk within the loop a conditional `break` exits. Each finding
+identifies the exit's location, a bounded description of the controlling
+condition with comments and literal payloads redacted, and the number of
+recognized assertions it can bypass. Assertions in other arms of the same
+branch, in an enclosing `finally`, or following the loop a break exits do
+not contribute to that count. Exits in nested functions and helpers do not
+exit the test. The count uses structural control flow and resolved assertion
+facts. Condition evaluation is limited to boolean literals and their
+negations. The count treats switch cases separately and counts each loop
+assertion once. Use
+`test.skip(condition, reason)` when the test cannot run, or record a
+[`9l-partial` annotation](cli.md) when it intentionally
+checks only part of its behavior.
+
 A `for`, `for…of`, `for…in`, `while` or `do` loop is not a branch. A loop
 whose body holds assertions, actions and calls gives no limit of its own;
 each assertion in it is recorded once, and whether or how often the loop runs
@@ -546,7 +564,10 @@ failure, not a finding.
 
 Findings carry locations, requirement/outcome IDs, rationale and suggested
 action. Reports bind source, contract, TypeScript and policy versions; changed
-inputs invalidate prior assessments. Policy `assessment-source-v20` adds
+inputs invalidate prior assessments. Policy `assessment-source-v21` adds
+`vacuous-path` findings and the analyzer's `earlyExits` facts. The helper
+version is 18, report version 3 and suite version 1 are unchanged.
+Policy `assessment-source-v20` adds
 bounded attribution across relative imports and exposes `helperSources`,
 `assertions.helpers` and `source` on findings from imported files. The helper
 version is 17. Suite assessment also checks mappings across successfully
