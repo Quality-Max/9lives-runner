@@ -6,12 +6,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/Quality-Max/9lives-runner/internal/adapters/playwright"
 	"github.com/Quality-Max/9lives-runner/internal/runner"
 )
 
@@ -360,10 +360,7 @@ func TestNestedPackageKeepsOwningConfigWithHoistedRuntime(t *testing.T) {
 	}
 	reporter := write("node_modules/@9l/playwright/dist/reporter.js", "placeholder")
 	job, err := New().Plan(spec, spec, 1)
-	expectedFilter := filepath.Join("packages", "app", "tests", "checkout.spec.ts")
-	if runtime.GOOS == "windows" {
-		expectedFilter = "^" + regexp.QuoteMeta(filepath.ToSlash(spec)) + "$"
-	}
+	expectedFilter := playwright.TestFileFilter(root, filepath.Join("packages", "app", "tests", "checkout.spec.ts"))
 	if err != nil {
 		t.Fatal(err)
 	}
