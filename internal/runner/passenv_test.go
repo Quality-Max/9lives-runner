@@ -56,6 +56,55 @@ func TestExecuteReportsForwardedAndUnsetPassEnvNames(t *testing.T) {
 	assertNoSentinel(t, root, encoded)
 }
 
+func TestExecuteReportsEffectivePassEnvAcrossWorkers(t *testing.T) {
+	for _, name := range []string{"QUA135_JOB", "QUA135_SERVICE", "CI", "FAKE_PROVIDER_KEY", "fake_provider_key"} {
+		t.Setenv(name, passEnvSentinel)
+	}
+	names := []string{"QUA135_JOB", "QUA135_SERVICE", "CI", "fake_provider_key", "NINELIVES_RUN_ID"}
+	executor := recordingExecutor{env: make(chan map[string]string, 2)}
+	overridden := fakeJob("job-overridden", "success", 0)
+	overridden.Env["QUA135_JOB"] = "job"
+	plain := fakeJob("job-plain", "success", 0)
+	plan := Plan{RunID: "run-pass-env-overrides", Jobs: []Job{plain, overridden}}
+	root := t.TempDir()
+	summary, err := Execute(context.Background(), plan, ExecuteOptions{
+		Workers: 2, ReceiptDir: root, Executor: executor, Adapters: []Adapter{fakeAdapter{}},
+		PassEnv: names, Services: fakeServices{environment: map[string]string{"QUA135_SERVICE": "service"}},
+	})
+	if err != nil || summary.Outcome != OutcomePassed {
+		t.Fatalf("run outcome=%q err=%v", summary.Outcome, err)
+	}
+	want := &PassedEnvironment{
+		Forwarded: []string{}, Unset: []string{}, Withheld: []string{"fake_provider_key"},
+		Overridden: []string{"CI", "NINELIVES_RUN_ID", "QUA135_JOB", "QUA135_SERVICE"},
+	}
+	if !reflect.DeepEqual(summary.PassEnv, want) {
+		t.Fatalf("passEnv %+v, want %+v", summary.PassEnv, want)
+	}
+	if len(executor.env) != len(plan.Jobs) {
+		t.Fatalf("got %d worker environments, want %d", len(executor.env), len(plan.Jobs))
+	}
+	for range plan.Jobs {
+		env := <-executor.env
+		_, hasCredential := env["fake_provider_key"]
+		if hasCredential || env["CI"] != "1" || env["NINELIVES_RUN_ID"] != plan.RunID || env["QUA135_SERVICE"] != "service" {
+			t.Fatal("worker environment does not match the reported policy")
+		}
+		wantJob := passEnvSentinel
+		if env["NINELIVES_JOB_ID"] == overridden.ID {
+			wantJob = "job"
+		}
+		if env["QUA135_JOB"] != wantJob {
+			t.Fatal("worker did not get the expected job or caller setting")
+		}
+	}
+	encoded, err := json.Marshal(summary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertNoSentinel(t, root, encoded)
+}
+
 func assertNoSentinel(t *testing.T, root string, outputs ...[]byte) {
 	t.Helper()
 	for _, output := range outputs {
@@ -89,7 +138,7 @@ func TestExecuteWithoutPassEnvOmitsTheRecord(t *testing.T) {
 	}
 }
 
-func TestDescribePassedEnvironmentIsBoundedAndShowsOnlySafeNames(t *testing.T) {
+func TestPassEnvReportIsBoundedAndShowsOnlySafeNames(t *testing.T) {
 	names := []string{"QUA135_BAD\nNAME", strings.Repeat("N", maxPassEnvNameBytes+1)}
 	for index := range MaxPassEnvNames + 5 {
 		name := fmt.Sprintf("QUA135_SET_%03d", index)
@@ -99,7 +148,9 @@ func TestDescribePassedEnvironmentIsBoundedAndShowsOnlySafeNames(t *testing.T) {
 	for index := range 3 {
 		names = append(names, fmt.Sprintf("QUA135_UNSET_%03d", index))
 	}
-	report := DescribePassedEnvironment(names)
+	tracker := newPassEnvReport(names)
+	tracker.observe(passedEnvironment(names), nil, nil)
+	report := tracker.summary()
 	if len(report.Unset) != 3 || len(report.Forwarded) != MaxPassEnvNames-3 || report.Omitted != 2+8 {
 		t.Fatalf("forwarded %d unset %d omitted %d", len(report.Forwarded), len(report.Unset), report.Omitted)
 	}
@@ -113,8 +164,8 @@ func TestDescribePassedEnvironmentIsBoundedAndShowsOnlySafeNames(t *testing.T) {
 	if strings.Contains(string(encoded), passEnvSentinel) || strings.Contains(string(encoded), "BAD") {
 		t.Fatalf("unsafe record %s", encoded)
 	}
-	if DescribePassedEnvironment(nil) != nil {
-		t.Fatal("no listed name must give no record")
+	if newPassEnvReport(names).summary() != nil {
+		t.Fatal("no prepared environment must give no record")
 	}
 }
 
@@ -122,17 +173,21 @@ func TestDescribePassedEnvironmentIsBoundedAndShowsOnlySafeNames(t *testing.T) {
 // sorted name list is withheld, not shown.
 func TestLoadResultWithholdsATamperedPassEnvRecord(t *testing.T) {
 	for name, record := range map[string]string{
-		"unsorted":      `{"forwarded":["B","A"],"unset":[]}`,
-		"duplicate":     `{"forwarded":["A"],"unset":["A"]}`,
-		"control":       `{"forwarded":["A\u001b[31m"],"unset":[]}`,
-		"value-shaped":  `{"forwarded":["A=secret"],"unset":[]}`,
-		"missing list":  `{"forwarded":["A"]}`,
-		"negative more": `{"forwarded":[],"unset":[],"omitted":-1}`,
+		"unsorted":                 `{"forwarded":["B","A"],"unset":[]}`,
+		"duplicate":                `{"forwarded":["A"],"unset":["A"]}`,
+		"control":                  `{"forwarded":["A\u001b[31m"],"unset":[]}`,
+		"value-shaped":             `{"forwarded":["A=secret"],"unset":[]}`,
+		"missing list":             `{"forwarded":["A"]}`,
+		"negative more":            `{"forwarded":[],"unset":[],"omitted":-1}`,
+		"wrong list type":          `{"forwarded":"PATH","unset":[]}`,
+		"wrong record type":        `"PATH"`,
+		"wrong optional list type": `{"forwarded":[],"unset":[],"withheld":true}`,
+		"overlapping lists":        `{"forwarded":["PATH"],"unset":[],"overridden":["PATH"]}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
 			directory := filepath.Join(root, "run-tampered")
-			if err := os.MkdirAll(directory, 0o755); err != nil {
+			if err := newRunStore(root, "run-tampered").Initialize(Plan{Version: PlanVersion, RunID: "run-tampered"}); err != nil {
 				t.Fatal(err)
 			}
 			result := `{"version":2,"outcome":"passed","runId":"run-tampered","complete":true,"receipts":[],"passEnv":` + record + `}`
@@ -140,9 +195,32 @@ func TestLoadResultWithholdsATamperedPassEnvRecord(t *testing.T) {
 				t.Fatal(err)
 			}
 			loaded, err := LoadResult(root, "run-tampered")
-			if err != nil || loaded.PassEnv != nil {
-				t.Fatalf("tampered record kept: %+v (%v)", loaded.PassEnv, err)
+			if err != nil || loaded.Outcome != OutcomePassed || loaded.PassEnv != nil {
+				t.Fatalf("result outcome=%q passEnv=%+v err=%v", loaded.Outcome, loaded.PassEnv, err)
+			}
+			status, err := LoadStatus(root, "run-tampered")
+			if err != nil || status.State != "completed" || status.Result == nil || status.Result.PassEnv != nil {
+				t.Fatalf("status state=%q result=%+v err=%v", status.State, status.Result, err)
 			}
 		})
+	}
+}
+
+func TestPassEnvDoesNotHideMalformedResultFields(t *testing.T) {
+	root := t.TempDir()
+	runID := "run-tampered"
+	store := newRunStore(root, runID)
+	if err := store.Initialize(Plan{Version: PlanVersion, RunID: runID}); err != nil {
+		t.Fatal(err)
+	}
+	result := `{"version":2,"runId":"run-tampered","complete":"yes","passEnv":{"forwarded":"PATH","unset":[]}}`
+	if err := os.WriteFile(filepath.Join(root, runID, "result.json"), []byte(result), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadResult(root, runID); err == nil || !strings.Contains(err.Error(), "complete") {
+		t.Fatalf("result should reject invalid complete field, got %v", err)
+	}
+	if _, err := LoadStatus(root, runID); err == nil || !strings.Contains(err.Error(), "complete") {
+		t.Fatalf("status should reject invalid complete field, got %v", err)
 	}
 }

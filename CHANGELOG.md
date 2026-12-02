@@ -8,16 +8,15 @@ SDK versions.
 
 ### Fixed
 
-- `9l run --pass-env` and `9l mcp --pass-env` no longer drop a listed
-  variable that is not set without saying so. The run result (`9l run`,
-  `9l result`, `9l status` and `9l run --repeat`, JSON and text) and the
-  `run_test`, `heal_test` and `confirm_finding` MCP results now carry
-  `passEnv`: sorted `forwarded` and `unset` name lists, bounded and never
-  values. A spec meant for a second stack on other ports could fall back to
-  its default stack because a listed variable was unset, and nothing in the
-  result showed it. The new field is optional; contract versions are
-  unchanged and an unset name does not change the outcome (#135).
-  [Controlled environment](docs/cli.md)
+- Run results now report how `--pass-env` names were handled. They list
+  forwarded and unset names, service credentials withheld from workers, and
+  names overridden by job, service, or runner settings. The diagnostic is
+  available in text and JSON for `9l run`, `9l result`, and `9l run --repeat`.
+  It appears under `result.passEnv` in `9l status --format json` after the run
+  finishes, and in the MCP tool results for `run_test`, `heal_test`, and
+  `confirm_finding`. The lists are bounded and contain only names. The
+  optional field leaves the run outcome and contract versions unchanged
+  (#135). [Controlled environment](docs/cli.md)
 - `9l assess` now credits outcome mappings across successfully assessed files
   in a suite. Enabled tests that reference the same requirement can cover
   each other's missing outcomes. Remaining suite gaps use `unmapped-in-suite`

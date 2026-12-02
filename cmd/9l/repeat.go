@@ -72,8 +72,8 @@ type RepeatSummary struct {
 	StartedAt  time.Time        `json:"startedAt"`
 	FinishedAt time.Time        `json:"finishedAt"`
 	JevUsage   *jevcost.Summary `json:"jevUsage,omitempty"`
-	// PassEnv is the first member's --pass-env record; every member runs with
-	// the same names. Names only, never values.
+	// PassEnv is the first available member record. Each member has its own
+	// result with the diagnostic for its worker environments.
 	PassEnv *runner.PassedEnvironment `json:"passEnv,omitempty"`
 }
 

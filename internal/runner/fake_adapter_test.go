@@ -479,15 +479,18 @@ func TestEvidenceChannelReplacesWorkerStdout(t *testing.T) {
 	}
 }
 
-type fakeServices struct{ err error }
-type fakeService struct{}
+type fakeServices struct {
+	err         error
+	environment map[string]string
+}
+type fakeService struct{ environment map[string]string }
 
 func (f fakeServices) Start(context.Context, AttemptIdentity) (AttemptService, error) {
-	return fakeService{}, f.err
+	return fakeService{environment: f.environment}, f.err
 }
-func (fakeServices) CredentialNames() []string     { return []string{"FAKE_PROVIDER_KEY"} }
-func (fakeService) Environment() map[string]string { return map[string]string{} }
-func (fakeService) Close() []GoalReceipt           { return nil }
+func (fakeServices) CredentialNames() []string       { return []string{"FAKE_PROVIDER_KEY"} }
+func (s fakeService) Environment() map[string]string { return s.environment }
+func (fakeService) Close() []GoalReceipt             { return nil }
 
 func TestServiceCredentialsAreWithheldCaseInsensitively(t *testing.T) {
 	t.Setenv("FAKE_PROVIDER_KEY", "fixture")

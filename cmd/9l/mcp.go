@@ -693,7 +693,7 @@ type mcpRunResult struct {
 	Failures       []runner.TestFailure `json:"failures,omitempty"`
 	FailureContext string               `json:"failureContext,omitempty"`
 	Receipt        string               `json:"receipt,omitempty"`
-	// PassEnv names the --pass-env variables forwarded and those unset.
+	// PassEnv describes the listed names in the worker environment.
 	PassEnv *runner.PassedEnvironment `json:"passEnv,omitempty"`
 }
 
@@ -746,8 +746,7 @@ type mcpHealResult struct {
 	Diff  string `json:"diff,omitempty"`
 	Note  string `json:"note,omitempty"`
 	Error string `json:"error,omitempty"`
-	// PassEnv names the --pass-env variables forwarded to every healing run
-	// and those unset.
+	// PassEnv describes the listed names from the original run.
 	PassEnv *runner.PassedEnvironment `json:"passEnv,omitempty"`
 }
 
@@ -771,11 +770,12 @@ func (s *mcpServer) healTest(ctx context.Context, spec string, apply bool, propo
 		return nil, toolError{"spec cannot be read"}
 	}
 	// apply=true is the caller's explicit approval; nothing is applied without it.
-	session, err := healSpec(ctx, healOptions{Spec: spec, Provider: s.provider, Model: s.model, MaxProposals: proposals, RunTimeout: timeout, ReceiptDir: s.healReceipt, PassEnv: s.passEnv, Apply: apply})
+	var passEnv *runner.PassedEnvironment
+	session, err := healSpec(ctx, healOptions{Spec: spec, Provider: s.provider, Model: s.model, MaxProposals: proposals, RunTimeout: timeout, ReceiptDir: s.healReceipt, PassEnv: s.passEnv, passEnvReport: &passEnv, Apply: apply})
 	if err != nil && session.State == "" {
 		return nil, toolError{"healing did not start: " + bounded(err.Error())}
 	}
-	result := mcpHealResult{Version: MCPToolResultVersion, Spec: spec, Session: session, PassEnv: runner.DescribePassedEnvironment(s.passEnv)}
+	result := mcpHealResult{Version: MCPToolResultVersion, Spec: spec, Session: session, PassEnv: passEnv}
 	result.Original.Failure = bounded(session.Original.Failure)
 	result.Tier1, result.Verified = boundedRun(session.Tier1), boundedRun(session.Verified)
 	candidatePath := session.SavedPath
@@ -832,6 +832,8 @@ func (s *mcpServer) assessTest(ctx context.Context, path, requirements string, s
 }
 
 func (s *mcpServer) confirmFinding(ctx context.Context, options confirmOptions) (any, error) {
+	var passEnv *runner.PassedEnvironment
+	options.passEnvReport = &passEnv
 	report, saved, err := confirmFinding(ctx, options, io.Discard)
 	var setup confirm.SetupError
 	if errors.As(err, &setup) {
@@ -841,8 +843,7 @@ func (s *mcpServer) confirmFinding(ctx context.Context, options confirmOptions) 
 		return nil, toolError{"confirmation failed: " + bounded(err.Error())}
 	}
 	result := map[string]any{"version": MCPToolResultVersion, "report": report}
-	// Both revisions run with the same --pass-env names.
-	if passEnv := runner.DescribePassedEnvironment(options.passEnv); passEnv != nil {
+	if passEnv != nil {
 		result["passEnv"] = passEnv
 	}
 	if saved == "" {

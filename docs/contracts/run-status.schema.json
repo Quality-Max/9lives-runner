@@ -625,6 +625,12 @@
         "omitted": {
           "type": "integer"
         },
+        "overridden": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "unset": {
           "anyOf": [
             {
@@ -637,6 +643,12 @@
               "type": "null"
             }
           ]
+        },
+        "withheld": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         }
       },
       "required": [

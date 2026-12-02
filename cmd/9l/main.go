@@ -1427,8 +1427,7 @@ func printResult(w io.Writer, result runner.RunSummary) {
 	}
 }
 
-// printPassEnv names the --pass-env variables the run forwarded and those it
-// could not forward because they were unset. Names only, never values.
+// printPassEnv prints how the runner handled the listed names.
 func printPassEnv(w io.Writer, passEnv *runner.PassedEnvironment) {
 	if passEnv == nil {
 		return
@@ -1438,6 +1437,12 @@ func printPassEnv(w io.Writer, passEnv *runner.PassedEnvironment) {
 	}
 	if len(passEnv.Unset) > 0 {
 		fmt.Fprintf(w, "  --pass-env NOT SET, not forwarded: %s\n", strings.Join(passEnv.Unset, ", "))
+	}
+	if len(passEnv.Withheld) > 0 {
+		fmt.Fprintf(w, "  --pass-env withheld service credentials: %s\n", strings.Join(passEnv.Withheld, ", "))
+	}
+	if len(passEnv.Overridden) > 0 {
+		fmt.Fprintf(w, "  --pass-env overridden by worker configuration: %s\n", strings.Join(passEnv.Overridden, ", "))
 	}
 	if passEnv.Omitted > 0 {
 		fmt.Fprintf(w, "  --pass-env: %d more listed name(s) not shown\n", passEnv.Omitted)

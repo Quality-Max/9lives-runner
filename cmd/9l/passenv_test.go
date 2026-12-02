@@ -104,11 +104,11 @@ func TestRunAndResultReportPassEnvNames(t *testing.T) {
 }
 
 func TestPrintResultAndRepeatShowPassEnvNames(t *testing.T) {
-	passEnv := &runner.PassedEnvironment{Forwarded: []string{"BASE_URL"}, Unset: []string{"SIDE_PORT"}, Omitted: 2}
+	passEnv := &runner.PassedEnvironment{Forwarded: []string{"BASE_URL"}, Unset: []string{"SIDE_PORT"}, Withheld: []string{"PROVIDER_KEY"}, Overridden: []string{"CI"}, Omitted: 2}
 	var out bytes.Buffer
 	printResult(&out, runner.RunSummary{Outcome: runner.OutcomePassed, Complete: true, PassEnv: passEnv})
 	printRepeatSummary(&out, RepeatSummary{Outcome: "passed", PassEnv: passEnv}, "")
-	for _, want := range []string{"--pass-env forwarded: BASE_URL\n", "--pass-env NOT SET, not forwarded: SIDE_PORT\n", "--pass-env: 2 more listed name(s) not shown\n"} {
+	for _, want := range []string{"--pass-env forwarded: BASE_URL\n", "--pass-env NOT SET, not forwarded: SIDE_PORT\n", "--pass-env withheld service credentials: PROVIDER_KEY\n", "--pass-env overridden by worker configuration: CI\n", "--pass-env: 2 more listed name(s) not shown\n"} {
 		if strings.Count(out.String(), want) != 2 {
 			t.Fatalf("missing %q in %q", want, out.String())
 		}

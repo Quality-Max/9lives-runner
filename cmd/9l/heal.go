@@ -56,7 +56,8 @@ type healOptions struct {
 	Interactive  func(context.Context) bool
 	Preview      func(original, candidate string)
 	// Grounded is the optional Jev proposer; nil keeps healing unchanged.
-	Grounded tier2.GroundedProposer
+	Grounded      tier2.GroundedProposer
+	passEnvReport **runner.PassedEnvironment
 }
 
 var receiptLabel = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
@@ -78,6 +79,9 @@ func healSpec(ctx context.Context, o healOptions) (tier2.Session, error) {
 		}
 		dir := filepath.Join(o.ReceiptDir, fmt.Sprintf("%02d-%s", runCount, label))
 		summary, execErr := runner.Execute(ctx, plan, runner.ExecuteOptions{Workers: 1, Timeout: o.RunTimeout, MaxAttempts: 1, MaxOutputBytes: 4 << 20, PassEnv: o.PassEnv, ReceiptDir: dir, Adapters: []runner.Adapter{playwright.New()}})
+		if o.passEnvReport != nil && label == "original" {
+			*o.passEnvReport = summary.PassEnv
+		}
 		if execErr != nil || len(summary.Receipts) != 1 {
 			return tier2.RunResult{Failure: "verification did not complete"}
 		}

@@ -604,10 +604,8 @@ type RunSummary struct {
 	Receipts           []Receipt           `json:"receipts"`
 	JevUsage           *jevcost.Summary    `json:"jevUsage,omitempty"`
 	GoalProviderEgress *GoalProviderEgress `json:"goalProviderEgress,omitempty"`
-	// PassEnv names the variables --pass-env listed for this run: which were
-	// set in the caller's environment and forwarded, and which were unset and
-	// so not forwarded. It holds names only, never values. Absent when no
-	// name was listed. It does not change the outcome.
+	// PassEnv describes how the runner prepared the listed --pass-env names.
+	// Absent if no names were listed or no worker environment was prepared.
 	PassEnv *PassedEnvironment `json:"passEnv,omitempty"`
 }
 
@@ -619,13 +617,13 @@ const MaxPassEnvNames = 64
 // control characters or invalid UTF-8, is counted in Omitted, not reported.
 const maxPassEnvNameBytes = 128
 
-// PassedEnvironment reports which --pass-env names reached test processes.
-// Each list is sorted and free of duplicates. A variable set to the empty
-// string is forwarded as empty and listed in Forwarded.
+// PassedEnvironment reports names only, sorted and unique across lists.
 type PassedEnvironment struct {
-	Forwarded []string `json:"forwarded"`
-	Unset     []string `json:"unset"`
-	// Omitted counts distinct listed names left out of both lists because
+	Forwarded  []string `json:"forwarded"`
+	Unset      []string `json:"unset"`
+	Withheld   []string `json:"withheld,omitempty"`
+	Overridden []string `json:"overridden,omitempty"`
+	// Omitted counts distinct listed names left out of the lists because
 	// they exceed MaxPassEnvNames or cannot be shown safely.
 	Omitted int `json:"omitted,omitempty"`
 }

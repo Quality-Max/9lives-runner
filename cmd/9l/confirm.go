@@ -41,6 +41,7 @@ type confirmOptions struct {
 	timeout        time.Duration
 	maxOutputBytes int
 	passEnv        []string
+	passEnvReport  **runner.PassedEnvironment
 	receiptDir     string
 }
 
@@ -254,6 +255,9 @@ func runRevision(ctx context.Context, repo confirm.Repository, commit string, op
 	var setup runner.SetupError
 	if errors.As(execErr, &setup) {
 		return facts, confirm.SetupError{Message: setup.Error()}
+	}
+	if options.passEnvReport != nil && *options.passEnvReport == nil {
+		*options.passEnvReport = summary.PassEnv
 	}
 	revision.RunID = summary.RunID
 	if len(summary.Receipts) != 1 {
