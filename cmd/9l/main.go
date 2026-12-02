@@ -102,6 +102,7 @@ Usage:
           [--reporter html,...]  # also run project reporters beside the evidence reporter
           [--keep-attachments]  # copy failed tests' error context, screenshots, traces into receipts
           [--events ndjson]  # stream progress on stdout; read the final result with 9l result
+          [--isolation-check]  # advisory grouped versus solo Playwright runs under the same deadline
           [--show-output]  # stream test stdout/stderr to stderr while it runs; never saved, redaction best effort;
           # with --sdk add --reporter list to see a spec's console.log
           [--sdk]  # opt-in @9l/playwright engine protocol
@@ -772,7 +773,9 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 	// --show-output belongs to run alone; plan has nothing to show.
 	showOutput := new(bool)
 	events := new(string)
+	isolationCheck := new(bool)
 	if command == "run" {
+		fs.BoolVar(isolationCheck, "isolation-check", false, "compare grouped and solo Playwright outcomes with both receipts (advisory)")
 		fs.StringVar(events, "events", "", "ndjson: stream only progress events on stdout; use 9l result for the final result")
 		fs.BoolVar(showOutput, "show-output", false, "stream each worker's stdout and stderr to stderr while it runs, prefixed by job and stream; never persisted, redaction is best effort, so do not publish it")
 	}
@@ -875,6 +878,9 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 		return exitUsage
 	case *repeat > 1 && (flagWasSet(fs, "junit") || flagWasSet(fs, "verify")):
 		fmt.Fprintln(errOut, "9l: --junit and --verify describe one run; they cannot be combined with --repeat")
+		return exitUsage
+	case *isolationCheck && (*dryRun || *repeat != 1 || *events != "" || flagWasSet(fs, "verify") || *agentRecord != "" || *goalProvider != "" || *goalScript != ""):
+		fmt.Fprintln(errOut, "9l: --isolation-check cannot be combined with --dry-run, --repeat, --events, --verify, --agent-provenance, or goal execution")
 		return exitUsage
 	}
 	// Checked here so plan and --dry-run reject a path run would reject.
@@ -1144,8 +1150,8 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 		stream.out = out
 		progress = &stream
 	}
-	execute := func(plan runner.Plan, runDeadline time.Duration) (runner.RunSummary, error) {
-		return runner.Execute(ctx, plan, runner.ExecuteOptions{
+	executionOptions := func(plan runner.Plan, runDeadline time.Duration) runner.ExecuteOptions {
+		return runner.ExecuteOptions{
 			OnStarted: func() {
 				if progress != nil {
 					return // run_started already identifies the run.
@@ -1162,12 +1168,23 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 			TrackJevUsage:   jevGoals != nil,
 			Verifier:        verifierOption(postconditions),
 			Workers:         *workers, Timeout: *timeout, RunDeadline: runDeadline, MaxAttempts: *maxAttempts, MaxOutputBytes: *maxOutputBytes, PassEnv: passEnv, KeepAttachments: *keepAttachments, LiveOutput: liveOutput, ReceiptDir: *receiptDir, Adapters: availableAdapters, Services: services,
-		})
+		}
+	}
+	execute := func(plan runner.Plan, runDeadline time.Duration) (runner.RunSummary, error) {
+		return runner.Execute(ctx, plan, executionOptions(plan, runDeadline))
 	}
 	if *repeat > 1 {
 		return runRepeat(ctx, *repeat, *label, *deadline, playwrightRetries, plan, build, execute, *format, *receiptDir, out, errOut)
 	}
-	result, err := execute(plan, *deadline)
+	var result runner.RunSummary
+	var isolation runner.IsolationReport
+	if *isolationCheck {
+		result, isolation, err = runner.ExecuteIsolation(ctx, plan, *deadline, func(member runner.Plan) runner.ExecuteOptions {
+			return executionOptions(member, 0)
+		})
+	} else {
+		result, err = execute(plan, *deadline)
+	}
 	// A setup error is found before any process starts: no run exists to
 	// report, cancel or retry, so it is a usage error without a result.
 	var setup runner.SetupError
@@ -1179,14 +1196,27 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 	if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 		fmt.Fprintf(errOut, "9l: execution: %v\n", err)
 	}
+	if *isolationCheck && !result.FinishedAt.IsZero() {
+		if err := runner.SaveIsolationReport(*receiptDir, isolation); err != nil {
+			fmt.Fprintln(errOut, "9l: could not save isolation report")
+		}
+	}
 	if progress != nil {
 		if stream.failed {
 			fmt.Fprintf(errOut, "9l: progress stream closed; use 9l result %s with the same receipt directory\n", plan.RunID)
 		}
+	} else if *format == "json" && *isolationCheck {
+		_ = json.NewEncoder(out).Encode(struct {
+			runner.RunSummary
+			Isolation runner.IsolationReport `json:"isolation"`
+		}{result, isolation})
 	} else if *format == "json" {
 		_ = json.NewEncoder(out).Encode(result)
 	} else {
 		printResult(out, result)
+		if *isolationCheck {
+			printIsolation(out, isolation)
+		}
 	}
 	// Written on every outcome of a run that started, so CI shows a
 	// canceled or timed-out run instead of a missing report.

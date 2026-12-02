@@ -121,6 +121,28 @@
   outcome is `passed` only when every requested member ran and passed,
   `failed` when any member failed, otherwise `incomplete`; the exit code
   follows it (0, 1, 3).
+- Isolation checks: `9l run tests/ --isolation-check --deadline 2m` runs
+  selected specs together under each shared Playwright configuration, then
+  runs each eligible spec in a fresh Playwright invocation with one worker.
+  Solo runs use one attempt and zero Playwright retries. The grouped run
+  uses the requested retry policy. `--timeout` applies to each attempt and
+  `--deadline` applies to the whole check.
+  The grouped run supplies the exit code, `9l result`, and `--junit`.
+  The advisory report is printed with the result and stored as
+  `isolation.json` in the grouped run's receipt directory. With
+  `--format json`, it appears in the `isolation` field.
+  The report gives both receipt paths, Playwright test identifiers hashed
+  across both runs, and the observed order in which tests began. A
+  `co-location-dependent` result means the test outcome differed between
+  the two executions. The report accounts for interrupted observations,
+  exhausted budgets, and specs whose declared project dependencies or
+  teardown prevent execution alone. Each attempt uses private Playwright
+  output. The check uses Playwright's scheduling and records its order.
+  Real Android targets use the existing grouped target lease and skip the
+  solo phase because compatible initial app state and safe device
+  selection cannot be established. Experimental iOS Simulator comparisons
+  require an owned simulator and matching recorded app and runtime
+  metadata across the pair.
 - Config and projects: `--config <file>` runs the specs with that Playwright
   config instead of the one Playwright finds (with `--sdk` it replaces the
   detected config), and `--project <name>` (repeatable, up to 16) runs only
