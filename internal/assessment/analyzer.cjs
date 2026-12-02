@@ -1,5 +1,7 @@
 'use strict';
 
+const { createHash } = require('node:crypto');
+
 // Parse source only. Never import a spec, configuration, or application module.
 class AnalysisError extends Error {
   constructor(code) { super(code); this.code = code; }
@@ -667,12 +669,22 @@ function createAnalyzer(ts) {
           ...(aliases.size ? { aliases: Object.fromEntries([...aliases].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) } : {}) };
       }
       // Strict JSON on the Go side has no null: a module without one omits it.
-      return { version: 18, compiler: ts.version, ...(exported ? { targetTest: exported } : {}) };
+      return { version: 19, compiler: ts.version, ...(exported ? { targetTest: exported } : {}) };
     }
-    const location = (node, info) => {
+    const spans = new WeakMap();
+    const location = (node, info, end = node.end) => {
       const owner = info?.file || file;
-      const pos = owner.getLineAndCharacterOfPosition(node.getStart(owner));
-      return { line: pos.line + 1, column: pos.character + 1, ...(info ? { source: info.path } : {}) };
+      const start = node.getStart(owner);
+      const pos = owner.getLineAndCharacterOfPosition(start);
+      let span = spans.get(node);
+      if (!span || span.end !== end) {
+        const text = owner.text.slice(start, end).replace(/\r\n?/g, '\n').trim();
+        span = { end, endLine: owner.getLineAndCharacterOfPosition(Math.max(start, end - 1)).line + 1,
+          spanSHA256: createHash('sha256').update(text).digest('hex') };
+        spans.set(node, span);
+      }
+      return { line: pos.line + 1, column: pos.character + 1, endLine: span.endLine, spanSHA256: span.spanSHA256,
+        ...(info ? { source: info.path } : {}) };
     };
     const annotations = (node, kind) => {
       const source = node.getSourceFile().text;
@@ -908,7 +920,7 @@ function createAnalyzer(ts) {
     // short; once it is spent, further hazards are dropped and reported as
     // truncated.
     const hazardBudget = { left: 512, truncated: false };
-    function visit(node, inheritedDisabled = false, scopes = [file]) {
+    function visit(node, inheritedDisabled = null, scopes = [file]) {
       if (ts.isFunctionLike(node) && ts.isCallExpression(node.parent) && isSuite(node.parent.expression)) scopes = [...scopes, node];
       // A call through a test binding redeclared in an enclosing scope is not a
       // Playwright declaration; it must not add to the test inventory.
@@ -932,7 +944,7 @@ function createAnalyzer(ts) {
           const first = node.arguments[0];
           if (attributed && first?.kind !== ts.SyntaxKind.FalseKeyword) {
             const entry = scopeModifiers.get(scope) || { disabled: false, conditional: [], afterHookFails: [] };
-            if (!attributed.conditional && (!first || first.kind === ts.SyntaxKind.TrueKeyword)) entry.disabled = true;
+            if (!attributed.conditional && (!first || first.kind === ts.SyntaxKind.TrueKeyword)) entry.disabled ||= location(node);
             else entry.conditional.push({ ...location(node), environment: attributed.environment, afterExecution: attributed.afterExecution });
             scopeModifiers.set(scope, entry);
           }
@@ -942,8 +954,9 @@ function createAnalyzer(ts) {
         if (direct) {
           const callback = node.arguments[node.arguments.length - 1];
           const statement = ts.isExpressionStatement(node.parent) ? node.parent : node;
-          const disabled = inheritedDisabled || (ts.isPropertyAccessExpression(expr) && ['skip', 'fixme'].includes(expr.name.text));
-          const fact = { ...location(node), requirements: annotations(statement, 'requirement'), assertions: [], sleeps: [], hazards: [], testIds: [], conditionalSkips: [], afterHookFails: [], earlyExits: [], disabled, exclusive: ts.isPropertyAccessExpression(expr) && expr.name.text === 'only', unsupported: false, limits: [] };
+          const disabledAt = ts.isPropertyAccessExpression(expr) && ['skip', 'fixme'].includes(expr.name.text)
+            ? location(node, null, node.arguments[0]?.end ?? expr.end) : inheritedDisabled;
+          const fact = { ...location(node), ...(disabledAt ? { disabledAt } : {}), requirements: annotations(statement, 'requirement'), assertions: [], sleeps: [], hazards: [], testIds: [], conditionalSkips: [], afterHookFails: [], earlyExits: [], disabled: !!disabledAt, exclusive: ts.isPropertyAccessExpression(expr) && expr.name.text === 'only', unsupported: false, limits: [] };
           // Titles are source text; include literal ones only when requested.
           if (options.titles && node.arguments[0] && (ts.isStringLiteral(node.arguments[0]) || ts.isNoSubstitutionTemplateLiteral(node.arguments[0]))) fact.title = [...node.arguments[0].text].slice(0, 200).join('');
           factScopes.set(fact, scopes);
@@ -1681,7 +1694,7 @@ function createAnalyzer(ts) {
         }
         if (ts.isPropertyAccessExpression(expr) && ['skip', 'fixme'].includes(expr.name.text)) {
           const suite = expr.expression;
-          if (ts.isPropertyAccessExpression(suite) && suite.name.text === 'describe' && ts.isIdentifier(suite.expression) && tests.has(suite.expression.text)) inheritedDisabled = true;
+          if (ts.isPropertyAccessExpression(suite) && suite.name.text === 'describe' && ts.isIdentifier(suite.expression) && tests.has(suite.expression.text)) inheritedDisabled = location(node, null, node.arguments[0]?.end ?? expr.end);
         }
       }
       ts.forEachChild(node, child => visit(child, inheritedDisabled, scopes));
@@ -1691,7 +1704,10 @@ function createAnalyzer(ts) {
       for (const scope of factScopes.get(fact)) {
         const entry = scopeModifiers.get(scope);
         if (!entry) continue;
-        if (entry.disabled) fact.disabled = true;
+        if (entry.disabled && !fact.disabled) {
+          fact.disabled = true;
+          fact.disabledAt = entry.disabled;
+        }
         fact.conditionalSkips.push(...entry.conditional);
         fact.afterHookFails.push(...entry.afterHookFails);
       }
@@ -1701,7 +1717,7 @@ function createAnalyzer(ts) {
     const modifiers = new Set(results.flatMap(f => [...f.conditionalSkips, ...f.afterHookFails].map(s => `${s.line}:${s.column}`)));
     if (results.reduce((n, f) => n + f.assertions.length + f.sleeps.length + f.limits.length + f.earlyExits.length, modifiers.size) > 2048) throw new AnalysisError('limit');
     const unrecognized = tests.size === 0 ? [...foreignTests].sort().slice(0, 8) : [];
-    return { version: 18, compiler: ts.version, tests: results,
+    return { version: 19, compiler: ts.version, tests: results,
       ...(graph.sources.size ? { helperSources: Object.fromEntries(graph.sources) } : {}), ...(hazardBudget.truncated ? { hazardsTruncated: true } : {}), ...(unrecognized.length ? { unrecognizedTestImports: unrecognized } : {}) };
   }
 
@@ -1712,7 +1728,7 @@ function createAnalyzer(ts) {
 // explicit relative imports. Keep source out of stdout and never use require
 // or a project compiler/config to resolve application code.
 function sourceLoader(specPath, sourceRoot) {
-  const fs = require('node:fs'), path = require('node:path'), { createHash } = require('node:crypto');
+  const fs = require('node:fs'), path = require('node:path');
   const root = path.dirname(specPath);
   const extensions = ['.ts', '.tsx', '.mts', '.cts', '.js', '.mjs', '.cjs', '.jsx'];
   const substitutes = { '.js': ['.ts', '.tsx'], '.jsx': ['.tsx'], '.mjs': ['.mts'], '.cjs': ['.cts'] };
@@ -1793,7 +1809,7 @@ async function main(parserPath = process.argv[1]) {
   } catch (error) {
     // Diagnostics may contain literal source or credentials. Emit no raw errors.
     const code = error instanceof AnalysisError ? error.code : 'helper-failed';
-    process.stdout.write(JSON.stringify({ version: 18, error: code }));
+    process.stdout.write(JSON.stringify({ version: 19, error: code }));
     process.exitCode = 2;
   }
 }

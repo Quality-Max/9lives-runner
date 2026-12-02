@@ -28,10 +28,10 @@ import (
 //go:embed analyzer.cjs
 var analyzer string
 
-const Policy = "assessment-source-v21"
+const Policy = "assessment-source-v22"
 
 // helperVersion is the version of the analyzer's facts.
-const helperVersion = 18
+const helperVersion = 19
 
 // unmapped-outcome codes: a test that maps none of its requirement's
 // outcomes is its own defect; an outcome mapped nowhere in the scope is one
@@ -70,9 +70,11 @@ type Contract struct {
 	Requirements []Requirement `json:"requirements"`
 }
 type Location struct {
-	Line   int    `json:"line"`
-	Column int    `json:"column"`
-	Source string `json:"source,omitempty"` // Relative to the spec directory, for imported helpers.
+	Line       int    `json:"line"`
+	Column     int    `json:"column"`
+	EndLine    int    `json:"endLine,omitempty"`
+	SpanSHA256 string `json:"spanSHA256,omitempty"`
+	Source     string `json:"source,omitempty"` // Relative to the spec directory, for imported helpers.
 }
 type Assertion struct {
 	Location
@@ -183,6 +185,7 @@ type Fact struct {
 	ConditionalSkips []ConditionalSkip `json:"conditionalSkips"`
 	AfterHookFails   []AfterHookFail   `json:"afterHookFails"`
 	EarlyExits       []EarlyExit       `json:"earlyExits"`
+	DisabledAt       *Location         `json:"disabledAt,omitempty"`
 	Disabled         *bool             `json:"disabled"`
 	Exclusive        bool              `json:"exclusive"`
 	Unsupported      bool              `json:"unsupported"`
@@ -201,9 +204,12 @@ type Facts struct {
 	HelperSources    map[string]string `json:"helperSources,omitempty"`
 }
 type Finding struct {
-	Rule           string `json:"rule"`
-	Classification string `json:"classification"`
-	Dimension      string `json:"dimension"`
+	Fingerprint    string        `json:"fingerprint"`
+	Origin         FindingOrigin `json:"origin"`
+	Status         string        `json:"status,omitempty"`
+	Rule           string        `json:"rule"`
+	Classification string        `json:"classification"`
+	Dimension      string        `json:"dimension"`
 	Location
 	// Site is the test's call site when the finding is inside a helper the
 	// test calls; the location is then the helper's own line.
@@ -259,8 +265,10 @@ type Report struct {
 	// from that assess does not recognise; its tests were not assessed.
 	UnrecognizedTestImports []string `json:"unrecognizedTestImports,omitempty"`
 	// Screens are the saved inspections the test IDs were checked against.
-	Screens []ScreenEvidence `json:"screens,omitempty"`
-	Tests   []Test           `json:"tests"`
+	Screens   []ScreenEvidence  `json:"screens,omitempty"`
+	Tests     []Test            `json:"tests"`
+	Resolved  []BaselineFinding `json:"resolved,omitempty"`
+	truncated bool
 }
 
 func Decode(data []byte, target any) error {
@@ -354,6 +362,9 @@ func Assess(ctx context.Context, source, contract []byte, opts Options) (Report,
 	}
 	defer cleanup()
 	report, _, err := assessWithHelper(ctx, source, contract, c, opts, parser, fileTimeout)
+	if err == nil {
+		err = fingerprintFindings(&report, opts.Path)
+	}
 	return report, err
 }
 
@@ -619,11 +630,16 @@ func runHelper(parent context.Context, request helperRequest, parser string, tim
 type boundedOutput struct {
 	buffer   bytes.Buffer
 	cancel   context.CancelFunc
+	limit    int
 	overflow bool
 }
 
 func (b *boundedOutput) Write(p []byte) (int, error) {
-	if b.buffer.Len()+len(p) > 1<<20 {
+	limit := b.limit
+	if limit == 0 {
+		limit = 1 << 20
+	}
+	if b.buffer.Len()+len(p) > limit {
 		b.overflow = true
 		b.cancel()
 		return 0, errors.New("assessment output limit")
@@ -659,9 +675,9 @@ func validFacts(f Facts, source []byte, titles bool) bool {
 			return false
 		}
 	}
-	lines := bytes.Split(source, []byte("\n"))
+	lines := bytes.Split(bytes.ReplaceAll(bytes.ReplaceAll(source, []byte("\r\n"), []byte("\n")), []byte("\r"), []byte("\n")), []byte("\n"))
 	valid := func(p Location) bool {
-		return p.Source == "" && p.Line > 0 && p.Line <= len(lines) && p.Column > 0 && p.Column <= len(lines[p.Line-1])+1
+		return p.Source == "" && validSpan(p, len(lines)) && p.Line > 0 && p.Line <= len(lines) && p.Column > 0 && p.Column <= len(lines[p.Line-1])+1
 	}
 	validSite := func(p Location, site *Location) bool {
 		if site != nil && !valid(*site) {
@@ -671,7 +687,7 @@ func validFacts(f Facts, source []byte, titles bool) bool {
 			return valid(p)
 		}
 		_, known := f.HelperSources[p.Source]
-		return site != nil && known && p.Line > 0 && p.Line <= MaxSource && p.Column > 0 && p.Column <= MaxSource+1
+		return site != nil && known && validSpan(p, MaxSource) && p.Line > 0 && p.Line <= MaxSource && p.Column > 0 && p.Column <= MaxSource+1
 	}
 	ids := func(values []string) bool {
 		seen := map[string]bool{}
@@ -686,11 +702,14 @@ func validFacts(f Facts, source []byte, titles bool) bool {
 	seen, modifiers := map[Location]bool{}, map[Location]bool{}
 	total, hazards := 0, 0
 	for _, t := range f.Tests {
-		if !valid(t.Location) || seen[t.Location] || t.Requirements == nil || t.Assertions == nil || t.Sleeps == nil || t.Hazards == nil || t.ConditionalSkips == nil || len(t.ConditionalSkips) > 16 || t.AfterHookFails == nil || len(t.AfterHookFails) > 16 || t.EarlyExits == nil || t.Disabled == nil ||
+		if !valid(t.Location) || seen[coordinates(t.Location)] || t.Requirements == nil || t.Assertions == nil || t.Sleeps == nil || t.Hazards == nil || t.ConditionalSkips == nil || len(t.ConditionalSkips) > 16 || t.AfterHookFails == nil || len(t.AfterHookFails) > 16 || t.EarlyExits == nil || t.Disabled == nil ||
 			(!titles && t.Title != "") || len(t.Title) > 1024 || !utf8.ValidString(t.Title) || !ids(t.Requirements) || t.Limits == nil || len(t.Limits) > len(analysisLimits) || t.Unsupported != (len(t.Limits) > 0) {
 			return false
 		}
-		seen[t.Location] = true
+		seen[coordinates(t.Location)] = true
+		if (*t.Disabled != (t.DisabledAt != nil)) || (t.DisabledAt != nil && !valid(*t.DisabledAt)) {
+			return false
+		}
 		codes := map[string]bool{}
 		for _, limit := range t.Limits {
 			if !validSite(limit.Location, limit.Site) || analysisLimits[limit.Code] == "" || codes[limit.Code] {
@@ -709,11 +728,11 @@ func validFacts(f Facts, source []byte, titles bool) bool {
 		}
 		exits := map[Location]bool{}
 		for _, e := range t.EarlyExits {
-			if !valid(e.Location) || exits[e.Location] || (e.Kind != "return" && e.Kind != "break") ||
+			if !valid(e.Location) || exits[coordinates(e.Location)] || (e.Kind != "return" && e.Kind != "break") ||
 				!guardContext.MatchString(e.Condition) || e.Assertions < 1 || e.Assertions > credited {
 				return false
 			}
-			exits[e.Location] = true
+			exits[coordinates(e.Location)] = true
 		}
 		for _, p := range t.Sleeps {
 			if !validSite(p.Location, p.Site) {
@@ -738,18 +757,18 @@ func validFacts(f Facts, source []byte, titles bool) bool {
 		}
 		applied := map[Location]bool{}
 		for _, p := range t.ConditionalSkips {
-			if !valid(p.Location) || applied[p.Location] {
+			if !valid(p.Location) || applied[coordinates(p.Location)] {
 				return false
 			}
-			applied[p.Location] = true
-			modifiers[p.Location] = true
+			applied[coordinates(p.Location)] = true
+			modifiers[coordinates(p.Location)] = true
 		}
 		for _, p := range t.AfterHookFails {
-			if !valid(p.Location) || applied[p.Location] {
+			if !valid(p.Location) || applied[coordinates(p.Location)] {
 				return false
 			}
-			applied[p.Location] = true
-			modifiers[p.Location] = true
+			applied[coordinates(p.Location)] = true
+			modifiers[coordinates(p.Location)] = true
 		}
 		total += len(t.Assertions) + len(t.Sleeps) + len(t.Limits) + len(t.EarlyExits)
 	}
@@ -819,6 +838,7 @@ func build(source, contract []byte, c Contract, facts Facts) (Report, outcomeMap
 		report.Limits = append(report.Limits, NoTestsLimit)
 	}
 	if facts.HazardsTruncated {
+		report.truncated = true
 		report.Limits = append(report.Limits, "More than 512 debugging-leftover and fragile-selector findings: the rest were not reported.")
 	}
 	checked := contract != nil
@@ -954,7 +974,11 @@ func build(source, contract []byte, c Contract, facts Facts) (Report, outcomeMap
 			add("exclusive-test", "demonstrated", "engineeringQuality", "", "", "A syntactic test.only call is present; check whether it limits suite execution.", "Remove an active only before running the complete suite.", fact.Location)
 		}
 		if fact.Disabled != nil && *fact.Disabled {
-			add("disabled-test", "demonstrated", "engineeringQuality", "", "", "A syntactic test.skip/test.fixme declaration, unconditional suite modifier or enclosing skipped/fixme suite is present.", "Review why the test is disabled before relying on it to protect the requirement.", fact.Location)
+			origin := fact.Location
+			if fact.DisabledAt != nil {
+				origin = *fact.DisabledAt
+			}
+			add("disabled-test", "demonstrated", "engineeringQuality", "", "", "A syntactic test.skip/test.fixme declaration, unconditional suite modifier or enclosing skipped/fixme suite is present.", "Review why the test is disabled before relying on it to protect the requirement.", origin)
 		}
 		for _, p := range fact.ConditionalSkips {
 			if p.AfterExecution {

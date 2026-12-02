@@ -61,6 +61,50 @@ names only; anything else is `(unnamed module)`), and an
 `unrecognized-test-import` limit explains that its tests were not assessed,
 instead of a silent "0 tests, 0 findings".
 
+### Compare findings with a baseline
+
+```sh
+9l assess tests/ --write-baseline assess-baseline.json
+9l assess tests/ --baseline assess-baseline.json
+9l assess tests/ --baseline assess-baseline.json --since origin/main --fail-on-new
+```
+
+Every finding has a `fingerprint` and an `origin` with its path, starting line
+and column, and ending line. The fingerprint includes the rule and code, the
+origin path, a hash of the parser's source span with normalized line endings
+and trimmed outer whitespace, and any requirement or outcome IDs. For helper
+findings, the origin is in the helper. Adding unrelated lines above a finding
+moves its coordinates while preserving its fingerprint. Editing the span or
+renaming its file can change its fingerprint. Paths are relative to the
+working directory. Use the same directory relative to the checkout each time.
+
+`--write-baseline` saves a versioned, checksummed inventory of current findings.
+Review it before accepting the findings in source control. The baseline binds
+the policy, single-file or suite mode, input selectors, and the supplied
+requirements and screen contents. Use the same selectors and assessment
+inputs to read it. Directory and glob selections can gain or lose spec files.
+The inventory counts a shared helper finding once across callers and counts
+identical spans at distinct locations separately. Its checksum detects
+accidental edits and truncation. Baseline writing and comparison require
+all selected files to be assessed and the finding inventory to be complete.
+
+`--baseline` marks current findings `new` or `persisting` and lists baseline
+entries no longer found as `resolved`. Adding `--fail-on-new` makes new
+non-informational findings exit 1. Assessment remains advisory and exits 0
+by default. Invalid inputs, incomplete baseline inventories, incompatible
+baselines and Git failures exit 2.
+
+`--since <ref>` limits the report's findings to origin spans intersecting
+added or modified lines between the Git commit and the working tree. This
+includes staged and unstaged changes and unignored new files. A caller edit
+alone does not include a finding inside an unchanged helper. Git index
+exclusions and line separators that Git and the parser count differently
+cause an error. Test information
+and assessment dimensions still describe the analyzed source. Baseline
+matching uses the complete inventory before applying the line filter. Resolved
+entries have no current span and are shown only in unfiltered comparisons.
+Save baselines from an unfiltered assessment with `--write-baseline` alone.
+
 ### Test IDs against inspected screens
 
 A spec can name a test ID the app doesn't have, or one that several elements
@@ -564,13 +608,15 @@ failure, not a finding.
 
 Findings carry locations, requirement/outcome IDs, rationale and suggested
 action. Reports bind source, contract, TypeScript and policy versions; changed
-inputs invalidate prior assessments. Policy `assessment-source-v21` adds
-`vacuous-path` findings and the analyzer's `earlyExits` facts. The helper
-version is 18, report version 3 and suite version 1 are unchanged.
+inputs invalidate prior assessments. Policy `assessment-source-v22` adds
+`vacuous-path` findings and source span positions and digests for finding
+fingerprints. Helper version 19 carries both the `earlyExits` facts and finding
+origin spans. Report version 3 and suite version 1 are unchanged.
 Policy `assessment-source-v20` adds
 bounded attribution across relative imports and exposes `helperSources`,
-`assertions.helpers` and `source` on findings from imported files. The helper
-version is 17. Suite assessment also checks mappings across successfully
+`assertions.helpers` and `source` on findings from imported files. Its helper
+version is 17.
+Suite assessment also checks mappings across successfully
 assessed files and introduces the code `unmapped-in-suite`. Report version 3
 and suite version 1 are unchanged. Policy `assessment-source-v19` no longer
 reports a `try` with only a `finally` that cannot end it early, or a `?:`,

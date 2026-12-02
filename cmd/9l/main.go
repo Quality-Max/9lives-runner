@@ -126,6 +126,7 @@ Usage:
           # scan and inspect: [--viewport WxH] [--storage-state FILE --acknowledge-private-content]
   9l tier1 --format json  # one offline version:1 JSON proposal request on stdin
   9l assess <spec|dir|'glob'>... [--requirements <contract.json>] [--format text|json] [--titles] [--limits]
+               [--baseline <file> [--fail-on-new]] [--since <git-ref>] [--write-baseline <file>]
           # text groups analysis limits per file by code; --limits lists each location
   9l prove <spec> [--faults KINDS] [--max-faults N] [--paths] [--format text|json]  # experimental: inject network faults
           # needs @9l/playwright installed and a spec importing test from it; faults reach only fetch/XHR
@@ -162,9 +163,13 @@ func assessContext(ctx context.Context, args []string, sourceRoot string, out, e
 	agentRecord := fs.String("agent-provenance", "", "agent creation snapshot JSON")
 	titles := fs.Bool("titles", false, "include literal test titles (source text) for local use")
 	limits := fs.Bool("limits", false, "text: list every analysis-limit location instead of one count per code and file")
+	baselinePath := fs.String("baseline", "", "compare with a complete assessment baseline")
+	writeBaseline := fs.String("write-baseline", "", "save the complete finding inventory as a baseline")
+	since := fs.String("since", "", "show findings whose origin touches lines changed since this Git commit")
+	failOnNew := fs.Bool("fail-on-new", false, "exit 1 for new non-informational findings (requires --baseline)")
 	var screenArgs stringList
 	fs.Var(&screenArgs, "screens", "saved `9l inspect --android|--ios --format json` result, or a glob of them; check target tests' test IDs against these screens (repeatable)")
-	if fs.Parse(flagsFirst(args, map[string]bool{"--requirements": true, "--format": true, "--agent-provenance": true, "--screens": true})) != nil {
+	if fs.Parse(flagsFirst(args, map[string]bool{"--requirements": true, "--format": true, "--agent-provenance": true, "--screens": true, "--baseline": true, "--write-baseline": true, "--since": true})) != nil {
 		return 2
 	}
 	if fs.NArg() == 0 || (*format != "json" && *format != "text") {
@@ -196,6 +201,11 @@ func assessContext(ctx context.Context, args []string, sourceRoot string, out, e
 			return nil, errors.New("assessment input exceeds limit or cannot be read")
 		}
 		return data, nil
+	}
+	comparison, err := loadAssessmentComparison(fs, *baselinePath, *writeBaseline, *since, *failOnNew, read)
+	if err != nil {
+		fmt.Fprintln(errOut, "9l:", err)
+		return 2
 	}
 	var screens *assessment.Screens
 	if len(screenArgs) > 0 {
@@ -235,7 +245,7 @@ func assessContext(ctx context.Context, args []string, sourceRoot string, out, e
 			fmt.Fprintln(errOut, "9l: --agent-provenance applies to a single spec")
 			return 2
 		}
-		return assessSuite(ctx, fs.Args(), contract, options, *format, *limits, read, out, errOut)
+		return assessSuite(ctx, fs.Args(), contract, options, comparison, *format, *limits, read, out, errOut)
 	}
 	source, err := read(fs.Arg(0), assessment.MaxSource)
 	if err != nil {
@@ -269,6 +279,11 @@ func assessContext(ctx context.Context, args []string, sourceRoot string, out, e
 			report.AgentProvenance = runner.CompareAgentProvenance(expected, actual)
 		}
 	}
+	status, err := comparison.apply(ctx, fs.Args(), &report, nil)
+	if err != nil {
+		fmt.Fprintln(errOut, "9l:", err)
+		return status
+	}
 	if *format == "json" {
 		if json.NewEncoder(out).Encode(report) != nil {
 			return 2
@@ -276,13 +291,13 @@ func assessContext(ctx context.Context, args []string, sourceRoot string, out, e
 	} else {
 		writeAssessmentText(out, report, *limits)
 	}
-	// Advice does not gate execution. Invalid or unavailable analysis exits 2.
-	return 0
+	return status
 }
 
-// assessSuite reads and assesses every discovered file. It writes the combined
-// report even when some files could not be assessed, then exits 2 for them.
-func assessSuite(ctx context.Context, inputs []string, contract []byte, options assessment.Options, format string, limits bool, read func(string, int64) ([]byte, error), out, errOut io.Writer) int {
+// assessSuite reads and assesses every discovered file. Advisory reports
+// include file failures; an incomplete inventory cannot be used to compare
+// or save a baseline.
+func assessSuite(ctx context.Context, inputs []string, contract []byte, options assessment.Options, comparison assessmentComparison, format string, limits bool, read func(string, int64) ([]byte, error), out, errOut io.Writer) int {
 	paths, err := assessment.DiscoverSpecs(inputs)
 	if err != nil {
 		fmt.Fprintln(errOut, "9l:", err)
@@ -310,6 +325,11 @@ func assessSuite(ctx context.Context, inputs []string, contract []byte, options 
 		fmt.Fprintln(errOut, "9l:", err)
 		return 2
 	}
+	status, comparisonErr := comparison.apply(ctx, inputs, nil, &suite)
+	if comparisonErr != nil {
+		fmt.Fprintln(errOut, "9l:", comparisonErr)
+		return status
+	}
 	if format == "json" {
 		if json.NewEncoder(out).Encode(suite) != nil {
 			return 2
@@ -321,7 +341,7 @@ func assessSuite(ctx context.Context, inputs []string, contract []byte, options 
 		fmt.Fprintf(errOut, "9l: %d of %d files could not be assessed\n", suite.Summary.Failed, suite.Summary.Files)
 		return 2
 	}
-	return 0
+	return status
 }
 
 // writeSuiteText writes the combined report. limits lists every
@@ -354,6 +374,7 @@ func writeSuiteText(out io.Writer, suite assessment.SuiteReport, limits bool) {
 	}
 	fmt.Fprintf(out, "), %d tests, %d findings\n", suite.Summary.Tests, suite.Summary.Findings)
 	writeRuleCounts(out, suite.Summary.Rules)
+	writeResolvedAssessmentFindings(out, suite.Resolved)
 }
 
 // writeScreens names the inspected screens test IDs were checked against.
@@ -387,6 +408,7 @@ func writeAssessmentText(out io.Writer, report assessment.Report, limits bool) {
 	counts, total := assessment.CountFindings(report)
 	fmt.Fprintf(out, "Summary: %d tests, %d findings\n", len(report.Tests), total)
 	writeRuleCounts(out, counts)
+	writeResolvedAssessmentFindings(out, report.Resolved)
 }
 
 // assessmentDimensions are the text names of a test's dimensions, in order.
@@ -436,11 +458,18 @@ func writeAssessmentTests(out io.Writer, report assessment.Report, limits bool) 
 			if finding.Rule == "analysis-limit" && !limits {
 				if k := assessment.FindingCountKey(finding); !seen[k] {
 					seen[k] = true
-					grouped[finding.Code]++
+					label := finding.Code
+					if finding.Status != "" {
+						label += " (" + finding.Status + ")"
+					}
+					grouped[label]++
 				}
 				continue
 			}
 			fields := ""
+			if finding.Status != "" {
+				fields = " " + finding.Status
+			}
 			if finding.Requirement != "" {
 				fields += " requirement=" + finding.Requirement
 			}
