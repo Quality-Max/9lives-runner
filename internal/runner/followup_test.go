@@ -238,7 +238,7 @@ type recordingExecutor struct{ env chan map[string]string }
 
 func (executor recordingExecutor) Run(_ context.Context, job Job, _ int) ProcessOutput {
 	executor.env <- job.Env
-	return ProcessOutput{Executed: true, ExitCode: 0, Stdout: []byte(`{"result":"passed"}`)}
+	return ProcessOutput{Executed: true, ExitCode: 0, Stdout: []byte(`{"outcome":"passed","assertions":1,"artifact":true}`)}
 }
 
 func TestExecuteForwardsOnlyNamedCallerVariables(t *testing.T) {

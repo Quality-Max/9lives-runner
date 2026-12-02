@@ -1347,6 +1347,7 @@ func printResult(w io.Writer, result runner.RunSummary) {
 		fmt.Fprintf(w, ", %d partial", result.Partial)
 	}
 	fmt.Fprintf(w, " (%s)\n", time.Duration(result.DurationMS)*time.Millisecond)
+	printPassEnv(w, result.PassEnv)
 	for _, receipt := range result.Receipts {
 		fmt.Fprintf(w, "  %-8s %s", strings.ToUpper(string(receipt.Status)), receipt.Spec)
 		if receipt.ReceiptPath != "" {
@@ -1423,6 +1424,28 @@ func printResult(w io.Writer, result runner.RunSummary) {
 		fmt.Fprintf(w, "  INCOMPLETE: %d input(s) were skipped and not run; a skipped input is never a pass\n", result.SkippedInputs)
 	case !result.Complete:
 		fmt.Fprintln(w, "  INCOMPLETE: one or more planned jobs did not finish successfully")
+	}
+}
+
+// printPassEnv prints how the runner handled the listed names.
+func printPassEnv(w io.Writer, passEnv *runner.PassedEnvironment) {
+	if passEnv == nil {
+		return
+	}
+	if len(passEnv.Forwarded) > 0 {
+		fmt.Fprintf(w, "  --pass-env forwarded: %s\n", strings.Join(passEnv.Forwarded, ", "))
+	}
+	if len(passEnv.Unset) > 0 {
+		fmt.Fprintf(w, "  --pass-env NOT SET, not forwarded: %s\n", strings.Join(passEnv.Unset, ", "))
+	}
+	if len(passEnv.Withheld) > 0 {
+		fmt.Fprintf(w, "  --pass-env withheld service credentials: %s\n", strings.Join(passEnv.Withheld, ", "))
+	}
+	if len(passEnv.Overridden) > 0 {
+		fmt.Fprintf(w, "  --pass-env overridden by worker configuration: %s\n", strings.Join(passEnv.Overridden, ", "))
+	}
+	if passEnv.Omitted > 0 {
+		fmt.Fprintf(w, "  --pass-env: %d more listed name(s) not shown\n", passEnv.Omitted)
 	}
 }
 

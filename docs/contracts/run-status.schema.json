@@ -607,6 +607,56 @@
       ],
       "type": "object"
     },
+    "PassedEnvironment": {
+      "properties": {
+        "forwarded": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "omitted": {
+          "type": "integer"
+        },
+        "overridden": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "unset": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "withheld": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "forwarded",
+        "unset"
+      ],
+      "type": "object"
+    },
     "Plan": {
       "properties": {
         "createdAt": {
@@ -1042,6 +1092,9 @@
         },
         "partial": {
           "type": "integer"
+        },
+        "passEnv": {
+          "$ref": "#/$defs/PassedEnvironment"
         },
         "passed": {
           "type": "integer"

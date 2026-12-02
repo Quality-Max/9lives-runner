@@ -171,7 +171,7 @@ func LoadStatus(root, runID string) (RunStatus, error) {
 	}
 	status := RunStatus{Version: RunStatusVersion, RunID: runID, State: "running", Plan: &plan}
 	var result RunSummary
-	if err := readJSON(filepath.Join(directory, "result.json"), &result); err == nil {
+	if err := readSavedResult(filepath.Join(directory, "result.json"), &result); err == nil {
 		upgradeResult(&result, plan)
 		dropMalformedFailureSummaries(&result)
 		dropMalformedTestLists(&result)
@@ -222,7 +222,7 @@ func LoadResult(root, runID string) (RunSummary, error) {
 		return RunSummary{}, err
 	}
 	var result RunSummary
-	err := readJSON(filepath.Join(root, runID, "result.json"), &result)
+	err := readSavedResult(filepath.Join(root, runID, "result.json"), &result)
 	if os.IsNotExist(err) {
 		return RunSummary{}, ErrRunNotFound
 	}
@@ -250,6 +250,23 @@ func dropMalformedFailureSummaries(result *RunSummary) {
 			result.Receipts[index].FailureSummary = nil
 		}
 	}
+}
+
+// readSavedResult isolates the optional diagnostic so even a wrong JSON
+// type in passEnv cannot make an otherwise readable result unavailable.
+func readSavedResult(path string, result *RunSummary) error {
+	record := struct {
+		*RunSummary
+		PassEnv json.RawMessage `json:"passEnv"`
+	}{RunSummary: result}
+	if err := readJSON(path, &record); err != nil {
+		return err
+	}
+	var diagnostic PassedEnvironment
+	if len(record.PassEnv) > 0 && json.Unmarshal(record.PassEnv, &diagnostic) == nil && diagnostic.Validate() == nil {
+		result.PassEnv = &diagnostic
+	}
+	return nil
 }
 
 // upgradeResult fills the version 1 fields of a result written by CLI 0.1.1

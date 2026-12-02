@@ -31,8 +31,9 @@ try {
   assert.equal(command('go', ['build', '-o', engine, './cmd/9l']).status, 0);
   emit('version', ['version']);
   emit('plan', ['plan', 'testdata/sdk/tests/checkout.spec.ts', '--sdk']);
+  // Exercise forwarded, unset, and runner-overridden names on a real run.
   active = 'progress-event';
-  const progress = command(engine, ['run', 'testdata/sdk/tests/checkout.spec.ts', '--sdk', '--receipt-dir', receipts, '--events', 'ndjson']);
+  const progress = command(engine, ['run', 'testdata/sdk/tests/checkout.spec.ts', '--sdk', '--receipt-dir', receipts, '--events', 'ndjson', '--pass-env', 'PATH,NINELIVES_CONTRACT_SMOKE_UNSET,CI']);
   assert.equal(progress.status, 0);
   const events = progress.stdout.trimEnd().split('\n').map(line => JSON.parse(line));
   const runId = events[0].runId;
@@ -45,7 +46,9 @@ try {
     samples.push({schema: 'progress-event', document, valid: true});
   }
   const passed = emit('run-result', ['result', runId, '--receipt-dir', receipts]);
-  emit('run-status', ['status', passed.runId, '--receipt-dir', receipts]);
+  assert.deepEqual(passed.passEnv, {forwarded: ['PATH'], unset: ['NINELIVES_CONTRACT_SMOKE_UNSET'], overridden: ['CI']});
+  const status = emit('run-status', ['status', passed.runId, '--receipt-dir', receipts]);
+  assert.deepEqual(status.result.passEnv, passed.passEnv);
   const failed = emit('run-result', ['run', 'testdata/sdk/tests/goal-mixed-failure.spec.ts', '--sdk', '--receipt-dir', receipts], 1);
   emit('run-result', ['run', 'testdata/sdk/tests/goal-start-failure.spec.ts', '--sdk', '--receipt-dir', receipts], 3);
   // A scripted goal records real decisions. A script sends no provider
@@ -70,6 +73,8 @@ try {
     doc => { doc.receipts[0].nonGoalFailureCount = 'one'; },
     doc => { delete doc.receipts[0].failureSummary.stop; },
     doc => { doc.receipts[0].failureSummary.failedTests = 'one'; },
+    doc => { doc.passEnv = {forwarded: 'PATH', unset: []}; },
+    doc => { doc.passEnv = {forwarded: []}; },
   ]) {
     const document = structuredClone(failed);
     mutate(document);

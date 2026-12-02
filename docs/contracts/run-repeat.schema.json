@@ -52,6 +52,56 @@
       ],
       "type": "object"
     },
+    "PassedEnvironment": {
+      "properties": {
+        "forwarded": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "omitted": {
+          "type": "integer"
+        },
+        "overridden": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "unset": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "withheld": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "forwarded",
+        "unset"
+      ],
+      "type": "object"
+    },
     "RepeatCategory": {
       "properties": {
         "category": {
@@ -162,6 +212,9 @@
     },
     "outcome": {
       "type": "string"
+    },
+    "passEnv": {
+      "$ref": "#/$defs/PassedEnvironment"
     },
     "passRate": {
       "type": "number"

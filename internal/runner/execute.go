@@ -69,6 +69,8 @@ type ExecuteOptions struct {
 	Services       AttemptServiceFactory
 	// TrackJevUsage collects usage across every provider call in this run.
 	TrackJevUsage bool
+
+	passEnvReport *passEnvReport
 }
 
 // SetupError is a plan or option problem found before any process starts.
@@ -218,6 +220,9 @@ func Execute(ctx context.Context, plan Plan, opts ExecuteOptions) (RunSummary, e
 			notStarted = "not started: " + err.Error()
 		}
 	}
+	if len(opts.PassEnv) > 0 {
+		opts.passEnvReport = newPassEnvReport(opts.PassEnv)
+	}
 	// Dependency plans are deliberately serial. A failed prerequisite produces
 	// a durable blocked receipt for descendants rather than running them.
 	if notStarted != "" {
@@ -314,6 +319,9 @@ func Execute(ctx context.Context, plan Plan, opts ExecuteOptions) (RunSummary, e
 	summary.DurationMS = summary.FinishedAt.Sub(started).Milliseconds()
 	summary.Outcome = classifyRun(summary, runErr != nil)
 	summary.JevUsage = usage.Summary()
+	if opts.passEnvReport != nil {
+		summary.PassEnv = opts.passEnvReport.summary()
+	}
 	if provider, ok := opts.Services.(interface{ GoalProviderConfig() GoalProviderConfig }); ok {
 		summary.GoalProviderEgress = summarizeGoalEgress(provider.GoalProviderConfig(), summary.Receipts, summary.JevUsage)
 	}
@@ -450,12 +458,14 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 			return infrastructureError("checkout differs from the agent creation snapshot; execution refused")
 		}
 	}
-	job.Env = mergeMaps(passedEnvironment(opts.PassEnv), job.Env, map[string]string{"CI": "1", "NINELIVES_RUN_ID": runID, "NINELIVES_JOB_ID": job.ID, "NINELIVES_ATTEMPT_ID": receipt.AttemptID})
+	callerEnv := passedEnvironment(opts.PassEnv)
+	job.Env = mergeMaps(job.Env, map[string]string{"CI": "1", "NINELIVES_RUN_ID": runID, "NINELIVES_JOB_ID": job.ID, "NINELIVES_ATTEMPT_ID": receipt.AttemptID})
 	if job.Target != "" {
 		deadline, _ := ctx.Deadline()
 		job.Env["NINELIVES_TARGET_DEADLINE_MS"] = fmt.Sprint(deadline.UnixMilli())
 	}
 	var service AttemptService
+	var credentials []string
 	if opts.Services != nil {
 		var err error
 		service, err = opts.Services.Start(ctx, AttemptIdentity{RunID: runID, JobID: job.ID, AttemptID: receipt.AttemptID, Target: job.Target})
@@ -463,7 +473,9 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 			return infrastructureError("goal engine could not start")
 		}
 		job.Env = mergeMaps(job.Env, service.Environment())
-		withholdCredentials(job.Env, opts.Services.CredentialNames())
+		credentials = opts.Services.CredentialNames()
+		withholdCredentials(callerEnv, credentials)
+		withholdCredentials(job.Env, credentials)
 	}
 	evidencePath, diagnosticsPath, nativeScratch := "", "", ""
 	if channel, ok := adapterNamed(opts.Adapters, job.Adapter).(EvidenceChannel); ok {
@@ -504,6 +516,10 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 		}
 		job.Env[FailureCaptureKeptEnv] = keeps
 	}
+	if opts.passEnvReport != nil {
+		opts.passEnvReport.observe(callerEnv, job.Env, credentials)
+	}
+	job.Env = mergeMaps(callerEnv, job.Env)
 	output := executor.Run(ctx, job, opts.MaxOutputBytes)
 	// Whether the attempt was canceled or ran out of time is decided by the
 	// moment its worker stopped. Releasing what the worker left behind can
@@ -948,10 +964,8 @@ func (executor localProcessExecutor) Run(ctx context.Context, job Job, outputLim
 // environment. Names compare case-insensitively, as Windows treats them.
 func withholdCredentials(env map[string]string, names []string) {
 	for key := range env {
-		for _, name := range names {
-			if strings.EqualFold(key, name) {
-				delete(env, key)
-			}
+		if isServiceCredential(key, names) {
+			delete(env, key)
 		}
 	}
 }

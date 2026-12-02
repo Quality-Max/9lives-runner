@@ -18,7 +18,18 @@
   proxy and CA-certificate variables). Application settings and credentials
   are forwarded only when named: `9l run tests/ --pass-env BASE_URL,TEST_USER`.
   Values are read from the caller's environment and never written to the plan
-  or receipts.
+  or receipts. After a worker environment is prepared, the result records
+  the listed names in `passEnv`. The lists are `forwarded` (including empty
+  values), `unset`, `withheld` (service credentials), and `overridden` (by
+  job, service, or runner settings). If workers disagree, each name appears
+  once, with precedence in this order: withheld, overridden, unset, forwarded.
+  The lists are sorted and capped at 64 names total in that same order.
+  `omitted` counts excluded names, including names too long or unsafe to
+  display. The record carries only names and has no effect on the verdict.
+  `9l run`, `9l result`, and `9l run --repeat` show it in text and JSON.
+  A repeat summary uses the first available member record. The JSON from
+  `9l status --format json` includes it under `result.passEnv` once the
+  terminal result is saved.
 - Visual mode: `9l run --headed` shows the browser while tests run (both
   adapters; Playwright's own `--headed` flag, which overrides `headless` in the
   config). Headed runs execute one job at a time unless `--workers` is given,

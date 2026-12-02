@@ -72,6 +72,9 @@ type RepeatSummary struct {
 	StartedAt  time.Time        `json:"startedAt"`
 	FinishedAt time.Time        `json:"finishedAt"`
 	JevUsage   *jevcost.Summary `json:"jevUsage,omitempty"`
+	// PassEnv is the first available member record. Each member has its own
+	// result with the diagnostic for its worker environments.
+	PassEnv *runner.PassedEnvironment `json:"passEnv,omitempty"`
 }
 
 func newBatchID(now time.Time) string {
@@ -126,6 +129,9 @@ func (s *RepeatSummary) add(result runner.RunSummary, executionFailed bool) Repe
 	member := RepeatMember{RunID: result.RunID, Outcome: outcome, Complete: result.Complete && !executionFailed, Category: memberCategory(result, outcome), DurationMS: result.DurationMS}
 	s.Runs = append(s.Runs, member)
 	s.Executed++
+	if s.PassEnv == nil {
+		s.PassEnv = result.PassEnv
+	}
 	if result.JevUsage != nil {
 		totals := result.JevUsage.Totals
 		if s.JevUsage != nil {
@@ -221,6 +227,7 @@ func printRepeatSummary(out io.Writer, s RepeatSummary, path string) {
 		fmt.Fprintf(out, "; stopped by %s after %d of %d", s.StoppedBy, s.Executed, s.Requested)
 	}
 	fmt.Fprintf(out, "; outcome %s\n", s.Outcome)
+	printPassEnv(out, s.PassEnv)
 	for _, c := range s.Categories {
 		fmt.Fprintf(out, "  %d× %s\n", c.Runs, c.Category)
 	}
