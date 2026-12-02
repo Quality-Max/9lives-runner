@@ -117,12 +117,100 @@ func TestAssessSuiteRecordsFileFailuresAndSummarizes(t *testing.T) {
 		s.Rules["fixed-wait"] != 2 || s.Rules["conditional-skip"] != 1 || s.Rules["no-direct-assertion"] != 2 || s.Rules["analysis-limit/unresolved-helper"] != 0 {
 		t.Fatalf("summary %+v", s)
 	}
-	if suite.Version != SuiteVersion || suite.Policy != Policy || suite.Completeness != "partial" || suite.Execution != "not_run" || suite.RequirementsSHA256 != digest([]byte(contractJSON)) {
+	if suite.Version != SuiteVersion || suite.Policy != suitePolicy || suite.Completeness != "partial" || suite.Execution != "not_run" || suite.RequirementsSHA256 != digest([]byte(contractJSON)) {
 		t.Fatalf("suite identity %+v", suite)
 	}
 	if !strings.Contains(strings.Join(suite.Limits, "\n"), "Some files could not be assessed") {
 		t.Fatal("failed files not listed as a limit")
 	}
+}
+
+func TestAssessSuiteCreditsCrossFileMappings(t *testing.T) {
+	requireNode(t)
+	const count = `
+// @9l-requirement checkout-order
+test('count', () => {
+  // @9l-outcome order-count
+  expect(1).toBe(1);
+});`
+	const items = `
+// @9l-requirement checkout-order
+test('items', () => {
+  // @9l-outcome order-items
+  expect(['tea']).toEqual(['tea']);
+});`
+	const unmapped = `
+// @9l-requirement checkout-order
+test('unmapped', () => {
+  expect(1).toBe(1);
+});`
+	spec := func(path, body string) SuiteInput {
+		return SuiteInput{Path: path, Source: []byte("import {test, expect} from '@playwright/test';\n" + body)}
+	}
+	contract := []byte(contractJSON)
+	t.Run("complementary files cover each other", func(t *testing.T) {
+		a, b := spec("a.spec.ts", count+unmapped), spec("b.spec.ts", items)
+		suite, err := AssessSuite(context.Background(), []SuiteInput{a, b}, contract, Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, test := range []Test{suite.Files[0].Report.Tests[0], suite.Files[1].Report.Tests[0]} {
+			if len(test.Findings) != 0 || test.Dimensions["intentAlignment"] != "unknown" {
+				t.Fatalf("cross-file mapping was not credited: %+v", test)
+			}
+		}
+		test := suite.Files[0].Report.Tests[1]
+		if len(test.Findings) != 2 || !hasFinding(test, CodeMapsNoOutcome, "order-count") ||
+			!hasFinding(test, CodeMapsNoOutcome, "order-items") || test.Dimensions["intentAlignment"] != "concern" {
+			t.Fatalf("test with no mapping lost its own findings: %+v", test)
+		}
+		summary := suite.Summary
+		if summary.Findings != 2 || len(summary.Rules) != 1 || summary.Rules["unmapped-outcome/maps-no-outcome"] != 2 {
+			t.Fatalf("suite summary counts resolved gaps: %+v", summary)
+		}
+		single, err := Assess(context.Background(), a.Source, contract, Options{Path: a.Path})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if test := single.Tests[0]; !hasFinding(test, CodeUnmappedInFile, "order-items") || test.Dimensions["intentAlignment"] != "concern" {
+			t.Fatalf("single-file mapping lost its file-scoped gap: %+v", test)
+		}
+	})
+	t.Run("partial suite credits only enabled tests of the same requirement", func(t *testing.T) {
+		contract := []byte(strings.Replace(contractJSON, `{"id":"order-items"`, `{"id":"order-total","description":"Order total"},{"id":"order-items"`, 1))
+		inputs := []SuiteInput{
+			spec("count.spec.ts", count),
+			spec("total.spec.ts", strings.Replace(items, "order-items", "order-total", 1)),
+			spec("disabled.spec.ts", strings.Replace(items, "test('items'", "test.skip('items'", 1)),
+			spec("conditional.spec.ts", "test.skip(isWeekend(), 'conditional');\n"+items),
+			spec("unrelated.spec.ts", strings.Replace(items, "checkout-order", "confirmation", 1)),
+			spec("broken.spec.ts", items+"\ntest('broken', () => {"),
+		}
+		suite, err := AssessSuite(context.Background(), inputs, contract, Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if file := suite.Files[5]; file.Error != "syntax" || file.Report != nil {
+			t.Fatalf("broken file was assessed: %+v", file)
+		}
+		for _, file := range suite.Files[:2] {
+			test := file.Report.Tests[0]
+			if len(test.Findings) != 1 || !hasFinding(test, CodeUnmappedInSuite, "order-items") ||
+				test.Dimensions["intentAlignment"] != "concern" || !strings.Contains(test.Findings[0].Message, "assessed files of this suite") {
+				t.Fatalf("%s: wrong gaps for the assessed scope: %+v", file.Path, test)
+			}
+		}
+		if test := suite.Files[2].Report.Tests[0]; test.Dimensions["intentAlignment"] != "unknown" || !hasFinding(test, "disabled-test", "") {
+			t.Fatalf("disabled test lost its own mapping or disabled finding: %+v", test)
+		}
+		summary := suite.Summary
+		if summary.Failed != 1 || summary.Assessed != 5 || summary.Findings != 4 ||
+			summary.Rules["unmapped-outcome/unmapped-in-suite"] != 1 ||
+			summary.Rules["unmapped-outcome/maps-no-outcome"] != 1 ||
+			summary.Rules["disabled-test"] != 1 || summary.Rules["conditional-skip"] != 1 {
+			t.Fatalf("partial suite summary: %+v", summary)
+		}
+	})
 }
 
 func TestAssessSuiteStopsAtCancellation(t *testing.T) {

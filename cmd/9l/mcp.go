@@ -814,7 +814,7 @@ func (s *mcpServer) assessTest(ctx context.Context, path, requirements string, s
 		args = append(args, "--screens", screen)
 	}
 	var out, errOut bytes.Buffer
-	code := assessContext(ctx, args, &out, &errOut)
+	code := assessContext(ctx, args, s.root, &out, &errOut)
 	var report json.RawMessage
 	if json.Unmarshal(out.Bytes(), &report) != nil {
 		return nil, toolError{"assessment failed: " + bounded(strings.TrimSpace(strings.TrimPrefix(errOut.String(), "9l: ")))}

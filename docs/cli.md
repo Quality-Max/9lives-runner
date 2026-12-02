@@ -35,6 +35,18 @@
   The plan shows each job's `selection`, the receipt's evidence command
   records the filter, and a selection that matches no test leaves the run
   incomplete with a reason naming the selection, never green.
+- Use `9l plan --changed-since origin/main` or `9l run --changed-since
+  origin/main` to select Playwright specs from the Git working tree by
+  comparing it with the merge base of the named ref and HEAD. The selection
+  includes committed changes, staged and unstaged changes, and untracked
+  specs that Git does not ignore. The plan explains skipped specs, including
+  deletions and specs over `--max-jobs`. An empty selection produces an
+  empty plan and an incomplete run (exit 3). The flag replaces positional
+  specs, directories and globs.
+- Use `9l run --events ndjson` for live progress from a single executing
+  run. Each stdout line is one metadata-only event. Read the persisted
+  result with `9l result <run-id> --format json` using the run ID from the
+  events and the same receipt directory. See the [machine-readable contract](contracts.md#live-progress).
 - Independent postcondition checks (experimental): `9l run <one spec>
   --verify <checks.json>` makes the `9l` process probe the HTTP
   postconditions declared in a reviewed checks file, after the test process
@@ -160,6 +172,30 @@
   have been left out. A passed job with such a note may not have exercised
   everything its tests can check. With `--sdk`, annotations need
   `--failure-details`, because the engine protocol carries no titles.
+
+  Use the exact type `9l-partial` when a test intentionally returns after
+  exercising only part of its intended behavior:
+
+  ```ts
+  if (visibleIcons === 0) {
+    test.info().annotations.push({
+      type: '9l-partial',
+      description: 'This build has no live icons to check',
+    });
+    return;
+  }
+  ```
+
+  A passing final attempt with this marker counts once in the receipt's
+  `partialTests`, even if the bounded annotation list omits the marker.
+  An otherwise passing job is marked `partial`. A run with a partial job
+  and otherwise passing jobs is `incomplete` (exit 3). A real test failure
+  still produces a failed receipt and exit 1 when the plan has no other
+  reason to be incomplete. The marker leaves Playwright's own statuses,
+  retries, skips and expected failures as they were. With `--sdk`, the
+  marker is interpreted only with `--failure-details` and a readable,
+  untruncated Playwright JSON report that agrees with the engine's test
+  counts.
 - Assertion steps: with `--sdk`, the receipt records `reportedAssertions`,
   the assertion steps the worker reported as passed in each executed test's
   last completed attempt, and `passedWithoutAssertions`, the tests that passed
@@ -377,7 +413,10 @@
   imports and installed packages are not compared. An import that cannot be
   resolved, leaves the repository or is non-literal, or a graph over the
   bounds, fails capture so provenance stays unknown. Version 1 snapshots
-  compare only the spec (`scope: "spec"`); see
+  compare only the spec (`scope: "spec"`). Repeat `--include <file>` to
+  capture a version 3 snapshot that also binds selected workspace-relative
+  files, such as a build manifest. Assessment and execution use the recorded
+  input list. See
   [agent provenance](test-assessment.md#agent-creation-and-execution-provenance).
 - `9l tier1`: bounded offline healing proposals from a JSON request on stdin;
   proposals remain unverified and require approval.

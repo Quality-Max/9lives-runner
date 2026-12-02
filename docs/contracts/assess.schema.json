@@ -49,6 +49,12 @@
         "count": {
           "type": "integer"
         },
+        "helpers": {
+          "items": {
+            "$ref": "#/$defs/HelperAssertion"
+          },
+          "type": "array"
+        },
         "matchers": {
           "anyOf": [
             {
@@ -101,6 +107,9 @@
         "site": {
           "$ref": "#/$defs/Location"
         },
+        "source": {
+          "type": "string"
+        },
         "suggestion": {
           "type": "string"
         }
@@ -117,6 +126,39 @@
       ],
       "type": "object"
     },
+    "HelperAssertion": {
+      "properties": {
+        "column": {
+          "type": "integer"
+        },
+        "line": {
+          "type": "integer"
+        },
+        "matcher": {
+          "type": "string"
+        },
+        "site": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Location"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "line",
+        "column",
+        "site",
+        "matcher"
+      ],
+      "type": "object"
+    },
     "Location": {
       "properties": {
         "column": {
@@ -124,6 +166,9 @@
         },
         "line": {
           "type": "integer"
+        },
+        "source": {
+          "type": "string"
         }
       },
       "required": [
@@ -308,6 +353,9 @@
             }
           ]
         },
+        "source": {
+          "type": "string"
+        },
         "title": {
           "type": "string"
         }
@@ -338,6 +386,12 @@
     },
     "execution": {
       "type": "string"
+    },
+    "helperSources": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "type": "object"
     },
     "limits": {
       "anyOf": [

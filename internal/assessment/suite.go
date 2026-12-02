@@ -25,6 +25,7 @@ const (
 )
 
 const SuiteVersion = 1
+const suitePolicy = "assessment-source-v20"
 
 // suiteFileTimeout is each file's analyzer budget, as for a single spec.
 // fileTimeout bounds one spec's analysis: the spec, its fixture modules and
@@ -237,6 +238,19 @@ func AssessSuite(parent context.Context, inputs []SuiteInput, contract []byte, o
 	ctx, cancel := context.WithTimeout(parent, SuiteTimeout)
 	defer cancel()
 	files := make([]SuiteFile, len(inputs))
+	mapped := outcomeMappings{}
+	var mappingsMu sync.Mutex
+	assessFile := func(index int) {
+		file, fileMappings := assessSuiteFile(ctx, inputs[index], contract, c, opts, parser)
+		files[index] = file
+		if len(fileMappings) > 0 {
+			mappingsMu.Lock()
+			for mapping := range fileMappings {
+				mapped[mapping] = true
+			}
+			mappingsMu.Unlock()
+		}
+	}
 	jobs := make(chan int)
 	var wg sync.WaitGroup
 	for worker := 0; worker < suiteWorkers(); worker++ {
@@ -244,7 +258,7 @@ func AssessSuite(parent context.Context, inputs []SuiteInput, contract []byte, o
 		go func() {
 			defer wg.Done()
 			for index := range jobs {
-				files[index] = assessSuiteFile(ctx, inputs[index], contract, c, opts, parser)
+				assessFile(index)
 			}
 		}()
 	}
@@ -261,8 +275,11 @@ func AssessSuite(parent context.Context, inputs []SuiteInput, contract []byte, o
 	// running beside it. Retry it once, alone, within the suite deadline.
 	for index := range files {
 		if files[index].Error == "timeout" && ctx.Err() == nil {
-			files[index] = assessSuiteFile(ctx, inputs[index], contract, c, opts, parser)
+			assessFile(index)
 		}
+	}
+	if contract != nil {
+		applySuiteOutcomeMappings(files, mapped)
 	}
 	suite := buildSuite(files, contract)
 	if opts.Screens != nil {
@@ -271,25 +288,27 @@ func AssessSuite(parent context.Context, inputs []SuiteInput, contract []byte, o
 	return suite, nil
 }
 
-func assessSuiteFile(ctx context.Context, input SuiteInput, contract []byte, c Contract, opts Options, parser string) SuiteFile {
+func assessSuiteFile(ctx context.Context, input SuiteInput, contract []byte, c Contract, opts Options, parser string) (SuiteFile, outcomeMappings) {
 	file := SuiteFile{Path: input.Path, Error: input.Error}
 	if file.Error != "" {
-		return file
+		return file, nil
 	}
 	if len(input.Source) == 0 || len(input.Source) > MaxSource || !utf8.Valid(input.Source) {
 		file.Error = "source-limit"
-		return file
+		return file, nil
 	}
 	if ctx.Err() != nil {
 		file.Error = stopped(ctx)
-		return file
+		return file, nil
 	}
 	opts.Path = input.Path
-	report, err := assessWithHelper(ctx, input.Source, contract, c, opts, parser, suiteFileTimeout)
+	report, mapped, err := assessWithHelper(ctx, input.Source, contract, c, opts, parser, suiteFileTimeout)
 	var failure *Error
 	switch {
 	case err == nil:
+		report.Policy = suitePolicy
 		file.Report = &report
+		return file, mapped
 	case ctx.Err() != nil:
 		file.Error = stopped(ctx)
 	case errors.As(err, &failure):
@@ -297,7 +316,7 @@ func assessSuiteFile(ctx context.Context, input SuiteInput, contract []byte, c C
 	default:
 		file.Error = "helper-failed"
 	}
-	return file
+	return file, nil
 }
 
 // stopped is the code for a file the suite deadline or a cancellation stopped.
@@ -308,13 +327,49 @@ func stopped(ctx context.Context) string {
 	return "cancelled"
 }
 
+// A suite can only resolve a file-level gap. A test mapping none of its
+// requirement's outcomes still has its own findings.
+func applySuiteOutcomeMappings(files []SuiteFile, mapped outcomeMappings) {
+	for _, file := range files {
+		if file.Report == nil {
+			continue
+		}
+		for i := range file.Report.Tests {
+			test := &file.Report.Tests[i]
+			if test.Dimensions["intentAlignment"] != "concern" {
+				continue
+			}
+			alignment := "unknown"
+			findings := test.Findings[:0]
+			for _, finding := range test.Findings {
+				if finding.Code == CodeUnmappedInFile {
+					if mapped[outcomeMapping{finding.Requirement, finding.Outcome}] {
+						continue
+					}
+					finding.Code = CodeUnmappedInSuite
+					finding.Message = "Among the assessed files of this suite, no enabled test referencing this requirement declares a direct assertion mapping for the outcome. Helpers or other files may protect it."
+					finding.Suggestion = "Review the gap and map an assertion in the suite that checks this outcome."
+				}
+				if finding.Dimension == "intentAlignment" && (finding.Classification == "demonstrated" || finding.Classification == "suspected") {
+					alignment = "concern"
+				}
+				findings = append(findings, finding)
+			}
+			clear(test.Findings[len(findings):])
+			test.Findings = findings
+			test.Dimensions["intentAlignment"] = alignment
+		}
+	}
+}
+
 func buildSuite(files []SuiteFile, contract []byte) SuiteReport {
-	suite := SuiteReport{Version: SuiteVersion, Policy: Policy, Execution: "not_run", Completeness: "partial", Files: files,
+	suite := SuiteReport{Version: SuiteVersion, Policy: suitePolicy, Execution: "not_run", Completeness: "partial", Files: files,
 		Summary: SuiteSummary{Files: len(files), Rules: map[string]int{}}, Limits: []string{}}
 	if contract != nil {
 		suite.RequirementsSHA256 = digest(contract)
 	}
 	limits := map[string]bool{}
+	countedSuiteGaps := map[CountKey]bool{}
 	for _, file := range files {
 		if file.Report == nil {
 			suite.Summary.Failed++
@@ -329,11 +384,7 @@ func buildSuite(files []SuiteFile, contract []byte) SuiteReport {
 			suite.Summary.Assessed++
 		}
 		suite.Summary.Tests += len(file.Report.Tests)
-		counts, total := CountFindings(*file.Report)
-		suite.Summary.Findings += total
-		for rule, count := range counts {
-			suite.Summary.Rules[rule] += count
-		}
+		suite.Summary.Findings += countFindings(*file.Report, suite.Summary.Rules, countedSuiteGaps)
 		for _, limit := range file.Report.Limits {
 			if !limits[limit] {
 				limits[limit] = true
@@ -350,21 +401,30 @@ func buildSuite(files []SuiteFile, contract []byte) SuiteReport {
 // CountFindings counts a report's findings per rule, or per rule/code for
 // analysis limits. Findings at the same location, such as one suite modifier
 // applying to several tests or one wait inside a shared helper, count once; an
-// outcome unmapped in the file counts once per requirement and outcome.
+// unmapped outcome counts once per requirement and outcome.
 func CountFindings(report Report) (map[string]int, int) {
+	counts := map[string]int{}
+	return counts, countFindings(report, counts, nil)
+}
+
+func countFindings(report Report, counts map[string]int, countedSuiteGaps map[CountKey]bool) int {
 	counted := map[CountKey]bool{}
-	counts, total := map[string]int{}, 0
+	total := 0
 	for _, test := range report.Tests {
 		for _, finding := range test.Findings {
 			k := FindingCountKey(finding)
-			if !counted[k] {
-				counted[k] = true
+			seen := counted
+			if finding.Code == CodeUnmappedInSuite && countedSuiteGaps != nil {
+				seen = countedSuiteGaps
+			}
+			if !seen[k] {
+				seen[k] = true
 				counts[k.rule]++
 				total++
 			}
 		}
 	}
-	return counts, total
+	return total
 }
 
 // CountKey identifies a finding for counting: findings with equal keys count
@@ -380,9 +440,9 @@ type CountKey struct {
 // findings uses the same key so its counts agree with the summary.
 func FindingCountKey(finding Finding) CountKey {
 	k := CountKey{FindingRule(finding), finding.Requirement, finding.Outcome, finding.Location}
-	// An outcome mapped nowhere in the file is one gap; a test that maps none
+	// An outcome mapped nowhere in scope is one gap; a test that maps none
 	// of its requirement's outcomes is a defect per test.
-	if finding.Rule == "unmapped-outcome" && finding.Code == CodeUnmappedInFile {
+	if finding.Rule == "unmapped-outcome" && (finding.Code == CodeUnmappedInFile || finding.Code == CodeUnmappedInSuite) {
 		k.at = Location{}
 	}
 	return k

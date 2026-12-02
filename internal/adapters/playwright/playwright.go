@@ -303,9 +303,10 @@ type suite struct {
 			// test.fail() expectations: expected, unexpected, flaky, skipped.
 			Status string `json:"status"`
 			// ExpectedStatus is "failed" for a test.fail() test.
-			ExpectedStatus string       `json:"expectedStatus"`
-			ProjectName    string       `json:"projectName"`
-			Results        []testResult `json:"results"`
+			ExpectedStatus string          `json:"expectedStatus"`
+			ProjectName    string          `json:"projectName"`
+			Annotations    json.RawMessage `json:"annotations"`
+			Results        []testResult    `json:"results"`
 		} `json:"tests"`
 	} `json:"specs"`
 }
@@ -315,7 +316,8 @@ type reportError struct {
 }
 
 type testResult struct {
-	Status string `json:"status"`
+	Status      string          `json:"status"`
+	Annotations json.RawMessage `json:"annotations"`
 	// Duration is the attempt's time in milliseconds.
 	Duration float64       `json:"duration"`
 	Error    reportError   `json:"error"`
@@ -442,6 +444,18 @@ func (Adapter) Validate(raw []byte) (runner.Validation, error) {
 					unsupported = "unsupported Playwright test outcome: " + outcome
 					continue
 				}
+				if listed.Status == runner.TestPassed || listed.Status == runner.TestFlaky {
+					last := test.Results[len(test.Results)-1]
+					if last.Status == "passed" && (test.ExpectedStatus == "" || test.ExpectedStatus == "passed") {
+						annotations := last.Annotations
+						if len(annotations) == 0 || string(annotations) == "null" {
+							annotations = test.Annotations
+						}
+						if hasPartialAnnotation(annotations) {
+							validation.PartialTests++
+						}
+					}
+				}
 				validation.Tests = append(validation.Tests, listed)
 			}
 		}
@@ -489,6 +503,22 @@ func (Adapter) Validate(raw []byte) (runner.Validation, error) {
 		validation.Description += fmt.Sprintf("; %d test(s) expected to fail passed", unexpectedPasses)
 	}
 	return validation, nil
+}
+
+// Read the reserved type before the display cap, leaving optional metadata
+// such as a description out of outcome validation.
+func hasPartialAnnotation(raw json.RawMessage) bool {
+	var annotations []json.RawMessage
+	if json.Unmarshal(raw, &annotations) != nil {
+		return false
+	}
+	for _, entry := range annotations {
+		var annotation struct{ Type string }
+		if json.Unmarshal(entry, &annotation) == nil && annotation.Type == "9l-partial" {
+			return true
+		}
+	}
+	return false
 }
 
 // maxLoadErrorBytes bounds the load error named in a validation error, as the

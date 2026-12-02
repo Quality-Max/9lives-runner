@@ -176,17 +176,18 @@ When you check requirements, use a shared contract, not a document per test:
 ```
 
 Reference independently reviewed intent from a ticket, contract or supplied
-outcomes. A requirement's outcomes may be spread over the tests in a file: an
+outcomes. A requirement's outcomes may be spread over the tests in the
+selected file or across the successfully assessed files in a suite. An
 outcome mapped by an enabled test that references the same requirement covers
-it for every test that references the requirement and maps at least one of its
-outcomes. A disabled test, or a test that references a different requirement
-or none, never covers another test. An outcome mapped nowhere that counts is
-reported on each of those tests with code `unmapped-in-file` and counted once
-per requirement and outcome in summaries. A test that references a requirement
+it for every test in scope that references the requirement and maps at least
+one of its outcomes. Disabled tests, pre-execution conditional skips and
+tests without the matching requirement reference cannot cover other tests.
+A gap is reported on each affected test as `unmapped-in-file` for a single
+file or `unmapped-in-suite` for a suite, and counted once per requirement and
+outcome in the corresponding summary. A test that references a requirement
 but maps none of its outcomes is reported for every outcome with code
-`maps-no-outcome`, as it claims a requirement it does not check, and counted
-for each such test. Mapping in other files
-of a suite is not yet considered. Agent-inferred intent remains a proposal until reviewed. The command
+`maps-no-outcome`, counted for each such test. Agent-inferred intent remains
+a proposal until reviewed. The command
 records the supplied contract hash; it does not retrieve or authenticate the
 referenced requirement. Outcome IDs must be unique across the entire contract,
 because outcome annotations have no requirement namespace. Requirement IDs must
@@ -217,7 +218,19 @@ discovery. Limit findings carry one bounded code and location per reason:
 `dynamic-callback`, `declaration-generation`, `nested-function`,
 `conditional-flow`, `loop`, `shadowed-binding`, `runtime-skip`,
 `unresolved-helper`, `unknown-matcher` and `possibly-soft`. `conditional-flow` marks a branch
-that can skip an assertion: `if`, `switch`, `try`, `?:`, `&&`, `||` and `??`.
+that can skip an assertion: every `if` and `switch`; a `try` with a `catch`
+clause, or one whose `finally` block holds a `return`, `break`, `continue` or
+`throw` outside nested functions (any of which can discard a failure or leave
+the block early); and a `?:`, `&&`, `||` or `??` whose operand that may be
+skipped, a branch of `?:` or the right side of the others, holds a call, a
+`new`, a tagged template, an `await` or a `yield`, nested functions included,
+since only those can run a recognized assertion, a wait or a helper. A `try`
+with only `finally` catches nothing: a failure in it still fails the test
+after the `finally` block runs, so it is no limit. A short circuit between
+reads, comparisons and literals, such as `days.find((d) => d !== a && d > 0)`,
+skips nothing that is analyzed and is no limit either; `cond &&
+expect(x).toBe(1)` and `x ?? await helper()` remain limits. The condition
+itself and the left side always run and do not count.
 A `for`, `for…of`, `for…in`, `while` or `do` loop is not a branch. A loop
 whose body holds assertions, actions and calls gives no limit of its own;
 each assertion in it is recorded once, and whether or how often the loop runs
@@ -244,9 +257,11 @@ function being scanned; any other binding of the name, in any scope, leaves
 the call unresolved. The helper's direct `expect` facts, waits and limits are
 attributed to the calling test, in execution order, up to four levels deep and
 64 inlined calls per test. Each fact keeps the helper's own location and, for
-assertions and waits, carries the test's call site as `site` (`via` in text
-output), so a wait in a shared helper is listed under every calling test but
-counted once in the summary. Inlining also stops before it could exhaust
+assertions, waits and analysis limits, carries the test's call site as `site`
+(`via` in text output), so a wait in a shared helper is listed under every
+calling test but counted once in the summary, and a limit inside a helper
+names the call in the test that reached it. A test reports each limit code
+once, at the first place it is found, with that place's `site`. Inlining also stops before it could exhaust
 the fact limit left after the file's own matcher and wait calls, or a fixed
 work budget; an abandoned call is rolled back
 and reported as `unresolved-helper` rather than failing the file. A
@@ -254,9 +269,30 @@ parameter given a browser fixture value (`page`, `request`, `context`,
 `browser` or a chain on one) is a fixture inside the helper. When an `async`
 helper's call is neither awaited nor returned, every assertion in it is
 unawaited. Outcome annotations inside a helper apply to every test that calls
-it. Recursion, deeper calls, `let`/`var` functions, parameters, custom fixtures,
-method calls such as page objects, and imports stay `unresolved-helper`; their
-assertions remain unknown and are never assumed.
+it. Recursion, deeper calls, `let`/`var` functions, parameters used as
+callees and custom fixtures stay `unresolved-helper`.
+
+A spec can also call a named or default export from a relative JS or TS
+file. The analyzer follows ordinary imports into helper functions and into
+methods on a `const` page object constructed from an imported class. A page
+object can keep a fixture parameter or a locator built from it in a
+constructor-initialized field and call its own methods. Class inheritance,
+custom constructors, re-exports, dynamic loading, escaping instances and
+ambiguous module paths leave the affected calls unresolved. The analyzer
+reads source only. It follows at most four import edges per path, checks up
+to 16 files and 64 import edges, and reads up to 1 MiB per file and 2 MiB in
+total. The same inlining limits apply across files. Imported facts have a
+256 KiB output budget. In restricted MCP sessions, relative source imports
+must resolve inside the server's working directory.
+
+Imported assertions require a straight-line call from the test. Conditional
+calls, unresolved arguments, unknown calls before the helper, and uncertain
+control flow in the helper leave its assertions unknown. The JSON report lists
+the parsed dependency files and their SHA-256 digests in `helperSources`. Each
+credited imported assertion in `assertions.helpers` carries its `source` path
+relative to the spec directory, its line and column, the matcher, and the
+outermost call `site` in the spec. Findings from those files use the same
+locations.
 
 A `// @9l-assertion-helper` comment, or a JSDoc line consisting of the tag,
 directly before a function declaration, a `const` function or an import
@@ -269,8 +305,7 @@ split imports to mark only some. A marked `async` function whose call is
 neither awaited nor returned is an unawaited assertion; any other unconsumed
 marked helper gives `unknown-matcher`, because whether it returns a promise is
 unknown. Like outcome annotations, the marker is a
-reviewed claim, not proof. Following imports into other files is not yet
-supported. Other calls outside the imported test/expect chains and built-in
+reviewed claim, not proof. Other calls outside the imported test/expect chains and built-in
 browser fixture chains can produce `unresolved-helper`; this can include
 harmless utility calls. A shadowed expect binding's matcher
 calls are excluded conservatively. A call through a test binding redeclared in
@@ -289,10 +324,11 @@ spec may also import `test` from a relative module (as
 that way (`export const test = ...` or an export list naming such a `const`),
 the spec's tests are target tests too. Because any local module a spec loads
 can replace a shared fixture's `app` with a top-level `test.use`, the credit
-holds only while the spec loads no local code except named imports from such
-modules (no namespace, default or side-effect import, other relative import,
-re-export, `require` or dynamic `import()`), and the fixture module loads no
-local code and exports its fixture only as `test`; otherwise its tests are
+holds only while the spec loads local code through named fixture imports or
+passive helper modules. These helper modules can declare functions and simple
+classes and import other passive dependencies without running top-level user
+code. The fixture module itself must load no local code and export its fixture
+only as `test`; otherwise its tests are
 recognized without target credit. The module is only read and analysed for its
 exports, within the source limit and the file's time budget; the report names
 each module read and its SHA-256 as a `target-fixture-module` limit. One that
@@ -300,9 +336,9 @@ cannot be resolved, read or recognized leaves the import unrecognized. In
 such a test the `app` fixture (also when renamed, as in `{app: phone}`) is the
 target app, and these calls are asynchronous assertions with the same await,
 catch, outcome and absence rules as a Playwright matcher: `toBeVisible`,
-`toBeHidden`, `toHaveText` and `toHaveState` on a control from
+`toBeHidden`, `toHaveText`, `toHaveState` and `toHaveError` on a control from
 `app.getByTestId(...)`, whether written directly, held in a `const` or passed
-to a same-file helper, and `app.toHaveKeyboard(...)`. `toBeHidden` and
+to a resolved helper, and `app.toHaveKeyboard(...)`. `toBeHidden` and
 `toHaveKeyboard(false)` are absence checks. Actions such as `tap`, `fill` or
 `back` are not assertions, so a target test with only actions receives
 `no-direct-assertion`. The app is not treated as a target app when an
@@ -324,7 +360,7 @@ independently verified.
 
 Each test lists the assertions it is credited with as
 `assertions: {"count": N, "matchers": [...]}`: every recognized matcher in its
-body and in the same-file helpers resolved from it, and every marked helper
+body and in the helpers resolved from it, and every marked helper
 call, whatever limits the test also has. `matchers` holds the distinct names,
 sorted: names from the pinned Playwright API, `custom` for any other matcher
 `assertion-helper` for a marked helper call and `target:<matcher>` for a
@@ -510,7 +546,19 @@ failure, not a finding.
 
 Findings carry locations, requirement/outcome IDs, rationale and suggested
 action. Reports bind source, contract, TypeScript and policy versions; changed
-inputs invalidate prior assessments. Policy `assessment-source-v18` adds the
+inputs invalidate prior assessments. Policy `assessment-source-v20` adds
+bounded attribution across relative imports and exposes `helperSources`,
+`assertions.helpers` and `source` on findings from imported files. The helper
+version is 17. Suite assessment also checks mappings across successfully
+assessed files and introduces the code `unmapped-in-suite`. Report version 3
+and suite version 1 are unchanged. Policy `assessment-source-v19` no longer
+reports a `try` with only a `finally` that cannot end it early, or a `?:`,
+`&&`, `||` or `??` whose skippable side holds no call, `new`, tagged
+template, `await` or `yield`, as `conditional-flow`, and gives an analysis
+limit inside an inlined helper the test's call site as the finding's
+optional `site`; the helper version is 16 and its limits gain that optional
+`site`, report version 3 and suite version 1 are unchanged, as finding `site`
+was already optional. Policy `assessment-source-v18` adds the
 `screen-test-id` rule (`unobserved-test-id`, `repeated-test-id`) for
 `--screens`, the per-test `testIds` fact and the report's optional `screens`;
 the helper version is 15, report version 3 and suite version 1 are unchanged.
@@ -647,37 +695,61 @@ with the reason, `assess` warns with it, and `run` refuses execution with it
 in the error receipt. The scan is lexical rather than a full parse. It skips
 comments, strings, templates and regular expressions, but unusual syntax, such
 as a regular expression directly after `)` or `}` or a quote in JSX text, can
-be misread and hide an import later on the same line. Files
-read at runtime, such as `readFileSync` fixtures, and modules that a
-TypeScript `paths` alias names are not covered.
+be misread and hide an import later on the same line. The import scan does
+not cover files read at runtime or modules reached through TypeScript
+`paths` aliases.
+
+Use the repeatable `--include` option to bind individual files outside that
+graph, such as a build manifest or reviewed application inputs:
+
+```sh
+.context/9l provenance tests/checkout.spec.ts --agent codex \
+  --include build/manifest.json --include app/checkout.ts > .context/checkout-creation.json
+```
+
+Paths are relative to the selected spec's Git worktree root, regardless of
+the current directory. Use clean slash-separated paths to regular files,
+without `.` or `..` segments, symlinks, or `.git` components. Directories
+and duplicate paths are rejected. The option accepts up to 32 files, with
+paths up to 512 bytes, files up to 8 MiB each and 32 MiB total.
+
+An included file is hashed without scanning or executing it. With this
+option the snapshot is version 3 and `scope` on comparison is
+`"spec-local-imports-and-explicit-inputs"`. Included files appear in
+`dependencies` with `kind: "input"`, alongside any graph entry for the same
+path. Snapshots and receipts contain these relative paths and digests, so
+choose inputs whose names can be shared and keep credentials out of the
+selected files. Assessment and execution recapture the inputs named in the
+snapshot. A changed input is a dependency mismatch. If any included file
+disappears or becomes unreadable, capture is unavailable and provenance is
+unknown.
 
 A version 2 comparison has `scope: "spec-and-local-imports"` and a
-`dependencies` status. When it is `mismatch`, `dependencyChanges` names each
-`modified`, `added` or `removed` path, and the text output prints one line per
-change. Version 1 snapshots are still accepted and compared with
-`scope: "spec"`: `assess` and both `run` checks capture the checkout without
-its import graph, so imported modules are neither compared nor scanned (an
-import a version 2 capture would refuse does not make the comparison
-unknown), and the text output says so. Capture a new snapshot to cover them.
+`dependencies` status. In versions 2 and 3, when that status is `mismatch`,
+`dependencyChanges` names each `modified`, `added` or `removed` path, and the
+text output prints one line per change. Version 1 snapshots are still accepted
+and compared with `scope: "spec"`: `assess` and both `run` checks capture the
+checkout without scanning or comparing its imports. An import a version 2
+capture would refuse does not make the comparison unknown. Capture a new
+snapshot to cover imports.
 
 Assessment compares the supplied snapshot with the current checkout; mismatches
 remain advisory and unavailable capture remains unknown, with a generic warning
 on stderr when capture was explicitly requested (it names the reason when the
 import graph could not be captured). Raw Git errors are not emitted.
 It also rejects a source change between reading input and capturing provenance.
-Execution checks
-before launching the worker and again after completion. A mismatch or unavailable
-snapshot prevents success, records an error receipt and is not retried.
+Execution checks before launching the worker and again after it completes.
+A mismatch or unavailable capture prevents success, records an error receipt
+and is not retried.
 Plan/dry-run do not execute these checks. Existing runs without the flag are
 unchanged; absent provenance means unknown.
 
-This is boundary snapshot verification, not authenticated authorship or a
-continuous worktree lock. It cannot detect a transient branch/source switch
-that is reversed, hash the whole dirty application or installed packages, verify a remote deployment
-or prove the named agent wrote the spec. Separate worktrees and a recorded
-application build are needed for stronger isolation. Do not replace a mismatched
-record just to obtain green; explain a deliberate revision and retain its old
-record.
+These checks use point-in-time snapshots and cannot detect changes reverted
+between captures, hash the whole working tree or installed packages, verify a
+remote deployment or prove the named agent wrote the spec. Separate worktrees
+and a recorded application build are needed for stronger isolation. Do not
+replace a mismatched record just to obtain green; explain a deliberate
+revision and retain its old record.
 
 ## Checkout qualification
 

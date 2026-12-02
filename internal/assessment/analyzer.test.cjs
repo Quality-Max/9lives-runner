@@ -618,6 +618,71 @@ test('a loop is not conditional flow, and is a limit only when it repeats a fixe
   assert.deepEqual(facts.tests.map(t => t.assertions.length), [1, 2, 1, 1, 1, 1]);
 });
 
+test('a try without catch is conditional flow only when its finally can end it early', () => {
+  const facts = analyze(`import {test,expect} from '@playwright/test';
+    test('finally', async ({page}) => { try { await expect(page).toHaveURL('/a'); } finally { await page.close(); } });
+    test('finally with nested exits', async ({page}) => {
+      try { expect(1).toBe(1); } finally { const f = () => { return 1; }; class C { m() { throw new Error(); } } }
+    });
+    test('catch', async ({page}) => { try { await expect(page).toHaveURL('/a'); } catch {} });
+    test('catch rethrows', async ({page}) => { try { await expect(page).toHaveURL('/a'); } catch (e) { throw e; } finally {} });
+    test('finally return', async ({page}) => { try { await expect(page).toHaveURL('/a'); } finally { return; } });
+    test('finally continue', async () => { for (const x of xs) { try { expect(x).toBe(1); } finally { continue; } } });
+    test('finally break', async () => { while (true) { try { expect(1).toBe(1); } finally { break; } } });
+    test('finally throw', async () => { try { expect(1).toBe(1); } finally { throw new Error('x'); } });`);
+  assert.deepEqual(facts.tests.map(t => t.limits.map(l => [l.code, l.line])), [
+    [], [], [['conditional-flow', 6]], [['conditional-flow', 7]], [['conditional-flow', 8]],
+    [['conditional-flow', 9]], [['conditional-flow', 10]], [['conditional-flow', 11]],
+  ]);
+  // A try without catch catches nothing: its assertions stay uncaught.
+  assert.deepEqual(facts.tests.slice(0, 2).map(t => t.assertions.map(a => a.caught)), [[false], [false]]);
+});
+
+test('a short circuit is conditional flow only when its skippable side can run analyzed code', () => {
+  const facts = analyze(`import {test,expect} from '@playwright/test';
+    test('comparisons in a callback', async () => { const day = days.find((d) => d !== a && d !== b && d > 0); expect(day).toBeTruthy(); });
+    test('reads and literals', async ({page}) => {
+      const v = a ?? 0, w = ok ? 'x' : b.label, z = a || b.c;
+      const t = (await page.title()) ? 'titled' : 'untitled';
+      (await page.getByRole('button').isVisible()) && flag;
+      expect(v).toBe(1);
+    });
+    test('assertion', async () => { cond && expect(a).toBe(1); });
+    test('helper', async ({page}) => { const v = x ?? await helper(page); });
+    test('wait', async ({page}) => { slow || await page.waitForTimeout(100); });
+    test('conditional branch', async ({page}) => { ok ? null : await expect(page).toHaveURL('/a'); });
+    test('construction', async () => { const c = given || new Checker(); });
+    test('awaited value', async () => { ready && await pending; });
+    test('nested function', async () => { const run = enabled && (() => expect(a).toBe(1)); });`);
+  assert.deepEqual(facts.tests.map(t => t.limits.map(l => [l.code, l.line])), [
+    [['unresolved-helper', 2]], [], [['conditional-flow', 9]], [['conditional-flow', 10], ['unresolved-helper', 10]],
+    [['conditional-flow', 11]], [['conditional-flow', 12]], [['conditional-flow', 13]], [['conditional-flow', 14]],
+    [['conditional-flow', 15], ['nested-function', 15]],
+  ]);
+  // A skippable assertion stays recorded; only its limit says it may not run.
+  assert.deepEqual(facts.tests.map(t => t.assertions.length), [1, 1, 1, 0, 0, 1, 0, 0, 1]);
+});
+
+test('a limit inside an inlined helper carries the site of the call in the test', () => {
+  const facts = analyze(`import {test,expect} from '@playwright/test';
+    function wrapper(page) { return seed(page); }
+    async function branchy(page) { if (flag) await expect(page).toHaveURL('/a'); }
+    async function outer(page) { await wrapper(page); }
+    test('through helpers', async ({page}) => {
+      await wrapper(page);
+      await branchy(page);
+    });
+    test('nested helpers', async ({page}) => { await outer(page); });
+    test('direct', async ({page}) => { await seed(page); if (flag) await branchy(page); });`);
+  const limitSites = t => t.limits.map(l => (l.site ? `${l.code}@${l.line}<${l.site.line}` : `${l.code}@${l.line}`));
+  assert.deepEqual(facts.tests.map(limitSites), [
+    ['unresolved-helper@2<6', 'conditional-flow@3<7'],
+    ['unresolved-helper@2<9'],
+    // One location per reason: the first one found, in the test body here.
+    ['unresolved-helper@10', 'conditional-flow@10'],
+  ]);
+});
+
 test('a wait that a loop header evaluates once does not make the loop a limit', () => {
   // A for initializer and a for…of or for…in input run once; a for condition
   // and update, and a while or do condition, repeat with the body.
@@ -974,7 +1039,7 @@ test('debugging leftovers and structural or positional selectors are hazards', (
     });`);
   assert.deepEqual(kinds(facts.tests[0]), ['debugger-statement@4', 'page-pause@2<5', 'xpath@6', 'xpath@7', 'xpath@8', 'positional-css@9',
     'position@10', 'position@11', 'position@12', 'position@13', 'positional-css@14', 'xpath@15', 'xpath@16']);
-  assert.equal(facts.version, 15);
+  assert.equal(facts.version, 17);
 });
 
 test('values, keys, role locators and non-page pauses are not hazards', () => {
@@ -1061,7 +1126,7 @@ test('after-hook test.fail() modifiers are attributed to the suite as conditiona
   // A test.fail('title', ...) declaration is not in the inventory, as before.
   assert.deepEqual(facts.tests.map(t => t.afterHookFails.map(f => [f.line, f.conditional])), [[[2, false], [2, true]], [[2, false], [2, true]], [[4, true], [5, true], [6, false]], []]);
   assert(facts.tests.every(t => !t.disabled && t.conditionalSkips.length === 0));
-  assert.equal(facts.version, 15);
+  assert.equal(facts.version, 17);
 });
 
 test('createTargetTest tests credit target assertions on the app fixture and its controls', () => {
@@ -1314,7 +1379,7 @@ test('controls aliases tied to copy and taps at literal coordinates are native h
   // booking_join is a resource ID, and a point from bounds() is not a literal.
   assert.deepEqual(kinds(facts.tests[0]), ['copy-alias@13', 'copy-alias@14', 'partial-copy-alias@15', 'data-alias@16', 'copy-alias@17',
     'copy-alias@18', 'literal-coordinates@20', 'literal-coordinates@21', 'literal-coordinates@24']);
-  assert.equal(facts.version, 15);
+  assert.equal(facts.version, 17);
 });
 
 test('native hazards need the target app and the android driver', () => {
@@ -1362,7 +1427,7 @@ test('target tests record the literal test IDs they use, but not aliases, pages 
     });`);
   const ids = facts.tests[0].testIds.map(t => (t.site ? `${t.id}@${t.line}<${t.site.line}` : `${t.id}@${t.line}`));
   assert.deepEqual(ids, ['booking_join@14', 'home.title@16', 'booking_card@12<21']);
-  assert.equal(facts.version, 15);
+  assert.equal(facts.version, 17);
 });
 
 test('toHaveError on a target control is a credited target assertion', () => {

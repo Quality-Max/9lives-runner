@@ -108,6 +108,12 @@ jobs:
         run: node scripts/assessment-portability-smoke.cjs
       - name: Assessment CLI provenance diagnostic
         run: go test ./cmd/9l -run '^TestAssessWarnsWhenRequestedProvenanceCannotBeCaptured$' -count=1
+      # The runner image's packages.microsoft.com apt source has answered 403
+      # with an unsigned InRelease, failing `--with-deps` before any test ran.
+      # Chromium's system packages come from Ubuntu's archive, so this job
+      # drops that source rather than rerun.
+      - name: Drop the runner's Microsoft apt source
+        run: sudo grep -rls packages.microsoft.com /etc/apt/sources.list.d/ | xargs -r sudo rm -f
       - run: npm exec -- playwright install --with-deps chromium
       - run: npm run smoke:demo
       - run: npm run smoke
@@ -235,6 +241,12 @@ jobs:
           node scripts/select-playwright.cjs --check "$PLAYWRIGHT_VERSION"
       - run: python scripts/check-cli-archives_test.py
       - run: npm test
+      # The runner image's packages.microsoft.com apt source has answered 403
+      # with an unsigned InRelease, failing `--with-deps` before any test ran.
+      # Chromium's system packages come from Ubuntu's archive, so this job
+      # drops that source rather than rerun.
+      - name: Drop the runner's Microsoft apt source
+        run: sudo grep -rls packages.microsoft.com /etc/apt/sources.list.d/ | xargs -r sudo rm -f
       - run: npm exec -- playwright install --with-deps chromium
       - name: Qualify setup diagnostics for this Playwright version
         env:

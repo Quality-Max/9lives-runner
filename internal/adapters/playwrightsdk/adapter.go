@@ -204,6 +204,16 @@ func (Adapter) Annotations(report []byte) ([]runner.TestAnnotation, bool) {
 	return playwright.New().Annotations(report)
 }
 
+func (Adapter) PartialTests(report []byte, receipt runner.Receipt) int {
+	validation, err := playwright.New().Validate(report)
+	if err != nil || validation.ExecutedTests != receipt.ExecutedTests ||
+		validation.SkippedTests != receipt.SkippedTests || validation.FailureCount != receipt.FailureCount ||
+		validation.FlakyTests != receipt.FlakyTests {
+		return 0
+	}
+	return validation.PartialTests
+}
+
 func (Adapter) Failures(report []byte, workDir string) []runner.TestFailure {
 	return playwright.New().Failures(report, workDir)
 }

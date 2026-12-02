@@ -108,6 +108,12 @@ type DiagnosticsChannel interface {
 	DiagnosticsEnv() string
 }
 
+// PartialTestsReporter supplements validated engine evidence with a count of
+// author-marked passes from a complete diagnostics report for the attempt.
+type PartialTestsReporter interface {
+	PartialTests(report []byte, receipt Receipt) int
+}
+
 type Validation struct {
 	AndroidRuntimes   []AndroidRuntime
 	IOSRuntimes       []IOSRuntime
@@ -121,6 +127,7 @@ type Validation struct {
 	FailureCount        int
 	ExecutedTests       int
 	SkippedTests        int
+	PartialTests        int
 	VerifiedAssertions  int
 	TargetAssertions    int
 	AssertionCoverage   string

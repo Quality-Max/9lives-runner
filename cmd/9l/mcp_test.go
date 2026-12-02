@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Quality-Max/9lives-runner/internal/assessment"
 	"github.com/Quality-Max/9lives-runner/internal/healing/tier2"
 )
 
@@ -213,7 +214,7 @@ func TestMCPAssessTestReturnsTheReport(t *testing.T) {
 	h := startMCP(t, root)
 	payload, isError := h.toolCall(t, 1, "assess_test", map[string]any{"path": "a.spec.ts"})
 	report, _ := payload["report"].(map[string]any)
-	if isError || report == nil || report["policy"] != "assessment-source-v18" || !strings.Contains(mustJSON(t, report), `"fixed-wait"`) {
+	if isError || report == nil || report["policy"] != assessment.Policy || !strings.Contains(mustJSON(t, report), `"fixed-wait"`) {
 		t.Fatalf("assess_test %v", payload)
 	}
 	// Screens are read inside the root only, and checked like the CLI's.
@@ -234,6 +235,61 @@ func TestMCPAssessTestReturnsTheReport(t *testing.T) {
 	payload, isError = h.toolCall(t, 3, "assess_test", map[string]any{"path": "b.spec.ts", "screens": []string{outside}})
 	if !isError || !strings.Contains(payload["error"].(string), "outside") {
 		t.Fatalf("outside screen accepted %v", payload)
+	}
+}
+
+func TestMCPAssessRelativeImportsStayWithinRoot(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("requires Node")
+	}
+	parent := t.TempDir()
+	root := filepath.Join(parent, "project")
+	write := func(name, source string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(name, []byte(source), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	helper := "import {expect} from '@playwright/test';\nexport async function check(page) { await expect(page.getByTestId('receipt')).toBeVisible(); }"
+	write(filepath.Join(root, "helper.ts"), helper)
+	write(filepath.Join(parent, "outside", "helper.ts"), helper)
+	write(filepath.Join(parent, "outside", "native.ts"), "import {createTargetTest} from '@9l/playwright'; export const test = createTargetTest({});")
+	write(filepath.Join(root, "tests", "native.spec.ts"), "import {test} from '../../outside/native'; test('native', async ({app}) => { await app.getByTestId('receipt').tap(); });")
+	type importCase struct {
+		name, specifier string
+		count           int
+	}
+	cases := []importCase{
+		{"inside", "../helper", 1},
+		{"outside", "../../outside/helper", 0},
+	}
+	if err := os.Symlink(filepath.Join(parent, "outside"), filepath.Join(root, "linked")); err == nil {
+		cases = append(cases, importCase{"symlink", "../linked/helper", 0})
+	}
+	for _, tc := range cases {
+		spec := fmt.Sprintf("import {test} from '@playwright/test'; import {check} from %q; test('browser', async ({page}) => { await check(page); });", tc.specifier)
+		write(filepath.Join(root, "tests", tc.name+".spec.ts"), spec)
+	}
+	h := startMCP(t, root)
+	for i, tc := range cases {
+		payload, isError := h.toolCall(t, i+1, "assess_test", map[string]any{"path": "tests/" + tc.name + ".spec.ts"})
+		var report assessment.Report
+		if isError || json.Unmarshal([]byte(mustJSON(t, payload["report"])), &report) != nil || len(report.Tests) != 1 {
+			t.Fatalf("%s assessment failed: %v", tc.name, payload)
+		}
+		if report.Tests[0].Assertions.Count != tc.count || len(report.HelperSources) != tc.count ||
+			tc.count == 0 && report.Tests[0].Dimensions["assertionAdequacy"] != "unknown" {
+			t.Fatalf("%s import misattributed: %+v", tc.name, report)
+		}
+	}
+	payload, isError := h.toolCall(t, len(cases)+1, "assess_test", map[string]any{"path": "tests/native.spec.ts"})
+	var report assessment.Report
+	if isError || json.Unmarshal([]byte(mustJSON(t, payload["report"])), &report) != nil || len(report.Tests) != 0 ||
+		strings.Contains(strings.Join(report.Limits, "\n"), "target-fixture-module") {
+		t.Fatalf("outside fixture resolved: %v", payload)
 	}
 }
 
