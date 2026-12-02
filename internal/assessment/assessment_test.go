@@ -280,7 +280,7 @@ func TestHelperFailureModes(t *testing.T) {
 	defer cleanup()
 	c, _ := ParseContract([]byte(contractJSON))
 	t.Run("missing parser", func(t *testing.T) {
-		_, err := assessWithHelper(context.Background(), []byte("const a=1;"), []byte(contractJSON), c, Options{}, filepath.Join(t.TempDir(), "missing.cjs"), generous)
+		_, _, err := assessWithHelper(context.Background(), []byte("const a=1;"), []byte(contractJSON), c, Options{}, filepath.Join(t.TempDir(), "missing.cjs"), generous)
 		assertDiagnostic(t, err, "parser-unavailable")
 	})
 	for _, test := range []struct {
@@ -306,7 +306,7 @@ func TestHelperFailureModes(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-			_, err := assessWithHelper(context.Background(), []byte("const a=1;"), []byte(contractJSON), c, Options{}, parser, test.timeout)
+			_, _, err := assessWithHelper(context.Background(), []byte("const a=1;"), []byte(contractJSON), c, Options{}, parser, test.timeout)
 			assertDiagnostic(t, err, test.code)
 		})
 	}

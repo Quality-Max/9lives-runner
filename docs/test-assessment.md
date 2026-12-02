@@ -176,17 +176,18 @@ When you check requirements, use a shared contract, not a document per test:
 ```
 
 Reference independently reviewed intent from a ticket, contract or supplied
-outcomes. A requirement's outcomes may be spread over the tests in a file: an
+outcomes. A requirement's outcomes may be spread over the tests in the
+selected file or across the successfully assessed files in a suite. An
 outcome mapped by an enabled test that references the same requirement covers
-it for every test that references the requirement and maps at least one of its
-outcomes. A disabled test, or a test that references a different requirement
-or none, never covers another test. An outcome mapped nowhere that counts is
-reported on each of those tests with code `unmapped-in-file` and counted once
-per requirement and outcome in summaries. A test that references a requirement
+it for every test in scope that references the requirement and maps at least
+one of its outcomes. Disabled tests, pre-execution conditional skips and
+tests without the matching requirement reference cannot cover other tests.
+A gap is reported on each affected test as `unmapped-in-file` for a single
+file or `unmapped-in-suite` for a suite, and counted once per requirement and
+outcome in the corresponding summary. A test that references a requirement
 but maps none of its outcomes is reported for every outcome with code
-`maps-no-outcome`, as it claims a requirement it does not check, and counted
-for each such test. Mapping in other files
-of a suite is not yet considered. Agent-inferred intent remains a proposal until reviewed. The command
+`maps-no-outcome`, counted for each such test. Agent-inferred intent remains
+a proposal until reviewed. The command
 records the supplied contract hash; it does not retrieve or authenticate the
 referenced requirement. Outcome IDs must be unique across the entire contract,
 because outcome annotations have no requirement namespace. Requirement IDs must
@@ -548,8 +549,9 @@ action. Reports bind source, contract, TypeScript and policy versions; changed
 inputs invalidate prior assessments. Policy `assessment-source-v20` adds
 bounded attribution across relative imports and exposes `helperSources`,
 `assertions.helpers` and `source` on findings from imported files. The helper
-version is 17. Report version 3 and suite version 1 are unchanged.
-Policy `assessment-source-v19` no longer
+version is 17. Suite assessment also checks mappings across successfully
+assessed files and introduces the code `unmapped-in-suite`. Report version 3
+and suite version 1 are unchanged. Policy `assessment-source-v19` no longer
 reports a `try` with only a `finally` that cannot end it early, or a `?:`,
 `&&`, `||` or `??` whose skippable side holds no call, `new`, tagged
 template, `await` or `yield`, as `conditional-flow`, and gives an analysis

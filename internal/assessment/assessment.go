@@ -34,11 +34,12 @@ const Policy = "assessment-source-v20"
 const helperVersion = 17
 
 // unmapped-outcome codes: a test that maps none of its requirement's
-// outcomes is its own defect; an outcome mapped nowhere in the file is one
+// outcomes is its own defect; an outcome mapped nowhere in the scope is one
 // gap however many tests reference the requirement.
 const (
-	CodeMapsNoOutcome  = "maps-no-outcome"
-	CodeUnmappedInFile = "unmapped-in-file"
+	CodeMapsNoOutcome   = "maps-no-outcome"
+	CodeUnmappedInFile  = "unmapped-in-file"
+	CodeUnmappedInSuite = "unmapped-in-suite"
 )
 
 // NoTestsLimit is the report limit of a file in which no test declaration was
@@ -201,8 +202,8 @@ type Finding struct {
 	Outcome     string    `json:"outcome,omitempty"`
 	Message     string    `json:"message"`
 	Suggestion  string    `json:"suggestion"`
-	// Code is the specific reason: the limit code for analysis limits and the
-	// rule itself for every other finding.
+	// Code is the specific reason for analysis limits and unmapped outcomes,
+	// and the rule itself for most other findings.
 	Code string `json:"code"`
 }
 
@@ -342,10 +343,11 @@ func Assess(ctx context.Context, source, contract []byte, opts Options) (Report,
 		return empty, diagnostic("parser-unavailable")
 	}
 	defer cleanup()
-	return assessWithHelper(ctx, source, contract, c, opts, parser, fileTimeout)
+	report, _, err := assessWithHelper(ctx, source, contract, c, opts, parser, fileTimeout)
+	return report, err
 }
 
-func assessWithHelper(parent context.Context, source, contract []byte, c Contract, opts Options, parser string, timeout time.Duration) (Report, error) {
+func assessWithHelper(parent context.Context, source, contract []byte, c Contract, opts Options, parser string, timeout time.Duration) (Report, outcomeMappings, error) {
 	var empty Report
 	// One budget for the file, however many analyzer runs it takes: the
 	// spec, its fixture modules and the spec again.
@@ -357,11 +359,11 @@ func assessWithHelper(parent context.Context, source, contract []byte, c Contrac
 	}
 	raw, err := runHelper(ctx, request, parser, timeout)
 	if err != nil {
-		return empty, err
+		return empty, nil, err
 	}
 	var facts Facts
 	if Decode(raw, &facts) != nil || !validFacts(facts, source, opts.Titles) {
-		return empty, diagnostic("invalid-evidence")
+		return empty, nil, diagnostic("invalid-evidence")
 	}
 	// A spec whose only `test` comes from a local module may import a
 	// createTargetTest fixture declared there. Read each such module beside
@@ -370,21 +372,21 @@ func assessWithHelper(parent context.Context, source, contract []byte, c Contrac
 	if len(facts.UnrecognizedTestImports) > 0 && opts.Path != "" {
 		modules, fixtures, err := targetModules(ctx, opts.Path, opts.SourceRoot, facts.UnrecognizedTestImports, parser, timeout)
 		if err != nil {
-			return empty, err
+			return empty, nil, err
 		}
 		if len(modules) > 0 {
 			read = fixtures
 			request.TargetModules = modules
 			if raw, err = runHelper(ctx, request, parser, timeout); err != nil {
-				return empty, err
+				return empty, nil, err
 			}
 			facts = Facts{}
 			if Decode(raw, &facts) != nil || !validFacts(facts, source, opts.Titles) {
-				return empty, diagnostic("invalid-evidence")
+				return empty, nil, diagnostic("invalid-evidence")
 			}
 		}
 	}
-	report := Build(source, contract, c, facts)
+	report, mapped := build(source, contract, c, facts)
 	if opts.Screens != nil {
 		applyScreens(&report, facts, opts.Screens)
 	}
@@ -393,7 +395,7 @@ func assessWithHelper(parent context.Context, source, contract []byte, c Contrac
 	for _, fixture := range read {
 		report.Limits = append(report.Limits, fmt.Sprintf("target-fixture-module %s: read %s (sha256 %s); its tests are assessed as target tests only while this module and the spec load only recognized passive local code or fixtures.", fixture.specifier, fixture.path, fixture.sha256))
 	}
-	return report, nil
+	return report, mapped, nil
 }
 
 // readFixture records a fixture module whose contents decided the credit.
@@ -736,6 +738,51 @@ func validFacts(f Facts, source []byte, titles bool) bool {
 // Build derives findings from parsed facts. A nil contract means none was
 // supplied: requirement references stay unchecked and purpose stays unknown.
 func Build(source, contract []byte, c Contract, facts Facts) Report {
+	report, _ := build(source, contract, c, facts)
+	return report
+}
+
+type outcomeMapping struct {
+	requirement, outcome string
+}
+
+type outcomeMappings map[outcomeMapping]bool
+
+func assertionOutcomes(assertions []Assertion) map[string]bool {
+	outcomes := map[string]bool{}
+	for _, assertion := range assertions {
+		if !assertion.Caught {
+			for _, outcome := range assertion.Outcomes {
+				outcomes[outcome] = true
+			}
+		}
+	}
+	return outcomes
+}
+
+// enabledOutcomeMappings returns only contract pairs mapped by tests that
+// can lend coverage. After-hook modifiers follow the test body, so only
+// pre-execution conditional skips exclude coverage.
+func enabledOutcomeMappings(tests []Fact, requirements map[string]Requirement) outcomeMappings {
+	mapped := outcomeMappings{}
+	for _, fact := range tests {
+		if len(fact.Requirements) == 0 || (fact.Disabled != nil && *fact.Disabled) ||
+			slices.ContainsFunc(fact.ConditionalSkips, func(skip ConditionalSkip) bool { return !skip.AfterExecution }) {
+			continue
+		}
+		own := assertionOutcomes(fact.Assertions)
+		for _, id := range fact.Requirements {
+			for _, outcome := range requirements[id].ExpectedOutcomes {
+				if own[outcome.ID] {
+					mapped[outcomeMapping{id, outcome.ID}] = true
+				}
+			}
+		}
+	}
+	return mapped
+}
+
+func build(source, contract []byte, c Contract, facts Facts) (Report, outcomeMappings) {
 	report := Report{AgentProvenance: runner.UnknownAgentProvenance(), Version: ReportVersion, Policy: Policy, SourceSHA256: digest(source), HelperSources: facts.HelperSources, Compiler: facts.Compiler, Execution: "not_run", Completeness: "partial", Tests: []Test{}, Limits: []string{
 		"Named test/expect imports, createTargetTest declarations and inline tests only; dynamic generation, custom fixtures and helper assertions may be omitted.",
 		"Outcome annotations are reviewed coverage claims, not semantic or behavioral proof. Source-only assessment cannot establish correctness.",
@@ -761,43 +808,9 @@ func Build(source, contract []byte, c Contract, facts Facts) Report {
 	for _, r := range c.Requirements {
 		requirements[r.ID] = r
 	}
-	// A requirement's outcomes may be spread over sibling tests: an outcome
-	// mapped by a test that references the same requirement and is not disabled
-	// or conditionally skipped before execution covers it for other tests that
-	// reference the requirement. After-hook modifiers do not exclude coverage
-	// because the test body has already run. A disabled test, a pre-execution
-	// conditional skip, or a test that does not reference the requirement never
-	// lends coverage; its own mapping still counts for itself. A test that maps
-	// none of the outcomes claims a requirement it does not check and is reported
-	// for every outcome. Mapping in other files is not considered.
-	mapped := map[string]map[string]bool{}
-	for _, fact := range facts.Tests {
-		if fact.Disabled != nil && *fact.Disabled {
-			continue
-		}
-		preExecutionSkip := false
-		for _, skip := range fact.ConditionalSkips {
-			if !skip.AfterExecution {
-				preExecutionSkip = true
-				break
-			}
-		}
-		if preExecutionSkip {
-			continue
-		}
-		for _, requirement := range fact.Requirements {
-			if mapped[requirement] == nil {
-				mapped[requirement] = map[string]bool{}
-			}
-			for _, a := range fact.Assertions {
-				if a.Caught {
-					continue
-				}
-				for _, id := range a.Outcomes {
-					mapped[requirement][id] = true
-				}
-			}
-		}
+	var mapped outcomeMappings
+	if checked {
+		mapped = enabledOutcomeMappings(facts.Tests, requirements)
 	}
 	for _, fact := range facts.Tests {
 		t := Test{Location: fact.Location, Title: fact.Title, Requirements: fact.Requirements, Dimensions: map[string]string{"purpose": "unknown", "intentAlignment": "unknown", "assertionAdequacy": "unknown", "runtimeEvidence": "unknown", "engineeringQuality": "unknown"}, Findings: []Finding{}}
@@ -818,21 +831,16 @@ func Build(source, contract []byte, c Contract, facts Facts) Report {
 			references = nil
 		}
 		known := len(references) > 0
+		var own map[string]bool
+		if known {
+			own = assertionOutcomes(fact.Assertions)
+		}
 		for _, id := range references {
 			r, ok := requirements[id]
 			if !ok {
 				known = false
 				add("unknown-requirement", "unsupported", "purpose", id, "", "The requirement reference is absent from the supplied contract.", "Supply the independently reviewed requirement.", fact.Location)
 				continue
-			}
-			own := map[string]bool{}
-			for _, a := range fact.Assertions {
-				if a.Caught {
-					continue
-				}
-				for _, outcome := range a.Outcomes {
-					own[outcome] = true
-				}
 			}
 			checks := false
 			for _, o := range r.ExpectedOutcomes {
@@ -842,7 +850,7 @@ func Build(source, contract []byte, c Contract, facts Facts) Report {
 				if !checks {
 					add("unmapped-outcome", "suspected", "intentAlignment", id, o.ID, "The test references the requirement but maps none of its outcomes; helpers may protect it.", "Map an assertion in this test to an outcome of the requirement, or reference the requirement it checks.", fact.Location)
 					t.Findings[len(t.Findings)-1].Code = CodeMapsNoOutcome
-				} else if !mapped[id][o.ID] && !own[o.ID] {
+				} else if !mapped[outcomeMapping{id, o.ID}] && !own[o.ID] {
 					add("unmapped-outcome", "suspected", "intentAlignment", id, o.ID, "A required outcome has no declared direct assertion mapping in an enabled test of this file that references the requirement; helpers or other files may protect it.", "Review the gap and map an assertion in this file that checks this outcome.", fact.Location)
 					t.Findings[len(t.Findings)-1].Code = CodeUnmappedInFile
 				}
@@ -943,5 +951,5 @@ func Build(source, contract []byte, c Contract, facts Facts) Report {
 		}
 		report.Tests = append(report.Tests, t)
 	}
-	return report
+	return report, mapped
 }
