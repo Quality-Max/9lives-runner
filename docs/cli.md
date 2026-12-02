@@ -372,7 +372,10 @@
   imports and installed packages are not compared. An import that cannot be
   resolved, leaves the repository or is non-literal, or a graph over the
   bounds, fails capture so provenance stays unknown. Version 1 snapshots
-  compare only the spec (`scope: "spec"`); see
+  compare only the spec (`scope: "spec"`). Repeat `--include <file>` to
+  capture a version 3 snapshot that also binds selected workspace-relative
+  files, such as a build manifest. Assessment and execution use the recorded
+  input list. See
   [agent provenance](test-assessment.md#agent-creation-and-execution-provenance).
 - `9l tier1`: bounded offline healing proposals from a JSON request on stdin;
   proposals remain unverified and require approval.

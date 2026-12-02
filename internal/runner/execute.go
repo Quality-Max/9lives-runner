@@ -439,7 +439,7 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 		checked := CompareAgentProvenance(*opts.AgentProvenance, actual)
 		receipt.AgentProvenance = &checked
 		if checked.Status != "matched" {
-			return infrastructureError("agent creation branch, commit, repository, source or local imports differ; execution refused")
+			return infrastructureError("checkout differs from the agent creation snapshot; execution refused")
 		}
 	}
 	job.Env = mergeMaps(passedEnvironment(opts.PassEnv), job.Env, map[string]string{"CI": "1", "NINELIVES_RUN_ID": runID, "NINELIVES_JOB_ID": job.ID, "NINELIVES_ATTEMPT_ID": receipt.AttemptID})
@@ -632,7 +632,7 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 			if receipt.Status != StatusCanceled && receipt.Status != StatusTimedOut {
 				receipt.Status = StatusError
 			}
-			receipt.Error = "agent branch/source provenance changed or became unavailable during execution"
+			receipt.Error = "agent creation provenance changed or became unavailable during execution"
 		}
 	}
 	// Independent checks run last among the things that decide the status:

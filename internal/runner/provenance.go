@@ -22,9 +22,9 @@ import (
 // AgentProvenance records a local snapshot, not authenticated agent authorship.
 // Repository is a hash of the repository root, never a remote URL or config.
 // Version 2 adds Dependencies: the spec's transitive local imports and the
-// nearest lockfile, as repo-relative paths with content digests (never
-// contents), and DependenciesSHA256 over the sorted entries. An empty list is
-// omitted; the digest is always present in version 2.
+// nearest lockfiles. Version 3 also records explicitly selected files.
+// Dependencies records repo-relative paths and content digests.
+// DependenciesSHA256 binds the sorted entries in versions 2 and 3.
 type AgentProvenance struct {
 	Version            int                    `json:"version"`
 	Agent              string                 `json:"agent"`
@@ -37,8 +37,7 @@ type AgentProvenance struct {
 	DependenciesSHA256 string                 `json:"dependenciesSHA256,omitempty"`
 }
 
-// ProvenanceDependency is one local module the spec imports (kind "import")
-// or the nearest lockfile (kind "lockfile").
+// ProvenanceDependency records a local import, lockfile, or explicit input.
 type ProvenanceDependency struct {
 	Path   string `json:"path"`
 	Kind   string `json:"kind"`
@@ -57,11 +56,13 @@ type ProvenanceChange struct {
 const (
 	ProvenanceScopeSpec    = "spec"
 	ProvenanceScopeImports = "spec-and-local-imports"
+	ProvenanceScopeInputs  = "spec-local-imports-and-explicit-inputs"
 )
 
-// AgentProvenanceVersion is the snapshot version that capture produces.
-// Version 1 snapshots are still accepted and compared with scope "spec".
-const AgentProvenanceVersion = 2
+const (
+	AgentProvenanceVersion      = 2 // default snapshot version
+	agentProvenanceInputVersion = 3 // opt-in explicit inputs
+)
 
 // AgentProvenanceLimit bounds a serialized snapshot.
 const AgentProvenanceLimit = 256 << 10
@@ -72,15 +73,15 @@ type ProvenanceAssessment struct {
 	// snapshot) means the selected spec's bytes, its relative path, the
 	// branch, commit and workspace root; imported modules are not compared.
 	// "spec-and-local-imports" (version 2) adds the spec's transitive
-	// relative imports and the nearest lockfile. Package and path-alias
-	// imports and installed packages are not compared in either scope.
+	// relative imports and the nearest lockfiles.
+	// "spec-local-imports-and-explicit-inputs" (version 3) adds selected files.
 	Scope      string `json:"scope,omitempty"`
 	Branch     string `json:"branch"`
 	Commit     string `json:"commit"`
 	Source     string `json:"source"`
 	Repository string `json:"repository"`
-	// Dependencies is "matched", "mismatch" or "unknown" for a version 2
-	// snapshot and absent when they were not compared.
+	// Dependencies is "matched", "mismatch" or "unknown" when dependencies
+	// were requested. It is absent for a spec-only comparison.
 	Dependencies      string             `json:"dependencies,omitempty"`
 	DependencyChanges []ProvenanceChange `json:"dependencyChanges,omitempty"`
 	Expected          *AgentProvenance   `json:"expected,omitempty"`
@@ -106,7 +107,7 @@ func ParseAgentProvenance(raw []byte) (AgentProvenance, error) {
 	}
 	d = json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
-	if d.Decode(&p) != nil || (p.Version != 1 && p.Version != AgentProvenanceVersion) || !provenanceID.MatchString(p.Agent) || !provenanceSHA.MatchString(p.Repository) || !provenanceSHA.MatchString(p.Source) || !provenanceSHA.MatchString(p.SourcePath) || !provenanceCommit.MatchString(p.Commit) || !provenanceBranch.MatchString(p.Branch) || p.Branch == "HEAD" {
+	if d.Decode(&p) != nil || (p.Version != 1 && p.Version != AgentProvenanceVersion && p.Version != agentProvenanceInputVersion) || !provenanceID.MatchString(p.Agent) || !provenanceSHA.MatchString(p.Repository) || !provenanceSHA.MatchString(p.Source) || !provenanceSHA.MatchString(p.SourcePath) || !provenanceCommit.MatchString(p.Commit) || !provenanceBranch.MatchString(p.Branch) || p.Branch == "HEAD" {
 		return p, errors.New("invalid agent provenance or detached branch")
 	}
 	if !validDependencies(p) {
@@ -115,36 +116,54 @@ func ParseAgentProvenance(raw []byte) (AgentProvenance, error) {
 	return p, nil
 }
 
-// validDependencies accepts no dependency fields in version 1 and, in
-// version 2, a bounded list sorted by unique path whose digest matches.
+// A path may be discovered in the graph and explicitly selected. Its input
+// entry follows its graph entry so both selection methods survive recapture.
 func validDependencies(p AgentProvenance) bool {
 	if p.Version == 1 {
 		return p.Dependencies == nil && p.DependenciesSHA256 == ""
 	}
-	if len(p.Dependencies) > provenanceMaxModules+len(provenanceLockfiles) || p.DependenciesSHA256 != dependenciesDigest(p.Dependencies) {
+	graphLimit := provenanceMaxModules + len(provenanceLockfiles)
+	if len(p.Dependencies) > graphLimit+provenanceMaxInputs || p.DependenciesSHA256 != dependenciesDigest(p.Dependencies) {
 		return false
 	}
+	inputs := 0
 	for index, dep := range p.Dependencies {
-		if !validDependencyPath(dep.Path) || (dep.Kind != DependencyImport && dep.Kind != DependencyLockfile) || !provenanceSHA.MatchString(dep.SHA256) {
+		if !validDependencyPath(dep.Path) || !provenanceSHA.MatchString(dep.SHA256) {
 			return false
 		}
-		if index > 0 && p.Dependencies[index-1].Path >= dep.Path {
+		switch dep.Kind {
+		case DependencyInput:
+			if !validProvenanceInputPath(dep.Path) {
+				return false
+			}
+			inputs++
+		case DependencyImport, DependencyLockfile:
+		default:
 			return false
+		}
+		if index > 0 {
+			prev := p.Dependencies[index-1]
+			if prev.Path > dep.Path || (prev.Path == dep.Path && (prev.Kind == DependencyInput || dep.Kind != DependencyInput || prev.SHA256 != dep.SHA256)) {
+				return false
+			}
 		}
 	}
-	return true
+	return (inputs > 0) == (p.Version == agentProvenanceInputVersion) &&
+		inputs <= provenanceMaxInputs && len(p.Dependencies)-inputs <= graphLimit
 }
 
-// CaptureAgentProvenance requests only worktree identity, the selected regular
-// source file, the local modules it imports and the nearest lockfile; it never
-// requests configuration, remotes or credentials, and never executes source.
-// An import graph that cannot be captured completely returns an
-// ImportGraphError, so provenance stays unknown rather than matching.
-func CaptureAgentProvenance(ctx context.Context, spec, agent string) (AgentProvenance, error) {
-	return captureAgentProvenance(ctx, spec, agent, AgentProvenanceVersion)
+// CaptureAgentProvenance captures the spec, local import graph, nearest
+// lockfiles and any explicitly selected workspace-relative input files.
+// Source is scanned and hashed without executing it.
+func CaptureAgentProvenance(ctx context.Context, spec, agent string, inputs ...string) (AgentProvenance, error) {
+	version := AgentProvenanceVersion
+	if len(inputs) > 0 {
+		version = agentProvenanceInputVersion
+	}
+	return captureAgentProvenance(ctx, spec, agent, version, inputs)
 }
 
-func captureAgentProvenance(ctx context.Context, spec, agent string, version int) (AgentProvenance, error) {
+func captureAgentProvenance(ctx context.Context, spec, agent string, version int, inputs []string) (AgentProvenance, error) {
 	var empty AgentProvenance
 	if !provenanceID.MatchString(agent) {
 		return empty, errors.New("invalid agent identifier")
@@ -216,6 +235,19 @@ func captureAgentProvenance(ctx context.Context, spec, agent string, version int
 		if err != nil {
 			return empty, err
 		}
+		if version == agentProvenanceInputVersion {
+			explicit, err := captureProvenanceInputs(ctx, root, inputs)
+			if err != nil {
+				return empty, err
+			}
+			for _, input := range explicit {
+				if input.Path == filepath.ToSlash(rel) && input.SHA256 != p.Source {
+					return empty, errors.New("agent provenance input changed during capture")
+				}
+			}
+			deps = append(deps, explicit...)
+			slices.SortStableFunc(deps, func(a, b ProvenanceDependency) int { return strings.Compare(a.Path, b.Path) })
+		}
 		p.Dependencies, p.DependenciesSHA256 = deps, dependenciesDigest(deps)
 	}
 	raw, _ := json.Marshal(p)
@@ -226,13 +258,18 @@ func captureAgentProvenance(ctx context.Context, spec, agent string, version int
 // the two can be compared: a version 1 creation snapshot is checked against a
 // spec-only capture, as before version 2, and an import that a version 2
 // capture could not follow does not turn an otherwise valid version 1
-// comparison unknown. A version 2 snapshot always captures the import graph.
+// comparison unknown. Version 3 also recaptures each explicitly selected path
+// from the expected snapshot.
 func CaptureAgentProvenanceFor(ctx context.Context, spec string, expected AgentProvenance) (AgentProvenance, error) {
-	version := AgentProvenanceVersion
-	if expected.Version == 1 {
-		version = 1
+	var inputs []string
+	if expected.Version == agentProvenanceInputVersion {
+		for _, dep := range expected.Dependencies {
+			if dep.Kind == DependencyInput {
+				inputs = append(inputs, dep.Path)
+			}
+		}
 	}
-	return captureAgentProvenance(ctx, spec, expected.Agent, version)
+	return captureAgentProvenance(ctx, spec, expected.Agent, expected.Version, inputs)
 }
 
 type limitedProvenanceOutput struct{ buffer bytes.Buffer }
@@ -261,6 +298,9 @@ func CompareAgentProvenance(expected, actual AgentProvenance) ProvenanceAssessme
 	}
 	if expected.Version >= 2 {
 		r.Scope = ProvenanceScopeImports
+		if expected.Version == agentProvenanceInputVersion {
+			r.Scope = ProvenanceScopeInputs
+		}
 		r.Dependencies, r.DependencyChanges = compareDependencies(expected, actual)
 	}
 	if r.Branch != "matched" || r.Commit != "matched" || r.Source != "matched" || r.Repository != "matched" || (r.Dependencies != "" && r.Dependencies != "matched") {
@@ -272,17 +312,22 @@ func CompareAgentProvenance(expected, actual AgentProvenance) ProvenanceAssessme
 // compareDependencies names every dependency that was modified, added or
 // removed since the snapshot, sorted by path.
 func compareDependencies(expected, actual AgentProvenance) (string, []ProvenanceChange) {
-	if actual.Version < 2 {
+	if actual.Version != expected.Version {
 		return "unknown", nil
 	}
-	before := make(map[string]ProvenanceDependency, len(expected.Dependencies))
+	type key struct {
+		path  string
+		input bool
+	}
+	before := make(map[key]ProvenanceDependency, len(expected.Dependencies))
 	for _, dep := range expected.Dependencies {
-		before[dep.Path] = dep
+		before[key{dep.Path, dep.Kind == DependencyInput}] = dep
 	}
 	var changes []ProvenanceChange
 	for _, dep := range actual.Dependencies {
-		old, ok := before[dep.Path]
-		delete(before, dep.Path)
+		k := key{dep.Path, dep.Kind == DependencyInput}
+		old, ok := before[k]
+		delete(before, k)
 		if !ok {
 			changes = append(changes, ProvenanceChange{dep.Path, dep.Kind, "added"})
 		} else if old != dep {
@@ -295,7 +340,12 @@ func compareDependencies(expected, actual AgentProvenance) (string, []Provenance
 	if len(changes) == 0 {
 		return "matched", nil
 	}
-	slices.SortFunc(changes, func(a, b ProvenanceChange) int { return strings.Compare(a.Path, b.Path) })
+	slices.SortFunc(changes, func(a, b ProvenanceChange) int {
+		if order := strings.Compare(a.Path, b.Path); order != 0 {
+			return order
+		}
+		return strings.Compare(a.Kind, b.Kind)
+	})
 	return "mismatch", changes
 }
 

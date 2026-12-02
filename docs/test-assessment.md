@@ -695,37 +695,61 @@ with the reason, `assess` warns with it, and `run` refuses execution with it
 in the error receipt. The scan is lexical rather than a full parse. It skips
 comments, strings, templates and regular expressions, but unusual syntax, such
 as a regular expression directly after `)` or `}` or a quote in JSX text, can
-be misread and hide an import later on the same line. Files
-read at runtime, such as `readFileSync` fixtures, and modules that a
-TypeScript `paths` alias names are not covered.
+be misread and hide an import later on the same line. The import scan does
+not cover files read at runtime or modules reached through TypeScript
+`paths` aliases.
+
+Use the repeatable `--include` option to bind individual files outside that
+graph, such as a build manifest or reviewed application inputs:
+
+```sh
+.context/9l provenance tests/checkout.spec.ts --agent codex \
+  --include build/manifest.json --include app/checkout.ts > .context/checkout-creation.json
+```
+
+Paths are relative to the selected spec's Git worktree root, regardless of
+the current directory. Use clean slash-separated paths to regular files,
+without `.` or `..` segments, symlinks, or `.git` components. Directories
+and duplicate paths are rejected. The option accepts up to 32 files, with
+paths up to 512 bytes, files up to 8 MiB each and 32 MiB total.
+
+An included file is hashed without scanning or executing it. With this
+option the snapshot is version 3 and `scope` on comparison is
+`"spec-local-imports-and-explicit-inputs"`. Included files appear in
+`dependencies` with `kind: "input"`, alongside any graph entry for the same
+path. Snapshots and receipts contain these relative paths and digests, so
+choose inputs whose names can be shared and keep credentials out of the
+selected files. Assessment and execution recapture the inputs named in the
+snapshot. A changed input is a dependency mismatch. If any included file
+disappears or becomes unreadable, capture is unavailable and provenance is
+unknown.
 
 A version 2 comparison has `scope: "spec-and-local-imports"` and a
-`dependencies` status. When it is `mismatch`, `dependencyChanges` names each
-`modified`, `added` or `removed` path, and the text output prints one line per
-change. Version 1 snapshots are still accepted and compared with
-`scope: "spec"`: `assess` and both `run` checks capture the checkout without
-its import graph, so imported modules are neither compared nor scanned (an
-import a version 2 capture would refuse does not make the comparison
-unknown), and the text output says so. Capture a new snapshot to cover them.
+`dependencies` status. In versions 2 and 3, when that status is `mismatch`,
+`dependencyChanges` names each `modified`, `added` or `removed` path, and the
+text output prints one line per change. Version 1 snapshots are still accepted
+and compared with `scope: "spec"`: `assess` and both `run` checks capture the
+checkout without scanning or comparing its imports. An import a version 2
+capture would refuse does not make the comparison unknown. Capture a new
+snapshot to cover imports.
 
 Assessment compares the supplied snapshot with the current checkout; mismatches
 remain advisory and unavailable capture remains unknown, with a generic warning
 on stderr when capture was explicitly requested (it names the reason when the
 import graph could not be captured). Raw Git errors are not emitted.
 It also rejects a source change between reading input and capturing provenance.
-Execution checks
-before launching the worker and again after completion. A mismatch or unavailable
-snapshot prevents success, records an error receipt and is not retried.
+Execution checks before launching the worker and again after it completes.
+A mismatch or unavailable capture prevents success, records an error receipt
+and is not retried.
 Plan/dry-run do not execute these checks. Existing runs without the flag are
 unchanged; absent provenance means unknown.
 
-This is boundary snapshot verification, not authenticated authorship or a
-continuous worktree lock. It cannot detect a transient branch/source switch
-that is reversed, hash the whole dirty application or installed packages, verify a remote deployment
-or prove the named agent wrote the spec. Separate worktrees and a recorded
-application build are needed for stronger isolation. Do not replace a mismatched
-record just to obtain green; explain a deliberate revision and retain its old
-record.
+These checks use point-in-time snapshots and cannot detect changes reverted
+between captures, hash the whole working tree or installed packages, verify a
+remote deployment or prove the named agent wrote the spec. Separate worktrees
+and a recorded application build are needed for stronger isolation. Do not
+replace a mismatched record just to obtain green; explain a deliberate
+revision and retain its old record.
 
 ## Checkout qualification
 

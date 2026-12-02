@@ -131,13 +131,13 @@ Usage:
           # made through its page or context fixtures, not Node-side fetch or database clients
   9l confirm <spec> --unfixed REV [--fixed REV] [--finding-id ID] [--format text|json]
           # experimental: does a reproduction spec fail before a fix and pass after it? needs @9l/playwright
-  9l provenance <spec> --agent <id>  # creation snapshot JSON
+  9l provenance <spec> --agent <id> [--include <workspace-relative file> ...]
   9l doctor [--sdk [spec]] [--android] [--paths] [--format text|json]  # read-only local prerequisite checks
   9l doctor --jev[=false] [--jev-model MODEL] [--jev-images off|synthetic|masked] [--format text|json]  # local Jev configuration; no API request
   9l version [--format text|json]  # json: contract versions for host integrations
   9l update [--check | --yes]  # check Latest; ask before replacing the runner
   9l star [--gh]  # open the GitHub repository; --gh stars it with your gh login
-  # assess/run accept --agent-provenance <snapshot.json> for branch, source and local-import checks
+  # assess/run accept --agent-provenance <snapshot.json> to check the captured scope
 
 The Go runner currently executes Playwright specs from existing projects.
 It never reports an incomplete run green. run exits 0 passed, 1 failed,
@@ -371,6 +371,8 @@ func writeAssessmentText(out io.Writer, report assessment.Report, limits bool) {
 		fmt.Fprint(out, " (the selected spec, its path, branch, commit and workspace root; imported modules are not compared; recapture the snapshot to compare them)")
 	case runner.ProvenanceScopeImports:
 		fmt.Fprint(out, " (the selected spec, its path, its relative imports, the nearest lockfile, branch, commit and workspace root; package and path-alias imports are not followed)")
+	case runner.ProvenanceScopeInputs:
+		fmt.Fprint(out, " (the selected spec, its path, its relative imports, the nearest lockfile, explicitly included files, branch, commit and workspace root; package and path-alias imports are not followed)")
 	}
 	fmt.Fprintln(out)
 	for _, change := range report.AgentProvenance.DependencyChanges {
@@ -737,7 +739,7 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 	}
 	failureDetails := fs.Bool("failure-details", false, "with --sdk, record each failed test's title, failing line, error and attachments, from Playwright's JSON reporter beside the evidence stream")
 	headed := fs.Bool("headed", false, "show the browser: run Playwright headed, one job at a time unless --workers is set")
-	agentRecord := fs.String("agent-provenance", "", "require the agent creation branch, commit and source")
+	agentRecord := fs.String("agent-provenance", "", "require the agent creation snapshot to match")
 	goalProvider := fs.String("goal-provider", "", "explicit goal provider: openai or anthropic (API key), claude, codex or opencode (the CLI's own login), or jev (TYPESAFE_API_KEY; experimental)")
 	goalModel := fs.String("goal-model", "", "provider model for goal decisions")
 	goalScript := fs.String("goal-script", "", "offline scripted goal decisions JSON (qualification only)")

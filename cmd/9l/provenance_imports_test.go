@@ -84,6 +84,38 @@ func TestProvenanceCommandCoversImportedHelpers(t *testing.T) {
 	if report, _ := assess(); report.AgentProvenance.Status != "matched" || report.AgentProvenance.Scope != runner.ProvenanceScopeImports {
 		t.Fatalf("unchanged helper: %+v", report.AgentProvenance)
 	}
+	t.Run("explicit inputs", func(t *testing.T) {
+		write("build/manifest.json", "fixture manifest\n")
+		write("app/implementation.js", "fixture implementation\n")
+		var output, diagnostics bytes.Buffer
+		args := []string{"provenance", spec, "--include", "build/manifest.json", "--agent", "fixture-agent", "--include=app/implementation.js"}
+		if code := run(args, &output, &diagnostics); code != 0 {
+			t.Fatalf("explicit provenance: code=%d stderr=%s", code, diagnostics.String())
+		}
+		if err := os.WriteFile(snapshot, output.Bytes(), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		p := func() runner.ProvenanceAssessment {
+			report, _ := assess()
+			return report.AgentProvenance
+		}
+		if got := p(); got.Status != "matched" || got.Scope != "spec-local-imports-and-explicit-inputs" || len(got.Before.Dependencies) != 3 {
+			t.Fatalf("explicit inputs did not match: %+v", got)
+		}
+		write("build/manifest.json", "fixture manifest changed\n")
+		if got := p(); got.Status != "mismatch" || got.Source != "matched" || len(got.DependencyChanges) != 1 || got.DependencyChanges[0] != (runner.ProvenanceChange{Path: "build/manifest.json", Kind: "input", Change: "modified"}) {
+			t.Fatalf("manifest drift missing: %+v", got)
+		}
+		if err := os.Remove(filepath.Join(repo, "build", "manifest.json")); err != nil {
+			t.Fatal(err)
+		}
+		if report, warning := assess(); report.AgentProvenance.Status != "unknown" || warning == "" {
+			t.Fatalf("missing manifest: %+v %q", report.AgentProvenance, warning)
+		}
+		if err := os.WriteFile(snapshot, stdout.Bytes(), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	})
 	write("e2e/support.mjs", "export const visible = async () => false;\n")
 	report, _ := assess()
 	if p := report.AgentProvenance; p.Status != "mismatch" || p.Source != "matched" || len(p.DependencyChanges) != 1 || p.DependencyChanges[0] != (runner.ProvenanceChange{Path: "e2e/support.mjs", Kind: "import", Change: "modified"}) {
