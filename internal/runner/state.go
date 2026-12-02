@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -47,10 +48,11 @@ func validateRunID(runID string) error {
 }
 
 type runStore struct {
-	root  string
-	runID string
-	mu    sync.Mutex
-	seq   int64
+	root     string
+	runID    string
+	mu       sync.Mutex
+	seq      int64
+	progress io.Writer
 }
 
 func newRunStore(root, runID string) *runStore { return &runStore{root: root, runID: runID} }
@@ -84,11 +86,22 @@ func (store *runStore) AppendEvent(event ProgressEvent) error {
 	if err != nil {
 		return err
 	}
-	if _, err = file.Write(append(raw, '\n')); err != nil {
+	line := append(raw, '\n')
+	if _, err = file.Write(line); err != nil {
 		_ = file.Close()
 		return err
 	}
-	return file.Close()
+	if err := file.Close(); err != nil {
+		return err
+	}
+	// The disk stream is authoritative. A closed consumer must not change
+	// the result or stop persistence of later events.
+	if store.progress != nil {
+		if _, err := store.progress.Write(line); err != nil {
+			store.progress = nil
+		}
+	}
+	return nil
 }
 
 // Heartbeat overwrites a single liveness file instead of appending events, so

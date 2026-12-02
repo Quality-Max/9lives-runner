@@ -570,14 +570,15 @@ type RunSummary struct {
 	PlannedJobs   int `json:"plannedJobs"`
 	SkippedInputs int `json:"skippedInputs"`
 	// Skipped explains each skipped input, as in the plan.
-	Skipped  []Skipped        `json:"skipped,omitempty"`
-	Passed   int              `json:"passed"`
-	Failed   int              `json:"failed"`
-	Canceled int              `json:"canceled"`
-	TimedOut int              `json:"timedOut"`
-	Errors   int              `json:"errors"`
-	Receipts []Receipt        `json:"receipts"`
-	JevUsage *jevcost.Summary `json:"jevUsage,omitempty"`
+	Skipped            []Skipped           `json:"skipped,omitempty"`
+	Passed             int                 `json:"passed"`
+	Failed             int                 `json:"failed"`
+	Canceled           int                 `json:"canceled"`
+	TimedOut           int                 `json:"timedOut"`
+	Errors             int                 `json:"errors"`
+	Receipts           []Receipt           `json:"receipts"`
+	JevUsage           *jevcost.Summary    `json:"jevUsage,omitempty"`
+	GoalProviderEgress *GoalProviderEgress `json:"goalProviderEgress,omitempty"`
 }
 
 type RunStatus struct {

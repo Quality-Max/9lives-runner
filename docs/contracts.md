@@ -65,9 +65,9 @@ never ran and have no validated evidence. The prerequisite's failing receipt
 and the run's `failed` count remain available to a host. Blocked receipts are
 never promoted to executed or validated outcomes.
 
-Setup errors exit 2 with a diagnostic, no JSON result and no startup/cancel
-hint. The startup message is emitted only after run storage is initialized.
-Storage failures remain operational errors (exit 3).
+Setup errors exit 2 with a diagnostic and leave stdout empty. The startup
+message follows run storage initialization. Storage failures remain
+operational errors (exit 3).
 
 `9l plan` and `9l run --dry-run` exit 0 or 2. `9l status` and `9l result`
 exit 0 whenever they could read the run, whatever its outcome, and 2
@@ -75,10 +75,46 @@ otherwise; read `outcome` from their JSON. `9l result --junit` exits 3 when
 it read the run and could not write the report. `9l assess` exits 0 with advisory
 findings and 2 when any input could not be assessed.
 
+## Changed-spec selection
+
+`9l plan --changed-since <ref>` and `9l run --changed-since <ref>` resolve
+the ref locally and compare the working tree against its merge base with
+HEAD. They work from any subdirectory of the working tree. The plan includes
+tracked changes and non-ignored untracked specs using the selected
+Playwright adapter. A spec renamed to a supported path is selected at the
+destination. A deleted spec or a spec renamed away from a supported path
+appears in `skipped`. Unrunnable specs and specs beyond the job limit use the
+same skip accounting. Paths outside the adapter's spec extensions are out
+of scope. Invalid refs, missing merge bases and positional inputs combined
+with the flag are usage errors (exit 2). A valid selection with zero jobs
+produces a valid plan and an incomplete run (exit 3).
+
+## Live progress
+
+`9l run --events ndjson` writes only newline-delimited version 1 progress
+events to stdout, regardless of `--format`. It accepts a single executing
+run, including a run with zero planned jobs. Read stdout continuously while
+the process runs. The runner mirrors each line from its persisted
+`events.jsonl` in sequence order. Diagnostics and opt-in worker output go
+to stderr. Events contain the run ID, sequence, timestamp and event type.
+Attempt events also contain the job and attempt IDs, and `attempt_finished`
+includes the receipt status in `detail`. Progress carries no spec paths,
+test output, provider payload or page content.
+
+`run_started` identifies the run after its plan is stored.
+`run_finished` is the terminal event. It follows a successful write of
+`result.json` for any outcome. Use the same receipt directory and
+`9l result <run-id> --format json` to retrieve that result. The run exit
+codes are unchanged. Early failures can leave stdout empty, and storage
+failures can leave a stream without `run_finished`. If stdout closes early,
+the runner continues persisting events and the result and reports the
+stream failure on stderr.
+
 ## Run result
 
-`9l run --format json` writes one run result to stdout; `9l result <run-id>
---format json` reads the same object back. The cancel hint goes to stderr.
+With the default output mode, `9l run --format json` writes one run result
+to stdout. `9l result <run-id> --format json` reads the same object back.
+The cancel hint goes to stderr.
 
 - `outcome` (`passed`, `failed`, `incomplete`) is the normative
   classification. The exit code is derived from it.
@@ -121,6 +157,30 @@ findings and 2 when any input could not be assessed.
   `verification_changed`, and the run is `incomplete` (exit 3). Hosts that
   never pass `--verify` see no change, so the versions stay 2. A host that
   passes it must not assume that `outcome` `failed` implies a failed test.
+
+### Goal-provider egress
+
+Runs configured with a real `--goal-provider` include an optional
+`goalProviderEgress` record in the persisted result. The run ID binds it to
+its attempt receipts. The record includes the selected provider and the
+configured hostname and model when known. A unique provider-reported model
+can supply the model when there is no configured model. Agent CLIs own their
+routing, so their host is omitted. Individual decision receipts can record
+the models and request counts reported by the provider.
+
+`decisionCount` counts decisions reserved for the provider, including failed
+and interrupted decisions. A decision can make zero or multiple requests.
+`decisionsWithUsage` counts decisions with a complete usage record.
+`inputTokens` and `outputTokens` sum those known decision counts. A zero
+total with zero metered decisions means usage was unavailable. Jev also
+reports request-level coverage separately in `jevUsage`.
+
+`estimatedCostMicros` is the input and output estimate for metered
+decisions when both caller-supplied rates are available. Otherwise, Jev
+reports `estimatedInputCostNanoUSD` when its published input rate can be
+applied. Estimates cover measured usage and can be partial. The record
+omits prompts, answers, page content, and request URLs. Scripted goals
+produce no egress record. Goal completion remains unverified.
 
 ## JUnit report
 
@@ -196,7 +256,3 @@ After an intended change to an output type, regenerate the schemas:
 ```sh
 NINELIVES_UPDATE_CONTRACTS=1 go test ./cmd/9l -run TestPublishedContractSchemasMatchOutputTypes
 ```
-
-Not yet in the contract: selecting changed specs, streaming progress events to
-stdout and recording goal-provider egress in receipts
-(issue #27, items 5–7).

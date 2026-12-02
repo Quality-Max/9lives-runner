@@ -35,6 +35,18 @@
   The plan shows each job's `selection`, the receipt's evidence command
   records the filter, and a selection that matches no test leaves the run
   incomplete with a reason naming the selection, never green.
+- Use `9l plan --changed-since origin/main` or `9l run --changed-since
+  origin/main` to select Playwright specs from the Git working tree by
+  comparing it with the merge base of the named ref and HEAD. The selection
+  includes committed changes, staged and unstaged changes, and untracked
+  specs that Git does not ignore. The plan explains skipped specs, including
+  deletions and specs over `--max-jobs`. An empty selection produces an
+  empty plan and an incomplete run (exit 3). The flag replaces positional
+  specs, directories and globs.
+- Use `9l run --events ndjson` for live progress from a single executing
+  run. Each stdout line is one metadata-only event. Read the persisted
+  result with `9l result <run-id> --format json` using the run ID from the
+  events and the same receipt directory. See the [machine-readable contract](contracts.md#live-progress).
 - Independent postcondition checks (experimental): `9l run <one spec>
   --verify <checks.json>` makes the `9l` process probe the HTTP
   postconditions declared in a reviewed checks file, after the test process

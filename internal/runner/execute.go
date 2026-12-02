@@ -59,11 +59,14 @@ type ExecuteOptions struct {
 	// when the rest are abandoned with a note. It applies only to the default
 	// executor.
 	LiveOutput io.Writer
-	ReceiptDir string
-	Adapters   []Adapter
-	Store      Store
-	Executor   ProcessExecutor
-	Services   AttemptServiceFactory
+	// ProgressOutput mirrors persisted progress events, in order, through
+	// the default store. The writer must be drained while the run executes.
+	ProgressOutput io.Writer
+	ReceiptDir     string
+	Adapters       []Adapter
+	Store          Store
+	Executor       ProcessExecutor
+	Services       AttemptServiceFactory
 	// TrackJevUsage collects usage across every provider call in this run.
 	TrackJevUsage bool
 }
@@ -148,7 +151,9 @@ func Execute(ctx context.Context, plan Plan, opts ExecuteOptions) (RunSummary, e
 	}
 	store := opts.Store
 	if store == nil {
-		store = newRunStore(opts.ReceiptDir, plan.RunID)
+		local := newRunStore(opts.ReceiptDir, plan.RunID)
+		local.progress = opts.ProgressOutput
+		store = local
 	}
 	executor := opts.Executor
 	if executor == nil {
@@ -207,12 +212,6 @@ func Execute(ctx context.Context, plan Plan, opts ExecuteOptions) (RunSummary, e
 			}
 		}
 	}()
-	defer func() {
-		cancelRun()
-		close(stopWatch)
-		<-watchDone
-	}()
-
 	notStarted := ""
 	if opts.BeforeJobs != nil {
 		if err := opts.BeforeJobs(runCtx); err != nil && runCtx.Err() == nil {
@@ -304,17 +303,24 @@ func Execute(ctx context.Context, plan Plan, opts ExecuteOptions) (RunSummary, e
 	if len(summary.Receipts) != len(plan.Jobs) {
 		summary.Complete = false
 	}
+	// All reserved jobs have settled. Join the watcher before finalization
+	// so a late cancel cannot change the run or follow the terminal event.
+	close(stopWatch)
+	<-watchDone
+	runErr := runCtx.Err()
 	summary.FinishedAt = time.Now().UTC()
 	summary.DurationMS = summary.FinishedAt.Sub(started).Milliseconds()
-	summary.Outcome = classifyRun(summary, runCtx.Err() != nil)
+	summary.Outcome = classifyRun(summary, runErr != nil)
 	summary.JevUsage = usage.Summary()
+	if provider, ok := opts.Services.(interface{ GoalProviderConfig() GoalProviderConfig }); ok {
+		summary.GoalProviderEgress = summarizeGoalEgress(provider.GoalProviderConfig(), summary.Receipts, summary.JevUsage)
+	}
 	if err := store.Finalize(summary); err != nil {
 		summary.Outcome = OutcomeIncomplete
 		return summary, err
 	}
 	_ = store.AppendEvent(ProgressEvent{Type: "run_finished"})
-	finalErr := runCtx.Err()
-	return summary, finalErr
+	return summary, runErr
 }
 
 func validateCanonicalPlanIdentifiers(plan Plan, maxAttempts int) error {

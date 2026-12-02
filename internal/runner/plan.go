@@ -13,6 +13,8 @@ import (
 )
 
 type PlanOptions struct {
+	// ChangedSince selects literal spec paths from Git in place of inputs.
+	ChangedSince   string
 	MaxJobs        int
 	MaxParallel    int
 	MaxAttempts    int
@@ -63,19 +65,54 @@ func BuildPlan(inputs []string, opts PlanOptions) (Plan, error) {
 		Version: PlanVersion, RunID: newRunID(), CreatedAt: time.Now().UTC(), Jobs: []Job{}, Skipped: []Skipped{},
 		Limits: Limits{MaxJobs: opts.MaxJobs, MaxParallel: opts.MaxParallel, MaxAttempts: opts.MaxAttempts, MaxOutputBytes: opts.MaxOutputBytes, DeadlineMS: opts.Deadline.Milliseconds()},
 	}
+	if opts.ChangedSince != "" {
+		if len(inputs) != 0 {
+			return Plan{}, fmt.Errorf("--changed-since replaces explicit specs, globs and directories")
+		}
+		var err error
+		inputs, err = changedSpecs(opts.ChangedSince, opts.Adapters)
+		if err != nil {
+			return Plan{}, err
+		}
+	}
 	seen := map[string]bool{}
 	for _, input := range inputs {
 		pattern, line := input, 0
-		if m := lineInput.FindStringSubmatch(input); m != nil {
-			if _, err := os.Stat(input); os.IsNotExist(err) {
-				if info, err := os.Stat(m[1]); err == nil && info.Mode().IsRegular() {
-					pattern, line = m[1], atoi(m[2])
+		var matches []string
+		if opts.ChangedSince != "" {
+			info, err := os.Lstat(input)
+			reason := ""
+			switch {
+			case os.IsNotExist(err):
+				reason = "changed spec is absent from the working tree"
+			case err != nil:
+				reason = "changed spec could not be inspected"
+			case !info.Mode().IsRegular():
+				reason = "changed spec is not a regular file"
+			default:
+				resolved, err := filepath.EvalSymlinks(input)
+				if err != nil || resolved != input {
+					reason = "changed spec has a symlinked path"
 				}
 			}
-		}
-		matches, err := expand(pattern, opts.Adapters)
-		if err != nil {
-			return Plan{}, fmt.Errorf("%q: %w", input, err)
+			if reason != "" {
+				plan.Skipped = append(plan.Skipped, Skipped{Input: input, Reason: reason})
+				continue
+			}
+			matches = []string{input}
+		} else {
+			if m := lineInput.FindStringSubmatch(input); m != nil {
+				if _, err := os.Stat(input); os.IsNotExist(err) {
+					if info, err := os.Stat(m[1]); err == nil && info.Mode().IsRegular() {
+						pattern, line = m[1], atoi(m[2])
+					}
+				}
+			}
+			var err error
+			matches, err = expand(pattern, opts.Adapters)
+			if err != nil {
+				return Plan{}, fmt.Errorf("%q: %w", input, err)
+			}
 		}
 		if len(matches) == 0 {
 			plan.Skipped = append(plan.Skipped, Skipped{Input: input, Reason: "no matching files"})

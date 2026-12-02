@@ -93,12 +93,13 @@ func usage(w io.Writer) {
 	fmt.Fprint(w, `9l — 9lives Go runner
 
 Usage:
-  9l plan <spec-or-glob>... [--format text|json] [--max-jobs N]
-  9l run  <spec-or-glob|spec:LINE>... [--workers N] [--timeout D] [--deadline D] [--pass-env NAME]...
+  9l plan {<spec-or-glob>... | --changed-since REF} [--format text|json] [--max-jobs N]
+  9l run  {<spec-or-glob|spec:LINE>... | --changed-since REF} [--workers N] [--timeout D] [--deadline D] [--pass-env NAME]...
           [--grep RE] [--grep-invert RE]  # Playwright title filters
           [--config FILE] [--project NAME]...  # Playwright config and projects to run with
           [--reporter html,...]  # also run project reporters beside the evidence reporter
           [--keep-attachments]  # copy failed tests' error context, screenshots, traces into receipts
+          [--events ndjson]  # stream progress on stdout; read the final result with 9l result
           [--show-output]  # stream test stdout/stderr to stderr while it runs; never saved, redaction best effort;
           # with --sdk add --reporter list to see a spec's console.log
           [--sdk]  # opt-in @9l/playwright engine protocol
@@ -711,6 +712,7 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 	fs := flag.NewFlagSet(command, flag.ContinueOnError)
 	fs.SetOutput(errOut)
 	format := fs.String("format", "text", "text or json")
+	changedSince := fs.String("changed-since", "", "select changed and untracked Playwright specs against the Git merge base with this ref")
 	maxJobs := fs.Int("max-jobs", 0, "maximum jobs to reserve for this run (0 is unlimited)")
 	workers := fs.Int("workers", min(runtime.GOMAXPROCS(0), 8), "maximum concurrent jobs")
 	timeout := fs.Duration("timeout", 5*time.Minute, "per-job timeout")
@@ -734,7 +736,9 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 	fs.Var(&targets, "target", "with --sdk, schedule one job per target project: web:<app-alias>, android:<app-alias>, ios:<app-alias> or android-fake:<app-alias> (repeatable; no automatic retries)")
 	// --show-output belongs to run alone; plan has nothing to show.
 	showOutput := new(bool)
+	events := new(string)
 	if command == "run" {
+		fs.StringVar(events, "events", "", "ndjson: stream only progress events on stdout; use 9l result for the final result")
 		fs.BoolVar(showOutput, "show-output", false, "stream each worker's stdout and stderr to stderr while it runs, prefixed by job and stream; never persisted, redaction is best effort, so do not publish it")
 	}
 	failureDetails := fs.Bool("failure-details", false, "with --sdk, record each failed test's title, failing line, error and attachments, from Playwright's JSON reporter beside the evidence stream")
@@ -774,6 +778,7 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 		"-target": true, "--target": true,
 		"-grep": true, "--grep": true, "-grep-invert": true, "--grep-invert": true,
 		"-format": true, "--format": true,
+		"-changed-since": true, "--changed-since": true, "-events": true, "--events": true,
 		"-max-jobs": true, "--max-jobs": true,
 		"-workers": true, "--workers": true,
 		"-timeout": true, "--timeout": true,
@@ -800,7 +805,11 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 		fmt.Fprintln(errOut, "9l: invalid limits; workers, timeout, attempts, and max-output-bytes must be positive")
 		return 2
 	}
-	if fs.NArg() == 0 {
+	if flagWasSet(fs, "changed-since") && (*changedSince == "" || fs.NArg() != 0) {
+		fmt.Fprintln(errOut, "9l: --changed-since needs a base ref and replaces explicit specs, globs and directories")
+		return exitUsage
+	}
+	if fs.NArg() == 0 && *changedSince == "" {
 		fmt.Fprintln(errOut, "9l: at least one spec, glob, or directory is required")
 		return 2
 	}
@@ -808,6 +817,12 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 		*repeat = 1
 	}
 	switch {
+	case flagWasSet(fs, "events") && *events != "ndjson":
+		fmt.Fprintln(errOut, "9l: --events must be ndjson")
+		return exitUsage
+	case *events != "" && (*dryRun || *repeat != 1):
+		fmt.Fprintln(errOut, "9l: --events requires a single executing run")
+		return exitUsage
 	case *repeat < 1 || *repeat > MaxRepeat:
 		fmt.Fprintf(errOut, "9l: --repeat must be 1 to %d\n", MaxRepeat)
 		return exitUsage
@@ -1014,7 +1029,7 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 		playwrightRetries = &zero
 	}
 	build := func(runDeadline time.Duration) (runner.Plan, error) {
-		plan, err := runner.BuildPlan(fs.Args(), runner.PlanOptions{MaxJobs: *maxJobs, MaxParallel: *workers, MaxAttempts: *maxAttempts, MaxOutputBytes: *maxOutputBytes, Deadline: runDeadline, Adapters: availableAdapters, ExtraArgs: extraArgs, Selection: strings.Join(selection, " "), Reporters: extraReporters, Config: config, Projects: projects, Targets: targets, Retries: playwrightRetries})
+		plan, err := runner.BuildPlan(fs.Args(), runner.PlanOptions{ChangedSince: *changedSince, MaxJobs: *maxJobs, MaxParallel: *workers, MaxAttempts: *maxAttempts, MaxOutputBytes: *maxOutputBytes, Deadline: runDeadline, Adapters: availableAdapters, ExtraArgs: extraArgs, Selection: strings.Join(selection, " "), Reporters: extraReporters, Config: config, Projects: projects, Targets: targets, Retries: playwrightRetries})
 		if err == nil {
 			visual.apply(&plan)
 		}
@@ -1031,7 +1046,7 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 		fmt.Fprintln(errOut, "9l: --verify: independent verification requires one exact spec planned as one job")
 		return exitUsage
 	}
-	if jevGoals != nil {
+	if jevGoals != nil && len(plan.Jobs) > 0 {
 		// Jev decisions are bound to the exact spec bytes that run.
 		digest, err := planSourceDigest(plan)
 		if err != nil {
@@ -1082,15 +1097,30 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 			return err
 		}
 	}
+	var progress io.Writer
+	var stream progressStream
+	if *events == "ndjson" {
+		// Treat a closed stdout pipe as a write error. Keep persisting the
+		// run independently of its live consumer.
+		brokenPipe := make(chan os.Signal, 1)
+		signal.Notify(brokenPipe, syscall.SIGPIPE)
+		defer signal.Stop(brokenPipe)
+		stream.out = out
+		progress = &stream
+	}
 	execute := func(plan runner.Plan, runDeadline time.Duration) (runner.RunSummary, error) {
 		return runner.Execute(ctx, plan, runner.ExecuteOptions{
 			OnStarted: func() {
+				if progress != nil {
+					return // run_started already identifies the run.
+				}
 				if *format == "json" {
 					fmt.Fprintf(errOut, "run %s started; use `9l cancel %s --receipt-dir %s` to cancel\n", plan.RunID, plan.RunID, *receiptDir)
 				} else {
 					fmt.Fprintf(out, "run %s started; use `9l cancel %s --receipt-dir %s` to cancel\n", plan.RunID, plan.RunID, *receiptDir)
 				}
 			},
+			ProgressOutput:  progress,
 			BeforeJobs:      beforeJobs,
 			AgentProvenance: agentProvenance,
 			TrackJevUsage:   jevGoals != nil,
@@ -1113,7 +1143,11 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 	if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 		fmt.Fprintf(errOut, "9l: execution: %v\n", err)
 	}
-	if *format == "json" {
+	if progress != nil {
+		if stream.failed {
+			fmt.Fprintf(errOut, "9l: progress stream closed; use 9l result %s with the same receipt directory\n", plan.RunID)
+		}
+	} else if *format == "json" {
 		_ = json.NewEncoder(out).Encode(result)
 	} else {
 		printResult(out, result)
