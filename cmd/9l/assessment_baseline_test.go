@@ -162,6 +162,61 @@ func TestAssessBaselineAndChangedOrigins(t *testing.T) {
 	if _, err := os.Stat("incomplete.json"); !os.IsNotExist(err) {
 		t.Fatalf("incomplete suite left a baseline: %v", err)
 	}
+
+	const guardedPath = "guarded/[guards].spec.ts"
+	const guards = `import {test, expect} from '@playwright/test';
+test('direct guard', () => {
+  if (check) { noop(); }
+  if (false) {
+    return;
+  }
+  expect(check).toBe(true);
+});
+test('nested guard', () => {
+  if (check) { noop(); }
+  if (false) {
+    if (check) {
+      return;
+    }
+  }
+  expect(check).toBe(true);
+});
+`
+	write(guardedPath, guards)
+	write("unrelated.bin", "small\n")
+	git("--literal-pathspecs", "add", "--", guardedPath, "unrelated.bin")
+	git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", "guards")
+	invoke(0, "guarded", "--write-baseline", "guard-baseline.json")
+	write(guardedPath, strings.ReplaceAll(guards, "if (false)", "if (check)"))
+	if err := os.Truncate("unrelated.bin", 33<<20); err != nil {
+		t.Fatal(err)
+	}
+	guardReport := func(baseline string) []assessment.Test {
+		t.Helper()
+		raw, _ := invoke(1, "guarded", "--format", "json", "--baseline", baseline, "--since", "HEAD", "--fail-on-new")
+		var report assessment.SuiteReport
+		if err := json.Unmarshal([]byte(raw), &report); err != nil {
+			t.Fatal(err)
+		}
+		if report.Summary.Findings != 2 || len(report.Files) != 1 || len(report.Files[0].Report.Tests) != 2 {
+			t.Fatalf("changed guards missing: %+v", report.Summary)
+		}
+		return report.Files[0].Report.Tests
+	}
+	firstGuards := guardReport("guard-baseline.json")
+	invoke(0, "guarded", "--write-baseline", "dynamic-baseline.json")
+	write(guardedPath, strings.ReplaceAll(guards, "if (false)", "if (different)"))
+	for i, test := range guardReport("dynamic-baseline.json") {
+		if len(test.Findings) != 1 || len(firstGuards[i].Findings) != 1 {
+			t.Fatalf("unexpected findings for guard %d: %+v", i, test.Findings)
+		}
+		finding := test.Findings[0]
+		if finding.Code != "early-return-skips-assertions" || finding.Status != "new" ||
+			finding.Fingerprint == firstGuards[i].Findings[0].Fingerprint || finding.Origin.Path != guardedPath ||
+			finding.Origin.Line >= finding.Line || finding.Origin.EndLine != finding.Line {
+			t.Fatalf("changed guard %d: %+v", i, finding)
+		}
+	}
 }
 
 func mustAssessmentFindingJSON(t *testing.T, finding assessment.BaselineFinding) string {

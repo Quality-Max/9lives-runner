@@ -7,6 +7,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/Quality-Max/9lives-runner/internal/reclaim"
@@ -16,6 +18,13 @@ const (
 	recoveryMarker    = "recovery"
 	interruptedResult = "interrupted.json"
 	recoveryPlanLimit = 8 << 20
+	recoveryCursor    = ".9l-recovery-cursor"
+	cursorPrefix      = "9l-recovery-cursor-v1 "
+)
+
+var (
+	healingStage  = regexp.MustCompile(`^[0-9]{2,19}-(original|tier1|tier2-[0-9]{1,19}|run)$`)
+	errPlanBudget = errors.New("recovery plan exceeds sweep budget")
 )
 
 func recoveryRecord(runID string) string { return "9l-run-recovery-v1 " + runID + "\n" }
@@ -45,43 +54,143 @@ func (store *runStore) registerRecovery() {
 }
 
 func SweepInterrupted(path string, now time.Time, dryRun bool) (reclaim.Report, error) {
-	var report reclaim.Report
 	root, err := reclaim.OpenDirectory(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return report, nil
+		return reclaim.Report{}, nil
 	}
 	if err != nil {
-		return report, err
+		return reclaim.Report{}, err
 	}
 	defer root.Close()
+	sweep := recoverySweep{now: now, dryRun: dryRun, entries: reclaim.MaxEntries, planBytes: 32 << 20}
+	sweep.report.Limited, err = sweep.directory(root, path, true)
+	return sweep.report, err
+}
+
+type recoverySweep struct {
+	now       time.Time
+	dryRun    bool
+	entries   int
+	planBytes int64
+	report    reclaim.Report
+}
+
+func (s *recoverySweep) directory(root *os.Root, path string, stages bool) (bool, error) {
+	lease, err := reclaim.Lock(root)
+	if reclaim.LeaseBusy(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	defer lease.Close()
 	file, err := root.Open(".")
 	if err != nil {
-		return report, err
+		return false, err
 	}
 	defer file.Close()
-	names, err := file.Readdirnames(reclaim.MaxEntries + 1)
-	if err != nil && !errors.Is(err, io.EOF) {
-		return report, err
+
+	cursor, cursorErr := readRecoveryCursor(root)
+	if cursorErr != nil {
+		// Sweep safely even when the reserved cursor is unreadable, and leave
+		// the unrecognized file alone.
+		s.report.Skipped++
 	}
-	report.Limited = len(names) > reclaim.MaxEntries
-	// Bound both directory entries and the bytes parsed for stale plans.
-	budget := int64(32 << 20)
-	for _, name := range names[:min(len(names), reclaim.MaxEntries)] {
-		if validateRunID(name) != nil {
-			continue
+	resume, last := cursor, cursor
+	checkpoint := func(next string) error {
+		if s.dryRun || cursorErr != nil || next == cursor {
+			return nil
 		}
-		if budget <= 0 {
-			report.Limited = true
-			break
+		return writeRecoveryCursor(root, next)
+	}
+	for {
+		// Names before the checkpoint are only enumerated. The budgets apply
+		// to filesystem checks and plan reads, shared with any healing stages.
+		names, readErr := file.Readdirnames(256)
+		for _, name := range names {
+			if resume != "" {
+				if name == resume {
+					resume = ""
+				}
+				continue
+			}
+			if name == recoveryCursor || strings.HasPrefix(name, recoveryCursor+"-") {
+				continue
+			}
+			if s.entries == 0 || s.planBytes == 0 {
+				return true, checkpoint(last)
+			}
+			s.entries--
+			if stages && healingStage.MatchString(name) {
+				limited, err := s.stage(root, path, name)
+				if err != nil {
+					s.report.Skipped++
+				}
+				if limited {
+					// Resume at this stage, which has its own checkpoint.
+					return true, checkpoint(last)
+				}
+			} else if validateRunID(name) == nil {
+				action, err := recoverRun(root, name, s.now, s.dryRun, &s.planBytes)
+				if errors.Is(err, errPlanBudget) {
+					return true, checkpoint(last)
+				}
+				if err != nil {
+					s.report.Skipped++
+				} else if action {
+					s.report.Actions = append(s.report.Actions, reclaim.Action{Path: filepath.Join(path, name, interruptedResult), Operation: "record interruption"})
+				}
+			}
+			last = name
 		}
-		action, err := recoverRun(root, name, now, dryRun, &budget)
-		if err != nil {
-			report.Skipped++
-		} else if action {
-			report.Actions = append(report.Actions, reclaim.Action{Path: filepath.Join(path, name, interruptedResult), Operation: "record interruption"})
+		if errors.Is(readErr, io.EOF) {
+			// Wrap on the next sweep, including when a saved entry was removed.
+			return false, checkpoint("")
+		}
+		if readErr != nil {
+			return false, readErr
 		}
 	}
-	return report, nil
+}
+
+func (s *recoverySweep) stage(root *os.Root, path, name string) (bool, error) {
+	stage, err := reclaim.OpenChild(root, name, true)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	defer stage.Close()
+	return s.directory(stage, filepath.Join(path, name), false)
+}
+
+func readRecoveryCursor(root *os.Root) (string, error) {
+	raw, _, err := reclaim.ReadFile(root, recoveryCursor, 512)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	name, versionOK := strings.CutPrefix(string(raw), cursorPrefix)
+	name, newlineOK := strings.CutSuffix(name, "\n")
+	if !versionOK || !newlineOK || name == "" || name == "." || name == ".." || filepath.Base(name) != name || strings.ContainsRune(name, 0) {
+		return "", errors.New("invalid recovery cursor")
+	}
+	return name, nil
+}
+
+func writeRecoveryCursor(root *os.Root, name string) error {
+	if name == "" {
+		return root.Remove(recoveryCursor)
+	}
+	temp := recoveryCursor + "-" + rand.Text()
+	if err := reclaim.CreateFile(root, temp, []byte(cursorPrefix+name+"\n")); err != nil {
+		return err
+	}
+	defer root.Remove(temp)
+	return root.Rename(temp, recoveryCursor)
 }
 
 func recoverRun(root *os.Root, name string, now time.Time, dryRun bool, budget *int64) (bool, error) {
@@ -138,8 +247,7 @@ func recoverRun(root *os.Root, name string, now time.Time, dryRun bool, budget *
 		return false, errors.New("recovery plan too large")
 	}
 	if info.Size() > *budget {
-		*budget = 0
-		return false, errors.New("recovery plan exceeds sweep budget")
+		return false, errPlanBudget
 	}
 	*budget -= info.Size()
 	raw, _, err := reclaim.ReadFile(dir, "plan.json", info.Size())

@@ -64,6 +64,10 @@ func fingerprintFindings(report *Report, spec string) error {
 		for j := range test.Findings {
 			finding := &test.Findings[j]
 			loc := finding.Location
+			if finding.originLocation != nil {
+				loc = *finding.originLocation
+				finding.originLocation = nil
+			}
 			if loc.SpanSHA256 == "" {
 				return diagnostic("invalid-evidence")
 			}
@@ -76,7 +80,7 @@ func fingerprintFindings(report *Report, spec string) error {
 			// reached the code and the line and column where it now resides.
 			key, _ := json.Marshal([]string{finding.Rule, finding.Code, origin, loc.SpanSHA256, finding.Requirement, finding.Outcome})
 			finding.Fingerprint = digest(key)
-			finding.Location = coordinates(loc)
+			finding.Location = coordinates(finding.Location)
 			if finding.Site != nil {
 				site := coordinates(*finding.Site)
 				finding.Site = &site

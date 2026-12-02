@@ -276,6 +276,7 @@ func healCommand(args []string, out, errOut io.Writer) int {
 	if *format == "text" {
 		original, _ = readSource(spec)
 	}
+	sweepOnStart(*receipts)
 	result, err := healSpec(ctx, healOptions{Spec: spec, Provider: provider, Model: *model, MaxProposals: *maxProposals, RunTimeout: runTimeout, ReceiptDir: *receipts, PassEnv: passEnv, Grounded: grounded, Apply: *yes, Interactive: terminalApproval(os.Stdin, errOut), Preview: previewDiff(errOut)})
 	result.JevUsage = usage.Summary()
 	if *format == "text" {

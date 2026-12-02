@@ -127,11 +127,17 @@ function createAnalyzer(ts) {
         while (ts.isLabeledStatement(target)) target = target.statement;
         if (!ts.isIterationStatement(target, false)) continue;
       }
-      let count = 0, condition = '';
-      for (let part = exit; part !== target; part = part.parent) {
+      let count = 0, condition = '', origin = exit, inContinuation = true;
+      for (let part = exit; part !== body; part = part.parent) {
         const parent = part.parent;
-        count += following.get(part) || 0;
-        if (condition || parent === target) continue;
+        if (part === target) inContinuation = false;
+        if (inContinuation) count += following.get(part) || 0;
+        // Include enclosing control flow in the source span even when the
+        // nearest dynamic guard already explains the exit in the diagnostic.
+        if (ts.isIfStatement(parent) || ts.isSwitchStatement(parent) || ts.isTryStatement(parent) || ts.isIterationStatement(parent, false)) {
+          origin = parent;
+        }
+        if (condition || !inContinuation || parent === target) continue;
         if (ts.isIfStatement(parent) && truth(parent.expression) === null) {
           condition = (part === parent.elseStatement ? 'else of ' : '') + describeGuard(parent.expression);
         } else if (ts.isCaseClause(parent)) {
@@ -145,7 +151,7 @@ function createAnalyzer(ts) {
           if (guard && truth(guard) === null) condition = describeGuard(guard);
         }
       }
-      if (count && condition) facts.push({ ...location(exit), kind: breaking ? 'break' : 'return',
+      if (count && condition) facts.push({ ...location(exit), origin: location(origin, undefined, exit.end), kind: breaking ? 'break' : 'return',
         condition: condition.length > 120 ? condition.slice(0, 117) + '...' : condition, assertions: count });
     }
     return facts;
@@ -669,7 +675,7 @@ function createAnalyzer(ts) {
           ...(aliases.size ? { aliases: Object.fromEntries([...aliases].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) } : {}) };
       }
       // Strict JSON on the Go side has no null: a module without one omits it.
-      return { version: 19, compiler: ts.version, ...(exported ? { targetTest: exported } : {}) };
+      return { version: 20, compiler: ts.version, ...(exported ? { targetTest: exported } : {}) };
     }
     const spans = new WeakMap();
     const location = (node, info, end = node.end) => {
@@ -1717,7 +1723,7 @@ function createAnalyzer(ts) {
     const modifiers = new Set(results.flatMap(f => [...f.conditionalSkips, ...f.afterHookFails].map(s => `${s.line}:${s.column}`)));
     if (results.reduce((n, f) => n + f.assertions.length + f.sleeps.length + f.limits.length + f.earlyExits.length, modifiers.size) > 2048) throw new AnalysisError('limit');
     const unrecognized = tests.size === 0 ? [...foreignTests].sort().slice(0, 8) : [];
-    return { version: 19, compiler: ts.version, tests: results,
+    return { version: 20, compiler: ts.version, tests: results,
       ...(graph.sources.size ? { helperSources: Object.fromEntries(graph.sources) } : {}), ...(hazardBudget.truncated ? { hazardsTruncated: true } : {}), ...(unrecognized.length ? { unrecognizedTestImports: unrecognized } : {}) };
   }
 
@@ -1809,7 +1815,7 @@ async function main(parserPath = process.argv[1]) {
   } catch (error) {
     // Diagnostics may contain literal source or credentials. Emit no raw errors.
     const code = error instanceof AnalysisError ? error.code : 'helper-failed';
-    process.stdout.write(JSON.stringify({ version: 19, error: code }));
+    process.stdout.write(JSON.stringify({ version: 20, error: code }));
     process.exitCode = 2;
   }
 }

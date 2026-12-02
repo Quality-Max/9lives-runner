@@ -73,8 +73,10 @@ Every finding has a `fingerprint` and an `origin` with its path, starting line
 and column, and ending line. The fingerprint includes the rule and code, the
 origin path, a hash of the parser's source span with normalized line endings
 and trimmed outer whitespace, and any requirement or outcome IDs. For helper
-findings, the origin is in the helper. Adding unrelated lines above a finding
-moves its coordinates while preserving its fingerprint. Editing the span or
+findings, the origin is in the helper. An early return or break is diagnosed
+at the exit, with an origin spanning its enclosing control flow through the exit.
+Adding unrelated lines above a finding moves its coordinates while preserving
+its fingerprint. Editing the span or
 renaming its file can change its fingerprint. Paths are relative to the
 working directory except on Windows when a file is on another volume, where
 its path is absolute. Use the same directory relative to the checkout each time.
@@ -611,8 +613,8 @@ Findings carry locations, requirement/outcome IDs, rationale and suggested
 action. Reports bind source, contract, TypeScript and policy versions; changed
 inputs invalidate prior assessments. Policy `assessment-source-v22` adds
 `vacuous-path` findings and source span positions and digests for finding
-fingerprints. Helper version 19 carries both the `earlyExits` facts and finding
-origin spans. Report version 3 and suite version 1 are unchanged.
+fingerprints. Helper version 20 carries `earlyExits` with controlling paths
+and finding origin spans. Report version 3 and suite version 1 are unchanged.
 Policy `assessment-source-v20` adds
 bounded attribution across relative imports and exposes `helperSources`,
 `assertions.helpers` and `source` on findings from imported files. Its helper

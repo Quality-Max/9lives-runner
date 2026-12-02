@@ -217,6 +217,18 @@ func TestUnsupportedAnalysisDoesNotInventMissingAssertions(t *testing.T) {
 	}
 }
 
+func TestAssessmentAcceptsJavaScriptLineSeparators(t *testing.T) {
+	requireNode(t)
+	for _, separator := range []string{"\u2028", "\u2029"} {
+		source := []byte("import {test, expect} from '@playwright/test'; " +
+			"test('separator', () => { expect(1).toBe(1);" + separator + "});")
+		report, err := Assess(context.Background(), source, nil, Options{Path: "separator.spec.ts"})
+		if err != nil || len(report.Tests) != 1 || report.Tests[0].Assertions.Count != 1 {
+			t.Fatalf("separator %U: %+v, %v", []rune(separator), report, err)
+		}
+	}
+}
+
 func TestAssessmentSafeDiagnostics(t *testing.T) {
 	requireNode(t)
 	for _, test := range []struct{ name, source, path, code string }{
@@ -394,14 +406,17 @@ func TestRejectForeignAndIncompleteFacts(t *testing.T) {
 	}
 	f.Tests[0].Disabled = new(bool)
 	f.Tests[0].Assertions = []Assertion{{Location: Location{Line: 1, Column: 1}, Matcher: "toBe"}}
-	exit := EarlyExit{Location: Location{Line: 1, Column: 1}, Kind: "return", Condition: "count === 0", Assertions: 1}
+	origin := Location{Line: 1, Column: 1, EndLine: 1, SpanSHA256: digest([]byte("x"))}
+	exit := EarlyExit{Location: origin, Origin: origin, Kind: "return", Condition: "count === 0", Assertions: 1}
 	for _, exits := range [][]EarlyExit{
 		nil,
 		{exit, exit},
-		{{Location: Location{Source: "helper.ts", Line: 1, Column: 1}, Kind: "return", Condition: "flag", Assertions: 1}},
-		{{Location: exit.Location, Kind: "continue", Condition: "flag", Assertions: 1}},
-		{{Location: exit.Location, Kind: "return", Condition: "flag\n", Assertions: 1}},
-		{{Location: exit.Location, Kind: "break", Condition: "flag", Assertions: 2}},
+		{{Location: exit.Location, Kind: "return", Condition: "flag", Assertions: 1}},
+		{{Location: exit.Location, Origin: Location{Line: 1, Column: 2, EndLine: 1, SpanSHA256: origin.SpanSHA256}, Kind: "return", Condition: "flag", Assertions: 1}},
+		{{Location: Location{Source: "helper.ts", Line: 1, Column: 1}, Origin: origin, Kind: "return", Condition: "flag", Assertions: 1}},
+		{{Location: exit.Location, Origin: origin, Kind: "continue", Condition: "flag", Assertions: 1}},
+		{{Location: exit.Location, Origin: origin, Kind: "return", Condition: "flag\n", Assertions: 1}},
+		{{Location: exit.Location, Origin: origin, Kind: "break", Condition: "flag", Assertions: 2}},
 	} {
 		f.Tests[0].EarlyExits = exits
 		if validFacts(f, []byte("x"), false) {

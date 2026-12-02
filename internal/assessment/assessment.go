@@ -32,7 +32,7 @@ var analyzer string
 const Policy = "assessment-source-v22"
 
 // helperVersion is the version of the analyzer's facts.
-const helperVersion = 19
+const helperVersion = 20
 
 // unmapped-outcome codes: a test that maps none of its requirement's
 // outcomes is its own defect; an outcome mapped nowhere in the scope is one
@@ -55,6 +55,8 @@ const MaxSource = 1 << 20
 const maxHazards = 512
 
 var identifier = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$`)
+
+var sourceLineEndings = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\u2028", "\n", "\u2029", "\n")
 
 type Outcome struct {
 	ID          string `json:"id"`
@@ -163,9 +165,10 @@ type AfterHookFail struct {
 // enclosing loop that bypasses recognized assertions in its continuation.
 type EarlyExit struct {
 	Location
-	Kind       string `json:"kind"`
-	Condition  string `json:"condition"`
-	Assertions int    `json:"assertions"`
+	Origin     Location `json:"origin"`
+	Kind       string   `json:"kind"`
+	Condition  string   `json:"condition"`
+	Assertions int      `json:"assertions"`
 }
 
 // TestID is a literal test ID a target test passes to app.getByTestId(...)
@@ -222,6 +225,8 @@ type Finding struct {
 	// Code is the specific reason for analysis limits and unmapped outcomes,
 	// and the rule itself for most other findings.
 	Code string `json:"code"`
+	// An early exit is diagnosed at the exit but scoped to its controlling path.
+	originLocation *Location
 }
 
 // AssertionSummary counts the recognized assertions credited to a test:
@@ -677,7 +682,7 @@ func validFacts(f Facts, source []byte, titles bool) bool {
 			return false
 		}
 	}
-	lines := bytes.Split(bytes.ReplaceAll(bytes.ReplaceAll(source, []byte("\r\n"), []byte("\n")), []byte("\r"), []byte("\n")), []byte("\n"))
+	lines := strings.Split(sourceLineEndings.Replace(string(source)), "\n")
 	valid := func(p Location) bool {
 		return p.Source == "" && validSpan(p, len(lines)) && p.Line > 0 && p.Line <= len(lines) && p.Column > 0 && p.Column <= len(lines[p.Line-1])+1
 	}
@@ -730,7 +735,9 @@ func validFacts(f Facts, source []byte, titles bool) bool {
 		}
 		exits := map[Location]bool{}
 		for _, e := range t.EarlyExits {
-			if !valid(e.Location) || exits[coordinates(e.Location)] || (e.Kind != "return" && e.Kind != "break") ||
+			if !valid(e.Location) || !valid(e.Origin) || e.Origin.SpanSHA256 == "" || e.Origin.EndLine != e.EndLine ||
+				e.Origin.Line > e.Line || (e.Origin.Line == e.Line && e.Origin.Column > e.Column) ||
+				exits[coordinates(e.Location)] || (e.Kind != "return" && e.Kind != "break") ||
 				!guardContext.MatchString(e.Condition) || e.Assertions < 1 || e.Assertions > credited {
 				return false
 			}
@@ -879,7 +886,9 @@ func build(source, contract []byte, c Contract, facts Facts) (Report, outcomeMap
 				exit.Kind, exit.Condition, exit.Assertions, noun)
 			add("vacuous-path", "suspected", "assertionAdequacy", "", "", message,
 				"Use test.skip(condition, reason) when the test cannot run, or add a 9l-partial annotation on this path when it checks only part of the intended behavior.", exit.Location)
-			t.Findings[len(t.Findings)-1].Code = "early-" + exit.Kind + "-skips-assertions"
+			finding := &t.Findings[len(t.Findings)-1]
+			finding.Code = "early-" + exit.Kind + "-skips-assertions"
+			finding.originLocation = &exit.Origin
 		}
 		// Without a contract, references are reported but cannot be checked.
 		references := fact.Requirements

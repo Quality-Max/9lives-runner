@@ -583,11 +583,12 @@ reclaim its private scratch.
 
 ## Interrupted runs
 
-On macOS and Linux, `run`, `prove`, `assess` and `mcp` make a bounded cleanup
-pass at startup. `9l gc` runs the same cleanup on demand. Preview eligible
-paths and terminal records with `9l gc --dry-run`. Use `--receipt-dir DIR`
-for a custom receipt directory. Scratch is scoped to the current user and
-system temporary directory. Goal sockets can also use a private namespace in
+On macOS and Linux, `run`, `prove`, `assess`, `heal` and `mcp` make a bounded
+cleanup pass at startup. `9l gc` runs the same cleanup on demand. Preview
+eligible paths and terminal records with `9l gc --dry-run`. Use
+`--receipt-dir DIR` for a custom receipt directory, including a healing root
+with stage directories. Scratch is scoped to the current user and system
+temporary directory. Goal sockets can also use a private namespace in
 `/tmp` when the configured temporary path exceeds the socket path limit.
 Cleanup checks both locations. Each allocation records its identity before
 creating its payload and refreshes its activity timestamp while holding an
@@ -603,9 +604,11 @@ stay in the receipt directory. Cleanup never resumes or reruns a job.
 Cleanup skips live leases, unknown or older ownership records, and entries
 that fail ownership, path or symlink checks. It does not collect arbitrary
 Playwright outputs, detached Git worktrees, browser installation caches or
-scratch from older runners. Each pass examines up to 4,096 entries per
-directory with additional bounds on file traversal and plan reads. The
-explicit command reports when it reaches a limit or skips unsafe state.
+scratch from older runners. Each receipt sweep checks up to 4,096 candidates,
+including healing stage directories, and limits the bytes read from plans.
+When a sweep reaches a limit, the next sweep resumes from its saved position.
+Dry runs preview the current page without advancing that position. The explicit
+command reports when it reaches a limit or skips unsafe state.
 
 ## Build and use
 

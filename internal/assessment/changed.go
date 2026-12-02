@@ -19,6 +19,8 @@ import (
 
 var newHunkRange = regexp.MustCompile(`^@@ -[0-9]+(?:,[0-9]+)? \+([0-9]+)(?:,([0-9]+))? @@(?: |$)`)
 
+const assessmentGitOutputLimit = 32 << 20
+
 type lineRange struct{ first, last int }
 
 // ChangedOrigins reads new-side Git ranges relative to a commit, including
@@ -103,15 +105,7 @@ func ChangedOrigins(ctx context.Context, ref string, origins []string) (func(Fin
 			return nil, errors.New("--since cannot scope a finding in an ignored or unlisted file")
 		}
 	}
-	patch, err := assessmentGit(ctx, root, "-c", "core.fsmonitor=false", "diff",
-		"--no-ext-diff", "--no-textconv", "--no-color", "--no-renames",
-		"--no-relative", "--text", "--unified=0", "--inter-hunk-context=0", "--src-prefix=a/", "--dst-prefix=b/",
-		"--output-indicator-new=+", "--output-indicator-old=-", "--output-indicator-context= ",
-		strings.TrimSuffix(string(commit), "\n"), "--")
-	if err != nil {
-		return nil, errors.New("--since could not read the Git diff")
-	}
-	ranges, err := changedLineRanges(patch, wanted)
+	ranges, err := trackedChangedRanges(ctx, root, strings.TrimSuffix(string(commit), "\n"), known)
 	if err != nil {
 		return nil, err
 	}
@@ -129,6 +123,43 @@ func ChangedOrigins(ctx context.Context, ref string, origins []string) (func(Fin
 		})
 		return untracked[path] || found
 	}, nil
+}
+
+func trackedChangedRanges(ctx context.Context, root, commit string, tracked map[string]bool) (map[string][]lineRange, error) {
+	paths := make([]string, 0, len(tracked))
+	for path := range tracked {
+		paths = append(paths, path)
+	}
+	slices.Sort(paths)
+	ranges := map[string][]lineRange{}
+	budget := assessmentGitOutputLimit
+	for len(paths) > 0 {
+		// Each byte can expand to at most two characters when Go quotes Windows
+		// arguments. Leave room for the fixed arguments and executable path.
+		size, end := len(paths[0])+3, 1
+		for end < len(paths) && size+len(paths[end])+3 <= 8<<10 {
+			size += len(paths[end]) + 3
+			end++
+		}
+		args := []string{"--literal-pathspecs", "-c", "core.fsmonitor=false", "diff",
+			"--no-ext-diff", "--no-textconv", "--no-color", "--no-renames",
+			"--no-relative", "--text", "--unified=0", "--inter-hunk-context=0", "--src-prefix=a/", "--dst-prefix=b/",
+			"--output-indicator-new=+", "--output-indicator-old=-", "--output-indicator-context= ", commit, "--"}
+		patch, err := assessmentGit(ctx, root, append(args, paths[:end]...)...)
+		if err != nil || len(patch) > budget {
+			return nil, errors.New("--since could not read the Git diff")
+		}
+		budget -= len(patch)
+		batch, err := changedLineRanges(patch, tracked)
+		if err != nil {
+			return nil, err
+		}
+		for path, changes := range batch {
+			ranges[path] = changes
+		}
+		paths = paths[end:]
+	}
+	return ranges, nil
 }
 
 // Git counts LF-delimited lines. The analyzer also recognizes JavaScript's
@@ -204,7 +235,7 @@ func assessmentGit(parent context.Context, root string, args ...string) ([]byte,
 	defer cancel()
 	cmd := exec.Command("git", args...)
 	cmd.Dir = root
-	output := &boundedOutput{limit: 32 << 20, cancel: cancel}
+	output := &boundedOutput{limit: assessmentGitOutputLimit, cancel: cancel}
 	cmd.Stdout = output
 	if err := runner.RunOwnedCommand(ctx, cmd); err != nil || output.overflow || ctx.Err() != nil {
 		return nil, errors.New("Git command failed or exceeded its output limit")
