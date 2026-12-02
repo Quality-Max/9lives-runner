@@ -25,7 +25,7 @@ const (
 )
 
 const SuiteVersion = 1
-const suitePolicy = "assessment-source-v20"
+const suitePolicy = "assessment-source-v22"
 
 // suiteFileTimeout is each file's analyzer budget, as for a single spec.
 // fileTimeout bounds one spec's analysis: the spec, its fixture modules and
@@ -216,7 +216,8 @@ type SuiteReport struct {
 	Summary            SuiteSummary `json:"summary"`
 	Limits             []string     `json:"limits"`
 	// Screens are the saved inspections the test IDs were checked against.
-	Screens []ScreenEvidence `json:"screens,omitempty"`
+	Screens  []ScreenEvidence  `json:"screens,omitempty"`
+	Resolved []BaselineFinding `json:"resolved,omitempty"`
 }
 
 // AssessSuite assesses files with a bounded worker pool under one suite
@@ -230,7 +231,7 @@ func AssessSuite(parent context.Context, inputs []SuiteInput, contract []byte, o
 			return SuiteReport{}, err
 		}
 	}
-	parser, cleanup, err := materializeParser()
+	parser, cleanup, err := materializeParser(parent)
 	if err != nil {
 		return SuiteReport{}, diagnostic("parser-unavailable")
 	}
@@ -280,6 +281,13 @@ func AssessSuite(parent context.Context, inputs []SuiteInput, contract []byte, o
 	}
 	if contract != nil {
 		applySuiteOutcomeMappings(files, mapped)
+	}
+	for _, file := range files {
+		if file.Report != nil {
+			if err := fingerprintFindings(file.Report, file.Path); err != nil {
+				return SuiteReport{}, err
+			}
+		}
 	}
 	suite := buildSuite(files, contract)
 	if opts.Screens != nil {
@@ -439,7 +447,7 @@ type CountKey struct {
 // the helper's line however many tests call it. Text output that counts
 // findings uses the same key so its counts agree with the summary.
 func FindingCountKey(finding Finding) CountKey {
-	k := CountKey{FindingRule(finding), finding.Requirement, finding.Outcome, finding.Location}
+	k := CountKey{FindingRule(finding), finding.Requirement, finding.Outcome, coordinates(finding.Location)}
 	// An outcome mapped nowhere in scope is one gap; a test that maps none
 	// of its requirement's outcomes is a defect per test.
 	if finding.Rule == "unmapped-outcome" && (finding.Code == CodeUnmappedInFile || finding.Code == CodeUnmappedInSuite) {

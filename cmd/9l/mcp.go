@@ -291,7 +291,7 @@ func mcpCommand(args []string, in io.Reader, out, errOut io.Writer) int {
 	providerName := fs.String("provider", "", "heal_test Tier 2 provider, or none for offline Tier 1 only; default: an installed agent CLI or configured API key")
 	model := fs.String("model", os.Getenv("NINELIVES_MODEL"), "provider model")
 	providerURL := fs.String("provider-url", "", "local/provider HTTP URL")
-	receiptDir := fs.String("receipt-dir", ".9lives/receipts", "run_test receipts")
+	receiptDir := fs.String("receipt-dir", defaultReceipts, "run_test receipts")
 	healReceipts := fs.String("heal-receipt-dir", ".9lives/healing-receipts", "heal_test verification receipts")
 	var passEnv envNames
 	fs.Var(&passEnv, "pass-env", "forward this environment variable to test processes (repeatable or comma-separated)")
@@ -305,6 +305,7 @@ func mcpCommand(args []string, in io.Reader, out, errOut io.Writer) int {
 		fmt.Fprintln(errOut, "9l: mcp takes no arguments; start it in the project directory")
 		return exitUsage
 	}
+	sweepOnStart(*receiptDir, *healReceipts)
 	provider, err := resolveHealProvider(*providerName, *model, *providerURL)
 	if err != nil {
 		if _, settingErr := tier2.AutoDetectEnabled(); settingErr != nil {
@@ -819,7 +820,7 @@ func (s *mcpServer) assessTest(ctx context.Context, path, requirements string, s
 		args = append(args, "--screens", screen)
 	}
 	var out, errOut bytes.Buffer
-	code := assessContext(ctx, args, s.root, &out, &errOut)
+	code := assessContext(ctx, args, s.root, false, &out, &errOut)
 	var report json.RawMessage
 	if json.Unmarshal(out.Bytes(), &report) != nil {
 		return nil, toolError{"assessment failed: " + bounded(strings.TrimSpace(strings.TrimPrefix(errOut.String(), "9l: ")))}

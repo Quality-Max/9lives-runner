@@ -86,6 +86,11 @@ func TestHealTextFormatShowsTheCandidateDiff(t *testing.T) {
 	}
 	failed := tier2.RunResult{ExecutedTests: 1, Failure: "TimeoutError: locator.click: Timeout 1000ms exceeded.\nCall log:\n  - waiting for locator('#old')"}
 	session := tier2.Session{State: "verified", Original: failed, Tier1: &failed, Verified: &tier2.RunResult{Passed: true, ExecutedTests: 1}, SavedPath: spec + ".healed", Provider: "scripted", ProviderCalls: 1}
+	session.AttemptHistory = []tier2.HealingAttempt{
+		{ID: "tier1", Origin: "offline", Disposition: "failed", Reason: "verification_failed"},
+		{ID: "tier2-1", Origin: "provider", Disposition: "passed", Reason: "verification_passed", Locator: &tier2.ProposedLocatorMetadata{Method: "locator", Redacted: true}, Receipt: "verified.json"},
+	}
+	session.AcceptedAttempt = "tier2-1"
 	var out bytes.Buffer
 	if err := printHealText(&out, spec, []byte(original), session); err != nil {
 		t.Fatal(err)
@@ -94,6 +99,9 @@ func TestHealTextFormatShowsTheCandidateDiff(t *testing.T) {
 	for _, want := range []string{
 		"state: verified\n", "provider: scripted\n", "provider calls: 1\n",
 		"tier1: failed (1 tests): TimeoutError: locator.click: Timeout 1000ms exceeded.\n", "verified: passed (1 tests)\n",
+		"attempt tier1 (offline): failed (verification_failed)\n",
+		"attempt tier2-1 (provider): passed (verification_passed), locator literal redacted, receipt: \"verified.json\"\n",
+		"accepted attempt: tier2-1\n",
 		"saved: " + spec + ".healed\n",
 		"-  await page.locator('#old').click();\n+  await page.locator('#new').click();\n",
 	} {

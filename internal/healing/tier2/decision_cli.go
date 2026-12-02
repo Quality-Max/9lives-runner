@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Quality-Max/9lives-runner/internal/reclaim"
 	"github.com/Quality-Max/9lives-runner/internal/runner"
 )
 
@@ -76,11 +77,12 @@ func (p CLIProvider) CompleteDecision(ctx context.Context, prompt, model string,
 	}
 	ctx, cancel := context.WithTimeout(ctx, p.timeout)
 	defer cancel()
-	workDir, err := os.MkdirTemp("", "9lives-decision-")
+	scratch, err := reclaim.New(ctx, reclaim.Decision)
 	if err != nil {
 		return Completion{}, errors.New("could not prepare provider workspace")
 	}
-	defer os.RemoveAll(workDir)
+	defer scratch.Close()
+	workDir := scratch.Path
 	var command *exec.Cmd
 	stdin := ""
 	switch p.name {

@@ -75,6 +75,36 @@
       ],
       "type": "object"
     },
+    "BaselineFinding": {
+      "properties": {
+        "classification": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string"
+        },
+        "fingerprint": {
+          "type": "string"
+        },
+        "origin": {
+          "$ref": "#/$defs/FindingOrigin"
+        },
+        "rule": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "fingerprint",
+        "rule",
+        "code",
+        "classification",
+        "origin"
+      ],
+      "type": "object"
+    },
     "Finding": {
       "properties": {
         "classification": {
@@ -89,11 +119,20 @@
         "dimension": {
           "type": "string"
         },
+        "endLine": {
+          "type": "integer"
+        },
+        "fingerprint": {
+          "type": "string"
+        },
         "line": {
           "type": "integer"
         },
         "message": {
           "type": "string"
+        },
+        "origin": {
+          "$ref": "#/$defs/FindingOrigin"
         },
         "outcome": {
           "type": "string"
@@ -110,11 +149,19 @@
         "source": {
           "type": "string"
         },
+        "spanSHA256": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
         "suggestion": {
           "type": "string"
         }
       },
       "required": [
+        "fingerprint",
+        "origin",
         "rule",
         "classification",
         "dimension",
@@ -126,9 +173,35 @@
       ],
       "type": "object"
     },
+    "FindingOrigin": {
+      "properties": {
+        "column": {
+          "type": "integer"
+        },
+        "endLine": {
+          "type": "integer"
+        },
+        "line": {
+          "type": "integer"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "line",
+        "column",
+        "endLine"
+      ],
+      "type": "object"
+    },
     "HelperAssertion": {
       "properties": {
         "column": {
+          "type": "integer"
+        },
+        "endLine": {
           "type": "integer"
         },
         "line": {
@@ -149,6 +222,9 @@
         },
         "source": {
           "type": "string"
+        },
+        "spanSHA256": {
+          "type": "string"
         }
       },
       "required": [
@@ -164,10 +240,16 @@
         "column": {
           "type": "integer"
         },
+        "endLine": {
+          "type": "integer"
+        },
         "line": {
           "type": "integer"
         },
         "source": {
+          "type": "string"
+        },
+        "spanSHA256": {
           "type": "string"
         }
       },
@@ -301,6 +383,12 @@
         },
         "requirementsSHA256": {
           "type": "string"
+        },
+        "resolved": {
+          "items": {
+            "$ref": "#/$defs/BaselineFinding"
+          },
+          "type": "array"
         },
         "screens": {
           "items": {
@@ -474,6 +562,9 @@
             }
           ]
         },
+        "endLine": {
+          "type": "integer"
+        },
         "findings": {
           "anyOf": [
             {
@@ -504,6 +595,9 @@
           ]
         },
         "source": {
+          "type": "string"
+        },
+        "spanSHA256": {
           "type": "string"
         },
         "title": {
@@ -562,6 +656,12 @@
     },
     "requirementsSHA256": {
       "type": "string"
+    },
+    "resolved": {
+      "items": {
+        "$ref": "#/$defs/BaselineFinding"
+      },
+      "type": "array"
     },
     "screens": {
       "items": {

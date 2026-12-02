@@ -82,10 +82,16 @@ func healSpec(ctx context.Context, o healOptions) (tier2.Session, error) {
 		if o.passEnvReport != nil && label == "original" {
 			*o.passEnvReport = summary.PassEnv
 		}
-		if execErr != nil || len(summary.Receipts) != 1 {
+		if len(summary.Receipts) != 1 {
 			return tier2.RunResult{Failure: "verification did not complete"}
 		}
 		receipt := summary.Receipts[0]
+		// The engine returns the terminal receipt and a context error when an
+		// in-flight run is interrupted. Keep the receipt without treating the
+		// interrupted run as a pass or trusting other execution errors.
+		if execErr != nil && receipt.Status != runner.StatusCanceled && receipt.Status != runner.StatusTimedOut {
+			return tier2.RunResult{Failure: "verification did not complete"}
+		}
 		failure := string(receipt.Status)
 		if receipt.Evidence.StdoutPath != "" && receipt.Status != runner.StatusPassed {
 			if raw, readErr := os.ReadFile(receipt.Evidence.StdoutPath); readErr == nil {
@@ -270,6 +276,7 @@ func healCommand(args []string, out, errOut io.Writer) int {
 	if *format == "text" {
 		original, _ = readSource(spec)
 	}
+	sweepOnStart(*receipts)
 	result, err := healSpec(ctx, healOptions{Spec: spec, Provider: provider, Model: *model, MaxProposals: *maxProposals, RunTimeout: runTimeout, ReceiptDir: *receipts, PassEnv: passEnv, Grounded: grounded, Apply: *yes, Interactive: terminalApproval(os.Stdin, errOut), Preview: previewDiff(errOut)})
 	result.JevUsage = usage.Summary()
 	if *format == "text" {
@@ -336,6 +343,22 @@ func printHealText(w io.Writer, spec string, original []byte, result tier2.Sessi
 	fmt.Fprintln(&out, "original:", describeRun(&result.Original))
 	fmt.Fprintln(&out, "tier1:", describeRun(result.Tier1))
 	fmt.Fprintln(&out, "verified:", describeRun(result.Verified))
+	for _, attempt := range result.AttemptHistory {
+		fmt.Fprintf(&out, "attempt %s (%s): %s (%s)", attempt.ID, attempt.Origin, attempt.Disposition, attempt.Reason)
+		if attempt.Locator != nil {
+			fmt.Fprintf(&out, ", %s literal redacted", attempt.Locator.Method)
+		}
+		if attempt.Receipt != "" {
+			fmt.Fprintf(&out, ", receipt: %q", attempt.Receipt)
+		}
+		fmt.Fprintln(&out)
+	}
+	if result.AttemptHistoryTruncated > 0 {
+		fmt.Fprintf(&out, "attempt history truncated: %d omitted\n", result.AttemptHistoryTruncated)
+	}
+	if result.AcceptedAttempt != "" {
+		fmt.Fprintln(&out, "accepted attempt:", result.AcceptedAttempt)
+	}
 	candidatePath := result.SavedPath
 	if result.Applied {
 		candidatePath = spec

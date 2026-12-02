@@ -3,12 +3,15 @@ package assessment
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	_ "embed"
 	"encoding/json"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
+
+	"github.com/Quality-Max/9lives-runner/internal/reclaim"
 )
 
 const parserVersion = "5.9.3"
@@ -24,7 +27,7 @@ var parserManifest []byte
 
 // Materialize only trusted, embedded code in an owned private directory. The
 // consumer's cwd, node_modules, NODE_PATH and NODE_OPTIONS never select code.
-func materializeParser() (string, func(), error) {
+func materializeParser(ctx context.Context) (string, func(), error) {
 	var manifest struct {
 		Version          string `json:"version"`
 		SourceSHA256     string `json:"sourceSHA256"`
@@ -43,11 +46,11 @@ func materializeParser() (string, func(), error) {
 	if err != nil || digest(parser) != manifest.SourceSHA256 {
 		return "", nil, errors.New("invalid bundled parser content")
 	}
-	dir, err := os.MkdirTemp("", "9lives-assessment-parser-")
+	scratch, err := reclaim.New(ctx, reclaim.Parser)
 	if err != nil {
 		return "", nil, err
 	}
-	cleanup := func() { _ = os.RemoveAll(dir) }
+	dir, cleanup := scratch.Path, scratch.Close
 	path := filepath.Join(dir, "typescript.cjs")
 	if err := os.WriteFile(path, parser, 0600); err != nil {
 		cleanup()

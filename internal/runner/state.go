@@ -11,6 +11,8 @@ import (
 	"regexp"
 	"sync"
 	"time"
+
+	"github.com/Quality-Max/9lives-runner/internal/reclaim"
 )
 
 var ErrRunNotFound = errors.New("run not found")
@@ -25,7 +27,7 @@ const canonicalIdentifierLimit = 160
 // beat without reporting a live run as interrupted.
 const (
 	heartbeatInterval   = time.Second
-	heartbeatStaleAfter = 10 * heartbeatInterval
+	heartbeatStaleAfter = reclaim.StaleAfter
 )
 
 // heartbeatStore is optional: a Store that cannot prove liveness is simply
@@ -53,6 +55,8 @@ type runStore struct {
 	mu       sync.Mutex
 	seq      int64
 	progress io.Writer
+	lease    *os.File
+	recover  bool
 }
 
 func newRunStore(root, runID string) *runStore { return &runStore{root: root, runID: runID} }
@@ -68,6 +72,9 @@ func (store *runStore) Initialize(plan Plan) error {
 			return fmt.Errorf("run %s already exists", store.runID)
 		}
 		return err
+	}
+	if store.recover {
+		store.registerRecovery()
 	}
 	return writeJSONAtomic(store.directory(), "plan.json", plan)
 }
@@ -183,9 +190,13 @@ func LoadStatus(root, runID string) (RunStatus, error) {
 		}
 	} else if !os.IsNotExist(err) {
 		return RunStatus{}, err
+	} else if err := loadInterrupted(directory, runID, &result); err == nil {
+		status.State, status.Result = "interrupted", &result
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return RunStatus{}, err
 	}
 	events, err := readEvents(filepath.Join(directory, "events.jsonl"))
-	if err != nil && !os.IsNotExist(err) {
+	if err != nil && !os.IsNotExist(err) && status.State != "interrupted" {
 		return RunStatus{}, err
 	}
 	if len(events) > 0 {
@@ -194,9 +205,8 @@ func LoadStatus(root, runID string) (RunStatus, error) {
 	if status.Result == nil {
 		if _, err := os.Stat(filepath.Join(directory, "cancel")); err == nil {
 			status.State = "canceling"
-		} else if time.Since(lastSignOfLife(directory, status.LastEvent)) > heartbeatStaleAfter {
-			// There is no recovery protocol for a local process. A stale
-			// heartbeat is therefore reported honestly instead of "running" forever.
+		} else if time.Since(lastSignOfLife(directory, status.LastEvent)) > heartbeatStaleAfter && !runLeaseBusy(directory) {
+			// A stale heartbeat is visible even before the next cleanup sweep.
 			status.State = "interrupted"
 		}
 	}
@@ -224,7 +234,10 @@ func LoadResult(root, runID string) (RunSummary, error) {
 	var result RunSummary
 	err := readSavedResult(filepath.Join(root, runID, "result.json"), &result)
 	if os.IsNotExist(err) {
-		return RunSummary{}, ErrRunNotFound
+		err = loadInterrupted(filepath.Join(root, runID), runID, &result)
+		if errors.Is(err, os.ErrNotExist) {
+			return RunSummary{}, ErrRunNotFound
+		}
 	}
 	if err == nil && result.Version == 0 {
 		var plan Plan

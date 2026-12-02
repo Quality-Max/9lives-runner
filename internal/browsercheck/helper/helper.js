@@ -24,7 +24,7 @@ async function handleRequest(request) {
             return { version: exports.HELPER_PROTOCOL_VERSION, result: (0, doctor_1.diagnose)(request.args, undefined, android) };
         }
         if (request.tool === 'scan_url') {
-            const result = (await (0, scan_url_1.scanUrl)(request.args));
+            const result = (await (0, scan_url_1.scanUrl)(request.args, process.env.NINELIVES_SCAN_SCREENSHOT));
             if (request.format === 'issue')
                 return { version: exports.HELPER_PROTOCOL_VERSION, result, text: (0, report_1.renderIssues)(result, { minSeverity: request.minSeverity }) };
             if (request.format === 'markdown')

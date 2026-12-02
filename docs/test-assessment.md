@@ -22,7 +22,7 @@ go build -o .context/9l ./cmd/9l
 
 `--requirements` is optional. Without it, the code-level checks still run
 (fixed waits, exclusive, disabled and conditionally skipped tests, missing and
-unawaited assertions, debugging leftovers, fragile selectors,
+unawaited assertions, early exits that bypass assertions, debugging leftovers, fragile selectors,
 analysis limits). Requirement references are not
 checked, `purpose` and `intentAlignment` stay unknown, `requirementsSHA256` is
 omitted and the report lists the missing contract as a limit. An empty
@@ -60,6 +60,53 @@ tests and says so: `unrecognizedTestImports` names the modules (package-like
 names only; anything else is `(unnamed module)`), and an
 `unrecognized-test-import` limit explains that its tests were not assessed,
 instead of a silent "0 tests, 0 findings".
+
+### Compare findings with a baseline
+
+```sh
+9l assess tests/ --write-baseline assess-baseline.json
+9l assess tests/ --baseline assess-baseline.json
+9l assess tests/ --baseline assess-baseline.json --since origin/main --fail-on-new
+```
+
+Every finding has a `fingerprint` and an `origin` with its path, starting line
+and column, and ending line. The fingerprint includes the rule and code, the
+origin path, a hash of the parser's source span with normalized line endings
+and trimmed outer whitespace, and any requirement or outcome IDs. For helper
+findings, the origin is in the helper. An early return or break is diagnosed
+at the exit, with an origin spanning its enclosing control flow through the exit.
+Adding unrelated lines above a finding moves its coordinates while preserving
+its fingerprint. Editing the span or
+renaming its file can change its fingerprint. Paths are relative to the
+working directory except on Windows when a file is on another volume, where
+its path is absolute. Use the same directory relative to the checkout each time.
+
+`--write-baseline` saves a versioned, checksummed inventory of current findings.
+Review it before accepting the findings in source control. The baseline binds
+the policy, single-file or suite mode, input selectors, and the supplied
+requirements and screen contents. Use the same selectors and assessment
+inputs to read it. Directory and glob selections can gain or lose spec files.
+The inventory counts a shared helper finding once across callers and counts
+identical spans at distinct locations separately. Its checksum detects
+accidental edits and truncation. Baseline writing and comparison require
+all selected files to be assessed and the finding inventory to be complete.
+
+`--baseline` marks current findings `new` or `persisting` and lists baseline
+entries no longer found as `resolved`. Adding `--fail-on-new` makes new
+non-informational findings exit 1. Assessment remains advisory and exits 0
+by default. Invalid inputs, incomplete baseline inventories, incompatible
+baselines and Git failures exit 2.
+
+`--since <ref>` limits the report's findings to origin spans intersecting
+added or modified lines between the Git commit and the working tree. This
+includes staged and unstaged changes and unignored new files. A caller edit
+alone does not include a finding inside an unchanged helper. Git index
+exclusions and line separators that Git and the parser count differently
+cause an error. Test information
+and assessment dimensions still describe the analyzed source. Baseline
+matching uses the complete inventory before applying the line filter. Resolved
+entries have no current span and are shown only in unfiltered comparisons.
+Save baselines from an unfiltered assessment with `--write-baseline` alone.
 
 ### Test IDs against inspected screens
 
@@ -231,6 +278,24 @@ reads, comparisons and literals, such as `days.find((d) => d !== a && d > 0)`,
 skips nothing that is analyzed and is no limit either; `cond &&
 expect(x).toBe(1)` and `x ?? await helper()` remain limits. The condition
 itself and the left side always run and do not count.
+
+`vacuous-path/early-return-skips-assertions` identifies a conditional
+`return` from the test callback that can bypass recognized assertions in
+following statements. `vacuous-path/early-break-skips-assertions` identifies
+the same risk within the loop a conditional `break` exits. Each finding
+identifies the exit's location, a bounded description of the controlling
+condition with comments and literal payloads redacted, and the number of
+recognized assertions it can bypass. Assertions in other arms of the same
+branch, in an enclosing `finally`, or following the loop a break exits do
+not contribute to that count. Exits in nested functions and helpers do not
+exit the test. The count uses structural control flow and resolved assertion
+facts. Condition evaluation is limited to boolean literals and their
+negations. The count treats switch cases separately and counts each loop
+assertion once. Use
+`test.skip(condition, reason)` when the test cannot run, or record a
+[`9l-partial` annotation](cli.md) when it intentionally
+checks only part of its behavior.
+
 A `for`, `for…of`, `for…in`, `while` or `do` loop is not a branch. A loop
 whose body holds assertions, actions and calls gives no limit of its own;
 each assertion in it is recorded once, and whether or how often the loop runs
@@ -546,10 +611,15 @@ failure, not a finding.
 
 Findings carry locations, requirement/outcome IDs, rationale and suggested
 action. Reports bind source, contract, TypeScript and policy versions; changed
-inputs invalidate prior assessments. Policy `assessment-source-v20` adds
+inputs invalidate prior assessments. Policy `assessment-source-v22` adds
+`vacuous-path` findings and source span positions and digests for finding
+fingerprints. Helper version 20 carries `earlyExits` with controlling paths
+and finding origin spans. Report version 3 and suite version 1 are unchanged.
+Policy `assessment-source-v20` adds
 bounded attribution across relative imports and exposes `helperSources`,
-`assertions.helpers` and `source` on findings from imported files. The helper
-version is 17. Suite assessment also checks mappings across successfully
+`assertions.helpers` and `source` on findings from imported files. Its helper
+version is 17.
+Suite assessment also checks mappings across successfully
 assessed files and introduces the code `unmapped-in-suite`. Report version 3
 and suite version 1 are unchanged. Policy `assessment-source-v19` no longer
 reports a `try` with only a `finally` that cannot end it early, or a `?:`,

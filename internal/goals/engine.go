@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"reflect"
 	"regexp"
 	"slices"
@@ -130,7 +129,8 @@ type service struct {
 	ctx                          context.Context
 	cancel                       context.CancelFunc
 	server                       *http.Server
-	directory, socket            string
+	socket                       string
+	closeTransport               func()
 	mu                           sync.Mutex
 	goals                        []*goal
 	reserved, actions, decisions int
@@ -170,13 +170,13 @@ func (f Factory) Start(parent context.Context, identity runner.AttemptIdentity) 
 		}
 		f.Provider, release = provider, closeProvider
 	}
-	listener, socket, directory, err := listenGoalTransport()
+	listener, socket, closeTransport, err := listenGoalTransport(parent)
 	if err != nil {
 		release()
 		return nil, errors.New("goal transport unavailable")
 	}
 	ctx, cancel := context.WithCancel(parent)
-	s := &service{factory: f, identity: identity, ctx: ctx, cancel: cancel, directory: directory, socket: socket, deadline: time.Now().Add(time.Duration(f.Limits.TimeoutMS) * time.Millisecond), release: release}
+	s := &service{factory: f, identity: identity, ctx: ctx, cancel: cancel, closeTransport: closeTransport, socket: socket, deadline: time.Now().Add(time.Duration(f.Limits.TimeoutMS) * time.Millisecond), release: release}
 	s.server = &http.Server{Handler: http.HandlerFunc(s.serve), ReadHeaderTimeout: 2 * time.Second, ReadTimeout: 3 * time.Second, WriteTimeout: time.Duration(f.Limits.TimeoutMS) * time.Millisecond, MaxHeaderBytes: 4096}
 	go func() { _ = s.server.Serve(listener) }()
 	return s, nil
@@ -218,9 +218,7 @@ func (s *service) Close() []runner.GoalReceipt {
 		s.cancel()
 		s.release()
 		_ = s.server.Close()
-		if s.directory != "" {
-			_ = os.RemoveAll(s.directory)
-		}
+		s.closeTransport()
 	}()
 	s.mu.Lock()
 	defer s.mu.Unlock()

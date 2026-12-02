@@ -87,6 +87,10 @@ const (
 )
 
 type Session struct {
+	AttemptHistory          []HealingAttempt `json:"attemptHistory"`
+	AttemptHistoryTruncated int              `json:"attemptHistoryTruncated"`
+	AcceptedAttempt         string           `json:"acceptedAttempt,omitempty"`
+
 	OriginalHash  string    `json:"originalHash"`
 	CandidateHash string    `json:"candidateHash,omitempty"`
 	Original      RunResult `json:"original"`
@@ -120,6 +124,7 @@ type Session struct {
 // then, when a provider is given, each Tier 2 candidate in a fresh owned copy. A candidate is verified
 // only when a non-zero test count passed in its own run.
 func Heal(ctx context.Context, opts SessionOptions, tier1 func(source, failure, snapshot string) (string, bool)) (result Session, err error) {
+	result.AttemptHistory = []HealingAttempt{}
 	if opts.Run == nil || opts.Spec == "" {
 		return result, errors.New("native healing requires spec and runner")
 	}
@@ -157,30 +162,46 @@ func Heal(ctx context.Context, opts SessionOptions, tier1 func(source, failure, 
 		result.Reason = "assertion failure is outside native healing"
 		return result, nil
 	}
-	if _, editable := editableFailure(result.Original.Failure); !editable {
+	originalSelector, editable := editableFailure(result.Original.Failure)
+	if !editable {
 		result.State = "unverified"
 		result.Reason = "original failure is not an editable locator action: " + notEditableReason(result.Original.Failure)
 		return result, nil
 	}
-	// Tier 1 is one attempt only. Its broader heuristic proposal must satisfy the
-	// same exact source boundary before it is allowed to execute.
-	if proposal, ok := tier1(string(original), result.Original.Failure, result.Original.Snapshot); ok {
-		selector, editable := editableFailure(result.Original.Failure)
-		if editable && SafeCandidate(string(original), preserveNewlines(string(original), proposal), selector, opts.Framework) == nil {
-			proposal = preserveNewlines(string(original), proposal)
-			if verified := verify(ctx, opts, original, proposal, "tier1"); verified.Passed && verified.ExecutedTests == result.Original.ExecutedTests {
-				result.Tier1 = &verified
-				return finish(ctx, opts, original, proposal, verified, result)
-			} else {
-				result.Tier1 = &verified
-				if ctx.Err() != nil {
-					result.State = "canceled"
-					return result, ctx.Err()
-				}
-				if result.stopAfterFailedVerification(verified, result.Original.ExecutedTests) {
-					return result, nil
-				}
+	// Every proposed edit passes the same byte-for-byte source boundary and
+	// runs in isolation. Record only the outcome and allowlisted metadata.
+	try := func(attempt HealingAttempt, source, candidate, selector string) *RunResult {
+		method := healing.LocatorReplacementMethod(source, candidate, selector, opts.Framework)
+		if method == "" {
+			attempt.Disposition, attempt.Reason = "rejected", "outside_locator_literal"
+			if ok, _ := healing.EditableLocatorAction(source, selector, opts.Framework); !ok {
+				attempt.Reason = "unsupported_locator_action"
 			}
+			result.recordAttempt(attempt)
+			return nil
+		}
+		attempt.Locator = &ProposedLocatorMetadata{Method: method, Redacted: true}
+		if err := ctx.Err(); err != nil {
+			attempt.interrupted(err, "before_verification")
+			result.recordAttempt(attempt)
+			return nil
+		}
+		verified := verify(ctx, opts, candidate, attempt.ID)
+		attempt.recordRun(verified, result.Original.ExecutedTests, ctx.Err())
+		result.recordAttempt(attempt)
+		if attempt.Disposition == "passed" {
+			result.AcceptedAttempt = attempt.ID
+		}
+		return &verified
+	}
+	if proposal, ok := tier1(string(original), result.Original.Failure, result.Original.Snapshot); ok {
+		proposal = preserveNewlines(string(original), proposal)
+		result.Tier1 = try(HealingAttempt{ID: "tier1", Origin: "offline"}, string(original), proposal, originalSelector)
+		if result.AcceptedAttempt != "" {
+			return finish(ctx, opts, original, proposal, *result.Tier1, result)
+		}
+		if ctx.Err() == nil && result.Tier1 != nil && result.stopAfterFailedVerification(*result.Tier1, result.Original.ExecutedTests) {
+			return result, nil
 		}
 	}
 	if ctx.Err() != nil {
@@ -191,27 +212,19 @@ func Heal(ctx context.Context, opts SessionOptions, tier1 func(source, failure, 
 		result.GroundedBy = opts.Grounded.Name()
 		candidate, decision, groundErr := opts.Grounded.Propose(ctx, string(original), result.Original.Failure, result.Original)
 		result.GroundedDecision = decision
+		if groundErr == nil && candidate != "" {
+			candidate = preserveNewlines(string(original), candidate)
+			result.Grounded = try(HealingAttempt{ID: "grounded", Origin: "provider"}, string(original), candidate, originalSelector)
+			if result.AcceptedAttempt != "" {
+				return finish(ctx, opts, original, candidate, *result.Grounded, result)
+			}
+			if ctx.Err() == nil && result.Grounded != nil && result.stopAfterFailedVerification(*result.Grounded, result.Original.ExecutedTests) {
+				return result, nil
+			}
+		}
 		if ctx.Err() != nil {
 			result.State = "canceled"
 			return result, ctx.Err()
-		}
-		selector, editable := editableFailure(result.Original.Failure)
-		if groundErr == nil && candidate != "" && editable {
-			candidate = preserveNewlines(string(original), candidate)
-			if SafeCandidate(string(original), candidate, selector, opts.Framework) == nil {
-				verified := verify(ctx, opts, original, candidate, "grounded")
-				result.Grounded = &verified
-				if verified.Passed && verified.ExecutedTests == result.Original.ExecutedTests {
-					return finish(ctx, opts, original, candidate, verified, result)
-				}
-				if ctx.Err() != nil {
-					result.State = "canceled"
-					return result, ctx.Err()
-				}
-				if result.stopAfterFailedVerification(verified, result.Original.ExecutedTests) {
-					return result, nil
-				}
-			}
 		}
 	}
 	// Without a provider, healing is offline Tier 1 and grounded proposals only.
@@ -241,7 +254,7 @@ func Heal(ctx context.Context, opts SessionOptions, tier1 func(source, failure, 
 			}
 			return result, nil
 		}
-		// SafeCandidate can only admit a selector change in a direct locator
+		// Verification can only admit a selector change in a direct locator
 		// action. Asking a provider for any other source shape spends a paid
 		// call whose answer must be discarded.
 		if ok, why := healing.EditableLocatorAction(latestSource, failedSelector, opts.Framework); !ok {
@@ -255,13 +268,26 @@ func Heal(ctx context.Context, opts SessionOptions, tier1 func(source, failure, 
 			result.Reason = "native Tier 2 prompt exceeds provider limit"
 			return result, nil
 		}
+		if err := ctx.Err(); err != nil {
+			result.State = "canceled"
+			return result, err
+		}
+		entry := HealingAttempt{ID: fmt.Sprintf("tier2-%d", attempt+1), Origin: "provider"}
 		result.ProviderCalls++
 		response, callErr := opts.Provider.Complete(ctx, prompt, opts.Model)
 		if callErr != nil {
-			if errors.Is(callErr, context.Canceled) || errors.Is(callErr, context.DeadlineExceeded) || ctx.Err() != nil {
+			if ctx.Err() != nil || errors.Is(callErr, context.Canceled) || errors.Is(callErr, context.DeadlineExceeded) {
+				interruption := callErr
+				if ctx.Err() != nil {
+					interruption = ctx.Err()
+				}
+				entry.interrupted(interruption, "provider")
+				result.recordAttempt(entry)
 				result.State = "canceled"
 				return result, callErr
 			}
+			entry.Disposition, entry.Reason = "provider_error", "provider_call_failed"
+			result.recordAttempt(entry)
 			result.State = "provider_error"
 			result.Reason = "provider call failed"
 			result.ProviderDiagnostic = providerDiagnostic(callErr)
@@ -272,46 +298,39 @@ func Heal(ctx context.Context, opts SessionOptions, tier1 func(source, failure, 
 		}
 		candidate, parseErr := ParseCandidate(response, latestSource)
 		if parseErr != nil {
+			entry.Disposition, entry.Reason = "rejected", "malformed_proposal"
+			result.recordAttempt(entry)
 			result.Reason = "provider candidate refused: " + parseErr.Error()
-			result.ProviderDiagnostic = "response began: " + responseStart(response)
 			continue
 		}
 		candidate = preserveNewlines(string(original), candidate)
-		if SafeCandidate(latestSource, candidate, failedSelector, opts.Framework) != nil {
-			result.Reason = "provider candidate changed more than the failed locator's literal (changed " + changedLines(latestSource, candidate) + ")"
-			result.ProviderDiagnostic = ""
-			continue
+		verified := try(entry, latestSource, candidate, failedSelector)
+		if result.AcceptedAttempt != "" {
+			return finish(ctx, opts, original, candidate, *verified, result)
 		}
-		verified := verify(ctx, opts, original, candidate, fmt.Sprintf("tier2-%d", attempt+1))
-		if verified.Passed && verified.ExecutedTests == result.Original.ExecutedTests {
-			return finish(ctx, opts, original, candidate, verified, result)
-		}
-		result.Verified = &verified
-		latestSource, latestFailure, latestSnapshot = candidate, verified.Failure, verified.Snapshot
 		if ctx.Err() != nil {
+			if verified != nil {
+				result.Verified = verified
+			}
 			result.State = "canceled"
 			return result, ctx.Err()
 		}
-		if result.stopAfterFailedVerification(verified, result.Original.ExecutedTests) {
+		if verified == nil {
+			result.Reason = "provider candidate changed more than the failed locator's literal (changed " + changedLines(latestSource, candidate) + ")"
+			continue
+		}
+		result.Verified = verified
+		latestSource, latestFailure, latestSnapshot = candidate, verified.Failure, verified.Snapshot
+		if result.stopAfterFailedVerification(*verified, result.Original.ExecutedTests) {
 			return result, nil
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		result.State = "canceled"
+		return result, err
+	}
 	result.State = "unverified"
 	return result, nil
-}
-
-// responseStart is the first 160 bytes of a provider response on one line,
-// so a refusal or prose answer is recognisable without storing the response.
-func responseStart(response string) string {
-	text := runner.RedactText(strings.Join(strings.Fields(response), " "))
-	if len(text) <= 160 {
-		return text
-	}
-	cut := 160
-	for cut > 0 && !utf8.RuneStart(text[cut]) {
-		cut--
-	}
-	return text[:cut] + "…"
 }
 
 // changedLines names the first lines where candidate differs from source,
@@ -365,7 +384,7 @@ func (result *Session) stopAfterFailedVerification(verified RunResult, expectedT
 	return false
 }
 
-func verify(ctx context.Context, opts SessionOptions, original []byte, candidate, label string) RunResult {
+func verify(ctx context.Context, opts SessionOptions, candidate, label string) RunResult {
 	copyPath, err := ownedCopy(opts.Spec, []byte(candidate))
 	if err != nil {
 		return RunResult{Failure: "could not create isolated candidate"}
@@ -377,6 +396,7 @@ func finish(ctx context.Context, opts SessionOptions, original []byte, candidate
 	result.Verified = &verified
 	result.CandidateHash = hash([]byte(candidate))
 	result.State = "verified"
+	result.Reason = ""
 	if opts.Preview != nil && !opts.Apply {
 		opts.Preview(string(original), candidate)
 	}

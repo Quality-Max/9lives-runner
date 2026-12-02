@@ -217,6 +217,18 @@ func TestUnsupportedAnalysisDoesNotInventMissingAssertions(t *testing.T) {
 	}
 }
 
+func TestAssessmentAcceptsJavaScriptLineSeparators(t *testing.T) {
+	requireNode(t)
+	for _, separator := range []string{"\u2028", "\u2029"} {
+		source := []byte("import {test, expect} from '@playwright/test'; " +
+			"test('separator', () => { expect(1).toBe(1);" + separator + "});")
+		report, err := Assess(context.Background(), source, nil, Options{Path: "separator.spec.ts"})
+		if err != nil || len(report.Tests) != 1 || report.Tests[0].Assertions.Count != 1 {
+			t.Fatalf("separator %U: %+v, %v", []rune(separator), report, err)
+		}
+	}
+}
+
 func TestAssessmentSafeDiagnostics(t *testing.T) {
 	requireNode(t)
 	for _, test := range []struct{ name, source, path, code string }{
@@ -273,7 +285,7 @@ func TestHelperFailureModes(t *testing.T) {
 		t.Skip("POSIX shell fixture; Windows process ownership is tested separately")
 	}
 	node := requireNode(t)
-	parser, cleanup, err := materializeParser()
+	parser, cleanup, err := materializeParser(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -361,7 +373,7 @@ func TestDisabledTestIsAnEngineeringConcernWithoutRuntimeProof(t *testing.T) {
 }
 
 func TestRejectForeignAndIncompleteFacts(t *testing.T) {
-	f := Facts{Version: helperVersion, Compiler: "5.9.3", Tests: []Fact{{Location: Location{Line: 9, Column: 1}, Requirements: []string{}, Assertions: []Assertion{}, Sleeps: []Sleep{}, Hazards: []Hazard{}, TestIDs: []TestID{}, ConditionalSkips: []ConditionalSkip{}, Disabled: new(bool), Limits: []AnalysisLimit{}, AfterHookFails: []AfterHookFail{}}}}
+	f := Facts{Version: helperVersion, Compiler: "5.9.3", Tests: []Fact{{Location: Location{Line: 9, Column: 1}, Requirements: []string{}, Assertions: []Assertion{}, Sleeps: []Sleep{}, Hazards: []Hazard{}, TestIDs: []TestID{}, ConditionalSkips: []ConditionalSkip{}, Disabled: new(bool), Limits: []AnalysisLimit{}, AfterHookFails: []AfterHookFail{}, EarlyExits: []EarlyExit{}}}}
 	if validFacts(f, []byte("x"), false) {
 		t.Fatal("foreign location accepted")
 	}
@@ -393,6 +405,28 @@ func TestRejectForeignAndIncompleteFacts(t *testing.T) {
 		t.Fatal("missing disabled state accepted")
 	}
 	f.Tests[0].Disabled = new(bool)
+	f.Tests[0].Assertions = []Assertion{{Location: Location{Line: 1, Column: 1}, Matcher: "toBe"}}
+	origin := Location{Line: 1, Column: 1, EndLine: 1, SpanSHA256: digest([]byte("x"))}
+	exit := EarlyExit{Location: origin, Origin: origin, Kind: "return", Condition: "count === 0", Assertions: 1}
+	for _, exits := range [][]EarlyExit{
+		nil,
+		{exit, exit},
+		{{Location: exit.Location, Kind: "return", Condition: "flag", Assertions: 1}},
+		{{Location: exit.Location, Origin: Location{Line: 1, Column: 2, EndLine: 1, SpanSHA256: origin.SpanSHA256}, Kind: "return", Condition: "flag", Assertions: 1}},
+		{{Location: Location{Source: "helper.ts", Line: 1, Column: 1}, Origin: origin, Kind: "return", Condition: "flag", Assertions: 1}},
+		{{Location: exit.Location, Origin: origin, Kind: "continue", Condition: "flag", Assertions: 1}},
+		{{Location: exit.Location, Origin: origin, Kind: "return", Condition: "flag\n", Assertions: 1}},
+		{{Location: exit.Location, Origin: origin, Kind: "break", Condition: "flag", Assertions: 2}},
+	} {
+		f.Tests[0].EarlyExits = exits
+		if validFacts(f, []byte("x"), false) {
+			t.Fatal("invalid early exit evidence accepted")
+		}
+	}
+	f.Tests[0].EarlyExits = []EarlyExit{exit}
+	if !validFacts(f, []byte("x"), false) {
+		t.Fatal("valid early exit evidence rejected")
+	}
 	f.Tests = append(f.Tests, f.Tests[0])
 	if validFacts(f, []byte("x"), false) {
 		t.Fatal("duplicate test accepted")
@@ -486,7 +520,7 @@ func TestAfterHookFailIsAConcern(t *testing.T) {
 }
 
 func TestTitlesAndConditionalSkipEvidenceAreValidated(t *testing.T) {
-	f := Facts{Version: helperVersion, Compiler: "5.9.3", Tests: []Fact{{Location: Location{Line: 1, Column: 1}, Title: "checkout", Requirements: []string{}, Assertions: []Assertion{}, Sleeps: []Sleep{}, Hazards: []Hazard{}, TestIDs: []TestID{}, ConditionalSkips: []ConditionalSkip{}, Disabled: new(bool), Limits: []AnalysisLimit{}, AfterHookFails: []AfterHookFail{}}}}
+	f := Facts{Version: helperVersion, Compiler: "5.9.3", Tests: []Fact{{Location: Location{Line: 1, Column: 1}, Title: "checkout", Requirements: []string{}, Assertions: []Assertion{}, Sleeps: []Sleep{}, Hazards: []Hazard{}, TestIDs: []TestID{}, ConditionalSkips: []ConditionalSkip{}, Disabled: new(bool), Limits: []AnalysisLimit{}, AfterHookFails: []AfterHookFail{}, EarlyExits: []EarlyExit{}}}}
 	if validFacts(f, []byte("x"), false) || !validFacts(f, []byte("x"), true) {
 		t.Fatal("title accepted without a request or rejected with one")
 	}
@@ -518,7 +552,7 @@ func TestSharedConditionalSkipsCountOnceTowardTheLimit(t *testing.T) {
 		for i := range assertions {
 			assertions[i] = Assertion{Location: Location{Line: line, Column: i + 2}, Outcomes: []string{}, Matcher: "toBe"}
 		}
-		f.Tests = append(f.Tests, Fact{Location: Location{Line: line, Column: 1}, Requirements: []string{}, Assertions: assertions, Sleeps: []Sleep{}, Hazards: []Hazard{}, TestIDs: []TestID{}, ConditionalSkips: guards, Disabled: new(bool), Limits: []AnalysisLimit{}, AfterHookFails: []AfterHookFail{}})
+		f.Tests = append(f.Tests, Fact{Location: Location{Line: line, Column: 1}, Requirements: []string{}, Assertions: assertions, Sleeps: []Sleep{}, Hazards: []Hazard{}, TestIDs: []TestID{}, ConditionalSkips: guards, Disabled: new(bool), Limits: []AnalysisLimit{}, AfterHookFails: []AfterHookFail{}, EarlyExits: []EarlyExit{}})
 	}
 	if !validFacts(f, source, false) {
 		t.Fatal("shared modifiers counted once per test")
@@ -931,7 +965,7 @@ func TestAssessResolvesSameFileAndMarkedHelpers(t *testing.T) {
 }
 
 func TestHazardEvidenceIsValidated(t *testing.T) {
-	f := Facts{Version: helperVersion, Compiler: "5.9.3", Tests: []Fact{{Location: Location{Line: 1, Column: 1}, Requirements: []string{}, Assertions: []Assertion{}, Sleeps: []Sleep{}, Hazards: []Hazard{{Location: Location{Line: 1, Column: 2}, Kind: "xpath"}}, TestIDs: []TestID{}, ConditionalSkips: []ConditionalSkip{}, Disabled: new(bool), Limits: []AnalysisLimit{}, AfterHookFails: []AfterHookFail{}}}}
+	f := Facts{Version: helperVersion, Compiler: "5.9.3", Tests: []Fact{{Location: Location{Line: 1, Column: 1}, Requirements: []string{}, Assertions: []Assertion{}, Sleeps: []Sleep{}, Hazards: []Hazard{{Location: Location{Line: 1, Column: 2}, Kind: "xpath"}}, TestIDs: []TestID{}, ConditionalSkips: []ConditionalSkip{}, Disabled: new(bool), Limits: []AnalysisLimit{}, AfterHookFails: []AfterHookFail{}, EarlyExits: []EarlyExit{}}}}
 	if !validFacts(f, []byte("xx"), false) {
 		t.Fatal("valid hazard rejected")
 	}
@@ -1016,7 +1050,7 @@ func TestTruncatedHazardsAreBoundedAndDisclosed(t *testing.T) {
 	for i := range hazards {
 		hazards[i] = Hazard{Location: Location{Line: i%600 + 1, Column: i/600 + 1}, Kind: "xpath"}
 	}
-	fact := Fact{Location: Location{Line: 1, Column: 1}, Requirements: []string{}, Assertions: []Assertion{}, Sleeps: []Sleep{}, Hazards: hazards, TestIDs: []TestID{}, ConditionalSkips: []ConditionalSkip{}, Disabled: new(bool), Limits: []AnalysisLimit{}, AfterHookFails: []AfterHookFail{}}
+	fact := Fact{Location: Location{Line: 1, Column: 1}, Requirements: []string{}, Assertions: []Assertion{}, Sleeps: []Sleep{}, Hazards: hazards, TestIDs: []TestID{}, ConditionalSkips: []ConditionalSkip{}, Disabled: new(bool), Limits: []AnalysisLimit{}, AfterHookFails: []AfterHookFail{}, EarlyExits: []EarlyExit{}}
 	f := Facts{Version: helperVersion, Compiler: "5.9.3", Tests: []Fact{fact}, HazardsTruncated: true}
 	if validFacts(f, source, false) {
 		t.Fatal("more hazards than the budget accepted")

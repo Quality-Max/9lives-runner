@@ -52,6 +52,13 @@ func TestGroundedCandidateIsVerifiedInIsolationBeforeSaving(t *testing.T) {
 	if strings.Join(labels, ",") != "original,grounded" || grounded.got.Failure != groundedFailure {
 		t.Fatalf("runs %v", labels)
 	}
+	if result.AcceptedAttempt != "grounded" || len(result.AttemptHistory) != 1 {
+		t.Fatalf("accepted=%q history=%+v", result.AcceptedAttempt, result.AttemptHistory)
+	}
+	attempt := result.AttemptHistory[0]
+	if attempt.ID != "grounded" || attempt.Origin != "provider" || attempt.Disposition != "passed" || attempt.Locator == nil || attempt.Locator.Method != "getByRole" || !attempt.Locator.Redacted {
+		t.Fatalf("grounded attempt=%+v", attempt)
+	}
 	if source, _ := os.ReadFile(spec); string(source) != groundedSource {
 		t.Fatal("source changed without approval")
 	}

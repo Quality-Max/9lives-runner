@@ -58,6 +58,8 @@ func run(args []string, out, errOut io.Writer) int {
 		return doctorCommand(args[1:], out, errOut)
 	case "plan", "run":
 		return runCommand(args[0], args[1:], out, errOut)
+	case "gc":
+		return gcCommand(args[1:], out, errOut)
 	case "status", "result", "cancel":
 		return stateCommand(args[0], args[1:], out, errOut)
 	case "diagnose":
@@ -100,6 +102,7 @@ Usage:
           [--reporter html,...]  # also run project reporters beside the evidence reporter
           [--keep-attachments]  # copy failed tests' error context, screenshots, traces into receipts
           [--events ndjson]  # stream progress on stdout; read the final result with 9l result
+          [--isolation-check]  # advisory grouped versus solo Playwright runs under the same deadline
           [--show-output]  # stream test stdout/stderr to stderr while it runs; never saved, redaction best effort;
           # with --sdk add --reporter list to see a spec's console.log
           [--sdk]  # opt-in @9l/playwright engine protocol
@@ -113,6 +116,7 @@ Usage:
   9l status <run-id> [--receipt-dir DIR]
   9l result <run-id> [--format text|json] [--receipt-dir DIR] [--junit FILE]
   9l cancel <run-id> [--receipt-dir DIR]
+  9l gc [--dry-run] [--receipt-dir DIR]
   9l heal <spec> [--provider NAME|none] [--model NAME] [--jev [--jev-images off|synthetic]] [--yes] [--run-timeout D] [--pass-env NAME]... [--format json|text]
           # verified locator healing: offline Tier 1, then an agent CLI (its own login) or API (heal-native is an alias)
   9l diagnose <spec> [--jev [--jev-model MODEL] [--jev-images off|synthetic]] [--run-timeout D] [--pass-env NAME]... [--receipt-dir DIR] [--format text|json]
@@ -126,6 +130,7 @@ Usage:
           # scan and inspect: [--viewport WxH] [--storage-state FILE --acknowledge-private-content]
   9l tier1 --format json  # one offline version:1 JSON proposal request on stdin
   9l assess <spec|dir|'glob'>... [--requirements <contract.json>] [--format text|json] [--titles] [--limits]
+               [--baseline <file> [--fail-on-new]] [--since <git-ref>] [--write-baseline <file>]
           # text groups analysis limits per file by code; --limits lists each location
   9l prove <spec> [--faults KINDS] [--max-faults N] [--paths] [--format text|json]  # experimental: inject network faults
           # needs @9l/playwright installed and a spec importing test from it; faults reach only fetch/XHR
@@ -149,12 +154,12 @@ It never reports an incomplete run green. run exits 0 passed, 1 failed,
 func assessCommand(args []string, out, errOut io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	return assessContext(ctx, args, "", out, errOut)
+	return assessContext(ctx, args, "", true, out, errOut)
 }
 
 // assessContext runs `9l assess` until ctx ends, which stops the analysis
 // helper; the MCP assess_test tool passes its request context.
-func assessContext(ctx context.Context, args []string, sourceRoot string, out, errOut io.Writer) int {
+func assessContext(ctx context.Context, args []string, sourceRoot string, standalone bool, out, errOut io.Writer) int {
 	fs := flag.NewFlagSet("assess", flag.ContinueOnError)
 	fs.SetOutput(errOut)
 	requirements := fs.String("requirements", "", "shared reviewed requirement contract; without it, requirement checks are not run")
@@ -162,9 +167,13 @@ func assessContext(ctx context.Context, args []string, sourceRoot string, out, e
 	agentRecord := fs.String("agent-provenance", "", "agent creation snapshot JSON")
 	titles := fs.Bool("titles", false, "include literal test titles (source text) for local use")
 	limits := fs.Bool("limits", false, "text: list every analysis-limit location instead of one count per code and file")
+	baselinePath := fs.String("baseline", "", "compare with a complete assessment baseline")
+	writeBaseline := fs.String("write-baseline", "", "save the complete finding inventory as a baseline")
+	since := fs.String("since", "", "show findings whose origin touches lines changed since this Git commit")
+	failOnNew := fs.Bool("fail-on-new", false, "exit 1 for new non-informational findings (requires --baseline)")
 	var screenArgs stringList
 	fs.Var(&screenArgs, "screens", "saved `9l inspect --android|--ios --format json` result, or a glob of them; check target tests' test IDs against these screens (repeatable)")
-	if fs.Parse(flagsFirst(args, map[string]bool{"--requirements": true, "--format": true, "--agent-provenance": true, "--screens": true})) != nil {
+	if fs.Parse(flagsFirst(args, map[string]bool{"--requirements": true, "--format": true, "--agent-provenance": true, "--screens": true, "--baseline": true, "--write-baseline": true, "--since": true})) != nil {
 		return 2
 	}
 	if fs.NArg() == 0 || (*format != "json" && *format != "text") {
@@ -181,6 +190,9 @@ func assessContext(ctx context.Context, args []string, sourceRoot string, out, e
 		fmt.Fprintln(errOut, "9l: --requirements needs a contract path; omit it to assess without one")
 		return 2
 	}
+	if standalone {
+		sweepOnStart(defaultReceipts)
+	}
 	read := func(path string, limit int64) ([]byte, error) {
 		info, err := os.Stat(path)
 		if err != nil || !info.Mode().IsRegular() || info.Size() > limit {
@@ -196,6 +208,11 @@ func assessContext(ctx context.Context, args []string, sourceRoot string, out, e
 			return nil, errors.New("assessment input exceeds limit or cannot be read")
 		}
 		return data, nil
+	}
+	comparison, err := loadAssessmentComparison(fs, *baselinePath, *writeBaseline, *since, *failOnNew, read)
+	if err != nil {
+		fmt.Fprintln(errOut, "9l:", err)
+		return 2
 	}
 	var screens *assessment.Screens
 	if len(screenArgs) > 0 {
@@ -235,7 +252,7 @@ func assessContext(ctx context.Context, args []string, sourceRoot string, out, e
 			fmt.Fprintln(errOut, "9l: --agent-provenance applies to a single spec")
 			return 2
 		}
-		return assessSuite(ctx, fs.Args(), contract, options, *format, *limits, read, out, errOut)
+		return assessSuite(ctx, fs.Args(), contract, options, comparison, *format, *limits, read, out, errOut)
 	}
 	source, err := read(fs.Arg(0), assessment.MaxSource)
 	if err != nil {
@@ -269,6 +286,11 @@ func assessContext(ctx context.Context, args []string, sourceRoot string, out, e
 			report.AgentProvenance = runner.CompareAgentProvenance(expected, actual)
 		}
 	}
+	status, err := comparison.apply(ctx, fs.Args(), &report, nil)
+	if err != nil {
+		fmt.Fprintln(errOut, "9l:", err)
+		return status
+	}
 	if *format == "json" {
 		if json.NewEncoder(out).Encode(report) != nil {
 			return 2
@@ -276,13 +298,13 @@ func assessContext(ctx context.Context, args []string, sourceRoot string, out, e
 	} else {
 		writeAssessmentText(out, report, *limits)
 	}
-	// Advice does not gate execution. Invalid or unavailable analysis exits 2.
-	return 0
+	return status
 }
 
-// assessSuite reads and assesses every discovered file. It writes the combined
-// report even when some files could not be assessed, then exits 2 for them.
-func assessSuite(ctx context.Context, inputs []string, contract []byte, options assessment.Options, format string, limits bool, read func(string, int64) ([]byte, error), out, errOut io.Writer) int {
+// assessSuite reads and assesses every discovered file. Advisory reports
+// include file failures; an incomplete inventory cannot be used to compare
+// or save a baseline.
+func assessSuite(ctx context.Context, inputs []string, contract []byte, options assessment.Options, comparison assessmentComparison, format string, limits bool, read func(string, int64) ([]byte, error), out, errOut io.Writer) int {
 	paths, err := assessment.DiscoverSpecs(inputs)
 	if err != nil {
 		fmt.Fprintln(errOut, "9l:", err)
@@ -310,6 +332,11 @@ func assessSuite(ctx context.Context, inputs []string, contract []byte, options 
 		fmt.Fprintln(errOut, "9l:", err)
 		return 2
 	}
+	status, comparisonErr := comparison.apply(ctx, inputs, nil, &suite)
+	if comparisonErr != nil {
+		fmt.Fprintln(errOut, "9l:", comparisonErr)
+		return status
+	}
 	if format == "json" {
 		if json.NewEncoder(out).Encode(suite) != nil {
 			return 2
@@ -321,7 +348,7 @@ func assessSuite(ctx context.Context, inputs []string, contract []byte, options 
 		fmt.Fprintf(errOut, "9l: %d of %d files could not be assessed\n", suite.Summary.Failed, suite.Summary.Files)
 		return 2
 	}
-	return 0
+	return status
 }
 
 // writeSuiteText writes the combined report. limits lists every
@@ -354,6 +381,7 @@ func writeSuiteText(out io.Writer, suite assessment.SuiteReport, limits bool) {
 	}
 	fmt.Fprintf(out, "), %d tests, %d findings\n", suite.Summary.Tests, suite.Summary.Findings)
 	writeRuleCounts(out, suite.Summary.Rules)
+	writeResolvedAssessmentFindings(out, suite.Resolved)
 }
 
 // writeScreens names the inspected screens test IDs were checked against.
@@ -387,6 +415,7 @@ func writeAssessmentText(out io.Writer, report assessment.Report, limits bool) {
 	counts, total := assessment.CountFindings(report)
 	fmt.Fprintf(out, "Summary: %d tests, %d findings\n", len(report.Tests), total)
 	writeRuleCounts(out, counts)
+	writeResolvedAssessmentFindings(out, report.Resolved)
 }
 
 // assessmentDimensions are the text names of a test's dimensions, in order.
@@ -436,11 +465,18 @@ func writeAssessmentTests(out io.Writer, report assessment.Report, limits bool) 
 			if finding.Rule == "analysis-limit" && !limits {
 				if k := assessment.FindingCountKey(finding); !seen[k] {
 					seen[k] = true
-					grouped[finding.Code]++
+					label := finding.Code
+					if finding.Status != "" {
+						label += " (" + finding.Status + ")"
+					}
+					grouped[label]++
 				}
 				continue
 			}
 			fields := ""
+			if finding.Status != "" {
+				fields = " " + finding.Status
+			}
 			if finding.Requirement != "" {
 				fields += " requirement=" + finding.Requirement
 			}
@@ -737,7 +773,9 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 	// --show-output belongs to run alone; plan has nothing to show.
 	showOutput := new(bool)
 	events := new(string)
+	isolationCheck := new(bool)
 	if command == "run" {
+		fs.BoolVar(isolationCheck, "isolation-check", false, "compare grouped and solo Playwright outcomes with both receipts (advisory)")
 		fs.StringVar(events, "events", "", "ndjson: stream only progress events on stdout; use 9l result for the final result")
 		fs.BoolVar(showOutput, "show-output", false, "stream each worker's stdout and stderr to stderr while it runs, prefixed by job and stream; never persisted, redaction is best effort, so do not publish it")
 	}
@@ -755,7 +793,7 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 	goalCost := fs.Int64("goal-max-cost-micros", 0, "optional shared estimated-cost ceiling in millionths of USD")
 	goalInputPrice := fs.Int64("goal-input-micros-per-million", 0, "explicit conservative input price, millionths of USD per million tokens")
 	goalOutputPrice := fs.Int64("goal-output-micros-per-million", 0, "explicit conservative output price, millionths of USD per million tokens")
-	receiptDir := fs.String("receipt-dir", ".9lives/receipts", "directory for evidence receipts")
+	receiptDir := fs.String("receipt-dir", defaultReceipts, "directory for evidence receipts")
 	junitPath := fs.String("junit", "", "also write a JUnit XML report of the run to this file, for CI dashboards; an incomplete run is reported as errors, never as passed tests")
 	verifyPath := fs.String("verify", "", "experimental: after the test process tree has stopped, probe the HTTP postconditions declared in this checks file from the 9l process; needs one exact spec, and a contradicted check fails the run")
 	var passEnv envNames
@@ -840,6 +878,9 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 		return exitUsage
 	case *repeat > 1 && (flagWasSet(fs, "junit") || flagWasSet(fs, "verify")):
 		fmt.Fprintln(errOut, "9l: --junit and --verify describe one run; they cannot be combined with --repeat")
+		return exitUsage
+	case *isolationCheck && (*dryRun || *repeat != 1 || *events != "" || flagWasSet(fs, "verify") || *agentRecord != "" || *goalProvider != "" || *goalScript != ""):
+		fmt.Fprintln(errOut, "9l: --isolation-check cannot be combined with --dry-run, --repeat, --events, --verify, --agent-provenance, or goal execution")
 		return exitUsage
 	}
 	// Checked here so plan and --dry-run reject a path run would reject.
@@ -1059,6 +1100,7 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 	if command == "plan" || *dryRun {
 		return printPlan(out, plan, *format)
 	}
+	sweepOnStart(*receiptDir)
 	if report != nil {
 		if err := report.prepare(); err != nil {
 			fmt.Fprintln(errOut, "9l:", err)
@@ -1108,8 +1150,8 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 		stream.out = out
 		progress = &stream
 	}
-	execute := func(plan runner.Plan, runDeadline time.Duration) (runner.RunSummary, error) {
-		return runner.Execute(ctx, plan, runner.ExecuteOptions{
+	executionOptions := func(plan runner.Plan, runDeadline time.Duration) runner.ExecuteOptions {
+		return runner.ExecuteOptions{
 			OnStarted: func() {
 				if progress != nil {
 					return // run_started already identifies the run.
@@ -1126,12 +1168,23 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 			TrackJevUsage:   jevGoals != nil,
 			Verifier:        verifierOption(postconditions),
 			Workers:         *workers, Timeout: *timeout, RunDeadline: runDeadline, MaxAttempts: *maxAttempts, MaxOutputBytes: *maxOutputBytes, PassEnv: passEnv, KeepAttachments: *keepAttachments, LiveOutput: liveOutput, ReceiptDir: *receiptDir, Adapters: availableAdapters, Services: services,
-		})
+		}
+	}
+	execute := func(plan runner.Plan, runDeadline time.Duration) (runner.RunSummary, error) {
+		return runner.Execute(ctx, plan, executionOptions(plan, runDeadline))
 	}
 	if *repeat > 1 {
 		return runRepeat(ctx, *repeat, *label, *deadline, playwrightRetries, plan, build, execute, *format, *receiptDir, out, errOut)
 	}
-	result, err := execute(plan, *deadline)
+	var result runner.RunSummary
+	var isolation runner.IsolationReport
+	if *isolationCheck {
+		result, isolation, err = runner.ExecuteIsolation(ctx, plan, *deadline, func(member runner.Plan) runner.ExecuteOptions {
+			return executionOptions(member, 0)
+		})
+	} else {
+		result, err = execute(plan, *deadline)
+	}
 	// A setup error is found before any process starts: no run exists to
 	// report, cancel or retry, so it is a usage error without a result.
 	var setup runner.SetupError
@@ -1143,14 +1196,27 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 	if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 		fmt.Fprintf(errOut, "9l: execution: %v\n", err)
 	}
+	if *isolationCheck && !result.FinishedAt.IsZero() {
+		if err := runner.SaveIsolationReport(*receiptDir, isolation); err != nil {
+			fmt.Fprintln(errOut, "9l: could not save isolation report")
+		}
+	}
 	if progress != nil {
 		if stream.failed {
 			fmt.Fprintf(errOut, "9l: progress stream closed; use 9l result %s with the same receipt directory\n", plan.RunID)
 		}
+	} else if *format == "json" && *isolationCheck {
+		_ = json.NewEncoder(out).Encode(struct {
+			runner.RunSummary
+			Isolation runner.IsolationReport `json:"isolation"`
+		}{result, isolation})
 	} else if *format == "json" {
 		_ = json.NewEncoder(out).Encode(result)
 	} else {
 		printResult(out, result)
+		if *isolationCheck {
+			printIsolation(out, isolation)
+		}
 	}
 	// Written on every outcome of a run that started, so CI shows a
 	// canceled or timed-out run instead of a missing report.
@@ -1250,7 +1316,7 @@ func stateCommand(command string, args []string, out, errOut io.Writer) int {
 	fs := flag.NewFlagSet(command, flag.ContinueOnError)
 	fs.SetOutput(errOut)
 	format := fs.String("format", "json", "text or json")
-	receiptDir := fs.String("receipt-dir", ".9lives/receipts", "directory containing run state")
+	receiptDir := fs.String("receipt-dir", defaultReceipts, "directory containing run state")
 	valueFlags := map[string]bool{"-format": true, "--format": true, "-receipt-dir": true, "--receipt-dir": true}
 	junitPath := new(string)
 	if command == "result" {

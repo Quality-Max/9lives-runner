@@ -6,8 +6,11 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/Quality-Max/9lives-runner/internal/runner"
 )
 
 type fakeProvider struct {
@@ -332,22 +335,29 @@ func TestHealFeedsLatestCandidateAndFailureToNextProposal(t *testing.T) {
 	if err := os.WriteFile(spec, []byte(original), 0600); err != nil {
 		t.Fatal(err)
 	}
-	provider := &recordingProvider{responses: []string{"```typescript\n" + first + "```", "```typescript\n" + second + "```"}}
-	result, err := Heal(context.Background(), SessionOptions{Spec: spec, Framework: "playwright", Provider: provider, MaxProposals: 2, Run: func(_ context.Context, path, label string) RunResult {
+	provider := &recordingProvider{responses: []string{"```typescript\n" + first + "```", "```typescript\n" + second + "```", "untried alternative"}}
+	result, err := Heal(context.Background(), SessionOptions{Spec: spec, Framework: "playwright", Provider: provider, MaxProposals: 3, Run: func(_ context.Context, path, label string) RunResult {
 		if label == "original" {
 			return RunResult{ExecutedTests: 1, Failure: "waiting for locator('#old')"}
 		}
 		bytes, _ := os.ReadFile(path)
 		if string(bytes) == second {
-			return RunResult{Passed: true, ExecutedTests: 1}
+			return RunResult{Passed: true, ExecutedTests: 1, Attempt: &runner.Receipt{Status: runner.StatusPassed, Executed: true, ReceiptPath: "pass.json"}}
 		}
-		return RunResult{ExecutedTests: 1, Failure: "waiting for locator('#first')"}
+		return RunResult{ExecutedTests: 1, Failure: "waiting for locator('#first')", Attempt: &runner.Receipt{Status: runner.StatusFailed, Executed: true, ReceiptPath: "fail.json"}}
 	}}, func(string, string, string) (string, bool) { return "", false })
 	if err != nil || result.State != "verified" || len(provider.prompts) != 2 {
 		t.Fatalf("result=%+v prompts=%d err=%v", result, len(provider.prompts), err)
 	}
 	if !strings.Contains(provider.prompts[1], "locator('#first')") || !strings.Contains(provider.prompts[1], first) {
 		t.Fatalf("second prompt did not carry latest candidate and failure: %q", provider.prompts[1])
+	}
+	want := []HealingAttempt{
+		{ID: "tier2-1", Origin: "provider", Locator: &ProposedLocatorMetadata{Method: "locator", Redacted: true}, Disposition: "failed", Reason: "verification_failed", Receipt: "fail.json"},
+		{ID: "tier2-2", Origin: "provider", Locator: &ProposedLocatorMetadata{Method: "locator", Redacted: true}, Disposition: "passed", Reason: "verification_passed", Receipt: "pass.json"},
+	}
+	if !reflect.DeepEqual(result.AttemptHistory, want) || result.AcceptedAttempt != "tier2-2" || result.AttemptHistoryTruncated != 0 {
+		t.Fatalf("history=%+v accepted=%q omitted=%d", result.AttemptHistory, result.AcceptedAttempt, result.AttemptHistoryTruncated)
 	}
 }
 
@@ -709,14 +719,18 @@ func TestHealExplainsWhyAProviderCandidateWasRefused(t *testing.T) {
 	run := func(context.Context, string, string) RunResult {
 		return RunResult{ExecutedTests: 1, Failure: "TimeoutError: waiting for locator('#old')"}
 	}
-	for name, tc := range map[string]struct{ response, reason, diagnostic string }{
-		"prose":          {"I cannot see the page, so I can't fix this.", "provider candidate refused: provider must return exactly one fenced complete file", "response began: I cannot see the page"},
-		"assertion edit": {"```ts\n" + strings.Replace(strings.Replace(original, "#old", "#new", 1), "#done", "#ok", 1) + "```", "(changed lines 2, 3)", ""},
+	for name, tc := range map[string]struct{ response, reason, historyReason string }{
+		"prose":          {"synthetic-private-provider-response", "provider candidate refused: provider must return exactly one fenced complete file", "malformed_proposal"},
+		"assertion edit": {"```ts\n" + strings.Replace(strings.Replace(original, "#old", "#new", 1), "#done", "#ok", 1) + "```", "(changed lines 2, 3)", "outside_locator_literal"},
 	} {
 		provider := &fakeProvider{responses: []string{tc.response}}
 		result, err := Heal(context.Background(), SessionOptions{Spec: spec, Framework: "playwright", Provider: provider, Run: run}, func(string, string, string) (string, bool) { return "", false })
-		if err != nil || result.State != "unverified" || !strings.Contains(result.Reason, tc.reason) || !strings.HasPrefix(result.ProviderDiagnostic, tc.diagnostic) {
+		if err != nil || result.State != "unverified" || !strings.Contains(result.Reason, tc.reason) || result.ProviderDiagnostic != "" {
 			t.Fatalf("%s: result=%+v err=%v", name, result, err)
+		}
+		want := []HealingAttempt{{ID: "tier2-1", Origin: "provider", Disposition: "rejected", Reason: tc.historyReason}}
+		if !reflect.DeepEqual(result.AttemptHistory, want) || result.Verified != nil || result.AcceptedAttempt != "" {
+			t.Fatalf("%s: rejected proposal produced incorrect history: %+v", name, result)
 		}
 	}
 }

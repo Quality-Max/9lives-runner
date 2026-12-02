@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Quality-Max/9lives-runner/internal/jevcost"
+	"github.com/Quality-Max/9lives-runner/internal/reclaim"
 )
 
 type ExecuteOptions struct {
@@ -71,6 +72,7 @@ type ExecuteOptions struct {
 	TrackJevUsage bool
 
 	passEnvReport *passEnvReport
+	isolation     *isolationRun
 }
 
 // SetupError is a plan or option problem found before any process starts.
@@ -80,6 +82,8 @@ type SetupError struct{ Err error }
 
 func (err SetupError) Error() string { return err.Err.Error() }
 func (err SetupError) Unwrap() error { return err.Err }
+
+const defaultReceiptDir = ".9lives/receipts"
 
 func Execute(ctx context.Context, plan Plan, opts ExecuteOptions) (RunSummary, error) {
 	started := time.Now().UTC()
@@ -143,7 +147,7 @@ func Execute(ctx context.Context, plan Plan, opts ExecuteOptions) (RunSummary, e
 		opts.RunDeadline = plannedDeadline
 	}
 	if opts.ReceiptDir == "" {
-		opts.ReceiptDir = ".9lives/receipts"
+		opts.ReceiptDir = defaultReceiptDir
 	}
 	// The initial scheduler takes the conservative path for dependency graphs:
 	// topologically ordered jobs execute serially. Independent plans retain
@@ -155,6 +159,7 @@ func Execute(ctx context.Context, plan Plan, opts ExecuteOptions) (RunSummary, e
 	if store == nil {
 		local := newRunStore(opts.ReceiptDir, plan.RunID)
 		local.progress = opts.ProgressOutput
+		local.recover = true
 		store = local
 	}
 	executor := opts.Executor
@@ -165,9 +170,14 @@ func Execute(ctx context.Context, plan Plan, opts ExecuteOptions) (RunSummary, e
 		}
 		executor = local
 	}
-	if err := store.Initialize(plan); err != nil {
-		return summary, err
+	initErr := store.Initialize(plan)
+	if local, ok := store.(*runStore); ok && local.lease != nil {
+		defer local.lease.Close()
 	}
+	if initErr != nil {
+		return summary, initErr
+	}
+	ctx = reclaim.WithRunID(ctx, plan.RunID)
 	if err := store.AppendEvent(ProgressEvent{Type: "run_started"}); err != nil {
 		return summary, err
 	}
@@ -478,15 +488,17 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 		withholdCredentials(job.Env, credentials)
 	}
 	evidencePath, diagnosticsPath, nativeScratch := "", "", ""
+	isolationPath, isolationOutput := "", ""
 	if channel, ok := adapterNamed(opts.Adapters, job.Adapter).(EvidenceChannel); ok {
-		directory, err := os.MkdirTemp("", "9lives-evidence-")
+		scratchDir, err := reclaim.New(ctx, reclaim.Evidence)
 		if err != nil {
 			if service != nil {
 				receipt.Goals = service.Close()
 			}
 			return infrastructureError("engine evidence channel could not be created")
 		}
-		defer os.RemoveAll(directory)
+		defer scratchDir.Close()
+		directory := scratchDir.Path
 		if strings.HasPrefix(job.Target, "android:") || strings.HasPrefix(job.Target, "ios:") {
 			scratch := filepath.Join(directory, "native")
 			if err := os.Mkdir(scratch, 0o700); err != nil {
@@ -515,6 +527,15 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 			keeps = "1"
 		}
 		job.Env[FailureCaptureKeptEnv] = keeps
+		if opts.isolation != nil {
+			isolationPath, isolationOutput, err = prepareIsolationEvidence(directory, &job, nativeScratch)
+			if err != nil {
+				if service != nil {
+					receipt.Goals = service.Close()
+				}
+				return infrastructureError("isolation evidence channel could not be created")
+			}
+		}
 	}
 	if opts.passEnvReport != nil {
 		opts.passEnvReport.observe(callerEnv, job.Env, credentials)
@@ -695,6 +716,8 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 			// error context, video or screenshot there can embed screen
 			// content unredacted and is deleted with the scratch.
 			keepNativeCaptures(receipt.Failures, nativeOutput)
+		} else if within, ok := reporter.(AttachmentRootReporter); ok && isolationOutput != "" && opts.KeepAttachments {
+			receipt.Failures = within.FailuresWithin(detailReport, job.WorkDir, []string{isolationOutput})
 		} else {
 			receipt.Failures = reporter.Failures(detailReport, job.WorkDir)
 		}
@@ -703,6 +726,9 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 		}
 		if nativeOutput != "" {
 			dropScratchReferences(receipt.Failures, nativeOutput)
+		}
+		if isolationOutput != "" {
+			dropScratchReferences(receipt.Failures, isolationOutput)
 		}
 		for _, failure := range receipt.Failures {
 			receipt.FailureAttachments += len(failure.Attachments)
@@ -743,6 +769,9 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 	}
 	receipt.FailureSummary = summarizeFailure(receipt, failedTests)
 	receipt = persistAttempt(receipt, store, output.Stdout, output.Stderr)
+	if isolationPath != "" {
+		opts.isolation.record(isolationPath, opts.MaxOutputBytes, receipt)
+	}
 	_ = store.AppendEvent(ProgressEvent{Type: "attempt_finished", JobID: job.ID, AttemptID: receipt.AttemptID, Detail: string(receipt.Status)})
 	return receipt
 }

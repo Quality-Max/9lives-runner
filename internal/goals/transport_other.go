@@ -3,22 +3,24 @@
 package goals
 
 import (
+	"context"
 	"net"
-	"os"
 	"path/filepath"
+
+	"github.com/Quality-Max/9lives-runner/internal/reclaim"
 )
 
-func listenGoalTransport() (net.Listener, string, string, error) {
-	directory, err := os.MkdirTemp("", "9lg-")
+func listenGoalTransport(ctx context.Context) (net.Listener, string, func(), error) {
+	scratch, err := reclaim.New(ctx, reclaim.GoalSocket)
 	if err != nil {
-		return nil, "", "", err
+		return nil, "", nil, err
 	}
 	// Unix sockets can have short OS limits; macOS's temp directory is long.
-	socket := filepath.Join(directory, "s")
+	socket := filepath.Join(scratch.Path, "s")
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
-		_ = os.RemoveAll(directory)
-		return nil, "", "", err
+		scratch.Close()
+		return nil, "", nil, err
 	}
-	return listener, socket, directory, nil
+	return listener, socket, scratch.Close, nil
 }

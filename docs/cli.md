@@ -6,12 +6,12 @@
   attempt limits, per-job/shared deadlines, and process-tree cancellation.
 - `9l status`, `9l result`, and `9l cancel`: inspect or control a foreground
   run from another terminal using its persisted run ID.
+- `9l gc [--dry-run] [--receipt-dir DIR]`: reclaim private scratch and mark
+  stale runs interrupted. See [Interrupted runs](#interrupted-runs).
 - Execution receipts: legacy `receipt.json` plus additive strict
   `execution-receipt-1.0.json`, with redacted stdout/stderr evidence under
   `.9lives/receipts/<run-id>/<job-id>/<attempt-id>/`. `receipt.json` is the
   commit point: if it cannot be written, the canonical export is removed too.
-  A run whose heartbeat is more than 10 seconds stale is reported as
-  interrupted; local receipt persistence does not claim recovery.
 - Controlled environment: test processes inherit only what a browser test
   runner needs to start and reach the network (`PATH`, `HOME`, temp and locale
   variables, `DISPLAY`/`WAYLAND_DISPLAY`, `XDG_*`, `PLAYWRIGHT_BROWSERS_PATH`,
@@ -121,6 +121,28 @@
   outcome is `passed` only when every requested member ran and passed,
   `failed` when any member failed, otherwise `incomplete`; the exit code
   follows it (0, 1, 3).
+- Isolation checks: `9l run tests/ --isolation-check --deadline 2m` runs
+  selected specs together under each shared Playwright configuration, then
+  runs each eligible spec in a fresh Playwright invocation with one worker.
+  Solo runs use one attempt and zero Playwright retries. The grouped run
+  uses the requested retry policy. `--timeout` applies to each attempt and
+  `--deadline` applies to the whole check.
+  The grouped run supplies the exit code, `9l result`, and `--junit`.
+  The advisory report is printed with the result and stored as
+  `isolation.json` in the grouped run's receipt directory. With
+  `--format json`, it appears in the `isolation` field.
+  The report gives both receipt paths, Playwright test identifiers hashed
+  across both runs, and the observed order in which tests began. A
+  `co-location-dependent` result means the test outcome differed between
+  the two executions. The report accounts for interrupted observations,
+  exhausted budgets, and specs whose declared project dependencies or
+  teardown prevent execution alone. Each attempt uses private Playwright
+  output. The check uses Playwright's scheduling and records its order.
+  Real Android targets use the existing grouped target lease and skip the
+  solo phase because compatible initial app state and safe device
+  selection cannot be established. Experimental iOS Simulator comparisons
+  require an owned simulator and matching recorded app and runtime
+  metadata across the pair.
 - Config and projects: `--config <file>` runs the specs with that Playwright
   config instead of the one Playwright finds (with `--sdk` it replaces the
   detected config), and `--project <name>` (repeatable, up to 16) runs only
@@ -555,8 +577,38 @@ macOS or Linux host sleeps. A receipt's `startedAt`, `finishedAt` and
 slept during a run. Keep long local runs, such as the emulator smoke, on a
 host that stays awake.
 
-The runner classifies interruption and persists terminal receipts. Automatic
-restart, durable leases and crash recovery remain planned.
+The runner classifies handled interruptions and persists terminal receipts.
+When a run is killed, startup cleanup or `9l gc` can mark it interrupted and
+reclaim its private scratch.
+
+## Interrupted runs
+
+On macOS and Linux, `run`, `prove`, `assess`, `heal` and `mcp` make a bounded
+cleanup pass at startup. `9l gc` runs the same cleanup on demand. Preview
+eligible paths and terminal records with `9l gc --dry-run`. Use
+`--receipt-dir DIR` for a custom receipt directory, including a healing root
+with stage directories. Scratch is scoped to the current user and system
+temporary directory. Goal sockets can also use a private namespace in
+`/tmp` when the configured temporary path exceeds the socket path limit.
+Cleanup checks both locations. Each allocation records its identity before
+creating its payload and refreshes its activity timestamp while holding an
+OS lease.
+
+A run with a recovery record becomes eligible after 10 seconds without
+on-disk activity and after its lease is released. Cleanup writes
+`interrupted.json` if the run has a valid plan and no terminal result.
+`9l status` shows `interrupted`, and `9l result` reports `incomplete`.
+The plan, events, existing attempt receipts and copied attachments
+stay in the receipt directory. Cleanup never resumes or reruns a job.
+
+Cleanup skips live leases, unknown or older ownership records, and entries
+that fail ownership, path or symlink checks. It does not collect arbitrary
+Playwright outputs, detached Git worktrees, browser installation caches or
+scratch from older runners. Each receipt sweep checks up to 4,096 candidates,
+including healing stage directories, and limits the bytes read from plans.
+When a sweep reaches a limit, the next sweep resumes from its saved position.
+Dry runs preview the current page without advancing that position. The explicit
+command reports when it reaches a limit or skips unsafe state.
 
 ## Build and use
 
