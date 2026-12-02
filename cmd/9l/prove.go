@@ -17,6 +17,7 @@ import (
 
 	"github.com/Quality-Max/9lives-runner/internal/adapters/playwrightsdk"
 	"github.com/Quality-Max/9lives-runner/internal/prove"
+	"github.com/Quality-Max/9lives-runner/internal/reclaim"
 	"github.com/Quality-Max/9lives-runner/internal/runner"
 )
 
@@ -81,7 +82,7 @@ func proveCommand(args []string, out, errOut io.Writer) int {
 	deadline := fs.Duration("deadline", 0, "shared deadline for the baseline and every fault run (0 is unlimited)")
 	maxFaults := fs.Int("max-faults", 24, "maximum fault runs; the rest are reported as not run")
 	maxOutputBytes := fs.Int("max-output-bytes", 4<<20, "captured bytes per output stream")
-	receiptDir := fs.String("receipt-dir", ".9lives/receipts", "directory for run receipts and the proof report")
+	receiptDir := fs.String("receipt-dir", defaultReceipts, "directory for run receipts and the proof report")
 	paths := fs.Bool("paths", false, "print request URLs (origin and path) for local use; never persisted")
 	faultList := fs.String("faults", strings.Join(prove.DefaultKinds, ","), "comma-separated fault kinds: "+strings.Join(prove.Kinds, ", "))
 	configFile := fs.String("config", "", "Playwright config file to run the spec with, instead of the one Playwright finds")
@@ -132,6 +133,7 @@ func proveCommand(args []string, out, errOut io.Writer) int {
 		}
 		config = absolute
 	}
+	sweepOnStart(*receiptDir)
 	settings := proveSettings{spec: fs.Arg(0), adapter: adapter, workers: *workers, timeout: *timeout, maxOutputBytes: *maxOutputBytes, passEnv: passEnv, receiptDir: *receiptDir, config: config, projects: projects}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -258,11 +260,12 @@ func (settings proveSettings) run(ctx context.Context, fault *prove.Fault) (prov
 	if len(plan.Jobs) != 1 {
 		return result, proveUsageError{errors.New("prove requires exactly one spec file")}
 	}
-	dir, err := os.MkdirTemp("", "9lives-prove-")
+	scratch, err := reclaim.New(reclaim.WithRunID(ctx, plan.RunID), reclaim.Proof)
 	if err != nil {
 		return result, errors.New("prove evidence directory could not be created")
 	}
-	defer os.RemoveAll(dir)
+	defer scratch.Close()
+	dir := scratch.Path
 	job := &plan.Jobs[0]
 	job.Env["NINELIVES_PROVE"] = prove.Protocol
 	job.Env["NINELIVES_PROVE_DIR"] = dir

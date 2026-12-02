@@ -21,6 +21,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/Quality-Max/9lives-runner/internal/reclaim"
 	"github.com/Quality-Max/9lives-runner/internal/runner"
 	"github.com/Quality-Max/9lives-runner/internal/strictjson"
 )
@@ -356,7 +357,7 @@ func Assess(ctx context.Context, source, contract []byte, opts Options) (Report,
 	if len(source) == 0 || len(source) > MaxSource || !utf8.Valid(source) {
 		return empty, errors.New("source exceeds assessment limit or is empty")
 	}
-	parser, cleanup, err := materializeParser()
+	parser, cleanup, err := materializeParser(ctx)
 	if err != nil {
 		return empty, diagnostic("parser-unavailable")
 	}
@@ -577,11 +578,12 @@ func runHelper(parent context.Context, request helperRequest, parser string, tim
 	// Windows command lines are limited to 32,767 UTF-16 code units. Keep
 	// the embedded analyzer in an owned file instead of passing its source as
 	// a large -e argument; only trusted code is materialized or executed.
-	helperDir, err := os.MkdirTemp("", "9lives-assessment-helper-")
+	scratch, err := reclaim.New(ctx, reclaim.Analyzer)
 	if err != nil {
 		return nil, diagnostic("parser-unavailable")
 	}
-	defer os.RemoveAll(helperDir)
+	defer scratch.Close()
+	helperDir := scratch.Path
 	helper := filepath.Join(helperDir, "analyzer.cjs")
 	if err := os.WriteFile(helper, []byte(analyzer+"\nmain(process.argv[2]);"), 0600); err != nil {
 		return nil, diagnostic("parser-unavailable")

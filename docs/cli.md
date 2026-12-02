@@ -6,12 +6,12 @@
   attempt limits, per-job/shared deadlines, and process-tree cancellation.
 - `9l status`, `9l result`, and `9l cancel`: inspect or control a foreground
   run from another terminal using its persisted run ID.
+- `9l gc [--dry-run] [--receipt-dir DIR]`: reclaim private scratch and mark
+  stale runs interrupted. See [Interrupted runs](#interrupted-runs).
 - Execution receipts: legacy `receipt.json` plus additive strict
   `execution-receipt-1.0.json`, with redacted stdout/stderr evidence under
   `.9lives/receipts/<run-id>/<job-id>/<attempt-id>/`. `receipt.json` is the
   commit point: if it cannot be written, the canonical export is removed too.
-  A run whose heartbeat is more than 10 seconds stale is reported as
-  interrupted; local receipt persistence does not claim recovery.
 - Controlled environment: test processes inherit only what a browser test
   runner needs to start and reach the network (`PATH`, `HOME`, temp and locale
   variables, `DISPLAY`/`WAYLAND_DISPLAY`, `XDG_*`, `PLAYWRIGHT_BROWSERS_PATH`,
@@ -555,8 +555,35 @@ macOS or Linux host sleeps. A receipt's `startedAt`, `finishedAt` and
 slept during a run. Keep long local runs, such as the emulator smoke, on a
 host that stays awake.
 
-The runner classifies interruption and persists terminal receipts. Automatic
-restart, durable leases and crash recovery remain planned.
+The runner classifies handled interruptions and persists terminal receipts.
+When a run is killed, startup cleanup or `9l gc` can mark it interrupted and
+reclaim its private scratch.
+
+## Interrupted runs
+
+On macOS and Linux, `run`, `prove`, `assess` and `mcp` make a bounded cleanup
+pass at startup. `9l gc` runs the same cleanup on demand. Preview eligible
+paths and terminal records with `9l gc --dry-run`. Use `--receipt-dir DIR`
+for a custom receipt directory. Scratch is scoped to the current user and
+system temporary directory. Goal sockets can also use a private namespace in
+`/tmp` when the configured temporary path exceeds the socket path limit.
+Cleanup checks both locations. Each allocation records its identity before
+creating its payload and refreshes its activity timestamp while holding an
+OS lease.
+
+A run with a recovery record becomes eligible after 10 seconds without
+on-disk activity and after its lease is released. Cleanup writes
+`interrupted.json` if the run has a valid plan and no terminal result.
+`9l status` shows `interrupted`, and `9l result` reports `incomplete`.
+The plan, events, existing attempt receipts and copied attachments
+stay in the receipt directory. Cleanup never resumes or reruns a job.
+
+Cleanup skips live leases, unknown or older ownership records, and entries
+that fail ownership, path or symlink checks. It does not collect arbitrary
+Playwright outputs, detached Git worktrees, browser installation caches or
+scratch from older runners. Each pass examines up to 4,096 entries per
+directory with additional bounds on file traversal and plan reads. The
+explicit command reports when it reaches a limit or skips unsafe state.
 
 ## Build and use
 

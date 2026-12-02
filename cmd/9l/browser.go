@@ -180,7 +180,7 @@ func (a scanArguments) request(root string) (browsercheck.Request, error) {
 	if a.MinSeverity != "" && !slices.Contains(severities, a.MinSeverity) {
 		return browsercheck.Request{}, toolError{"min_severity must be one of " + strings.Join(severities, ", ")}
 	}
-	return browsercheck.Request{Tool: "scan_url", Args: args, Format: a.Format, MinSeverity: a.MinSeverity}, nil
+	return browsercheck.Request{Tool: "scan_url", Args: args, Format: a.Format, MinSeverity: a.MinSeverity, Screenshot: a.Screenshot}, nil
 }
 
 func (a inspectArguments) request(root string) (browsercheck.Request, error) {
@@ -576,6 +576,7 @@ func runScreenCheck(ctx context.Context, a screenArguments, root string, timeout
 }
 
 func runBrowserCheck(request browsercheck.Request, root string, timeout time.Duration, errOut io.Writer) (browsercheck.Response, int) {
+	sweepOnStart()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	response, err := browsercheck.Run(ctx, request, browsercheck.Options{Root: root, Timeout: timeout})

@@ -165,7 +165,7 @@ export type ScanMetrics = {
   weight?: WeightMetrics;
 };
 
-export async function scanUrl(args: ScanUrlArgs) {
+export async function scanUrl(args: ScanUrlArgs, screenshotFile?: string) {
   const url = validateHttpUrl(args.url);
   const displayUrl = safeUrlForDisplay(url);
   const checks = resolveChecks(args.checks);
@@ -570,7 +570,7 @@ export async function scanUrl(args: ScanUrlArgs) {
     }
 
     if (args.screenshot) {
-      const file = await writeTempFile('scan', 'png', '');
+      const file = screenshotFile ?? await writeTempFile('scan', 'png', '');
       await page.screenshot({ path: file, fullPage: true });
       screenshotPath = file;
     }

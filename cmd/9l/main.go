@@ -58,6 +58,8 @@ func run(args []string, out, errOut io.Writer) int {
 		return doctorCommand(args[1:], out, errOut)
 	case "plan", "run":
 		return runCommand(args[0], args[1:], out, errOut)
+	case "gc":
+		return gcCommand(args[1:], out, errOut)
 	case "status", "result", "cancel":
 		return stateCommand(args[0], args[1:], out, errOut)
 	case "diagnose":
@@ -113,6 +115,7 @@ Usage:
   9l status <run-id> [--receipt-dir DIR]
   9l result <run-id> [--format text|json] [--receipt-dir DIR] [--junit FILE]
   9l cancel <run-id> [--receipt-dir DIR]
+  9l gc [--dry-run] [--receipt-dir DIR]
   9l heal <spec> [--provider NAME|none] [--model NAME] [--jev [--jev-images off|synthetic]] [--yes] [--run-timeout D] [--pass-env NAME]... [--format json|text]
           # verified locator healing: offline Tier 1, then an agent CLI (its own login) or API (heal-native is an alias)
   9l diagnose <spec> [--jev [--jev-model MODEL] [--jev-images off|synthetic]] [--run-timeout D] [--pass-env NAME]... [--receipt-dir DIR] [--format text|json]
@@ -150,12 +153,12 @@ It never reports an incomplete run green. run exits 0 passed, 1 failed,
 func assessCommand(args []string, out, errOut io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	return assessContext(ctx, args, "", out, errOut)
+	return assessContext(ctx, args, "", true, out, errOut)
 }
 
 // assessContext runs `9l assess` until ctx ends, which stops the analysis
 // helper; the MCP assess_test tool passes its request context.
-func assessContext(ctx context.Context, args []string, sourceRoot string, out, errOut io.Writer) int {
+func assessContext(ctx context.Context, args []string, sourceRoot string, standalone bool, out, errOut io.Writer) int {
 	fs := flag.NewFlagSet("assess", flag.ContinueOnError)
 	fs.SetOutput(errOut)
 	requirements := fs.String("requirements", "", "shared reviewed requirement contract; without it, requirement checks are not run")
@@ -185,6 +188,9 @@ func assessContext(ctx context.Context, args []string, sourceRoot string, out, e
 	if emptyRequirements {
 		fmt.Fprintln(errOut, "9l: --requirements needs a contract path; omit it to assess without one")
 		return 2
+	}
+	if standalone {
+		sweepOnStart(defaultReceipts)
 	}
 	read := func(path string, limit int64) ([]byte, error) {
 		info, err := os.Stat(path)
@@ -784,7 +790,7 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 	goalCost := fs.Int64("goal-max-cost-micros", 0, "optional shared estimated-cost ceiling in millionths of USD")
 	goalInputPrice := fs.Int64("goal-input-micros-per-million", 0, "explicit conservative input price, millionths of USD per million tokens")
 	goalOutputPrice := fs.Int64("goal-output-micros-per-million", 0, "explicit conservative output price, millionths of USD per million tokens")
-	receiptDir := fs.String("receipt-dir", ".9lives/receipts", "directory for evidence receipts")
+	receiptDir := fs.String("receipt-dir", defaultReceipts, "directory for evidence receipts")
 	junitPath := fs.String("junit", "", "also write a JUnit XML report of the run to this file, for CI dashboards; an incomplete run is reported as errors, never as passed tests")
 	verifyPath := fs.String("verify", "", "experimental: after the test process tree has stopped, probe the HTTP postconditions declared in this checks file from the 9l process; needs one exact spec, and a contradicted check fails the run")
 	var passEnv envNames
@@ -1088,6 +1094,7 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 	if command == "plan" || *dryRun {
 		return printPlan(out, plan, *format)
 	}
+	sweepOnStart(*receiptDir)
 	if report != nil {
 		if err := report.prepare(); err != nil {
 			fmt.Fprintln(errOut, "9l:", err)
@@ -1279,7 +1286,7 @@ func stateCommand(command string, args []string, out, errOut io.Writer) int {
 	fs := flag.NewFlagSet(command, flag.ContinueOnError)
 	fs.SetOutput(errOut)
 	format := fs.String("format", "json", "text or json")
-	receiptDir := fs.String("receipt-dir", ".9lives/receipts", "directory containing run state")
+	receiptDir := fs.String("receipt-dir", defaultReceipts, "directory containing run state")
 	valueFlags := map[string]bool{"-format": true, "--format": true, "-receipt-dir": true, "--receipt-dir": true}
 	junitPath := new(string)
 	if command == "result" {

@@ -273,7 +273,7 @@ func TestHelperFailureModes(t *testing.T) {
 		t.Skip("POSIX shell fixture; Windows process ownership is tested separately")
 	}
 	node := requireNode(t)
-	parser, cleanup, err := materializeParser()
+	parser, cleanup, err := materializeParser(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}

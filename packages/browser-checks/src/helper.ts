@@ -33,7 +33,7 @@ export async function handleRequest(request: HelperRequest): Promise<HelperRespo
       return { version: HELPER_PROTOCOL_VERSION, result: diagnose(request.args, undefined, android) };
     }
     if (request.tool === 'scan_url') {
-      const result = (await scanUrl(request.args as ScanUrlArgs)) as ScanResult;
+      const result = (await scanUrl(request.args as ScanUrlArgs, process.env.NINELIVES_SCAN_SCREENSHOT)) as ScanResult;
       if (request.format === 'issue') return { version: HELPER_PROTOCOL_VERSION, result, text: renderIssues(result, { minSeverity: request.minSeverity }) };
       if (request.format === 'markdown') return { version: HELPER_PROTOCOL_VERSION, result, text: renderReport(result) };
       return { version: HELPER_PROTOCOL_VERSION, result };

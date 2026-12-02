@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Quality-Max/9lives-runner/internal/jevcost"
+	"github.com/Quality-Max/9lives-runner/internal/reclaim"
 )
 
 type ExecuteOptions struct {
@@ -155,6 +156,7 @@ func Execute(ctx context.Context, plan Plan, opts ExecuteOptions) (RunSummary, e
 	if store == nil {
 		local := newRunStore(opts.ReceiptDir, plan.RunID)
 		local.progress = opts.ProgressOutput
+		local.recover = true
 		store = local
 	}
 	executor := opts.Executor
@@ -165,9 +167,14 @@ func Execute(ctx context.Context, plan Plan, opts ExecuteOptions) (RunSummary, e
 		}
 		executor = local
 	}
-	if err := store.Initialize(plan); err != nil {
-		return summary, err
+	initErr := store.Initialize(plan)
+	if local, ok := store.(*runStore); ok && local.lease != nil {
+		defer local.lease.Close()
 	}
+	if initErr != nil {
+		return summary, initErr
+	}
+	ctx = reclaim.WithRunID(ctx, plan.RunID)
 	if err := store.AppendEvent(ProgressEvent{Type: "run_started"}); err != nil {
 		return summary, err
 	}
@@ -479,14 +486,15 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 	}
 	evidencePath, diagnosticsPath, nativeScratch := "", "", ""
 	if channel, ok := adapterNamed(opts.Adapters, job.Adapter).(EvidenceChannel); ok {
-		directory, err := os.MkdirTemp("", "9lives-evidence-")
+		scratchDir, err := reclaim.New(ctx, reclaim.Evidence)
 		if err != nil {
 			if service != nil {
 				receipt.Goals = service.Close()
 			}
 			return infrastructureError("engine evidence channel could not be created")
 		}
-		defer os.RemoveAll(directory)
+		defer scratchDir.Close()
+		directory := scratchDir.Path
 		if strings.HasPrefix(job.Target, "android:") || strings.HasPrefix(job.Target, "ios:") {
 			scratch := filepath.Join(directory, "native")
 			if err := os.Mkdir(scratch, 0o700); err != nil {

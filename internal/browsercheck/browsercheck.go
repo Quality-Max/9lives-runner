@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Quality-Max/9lives-runner/internal/reclaim"
 	"github.com/Quality-Max/9lives-runner/internal/runner"
 )
 
@@ -42,6 +43,7 @@ type Request struct {
 	Args        any    `json:"args"`
 	Format      string `json:"format,omitempty"`
 	MinSeverity string `json:"minSeverity,omitempty"`
+	Screenshot  bool   `json:"-"`
 }
 
 // Response is the helper's result: the structured result and, for a
@@ -89,11 +91,12 @@ func Run(parent context.Context, request Request, options Options) (Response, er
 	if err != nil {
 		return Response{}, err
 	}
-	dir, err := os.MkdirTemp("", "9lives-browser-checks-")
+	workspace, err := reclaim.New(parent, reclaim.Browser)
 	if err != nil {
 		return Response{}, err
 	}
-	defer os.RemoveAll(dir)
+	defer workspace.Close()
+	dir := workspace.Path
 	if err := materialize(dir); err != nil {
 		return Response{}, err
 	}
@@ -116,6 +119,15 @@ func Run(parent context.Context, request Request, options Options) (Response, er
 		}
 	}
 	command.Env = append(command.Env, "NINELIVES_HELPER_SCRATCH="+scratch)
+	var capture *reclaim.Scratch
+	if request.Screenshot && request.Tool == "scan_url" {
+		capture, err = reclaim.New(parent, reclaim.Screenshot)
+		if err != nil {
+			return Response{}, err
+		}
+		defer capture.Close()
+		command.Env = append(command.Env, "NINELIVES_SCAN_SCREENSHOT="+filepath.Join(capture.Path, "scan.png"))
+	}
 	command.Stdin = bytes.NewReader(input)
 	output := &boundedWriter{limit: maxOutput, cancel: cancel}
 	stderr := &tailWriter{limit: maxStderr}
@@ -145,6 +157,20 @@ func Run(parent context.Context, request Request, options Options) (Response, er
 	}
 	if err != nil || len(response.Result) == 0 {
 		return Response{}, CheckError{"browser-check helper returned no result"}
+	}
+	if capture != nil {
+		path := filepath.Join(capture.Path, "scan.png")
+		var result struct {
+			ScreenshotPath string `json:"screenshotPath"`
+		}
+		info, err := os.Lstat(path)
+		if err != nil || !info.Mode().IsRegular() || info.Size() == 0 ||
+			json.Unmarshal(response.Result, &result) != nil || result.ScreenshotPath != path {
+			return Response{}, CheckError{"scan did not produce the requested screenshot"}
+		}
+		if err := capture.Retain(); err != nil {
+			return Response{}, CheckError{"could not retain the scan screenshot"}
+		}
 	}
 	return response, nil
 }

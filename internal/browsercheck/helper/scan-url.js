@@ -109,7 +109,7 @@ exports.BENIGN_ABORT_MESSAGE = 'Request aborted by the page itself: a prefetch o
 function isPageWideFinding(finding) {
     return finding.category === 'network' && finding.severity === 'info' && finding.message === exports.BENIGN_ABORT_MESSAGE;
 }
-async function scanUrl(args) {
+async function scanUrl(args, screenshotFile) {
     const url = (0, common_1.validateHttpUrl)(args.url);
     const displayUrl = (0, network_policy_1.safeUrlForDisplay)(url);
     const checks = resolveChecks(args.checks);
@@ -484,7 +484,7 @@ async function scanUrl(args) {
             }
         }
         if (args.screenshot) {
-            const file = await (0, common_1.writeTempFile)('scan', 'png', '');
+            const file = screenshotFile ?? await (0, common_1.writeTempFile)('scan', 'png', '');
             await page.screenshot({ path: file, fullPage: true });
             screenshotPath = file;
         }

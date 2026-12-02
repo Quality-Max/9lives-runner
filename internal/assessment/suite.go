@@ -231,7 +231,7 @@ func AssessSuite(parent context.Context, inputs []SuiteInput, contract []byte, o
 			return SuiteReport{}, err
 		}
 	}
-	parser, cleanup, err := materializeParser()
+	parser, cleanup, err := materializeParser(parent)
 	if err != nil {
 		return SuiteReport{}, diagnostic("parser-unavailable")
 	}

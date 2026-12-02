@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Quality-Max/9lives-runner/internal/providerhttp"
+	"github.com/Quality-Max/9lives-runner/internal/reclaim"
 	"github.com/Quality-Max/9lives-runner/internal/runner"
 )
 
@@ -243,11 +244,12 @@ func (p CLIProvider) Complete(ctx context.Context, prompt, model string) (string
 	} else {
 		command.Stdin = strings.NewReader(prompt)
 	}
-	workDir, err := os.MkdirTemp("", "9lives-provider-")
+	scratch, err := reclaim.New(ctx, reclaim.Provider)
 	if err != nil {
 		return "", errors.New("could not prepare provider workspace")
 	}
-	defer os.RemoveAll(workDir)
+	defer scratch.Close()
+	workDir := scratch.Path
 	command.Dir = workDir
 	command.Env = providerEnvironment()
 	var output limitedBuffer

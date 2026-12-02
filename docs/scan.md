@@ -43,6 +43,11 @@ file and `--acknowledge-private-content`. Loopback targets need
 `--allow-private-network`; other private addresses stay blocked. Scans are
 observations from one cold page load, not test results.
 
+`9l scan --screenshot` saves a PNG in a private temporary directory and
+reports its path. On macOS and Linux, `9l gc` can reclaim that temporary
+copy seven days after capture. Copy the PNG to your own evidence directory
+if you need longer retention.
+
 ## Test IDs on an Android screen
 
 `9l inspect --android` asks the same question of a native screen: which
