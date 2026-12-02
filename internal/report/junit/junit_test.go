@@ -159,6 +159,29 @@ func TestEachTestOutcomeMapsToItsOwnElement(t *testing.T) {
 	}
 }
 
+func TestPartialReceiptPreservesTestOutcomesAndReportsIncompleteJob(t *testing.T) {
+	receipt := validated(
+		runner.TestOutcome{Title: "checkout assertion", Status: runner.TestPassed, DurationMS: 1500},
+		runner.TestOutcome{Title: "optional check", Status: runner.TestSkipped},
+	)
+	receipt.Status, receipt.PartialTests = runner.StatusPartial, 1
+	doc, raw := render(t, run(runner.OutcomeIncomplete, receipt))
+	if len(doc.Suites) != 1 || doc.Tests != 3 || doc.Failures != 0 || doc.Errors != 1 || doc.Skipped != 1 {
+		t.Fatalf("expected the test outcomes and an incomplete-job error:\n%s", raw)
+	}
+	cases := doc.Suites[0].Cases
+	if !cases[0].passed() || cases[0].Name != "checkout assertion" || cases[0].Time == nil || *cases[0].Time != "1.500" ||
+		cases[1].Name != "optional check" || cases[1].Skipped == nil ||
+		cases[2].Name != "authored partial results" || cases[2].Error == nil || cases[2].Error.Type != runner.StopPartial {
+		t.Fatalf("incorrect partial receipt outcomes:\n%s", raw)
+	}
+	for _, want := range []parsedProperty{{"partialTests", "1"}, {"executedTests", "1"}, {"skippedTests", "1"}} {
+		if !strings.Contains(raw, fmt.Sprintf(`name="%s" value="%s"`, want.Name, want.Value)) {
+			t.Errorf("missing suite property %s=%s:\n%s", want.Name, want.Value, raw)
+		}
+	}
+}
+
 func TestFailureClassesSeparateDefectsFromUnprovenResults(t *testing.T) {
 	for class, element := range map[string]string{
 		runner.FailureAssertion: "failure", runner.FailureTimeout: "failure", runner.FailureActionTimeout: "failure",
@@ -260,6 +283,10 @@ func TestUnprovenAttemptsReportNoPassingTestcase(t *testing.T) {
 		},
 		"passed status without validation": func(r *runner.Receipt) { r.Validated = false },
 		"passed status with a failure":     func(r *runner.Receipt) { r.FailureCount = 1 },
+		"partial status without validation": func(r *runner.Receipt) {
+			r.Status, r.PartialTests, r.Validated = runner.StatusPartial, 1, false
+		},
+		"partial status without partial tests": func(r *runner.Receipt) { r.Status = runner.StatusPartial },
 	} {
 		receipt := validated(passedList...)
 		change(&receipt)
