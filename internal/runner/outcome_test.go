@@ -100,6 +100,28 @@ func TestInvalidGoalAttributionCountsCannotValidate(t *testing.T) {
 	}
 }
 
+func TestRunOutcomeWithAuthoredPartialPass(t *testing.T) {
+	partial := Receipt{Status: StatusPartial, Validated: true, ExecutedTests: 1, PartialTests: 1}
+	failed := Receipt{Status: StatusFailed, Validated: true, ExecutedTests: 1, FailureCount: 1}
+	for _, test := range []struct {
+		name     string
+		receipts []Receipt
+		want     RunOutcome
+	}{
+		{"partial", []Receipt{partial}, OutcomeIncomplete},
+		{"partial then failure", []Receipt{partial, failed}, OutcomeFailed},
+		{"failure then partial", []Receipt{failed, partial}, OutcomeFailed},
+		{"partial and timed out", []Receipt{partial, {Status: StatusTimedOut}}, OutcomeIncomplete},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			summary := RunSummary{PlannedJobs: len(test.receipts), Receipts: test.receipts}
+			if got := classifyRun(summary, false); got != test.want {
+				t.Fatalf("outcome = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
 func TestExecuteReportsSetupProblemsAsSetupErrors(t *testing.T) {
 	plan := Plan{Version: PlanVersion, RunID: "run-setup", Jobs: []Job{fakeJob("a", "success", 100), fakeJob("b", "success", 100)}, Skipped: []Skipped{}, Limits: Limits{MaxJobs: 1}}
 	_, err := Execute(context.Background(), plan, ExecuteOptions{Workers: 1, Timeout: time.Second, MaxAttempts: 1, ReceiptDir: t.TempDir(), Adapters: []Adapter{fakeAdapter{}}})

@@ -287,6 +287,8 @@ func Execute(ctx context.Context, plan Plan, opts ExecuteOptions) (RunSummary, e
 		switch receipt.Status {
 		case StatusPassed:
 			summary.Passed++
+		case StatusPartial:
+			summary.Partial++
 		case StatusFailed:
 			summary.Failed++
 		case StatusCanceled:
@@ -580,6 +582,7 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 				receipt.NonGoalFailureCount = validation.NonGoalFailureCount
 				receipt.ExecutedTests = validation.ExecutedTests
 				receipt.SkippedTests = validation.SkippedTests
+				receipt.PartialTests = validation.PartialTests
 				receipt.FlakyTests = validation.FlakyTests
 				receipt.VerifiedAssertions = validation.VerifiedAssertions
 				receipt.TargetAssertions = validation.TargetAssertions
@@ -652,7 +655,11 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 	// itself, or a separate diagnostics report beside an engine stream.
 	detailReport := output.Stdout
 	if diagnosticsPath != "" {
-		detailReport, _ = readEvidence(diagnosticsPath, opts.MaxOutputBytes)
+		var truncated bool
+		detailReport, truncated = readEvidence(diagnosticsPath, opts.MaxOutputBytes)
+		if reporter, ok := adapterNamed(opts.Adapters, job.Adapter).(PartialTestsReporter); ok && receipt.Validated && !truncated && len(detailReport) > 0 {
+			receipt.PartialTests = reporter.PartialTests(detailReport, receipt)
+		}
 	} else if _, engine := adapterNamed(opts.Adapters, job.Adapter).(DiagnosticsChannel); engine {
 		detailReport = nil // an engine stream carries no titles or annotations
 	}
@@ -712,6 +719,12 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 			break
 		}
 	}
+	if !receipt.Validated {
+		receipt.PartialTests = 0
+	}
+	if receipt.Status == StatusPassed && receipt.PartialTests > 0 {
+		receipt.Status = StatusPartial
+	}
 	receipt.FailureSummary = summarizeFailure(receipt, failedTests)
 	receipt = persistAttempt(receipt, store, output.Stdout, output.Stderr)
 	_ = store.AppendEvent(ProgressEvent{Type: "attempt_finished", JobID: job.ID, AttemptID: receipt.AttemptID, Detail: string(receipt.Status)})
@@ -758,6 +771,7 @@ func classifyRun(summary RunSummary, interrupted bool) RunOutcome {
 		return OutcomeIncomplete
 	}
 	outcome := OutcomePassed
+	partial := false
 	for _, receipt := range summary.Receipts {
 		failures := receipt.FailureCount
 		if receipt.GoalFailed {
@@ -768,11 +782,16 @@ func classifyRun(summary RunSummary, interrupted bool) RunOutcome {
 			return OutcomeIncomplete
 		case receipt.Status == StatusFailed && (failures > 0 || contradictedPass(receipt)):
 			outcome = OutcomeFailed
+		case receipt.Status == StatusPartial && verificationsHold(receipt):
+			partial = true
 		case receipt.Status == StatusPassed && !verificationsHold(receipt):
 			return OutcomeIncomplete
 		case receipt.Status != StatusPassed:
 			return OutcomeIncomplete
 		}
+	}
+	if partial && outcome == OutcomePassed {
+		return OutcomeIncomplete
 	}
 	return outcome
 }
@@ -783,6 +802,9 @@ func validateValidation(validation Validation) error {
 	}
 	if validation.FailureCount < 0 || validation.SkippedTests < 0 || validation.FailureCount > validation.ExecutedTests || validation.NonGoalFailureCount < 0 || validation.NonGoalFailureCount > validation.FailureCount || validation.FlakyTests < 0 || validation.FlakyTests > validation.ExecutedTests-validation.FailureCount {
 		return errors.New("structured report has inconsistent test counts")
+	}
+	if validation.PartialTests < 0 || validation.PartialTests > validation.ExecutedTests-validation.FailureCount {
+		return errors.New("structured report has inconsistent partial test count")
 	}
 	if validation.ExecutedTests > int(^uint(0)>>1)-validation.SkippedTests {
 		return errors.New("structured report test counts overflow")

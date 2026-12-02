@@ -104,7 +104,7 @@ Usage:
           # with --sdk add --reporter list to see a spec's console.log
           [--sdk]  # opt-in @9l/playwright engine protocol
           [--target web:<app-alias>|android:<app-alias>|ios:<app-alias>|android-fake:<app-alias>]...  # with --sdk; one attempt per target project
-          [--failure-details]  # with --sdk, record failed test titles and errors
+          [--failure-details]  # with --sdk, collect Playwright failure details and annotations
           [--pin-skip "<file> › <title>"]...  # with --sdk, accept a declared skip
           [--headed]  # show the browser, one job at a time unless --workers is set
           [--junit FILE]  # also write a JUnit XML report; an incomplete run is reported as errors
@@ -741,7 +741,7 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 		fs.StringVar(events, "events", "", "ndjson: stream only progress events on stdout; use 9l result for the final result")
 		fs.BoolVar(showOutput, "show-output", false, "stream each worker's stdout and stderr to stderr while it runs, prefixed by job and stream; never persisted, redaction is best effort, so do not publish it")
 	}
-	failureDetails := fs.Bool("failure-details", false, "with --sdk, record each failed test's title, failing line, error and attachments, from Playwright's JSON reporter beside the evidence stream")
+	failureDetails := fs.Bool("failure-details", false, "with --sdk, collect annotations and failed test titles, errors and attachments from Playwright's JSON reporter beside the evidence stream")
 	headed := fs.Bool("headed", false, "show the browser: run Playwright headed, one job at a time unless --workers is set")
 	agentRecord := fs.String("agent-provenance", "", "require the agent creation snapshot to match")
 	goalProvider := fs.String("goal-provider", "", "explicit goal provider: openai or anthropic (API key), claude, codex or opencode (the CLI's own login), or jev (TYPESAFE_API_KEY; experimental)")
@@ -1342,7 +1342,11 @@ func printPlan(w io.Writer, plan runner.Plan, format string) int {
 
 func printResult(w io.Writer, result runner.RunSummary) {
 	clearable := false
-	fmt.Fprintf(w, "run %s: %d passed, %d failed, %d canceled, %d timed out, %d errors (%s)\n", result.RunID, result.Passed, result.Failed, result.Canceled, result.TimedOut, result.Errors, time.Duration(result.DurationMS)*time.Millisecond)
+	fmt.Fprintf(w, "run %s: %d passed, %d failed, %d canceled, %d timed out, %d errors", result.RunID, result.Passed, result.Failed, result.Canceled, result.TimedOut, result.Errors)
+	if result.Partial > 0 {
+		fmt.Fprintf(w, ", %d partial", result.Partial)
+	}
+	fmt.Fprintf(w, " (%s)\n", time.Duration(result.DurationMS)*time.Millisecond)
 	for _, receipt := range result.Receipts {
 		fmt.Fprintf(w, "  %-8s %s", strings.ToUpper(string(receipt.Status)), receipt.Spec)
 		if receipt.ReceiptPath != "" {
@@ -1364,6 +1368,9 @@ func printResult(w io.Writer, result runner.RunSummary) {
 			printFailureSummary(w, *receipt.FailureSummary)
 		}
 		printAnnotations(w, receipt.Annotations)
+		if receipt.PartialTests > 0 {
+			fmt.Fprintf(w, "           %d test(s) passed with an authored 9l-partial annotation\n", receipt.PartialTests)
+		}
 		printVerifications(w, receipt)
 		if receipt.FlakyTests > 0 {
 			fmt.Fprintf(w, "           %d test(s) passed only on a Playwright retry inside this attempt\n", receipt.FlakyTests)

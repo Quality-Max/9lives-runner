@@ -167,6 +167,30 @@
   which stay in the receipt only. A passed job with such a note may not have
   exercised everything its tests can check. With `--sdk`, annotations need
   `--failure-details`, because the engine protocol carries no titles.
+
+  Use the exact type `9l-partial` when a test intentionally returns after
+  exercising only part of its intended behavior:
+
+  ```ts
+  if (visibleIcons === 0) {
+    test.info().annotations.push({
+      type: '9l-partial',
+      description: 'This build has no live icons to check',
+    });
+    return;
+  }
+  ```
+
+  A passing final attempt with this marker counts once in the receipt's
+  `partialTests`, even if the bounded annotation list omits the marker.
+  An otherwise passing job is marked `partial`. A run with a partial job
+  and otherwise passing jobs is `incomplete` (exit 3). A real test failure
+  still produces a failed receipt and exit 1 when the plan has no other
+  reason to be incomplete. The marker leaves Playwright's own statuses,
+  retries, skips and expected failures as they were. With `--sdk`, the
+  marker is interpreted only with `--failure-details` and a readable,
+  untruncated Playwright JSON report that agrees with the engine's test
+  counts.
 - Assertion steps: with `--sdk`, the receipt records `reportedAssertions`,
   the assertion steps the worker reported as passed in each executed test's
   last completed attempt, and `passedWithoutAssertions`, the tests that passed

@@ -698,6 +698,9 @@
         "nonGoalFailureCount": {
           "type": "integer"
         },
+        "partialTests": {
+          "type": "integer"
+        },
         "passedWithoutAssertions": {
           "type": "integer"
         },
@@ -735,7 +738,8 @@
             "failed",
             "canceled",
             "timed_out",
-            "error"
+            "error",
+            "partial"
           ],
           "type": "string"
         },
@@ -1179,6 +1183,9 @@
         "incomplete"
       ],
       "type": "string"
+    },
+    "partial": {
+      "type": "integer"
     },
     "passed": {
       "type": "integer"

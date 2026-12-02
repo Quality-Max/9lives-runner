@@ -20,7 +20,7 @@ var (
 	// failureControl is an identifier-shaped test ID.
 	failureControl = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$`)
 
-	failureStops = []string{StopTestFailed, StopGoalFailed, StopDeadline, StopCanceled, StopInvalidEvidence, StopEvidenceTruncated,
+	failureStops = []string{StopTestFailed, StopPartial, StopGoalFailed, StopDeadline, StopCanceled, StopInvalidEvidence, StopEvidenceTruncated,
 		StopExitWithoutFailure, StopProvenanceChanged, StopNotStarted, StopInfrastructure,
 		StopVerificationContradicted, StopVerificationIncomplete, StopVerificationChanged}
 	failureClasses = []string{FailureAssertion, FailureTimeout, FailureActionTimeout, FailureEnvironment, FailureUnexpectedPass, FailureSetup, FailureOther}
@@ -129,6 +129,8 @@ func summarizeFailure(receipt Receipt, evidence []FailedTestSummary) *FailureSum
 // status and structured fields, never from error text.
 func failureStop(receipt Receipt) string {
 	switch receipt.Status {
+	case StatusPartial:
+		return StopPartial
 	case StatusCanceled:
 		return StopCanceled
 	case StatusTimedOut:

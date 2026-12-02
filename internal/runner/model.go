@@ -49,6 +49,7 @@ type ReceiptStatus string
 
 const (
 	StatusPassed   ReceiptStatus = "passed"
+	StatusPartial  ReceiptStatus = "partial"
 	StatusFailed   ReceiptStatus = "failed"
 	StatusCanceled ReceiptStatus = "canceled"
 	StatusTimedOut ReceiptStatus = "timed_out"
@@ -102,6 +103,9 @@ type Receipt struct {
 	FailureCount        int                   `json:"failureCount"`
 	ExecutedTests       int                   `json:"executedTests"`
 	SkippedTests        int                   `json:"skippedTests"`
+	// PartialTests counts passes whose author declared that the test only
+	// ran some of its checks. The count is independent of the annotation cap.
+	PartialTests int `json:"partialTests,omitempty"`
 	// FlakyTests counts executed tests that failed and then passed on a
 	// Playwright retry inside this attempt. They count as passed, so this is
 	// what tells a clean pass from one that needed a second try.
@@ -472,6 +476,7 @@ const (
 // FailureSummary stop tokens; see FailureSummary.Stop.
 const (
 	StopTestFailed         = "test_failed"
+	StopPartial            = "authored_partial"
 	StopGoalFailed         = "goal_failed"
 	StopDeadline           = "deadline"
 	StopCanceled           = "canceled"
@@ -572,6 +577,7 @@ type RunSummary struct {
 	// Skipped explains each skipped input, as in the plan.
 	Skipped            []Skipped           `json:"skipped,omitempty"`
 	Passed             int                 `json:"passed"`
+	Partial            int                 `json:"partial,omitempty"`
 	Failed             int                 `json:"failed"`
 	Canceled           int                 `json:"canceled"`
 	TimedOut           int                 `json:"timedOut"`

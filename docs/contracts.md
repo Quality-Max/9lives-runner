@@ -39,7 +39,7 @@ its one-line text output.
 | 0 | `passed` | Every planned job has a validated passing receipt |
 | 1 | `failed` | Every planned job ran to a validated receipt and at least one reported a test failure |
 | 2 | — | Usage or setup error before execution: invalid flags, no specs, an unavailable provider, invalid provenance, provenance selecting several specs, or an invalid/over-budget supplied plan |
-| 3 | `incomplete` | The run proves neither: skipped inputs, cancellation, run or job timeouts, infrastructure errors, missing or invalid evidence, provenance drift, a goal that did not complete, or a `--wait-for` target not ready (each job's receipt is an error reading `not started: --wait-for target not ready (environment): …`) |
+| 3 | `incomplete` | The run proves neither: author-marked partial results without a failure, skipped inputs, cancellation, run or job timeouts, infrastructure errors, missing or invalid evidence, provenance drift, a goal that did not complete, or a `--wait-for` target not ready (each job's receipt is an error reading `not started: --wait-for target not ready (environment): …`) |
 
 A goal that is policy-blocked, out of budget, interrupted or without a
 provider does not establish a defect in the test that called it. Failures in
@@ -139,6 +139,20 @@ The cancel hint goes to stderr.
   `skippedTests` and `flakyTests`, not from the length of the list. See
   [cli.md](cli.md).
 
+- An authored `9l-partial` on a passing final Playwright attempt contributes
+  to the optional receipt count `partialTests`, independently of any
+  annotation or test-list cap. An otherwise passing job has `status: "partial"`
+  and `failureSummary.stop: "authored_partial"`; it contributes to the optional
+  run counter `partial` instead of `passed`. The process exit code and
+  `validated` still describe the underlying evidence. An otherwise passing
+  run with a partial job has `outcome: "incomplete"` and `complete: false`.
+  A proven test failure still yields `outcome: "failed"` when every planned
+  job ran and there is no other reason for the run to be incomplete.
+  These fields and the opt-in receipt status extend version 2. Per-test
+  `tests[].status` continues to describe Playwright's own outcome. The
+  portable execution receipt uses verdict `unknown` for a partial job
+  and counts partial passes under `counts.errors`.
+
 - With `9l run --verify`, a receipt lists the engine's independent
   postcondition checks in `verifications` (`id`, `outcomeId`, `method`,
   `result`, `reason`, `httpStatus` and `observedBy`, always `engine`) and
@@ -195,6 +209,9 @@ and the exit code. What a consumer can rely on:
   attempt without validated evidence, a canceled or timed-out attempt, or
   an input the plan skipped.
 - An attempt that did not validate contributes no passing testcase.
+- A partial job contributes a job-level `<error>` with type
+  `authored_partial`. A failed job with partial passes also includes a
+  job-level error for those passes alongside its failed test cases.
 - With `--verify`, each independent check is a testcase named `verify <id>`:
   passing when verified, `<failure>` when contradicted, `<error>` when
   unreachable or not run.
