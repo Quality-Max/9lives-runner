@@ -3,6 +3,7 @@ package assessment
 import (
 	"encoding/json"
 	"path/filepath"
+	"strings"
 )
 
 type FindingOrigin struct {
@@ -23,6 +24,7 @@ func validSpan(loc Location, maxLine int) bool {
 
 // WorkspacePath normalizes path spelling without depending on a Git checkout.
 // Relative paths are portable between checkouts run from the same directory.
+// Files on another volume retain their absolute paths.
 func WorkspacePath(path string) (string, error) {
 	cwd, err := filepath.Abs(".")
 	if err != nil {
@@ -31,6 +33,9 @@ func WorkspacePath(path string) (string, error) {
 	absolute, err := filepath.Abs(path)
 	if err != nil {
 		return "", err
+	}
+	if !strings.EqualFold(filepath.VolumeName(cwd), filepath.VolumeName(absolute)) {
+		return filepath.ToSlash(absolute), nil
 	}
 	relative, err := filepath.Rel(cwd, absolute)
 	if err != nil {

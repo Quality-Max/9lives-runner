@@ -76,7 +76,8 @@ and trimmed outer whitespace, and any requirement or outcome IDs. For helper
 findings, the origin is in the helper. Adding unrelated lines above a finding
 moves its coordinates while preserving its fingerprint. Editing the span or
 renaming its file can change its fingerprint. Paths are relative to the
-working directory. Use the same directory relative to the checkout each time.
+working directory except on Windows when a file is on another volume, where
+its path is absolute. Use the same directory relative to the checkout each time.
 
 `--write-baseline` saves a versioned, checksummed inventory of current findings.
 Review it before accepting the findings in source control. The baseline binds
