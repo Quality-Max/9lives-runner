@@ -16,16 +16,7 @@ import (
 
 func TestChangedSincePlansAndRunsFromMergeBase(t *testing.T) {
 	root := filepath.Dir(stubProject(t, junitPassingReport, 0, ""))
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("Git is required")
-	}
-	git := func(args ...string) {
-		t.Helper()
-		cmd := exec.Command("git", append([]string{"-C", root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=" + filepath.Join(root, "no-hooks")}, args...)...)
-		if err := cmd.Run(); err != nil {
-			t.Fatalf("fixture git %s: %v", args[0], err)
-		}
-	}
+	git := changedFixtureGit(t, root)
 	write := func(name string) { writeTestFile(t, filepath.Join(root, name), "// "+name+"\n") }
 	writeTestFile(t, filepath.Join(root, ".gitignore"), "node_modules/\nreport.json\nignored.spec.ts\n")
 	for _, name := range []string{"gone.spec.ts", "rename-old.spec.ts", "nested/tracked.spec.ts"} {
@@ -102,5 +93,69 @@ func TestChangedSincePlansAndRunsFromMergeBase(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(receipts, result.RunID, "result.json")); err != nil {
 		t.Fatal(fmt.Errorf("empty run result: %w", err))
+	}
+}
+
+func TestChangedSinceRunsOnlyTheLiteralPlaywrightSpec(t *testing.T) {
+	root := browserProject(t)
+	git := changedFixtureGit(t, root)
+	t.Chdir(root)
+	writeTestFile(t, ".gitignore", "node_modules/\ntest-results/\n")
+	writeTestFile(t, "package.json", `{"devDependencies":{"@playwright/test":"*"}}`)
+	for _, spec := range []string{"tests/literal1.spec.ts", "nested/tests/literal[1].spec.ts"} {
+		writeTestFile(t, spec, `import { test, expect } from '@playwright/test';
+test('unchanged spec passes', () => { expect(1).toBe(1); });
+`)
+	}
+	git("init", "-b", "fixture")
+	git("add", ".")
+	git("commit", "-m", "unchanged specs")
+
+	for _, adapter := range []string{"playwright", "playwright-sdk"} {
+		t.Run(adapter, func(t *testing.T) {
+			importFrom := "@playwright/test"
+			args := []string{"run", "--changed-since", "HEAD", "--format", "json", "--receipt-dir", t.TempDir(), "--timeout", "30s"}
+			if adapter == "playwright-sdk" {
+				importFrom = "@9l/playwright"
+				if _, err := os.Stat(filepath.Join("node_modules", "@9l", "playwright", "dist", "reporter.js")); err != nil {
+					if os.Getenv("NINELIVES_REQUIRE_BROWSER") == "1" {
+						t.Fatal("NINELIVES_REQUIRE_BROWSER=1 but @9l/playwright is not built")
+					}
+					t.Skip("npm run build to run the SDK regression")
+				}
+				args = append(args, "--sdk", "--failure-details")
+			}
+			writeTestFile(t, "tests/literal[1].spec.ts", fmt.Sprintf(`import { test, expect } from '%s';
+test('changed literal spec fails', () => { expect(1).toBe(2); });
+`, importFrom))
+			var out, errOut bytes.Buffer
+			code := run(args, &out, &errOut)
+			var result runner.RunSummary
+			if err := json.Unmarshal(out.Bytes(), &result); err != nil {
+				t.Fatalf("run exit %d: decode result: %v (%s)", code, err, errOut.String())
+			}
+			if code != exitFailed || result.Outcome != runner.OutcomeFailed || len(result.Receipts) != 1 {
+				t.Fatalf("run exit %d, outcome %s, receipts %d: %s", code, result.Outcome, len(result.Receipts), errOut.String())
+			}
+			receipt := result.Receipts[0]
+			if !receipt.Validated || receipt.ExecutedTests != 1 || receipt.FailureCount != 1 ||
+				len(receipt.Tests) != 1 || !strings.Contains(receipt.Tests[0].Title, "changed literal spec fails") {
+				t.Fatalf("expected only the changed spec's failing assertion, got %d executed, %d failed, tests %+v", receipt.ExecutedTests, receipt.FailureCount, receipt.Tests)
+			}
+		})
+	}
+}
+
+func changedFixtureGit(t *testing.T, root string) func(...string) {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("Git is required")
+	}
+	return func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=" + filepath.Join(root, "no-hooks")}, args...)...)
+		if err := cmd.Run(); err != nil {
+			t.Fatalf("fixture git %s: %v", args[0], err)
+		}
 	}
 }

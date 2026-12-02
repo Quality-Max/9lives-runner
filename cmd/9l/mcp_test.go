@@ -411,8 +411,16 @@ func TestMCPHealReportsAFailedSave(t *testing.T) {
 	candidate := strings.Replace(original, "#old", "#new", 1)
 	passed := `{"stats":{"duration":1},"suites":[{"specs":[{"tests":[{"status":"expected","results":[{"status":"passed"}]}]}]}]}`
 	failed := `{"stats":{"duration":1},"suites":[{"specs":[{"tests":[{"status":"unexpected","results":[{"status":"failed","error":{"message":"TimeoutError: locator.click: Timeout 1000ms exceeded.\nCall log:\n  - waiting for locator(\u0027#old\u0027)"}}]}]}]}]}`
-	root := writeProject(t, "if grep -q '#new' \"$2\"; then printf '%s' '"+passed+"' > \"$PLAYWRIGHT_JSON_OUTPUT_FILE\"; exit 0; fi\nprintf '%s' '"+failed+"' > \"$PLAYWRIGHT_JSON_OUTPUT_FILE\"\nexit 1\n",
-		map[string]string{"login.spec.ts": original})
+	root := writeProject(t, `case "$2" in
+  *9lives-heal-*)
+    if grep -q '#new' ./login.9lives-heal-*.spec.ts; then
+      printf '%s' '`+passed+`' > "$PLAYWRIGHT_JSON_OUTPUT_FILE"
+      exit 0
+    fi ;;
+esac
+printf '%s' '`+failed+`' > "$PLAYWRIGHT_JSON_OUTPUT_FILE"
+exit 1
+`, map[string]string{"login.spec.ts": original})
 	if err := os.Mkdir(filepath.Join(root, "login.spec.ts.healed"), 0o755); err != nil {
 		t.Fatal(err)
 	}

@@ -647,13 +647,22 @@ func InstalledCommand(binary string, args ...string) ([]string, error) {
 	return append([]string{node, cli}, args...), nil
 }
 
-// TestFileFilter preserves Windows separators and metacharacters when
-// Playwright interprets its file argument as a regular expression.
+var fileFilterLineTerminators = strings.NewReplacer("\n", `\n`, "\r", `\r`, "\u2028", `\u2028`, "\u2029", `\u2029`)
+
+// TestFileFilter selects one literal absolute path. Playwright matches file
+// arguments as case-insensitive regular expressions unless flags are explicit.
 func TestFileFilter(project, relative string) string {
-	if runtime.GOOS == "windows" {
-		return "^" + regexp.QuoteMeta(filepath.ToSlash(filepath.Join(project, relative))) + "$"
+	path := filepath.Join(project, relative)
+	quote := func(path string) string {
+		return fileFilterLineTerminators.Replace(regexp.QuoteMeta(filepath.ToSlash(path)))
 	}
-	return relative
+	pattern := quote(path)
+	// Discovery can use the process's physical working directory or the
+	// spelling of an explicitly configured test directory.
+	if resolved, err := filepath.EvalSymlinks(project); err == nil && resolved != project {
+		pattern = "(?:" + pattern + "|" + quote(filepath.Join(resolved, relative)) + ")"
+	}
+	return "/^" + pattern + "$/"
 }
 
 type failureReport struct {

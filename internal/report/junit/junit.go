@@ -162,11 +162,15 @@ func count(target *suite) {
 	}
 }
 
-// reportable says whether a receipt's tests have outcomes to report: only a
-// validated attempt that ended passed or failed. Everything else is one
-// <error>, whatever counts the receipt carries.
+// reportable says whether a validated attempt ended with passed, failed or
+// authored partial outcomes to report. Other attempts get an attempt-level error.
 func reportable(receipt runner.Receipt) bool {
 	switch receipt.Status {
+	case runner.StatusPartial:
+		if receipt.PartialTests <= 0 || receipt.PartialTests > receipt.ExecutedTests {
+			return false
+		}
+		fallthrough
 	case runner.StatusPassed:
 		return receipt.Validated && receipt.Executed && receipt.FailureCount == 0 && receipt.ExecutedTests > 0
 	case runner.StatusFailed:
