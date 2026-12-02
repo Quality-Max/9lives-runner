@@ -15,7 +15,9 @@ import (
 )
 
 func TestSweepScratch(t *testing.T) {
-	t.Setenv("TMPDIR", t.TempDir())
+	temp := t.TempDir()
+	t.Setenv("TMPDIR", temp)
+	scope := namespaceName("9l-gc")
 	now := time.Now()
 	old := now.Add(-time.Hour)
 	age := func(path string, at time.Time) {
@@ -35,7 +37,7 @@ func TestSweepScratch(t *testing.T) {
 	}
 	abandon := func(n int, write func(string)) string {
 		t.Helper()
-		root, path, err := namespace(os.TempDir(), namespaceName("9l-gc"), true)
+		root, path, err := namespace(temp, scope, true)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -102,7 +104,7 @@ func TestSweepScratch(t *testing.T) {
 			t.Fatalf("%s: %v", path, err)
 		}
 	}
-	report, err := Sweep(now, true)
+	report, err := sweepNamespace(temp, scope, now, true)
 	if err != nil || len(report.Actions) != 1 || report.Actions[0].Path != stale || report.Skipped != 5 {
 		t.Fatalf("dry run = %+v, %v", report, err)
 	}
@@ -112,7 +114,7 @@ func TestSweepScratch(t *testing.T) {
 	reports := make(chan Report, 4)
 	for range cap(reports) {
 		wg.Go(func() {
-			report, err := Sweep(now, false)
+			report, err := sweepNamespace(temp, scope, now, false)
 			if err != nil {
 				t.Error(err)
 			}
@@ -138,7 +140,7 @@ func TestSweepScratch(t *testing.T) {
 			t.Fatalf("allocation still exists: %s (%v)", path, err)
 		}
 	}
-	report, err = Sweep(now, false)
+	report, err = sweepNamespace(temp, scope, now, false)
 	if err != nil || len(report.Actions) != 0 {
 		t.Fatalf("repeated sweep = %+v, %v", report, err)
 	}
@@ -148,6 +150,36 @@ func writeFile(t *testing.T, path, value string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(value), 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSweepSkipsUnpublishedScratchBeforeTakingLease(t *testing.T) {
+	temp := t.TempDir()
+	scope := namespaceName("9l-gc")
+	root, _, err := namespace(temp, scope, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	const name = "r-0000000000000001"
+	if err := root.Mkdir(name, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dir, err := OpenChild(root, name, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	lease, err := Lock(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lease.Close()
+
+	// The allocator holds the lease before writing the owner marker.
+	report, err := sweepNamespace(temp, scope, time.Now(), false)
+	if err != nil || len(report.Actions) != 0 || report.Skipped != 1 {
+		t.Fatalf("unpublished entry = %+v, %v", report, err)
 	}
 }
 
