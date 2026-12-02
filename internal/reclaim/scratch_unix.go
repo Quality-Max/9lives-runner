@@ -208,6 +208,11 @@ func sweepEntry(root *os.Root, name string, now time.Time, dryRun bool, nodes *i
 		return false, err
 	}
 	defer dir.Close()
+	// Allocators publish the owner marker after taking the lease. Leave
+	// unmarked entries alone so a sweep cannot take a new entry's lease first.
+	if _, err := FileInfo(dir, recordName); err != nil {
+		return false, err
+	}
 	lease, err := Lock(dir)
 	if LeaseBusy(err) {
 		return false, nil

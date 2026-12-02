@@ -4,6 +4,19 @@ From 0.2.0 the CLI and `@9l/playwright` share one version and are released
 together by one `v<version>` tag. Earlier entries keep their separate CLI and
 SDK versions.
 
+## 0.8.3 — 2026-12-02
+
+This release includes the changes listed under the unpublished 0.8.2 tag
+below. Update the CLI and `@9l/playwright` together. The scratch cleanup fix
+adds no contract changes beyond those listed for 0.8.2.
+
+### Fixed
+
+- On macOS and Linux, startup cleanup and `9l gc` skip scratch directories
+  until the allocator has written the owner marker. Concurrent
+  cleanup can no longer make a new goal fail with `goal transport unavailable`
+  by taking its socket directory lease before the allocator does.
+
 ## 0.8.2 — 2026-12-02
 
 9lives adds assessment baselines, changed-spec runs, authored partial outcomes
