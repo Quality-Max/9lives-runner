@@ -8,6 +8,11 @@ SDK versions.
 
 ### Fixed
 
+- `9l assess` now credits outcome mappings across successfully assessed files
+  in a suite. Enabled tests that reference the same requirement can cover
+  each other's missing outcomes. Remaining suite gaps use `unmapped-in-suite`
+  and count once per requirement and outcome. Single-file assessment keeps
+  its file-scoped checks (#20).
 - Android: `app.reset()` on an owned emulator no longer passes when the app
   did not come back. It now requires `am start -W` to report the relaunch and
   waits, within its bound, until the input dispatcher focuses the app's

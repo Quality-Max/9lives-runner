@@ -93,17 +93,18 @@ func usage(w io.Writer) {
 	fmt.Fprint(w, `9l — 9lives Go runner
 
 Usage:
-  9l plan <spec-or-glob>... [--format text|json] [--max-jobs N]
-  9l run  <spec-or-glob|spec:LINE>... [--workers N] [--timeout D] [--deadline D] [--pass-env NAME]...
+  9l plan {<spec-or-glob>... | --changed-since REF} [--format text|json] [--max-jobs N]
+  9l run  {<spec-or-glob|spec:LINE>... | --changed-since REF} [--workers N] [--timeout D] [--deadline D] [--pass-env NAME]...
           [--grep RE] [--grep-invert RE]  # Playwright title filters
           [--config FILE] [--project NAME]...  # Playwright config and projects to run with
           [--reporter html,...]  # also run project reporters beside the evidence reporter
           [--keep-attachments]  # copy failed tests' error context, screenshots, traces into receipts
+          [--events ndjson]  # stream progress on stdout; read the final result with 9l result
           [--show-output]  # stream test stdout/stderr to stderr while it runs; never saved, redaction best effort;
           # with --sdk add --reporter list to see a spec's console.log
           [--sdk]  # opt-in @9l/playwright engine protocol
           [--target web:<app-alias>|android:<app-alias>|ios:<app-alias>|android-fake:<app-alias>]...  # with --sdk; one attempt per target project
-          [--failure-details]  # with --sdk, record failed test titles and errors
+          [--failure-details]  # with --sdk, collect Playwright failure details and annotations
           [--pin-skip "<file> › <title>"]...  # with --sdk, accept a declared skip
           [--headed]  # show the browser, one job at a time unless --workers is set
           [--junit FILE]  # also write a JUnit XML report; an incomplete run is reported as errors
@@ -131,13 +132,13 @@ Usage:
           # made through its page or context fixtures, not Node-side fetch or database clients
   9l confirm <spec> --unfixed REV [--fixed REV] [--finding-id ID] [--format text|json]
           # experimental: does a reproduction spec fail before a fix and pass after it? needs @9l/playwright
-  9l provenance <spec> --agent <id>  # creation snapshot JSON
+  9l provenance <spec> --agent <id> [--include <workspace-relative file> ...]
   9l doctor [--sdk [spec]] [--android] [--paths] [--format text|json]  # read-only local prerequisite checks
   9l doctor --jev[=false] [--jev-model MODEL] [--jev-images off|synthetic|masked] [--format text|json]  # local Jev configuration; no API request
   9l version [--format text|json]  # json: contract versions for host integrations
   9l update [--check | --yes]  # check Latest; ask before replacing the runner
   9l star [--gh]  # open the GitHub repository; --gh stars it with your gh login
-  # assess/run accept --agent-provenance <snapshot.json> for branch, source and local-import checks
+  # assess/run accept --agent-provenance <snapshot.json> to check the captured scope
 
 The Go runner currently executes Playwright specs from existing projects.
 It never reports an incomplete run green. run exits 0 passed, 1 failed,
@@ -148,12 +149,12 @@ It never reports an incomplete run green. run exits 0 passed, 1 failed,
 func assessCommand(args []string, out, errOut io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	return assessContext(ctx, args, out, errOut)
+	return assessContext(ctx, args, "", out, errOut)
 }
 
 // assessContext runs `9l assess` until ctx ends, which stops the analysis
 // helper; the MCP assess_test tool passes its request context.
-func assessContext(ctx context.Context, args []string, out, errOut io.Writer) int {
+func assessContext(ctx context.Context, args []string, sourceRoot string, out, errOut io.Writer) int {
 	fs := flag.NewFlagSet("assess", flag.ContinueOnError)
 	fs.SetOutput(errOut)
 	requirements := fs.String("requirements", "", "shared reviewed requirement contract; without it, requirement checks are not run")
@@ -226,6 +227,7 @@ func assessContext(ctx context.Context, args []string, out, errOut io.Writer) in
 			return 2
 		}
 	}
+	options := assessment.Options{Titles: *titles, Screens: screens, SourceRoot: sourceRoot}
 	// One regular file keeps the single-file report. Several inputs, a
 	// directory or a pattern give one combined suite report.
 	if info, err := os.Stat(fs.Arg(0)); fs.NArg() > 1 || assessment.IsPattern(fs.Arg(0)) || (err == nil && info.IsDir()) {
@@ -233,14 +235,15 @@ func assessContext(ctx context.Context, args []string, out, errOut io.Writer) in
 			fmt.Fprintln(errOut, "9l: --agent-provenance applies to a single spec")
 			return 2
 		}
-		return assessSuite(ctx, fs.Args(), contract, screens, *format, *titles, *limits, read, out, errOut)
+		return assessSuite(ctx, fs.Args(), contract, options, *format, *limits, read, out, errOut)
 	}
 	source, err := read(fs.Arg(0), assessment.MaxSource)
 	if err != nil {
 		fmt.Fprintln(errOut, "9l:", err)
 		return 2
 	}
-	report, err := assessment.Assess(ctx, source, contract, assessment.Options{Titles: *titles, Path: fs.Arg(0), Screens: screens})
+	options.Path = fs.Arg(0)
+	report, err := assessment.Assess(ctx, source, contract, options)
 	if err != nil {
 		fmt.Fprintln(errOut, "9l:", err)
 		return 2
@@ -279,7 +282,7 @@ func assessContext(ctx context.Context, args []string, out, errOut io.Writer) in
 
 // assessSuite reads and assesses every discovered file. It writes the combined
 // report even when some files could not be assessed, then exits 2 for them.
-func assessSuite(ctx context.Context, inputs []string, contract []byte, screens *assessment.Screens, format string, titles, limits bool, read func(string, int64) ([]byte, error), out, errOut io.Writer) int {
+func assessSuite(ctx context.Context, inputs []string, contract []byte, options assessment.Options, format string, limits bool, read func(string, int64) ([]byte, error), out, errOut io.Writer) int {
 	paths, err := assessment.DiscoverSpecs(inputs)
 	if err != nil {
 		fmt.Fprintln(errOut, "9l:", err)
@@ -302,7 +305,7 @@ func assessSuite(ctx context.Context, inputs []string, contract []byte, screens 
 			files[index].Error = "source-limit"
 		}
 	}
-	suite, err := assessment.AssessSuite(ctx, files, contract, assessment.Options{Titles: titles, Screens: screens})
+	suite, err := assessment.AssessSuite(ctx, files, contract, options)
 	if err != nil {
 		fmt.Fprintln(errOut, "9l:", err)
 		return 2
@@ -369,6 +372,8 @@ func writeAssessmentText(out io.Writer, report assessment.Report, limits bool) {
 		fmt.Fprint(out, " (the selected spec, its path, branch, commit and workspace root; imported modules are not compared; recapture the snapshot to compare them)")
 	case runner.ProvenanceScopeImports:
 		fmt.Fprint(out, " (the selected spec, its path, its relative imports, the nearest lockfile, branch, commit and workspace root; package and path-alias imports are not followed)")
+	case runner.ProvenanceScopeInputs:
+		fmt.Fprint(out, " (the selected spec, its path, its relative imports, the nearest lockfile, explicitly included files, branch, commit and workspace root; package and path-alias imports are not followed)")
 	}
 	fmt.Fprintln(out)
 	for _, change := range report.AgentProvenance.DependencyChanges {
@@ -446,7 +451,11 @@ func writeAssessmentTests(out io.Writer, report assessment.Report, limits bool) 
 				// The finding is inside a helper; the site is the test's call.
 				fields += fmt.Sprintf(" via %d:%d", finding.Site.Line, finding.Site.Column)
 			}
-			fmt.Fprintf(out, "  %s [%s] at %d:%d%s: %s\n", assessment.FindingRule(finding), finding.Classification, finding.Line, finding.Column, fields, finding.Message)
+			source := ""
+			if finding.Source != "" {
+				source = strconv.Quote(finding.Source) + ":"
+			}
+			fmt.Fprintf(out, "  %s [%s] at %s%d:%d%s: %s\n", assessment.FindingRule(finding), finding.Classification, source, finding.Line, finding.Column, fields, finding.Message)
 		}
 	}
 	if len(grouped) > 0 {
@@ -703,6 +712,7 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 	fs := flag.NewFlagSet(command, flag.ContinueOnError)
 	fs.SetOutput(errOut)
 	format := fs.String("format", "text", "text or json")
+	changedSince := fs.String("changed-since", "", "select changed and untracked Playwright specs against the Git merge base with this ref")
 	maxJobs := fs.Int("max-jobs", 0, "maximum jobs to reserve for this run (0 is unlimited)")
 	workers := fs.Int("workers", min(runtime.GOMAXPROCS(0), 8), "maximum concurrent jobs")
 	timeout := fs.Duration("timeout", 5*time.Minute, "per-job timeout")
@@ -726,12 +736,14 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 	fs.Var(&targets, "target", "with --sdk, schedule one job per target project: web:<app-alias>, android:<app-alias>, ios:<app-alias> or android-fake:<app-alias> (repeatable; no automatic retries)")
 	// --show-output belongs to run alone; plan has nothing to show.
 	showOutput := new(bool)
+	events := new(string)
 	if command == "run" {
+		fs.StringVar(events, "events", "", "ndjson: stream only progress events on stdout; use 9l result for the final result")
 		fs.BoolVar(showOutput, "show-output", false, "stream each worker's stdout and stderr to stderr while it runs, prefixed by job and stream; never persisted, redaction is best effort, so do not publish it")
 	}
-	failureDetails := fs.Bool("failure-details", false, "with --sdk, record each failed test's title, failing line, error and attachments, from Playwright's JSON reporter beside the evidence stream")
+	failureDetails := fs.Bool("failure-details", false, "with --sdk, collect annotations and failed test titles, errors and attachments from Playwright's JSON reporter beside the evidence stream")
 	headed := fs.Bool("headed", false, "show the browser: run Playwright headed, one job at a time unless --workers is set")
-	agentRecord := fs.String("agent-provenance", "", "require the agent creation branch, commit and source")
+	agentRecord := fs.String("agent-provenance", "", "require the agent creation snapshot to match")
 	goalProvider := fs.String("goal-provider", "", "explicit goal provider: openai or anthropic (API key), claude, codex or opencode (the CLI's own login), or jev (TYPESAFE_API_KEY; experimental)")
 	goalModel := fs.String("goal-model", "", "provider model for goal decisions")
 	goalScript := fs.String("goal-script", "", "offline scripted goal decisions JSON (qualification only)")
@@ -766,6 +778,7 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 		"-target": true, "--target": true,
 		"-grep": true, "--grep": true, "-grep-invert": true, "--grep-invert": true,
 		"-format": true, "--format": true,
+		"-changed-since": true, "--changed-since": true, "-events": true, "--events": true,
 		"-max-jobs": true, "--max-jobs": true,
 		"-workers": true, "--workers": true,
 		"-timeout": true, "--timeout": true,
@@ -792,7 +805,11 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 		fmt.Fprintln(errOut, "9l: invalid limits; workers, timeout, attempts, and max-output-bytes must be positive")
 		return 2
 	}
-	if fs.NArg() == 0 {
+	if flagWasSet(fs, "changed-since") && (*changedSince == "" || fs.NArg() != 0) {
+		fmt.Fprintln(errOut, "9l: --changed-since needs a base ref and replaces explicit specs, globs and directories")
+		return exitUsage
+	}
+	if fs.NArg() == 0 && *changedSince == "" {
 		fmt.Fprintln(errOut, "9l: at least one spec, glob, or directory is required")
 		return 2
 	}
@@ -800,6 +817,12 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 		*repeat = 1
 	}
 	switch {
+	case flagWasSet(fs, "events") && *events != "ndjson":
+		fmt.Fprintln(errOut, "9l: --events must be ndjson")
+		return exitUsage
+	case *events != "" && (*dryRun || *repeat != 1):
+		fmt.Fprintln(errOut, "9l: --events requires a single executing run")
+		return exitUsage
 	case *repeat < 1 || *repeat > MaxRepeat:
 		fmt.Fprintf(errOut, "9l: --repeat must be 1 to %d\n", MaxRepeat)
 		return exitUsage
@@ -1006,7 +1029,7 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 		playwrightRetries = &zero
 	}
 	build := func(runDeadline time.Duration) (runner.Plan, error) {
-		plan, err := runner.BuildPlan(fs.Args(), runner.PlanOptions{MaxJobs: *maxJobs, MaxParallel: *workers, MaxAttempts: *maxAttempts, MaxOutputBytes: *maxOutputBytes, Deadline: runDeadline, Adapters: availableAdapters, ExtraArgs: extraArgs, Selection: strings.Join(selection, " "), Reporters: extraReporters, Config: config, Projects: projects, Targets: targets, Retries: playwrightRetries})
+		plan, err := runner.BuildPlan(fs.Args(), runner.PlanOptions{ChangedSince: *changedSince, MaxJobs: *maxJobs, MaxParallel: *workers, MaxAttempts: *maxAttempts, MaxOutputBytes: *maxOutputBytes, Deadline: runDeadline, Adapters: availableAdapters, ExtraArgs: extraArgs, Selection: strings.Join(selection, " "), Reporters: extraReporters, Config: config, Projects: projects, Targets: targets, Retries: playwrightRetries})
 		if err == nil {
 			visual.apply(&plan)
 		}
@@ -1023,7 +1046,7 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 		fmt.Fprintln(errOut, "9l: --verify: independent verification requires one exact spec planned as one job")
 		return exitUsage
 	}
-	if jevGoals != nil {
+	if jevGoals != nil && len(plan.Jobs) > 0 {
 		// Jev decisions are bound to the exact spec bytes that run.
 		digest, err := planSourceDigest(plan)
 		if err != nil {
@@ -1074,15 +1097,30 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 			return err
 		}
 	}
+	var progress io.Writer
+	var stream progressStream
+	if *events == "ndjson" {
+		// Treat a closed stdout pipe as a write error. Keep persisting the
+		// run independently of its live consumer.
+		brokenPipe := make(chan os.Signal, 1)
+		signal.Notify(brokenPipe, syscall.SIGPIPE)
+		defer signal.Stop(brokenPipe)
+		stream.out = out
+		progress = &stream
+	}
 	execute := func(plan runner.Plan, runDeadline time.Duration) (runner.RunSummary, error) {
 		return runner.Execute(ctx, plan, runner.ExecuteOptions{
 			OnStarted: func() {
+				if progress != nil {
+					return // run_started already identifies the run.
+				}
 				if *format == "json" {
 					fmt.Fprintf(errOut, "run %s started; use `9l cancel %s --receipt-dir %s` to cancel\n", plan.RunID, plan.RunID, *receiptDir)
 				} else {
 					fmt.Fprintf(out, "run %s started; use `9l cancel %s --receipt-dir %s` to cancel\n", plan.RunID, plan.RunID, *receiptDir)
 				}
 			},
+			ProgressOutput:  progress,
 			BeforeJobs:      beforeJobs,
 			AgentProvenance: agentProvenance,
 			TrackJevUsage:   jevGoals != nil,
@@ -1105,7 +1143,11 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 	if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 		fmt.Fprintf(errOut, "9l: execution: %v\n", err)
 	}
-	if *format == "json" {
+	if progress != nil {
+		if stream.failed {
+			fmt.Fprintf(errOut, "9l: progress stream closed; use 9l result %s with the same receipt directory\n", plan.RunID)
+		}
+	} else if *format == "json" {
 		_ = json.NewEncoder(out).Encode(result)
 	} else {
 		printResult(out, result)
@@ -1300,7 +1342,11 @@ func printPlan(w io.Writer, plan runner.Plan, format string) int {
 
 func printResult(w io.Writer, result runner.RunSummary) {
 	clearable := false
-	fmt.Fprintf(w, "run %s: %d passed, %d failed, %d canceled, %d timed out, %d errors (%s)\n", result.RunID, result.Passed, result.Failed, result.Canceled, result.TimedOut, result.Errors, time.Duration(result.DurationMS)*time.Millisecond)
+	fmt.Fprintf(w, "run %s: %d passed, %d failed, %d canceled, %d timed out, %d errors", result.RunID, result.Passed, result.Failed, result.Canceled, result.TimedOut, result.Errors)
+	if result.Partial > 0 {
+		fmt.Fprintf(w, ", %d partial", result.Partial)
+	}
+	fmt.Fprintf(w, " (%s)\n", time.Duration(result.DurationMS)*time.Millisecond)
 	for _, receipt := range result.Receipts {
 		fmt.Fprintf(w, "  %-8s %s", strings.ToUpper(string(receipt.Status)), receipt.Spec)
 		if receipt.ReceiptPath != "" {
@@ -1322,6 +1368,9 @@ func printResult(w io.Writer, result runner.RunSummary) {
 			printFailureSummary(w, *receipt.FailureSummary)
 		}
 		printAnnotations(w, receipt.Annotations)
+		if receipt.PartialTests > 0 {
+			fmt.Fprintf(w, "           %d test(s) passed with an authored 9l-partial annotation\n", receipt.PartialTests)
+		}
 		printVerifications(w, receipt)
 		if receipt.FlakyTests > 0 {
 			fmt.Fprintf(w, "           %d test(s) passed only on a Playwright retry inside this attempt\n", receipt.FlakyTests)

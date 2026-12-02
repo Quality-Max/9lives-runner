@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -30,6 +31,11 @@ var errUnbound = errors.New("the Jev goal provider must be bound to an attempt")
 
 func (*GoalProvider) Name() string              { return "jev" }
 func (*GoalProvider) CredentialNames() []string { return []string{jev.CredentialName} }
+
+func (*GoalProvider) DecisionDestination(model string) (string, string) {
+	endpoint, _ := url.Parse(jev.Endpoint)
+	return endpoint.Hostname(), firstNonEmpty(model, jev.DefaultModel)
+}
 
 // CompleteDecision refuses: decisions only run through ForAttempt's client.
 func (*GoalProvider) CompleteDecision(context.Context, string, string, int) (tier2.Completion, error) {
@@ -110,7 +116,7 @@ func (b *boundGoal) CompleteDecision(ctx context.Context, prompt, _ string, _ in
 	usage := tier2.Completion{UsageAvailable: true, RequestsAvailable: true}
 	answer, err := b.ask(ctx, step, "next-step", text, contract, &usage)
 	if err != nil {
-		return tier2.Completion{}, err
+		return usage, err
 	}
 	chosen, ok := pick(answer, "next")
 	var decision goals.Decision
@@ -141,7 +147,7 @@ func (b *boundGoal) CompleteDecision(ctx context.Context, prompt, _ string, _ in
 			}}
 			answer, err := b.ask(ctx, step, "parameter", listing, question, &usage)
 			if err != nil {
-				return tier2.Completion{}, err
+				return usage, err
 			}
 			chosen, ok := pick(answer, "parameter")
 			var index int
@@ -161,17 +167,19 @@ func (b *boundGoal) CompleteDecision(ctx context.Context, prompt, _ string, _ in
 func (b *boundGoal) ask(ctx context.Context, step int, observation, text string, contract jev.Contract, usage *tier2.Completion) (map[string]jev.Answer, error) {
 	binding := jev.Binding{RunID: b.identity.RunID, JobID: b.identity.JobID, AttemptID: b.identity.AttemptID, Target: b.identity.Target, Revision: b.revision, SourceSHA256: b.source, TestID: "goal", StepID: fmt.Sprintf("decision-%d", step), ObservationID: observation}
 	result, err := b.decider.Decide(ctx, binding, jev.Observation{Binding: binding, ObservedAt: time.Now(), Snapshot: text}, contract)
+	usage.Requests += result.Record.RequestCount
+	if result.Record.RequestCount > 0 {
+		usage.InputTokens += result.Record.Usage.InputTokens
+		usage.OutputTokens += result.Record.Usage.OutputTokens
+		usage.UsageAvailable = usage.UsageAvailable && result.Record.Usage.Available
+		usage.Model = joinModels(usage.Model, result.Record.Model)
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
 		return nil, errors.New("Jev decision unavailable: " + firstNonEmpty(result.Record.Status, "provider_error"))
 	}
-	usage.InputTokens += result.Record.Usage.InputTokens
-	usage.OutputTokens += result.Record.Usage.OutputTokens
-	usage.UsageAvailable = usage.UsageAvailable && result.Record.Usage.Available
-	usage.Requests += result.Record.RequestCount
-	usage.Model = joinModels(usage.Model, result.Record.Model)
 	return result.Answers, nil
 }
 

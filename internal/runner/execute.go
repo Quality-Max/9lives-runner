@@ -59,11 +59,14 @@ type ExecuteOptions struct {
 	// when the rest are abandoned with a note. It applies only to the default
 	// executor.
 	LiveOutput io.Writer
-	ReceiptDir string
-	Adapters   []Adapter
-	Store      Store
-	Executor   ProcessExecutor
-	Services   AttemptServiceFactory
+	// ProgressOutput mirrors persisted progress events, in order, through
+	// the default store. The writer must be drained while the run executes.
+	ProgressOutput io.Writer
+	ReceiptDir     string
+	Adapters       []Adapter
+	Store          Store
+	Executor       ProcessExecutor
+	Services       AttemptServiceFactory
 	// TrackJevUsage collects usage across every provider call in this run.
 	TrackJevUsage bool
 }
@@ -148,7 +151,9 @@ func Execute(ctx context.Context, plan Plan, opts ExecuteOptions) (RunSummary, e
 	}
 	store := opts.Store
 	if store == nil {
-		store = newRunStore(opts.ReceiptDir, plan.RunID)
+		local := newRunStore(opts.ReceiptDir, plan.RunID)
+		local.progress = opts.ProgressOutput
+		store = local
 	}
 	executor := opts.Executor
 	if executor == nil {
@@ -207,12 +212,6 @@ func Execute(ctx context.Context, plan Plan, opts ExecuteOptions) (RunSummary, e
 			}
 		}
 	}()
-	defer func() {
-		cancelRun()
-		close(stopWatch)
-		<-watchDone
-	}()
-
 	notStarted := ""
 	if opts.BeforeJobs != nil {
 		if err := opts.BeforeJobs(runCtx); err != nil && runCtx.Err() == nil {
@@ -288,6 +287,8 @@ func Execute(ctx context.Context, plan Plan, opts ExecuteOptions) (RunSummary, e
 		switch receipt.Status {
 		case StatusPassed:
 			summary.Passed++
+		case StatusPartial:
+			summary.Partial++
 		case StatusFailed:
 			summary.Failed++
 		case StatusCanceled:
@@ -304,17 +305,24 @@ func Execute(ctx context.Context, plan Plan, opts ExecuteOptions) (RunSummary, e
 	if len(summary.Receipts) != len(plan.Jobs) {
 		summary.Complete = false
 	}
+	// All reserved jobs have settled. Join the watcher before finalization
+	// so a late cancel cannot change the run or follow the terminal event.
+	close(stopWatch)
+	<-watchDone
+	runErr := runCtx.Err()
 	summary.FinishedAt = time.Now().UTC()
 	summary.DurationMS = summary.FinishedAt.Sub(started).Milliseconds()
-	summary.Outcome = classifyRun(summary, runCtx.Err() != nil)
+	summary.Outcome = classifyRun(summary, runErr != nil)
 	summary.JevUsage = usage.Summary()
+	if provider, ok := opts.Services.(interface{ GoalProviderConfig() GoalProviderConfig }); ok {
+		summary.GoalProviderEgress = summarizeGoalEgress(provider.GoalProviderConfig(), summary.Receipts, summary.JevUsage)
+	}
 	if err := store.Finalize(summary); err != nil {
 		summary.Outcome = OutcomeIncomplete
 		return summary, err
 	}
 	_ = store.AppendEvent(ProgressEvent{Type: "run_finished"})
-	finalErr := runCtx.Err()
-	return summary, finalErr
+	return summary, runErr
 }
 
 func validateCanonicalPlanIdentifiers(plan Plan, maxAttempts int) error {
@@ -439,7 +447,7 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 		checked := CompareAgentProvenance(*opts.AgentProvenance, actual)
 		receipt.AgentProvenance = &checked
 		if checked.Status != "matched" {
-			return infrastructureError("agent creation branch, commit, repository, source or local imports differ; execution refused")
+			return infrastructureError("checkout differs from the agent creation snapshot; execution refused")
 		}
 	}
 	job.Env = mergeMaps(passedEnvironment(opts.PassEnv), job.Env, map[string]string{"CI": "1", "NINELIVES_RUN_ID": runID, "NINELIVES_JOB_ID": job.ID, "NINELIVES_ATTEMPT_ID": receipt.AttemptID})
@@ -574,6 +582,7 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 				receipt.NonGoalFailureCount = validation.NonGoalFailureCount
 				receipt.ExecutedTests = validation.ExecutedTests
 				receipt.SkippedTests = validation.SkippedTests
+				receipt.PartialTests = validation.PartialTests
 				receipt.FlakyTests = validation.FlakyTests
 				receipt.VerifiedAssertions = validation.VerifiedAssertions
 				receipt.TargetAssertions = validation.TargetAssertions
@@ -632,7 +641,7 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 			if receipt.Status != StatusCanceled && receipt.Status != StatusTimedOut {
 				receipt.Status = StatusError
 			}
-			receipt.Error = "agent branch/source provenance changed or became unavailable during execution"
+			receipt.Error = "agent creation provenance changed or became unavailable during execution"
 		}
 	}
 	// Independent checks run last among the things that decide the status:
@@ -646,7 +655,11 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 	// itself, or a separate diagnostics report beside an engine stream.
 	detailReport := output.Stdout
 	if diagnosticsPath != "" {
-		detailReport, _ = readEvidence(diagnosticsPath, opts.MaxOutputBytes)
+		var truncated bool
+		detailReport, truncated = readEvidence(diagnosticsPath, opts.MaxOutputBytes)
+		if reporter, ok := adapterNamed(opts.Adapters, job.Adapter).(PartialTestsReporter); ok && receipt.Validated && !truncated && len(detailReport) > 0 {
+			receipt.PartialTests = reporter.PartialTests(detailReport, receipt)
+		}
 	} else if _, engine := adapterNamed(opts.Adapters, job.Adapter).(DiagnosticsChannel); engine {
 		detailReport = nil // an engine stream carries no titles or annotations
 	}
@@ -706,6 +719,12 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 			break
 		}
 	}
+	if !receipt.Validated {
+		receipt.PartialTests = 0
+	}
+	if receipt.Status == StatusPassed && receipt.PartialTests > 0 {
+		receipt.Status = StatusPartial
+	}
 	receipt.FailureSummary = summarizeFailure(receipt, failedTests)
 	receipt = persistAttempt(receipt, store, output.Stdout, output.Stderr)
 	_ = store.AppendEvent(ProgressEvent{Type: "attempt_finished", JobID: job.ID, AttemptID: receipt.AttemptID, Detail: string(receipt.Status)})
@@ -752,6 +771,7 @@ func classifyRun(summary RunSummary, interrupted bool) RunOutcome {
 		return OutcomeIncomplete
 	}
 	outcome := OutcomePassed
+	partial := false
 	for _, receipt := range summary.Receipts {
 		failures := receipt.FailureCount
 		if receipt.GoalFailed {
@@ -762,11 +782,16 @@ func classifyRun(summary RunSummary, interrupted bool) RunOutcome {
 			return OutcomeIncomplete
 		case receipt.Status == StatusFailed && (failures > 0 || contradictedPass(receipt)):
 			outcome = OutcomeFailed
+		case receipt.Status == StatusPartial && verificationsHold(receipt):
+			partial = true
 		case receipt.Status == StatusPassed && !verificationsHold(receipt):
 			return OutcomeIncomplete
 		case receipt.Status != StatusPassed:
 			return OutcomeIncomplete
 		}
+	}
+	if partial && outcome == OutcomePassed {
+		return OutcomeIncomplete
 	}
 	return outcome
 }
@@ -777,6 +802,9 @@ func validateValidation(validation Validation) error {
 	}
 	if validation.FailureCount < 0 || validation.SkippedTests < 0 || validation.FailureCount > validation.ExecutedTests || validation.NonGoalFailureCount < 0 || validation.NonGoalFailureCount > validation.FailureCount || validation.FlakyTests < 0 || validation.FlakyTests > validation.ExecutedTests-validation.FailureCount {
 		return errors.New("structured report has inconsistent test counts")
+	}
+	if validation.PartialTests < 0 || validation.PartialTests > validation.ExecutedTests-validation.FailureCount {
+		return errors.New("structured report has inconsistent partial test count")
 	}
 	if validation.ExecutedTests > int(^uint(0)>>1)-validation.SkippedTests {
 		return errors.New("structured report test counts overflow")

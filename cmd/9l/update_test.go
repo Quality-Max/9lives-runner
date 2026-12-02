@@ -99,6 +99,7 @@ func TestUpdateFailureAndCancellationCannotInstall(t *testing.T) {
 func TestAutomaticUpdateEligibilityProtectsNoninteractiveProtocols(t *testing.T) {
 	for _, args := range [][]string{
 		{"run", "tests/a.spec.ts", "--format", "json"}, {"run", "tests/a.spec.ts", "--format=json"},
+		{"run", "tests/a.spec.ts", "--events", "ndjson"}, {"run", "tests/a.spec.ts", "--events=ndjson"},
 		{"mcp"}, {"version"}, {"plan", "tests/a.spec.ts"}, {"run", "--help"}, {"run", "tests/a.spec.ts", "--dry-run"},
 		{"run", "tests/a.spec.ts", "--dry-run=1"}, {"run", "tests/a.spec.ts", "--dry-run=TRUE"},
 		{"run", "--help=true"}, {"run", "-h=false"},

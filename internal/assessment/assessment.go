@@ -28,22 +28,23 @@ import (
 //go:embed analyzer.cjs
 var analyzer string
 
-const Policy = "assessment-source-v19"
+const Policy = "assessment-source-v20"
 
 // helperVersion is the version of the analyzer's facts.
-const helperVersion = 16
+const helperVersion = 17
 
 // unmapped-outcome codes: a test that maps none of its requirement's
-// outcomes is its own defect; an outcome mapped nowhere in the file is one
+// outcomes is its own defect; an outcome mapped nowhere in the scope is one
 // gap however many tests reference the requirement.
 const (
-	CodeMapsNoOutcome  = "maps-no-outcome"
-	CodeUnmappedInFile = "unmapped-in-file"
+	CodeMapsNoOutcome   = "maps-no-outcome"
+	CodeUnmappedInFile  = "unmapped-in-file"
+	CodeUnmappedInSuite = "unmapped-in-suite"
 )
 
 // NoTestsLimit is the report limit of a file in which no test declaration was
 // recognized, such as a helper or fixture module.
-const NoTestsLimit = "no-tests: no test declaration was recognized in this file, so it holds nothing to assess; assertions in a helper or fixture module are not attributed to the tests in other files that import it."
+const NoTestsLimit = "no-tests: no test declaration was recognized in this file, so it holds nothing to assess."
 
 // ReportVersion is the version of a single-file assess report.
 const ReportVersion = 3
@@ -69,8 +70,9 @@ type Contract struct {
 	Requirements []Requirement `json:"requirements"`
 }
 type Location struct {
-	Line   int `json:"line"`
-	Column int `json:"column"`
+	Line   int    `json:"line"`
+	Column int    `json:"column"`
+	Source string `json:"source,omitempty"` // Relative to the spec directory, for imported helpers.
 }
 type Assertion struct {
 	Location
@@ -185,7 +187,8 @@ type Facts struct {
 	UnrecognizedTestImports []string `json:"unrecognizedTestImports,omitempty"`
 	// HazardsTruncated marks a file whose hazards exceeded their own budget;
 	// the remaining ones were dropped.
-	HazardsTruncated bool `json:"hazardsTruncated,omitempty"`
+	HazardsTruncated bool              `json:"hazardsTruncated,omitempty"`
+	HelperSources    map[string]string `json:"helperSources,omitempty"`
 }
 type Finding struct {
 	Rule           string `json:"rule"`
@@ -199,13 +202,13 @@ type Finding struct {
 	Outcome     string    `json:"outcome,omitempty"`
 	Message     string    `json:"message"`
 	Suggestion  string    `json:"suggestion"`
-	// Code is the specific reason: the limit code for analysis limits and the
-	// rule itself for every other finding.
+	// Code is the specific reason for analysis limits and unmapped outcomes,
+	// and the rule itself for most other findings.
 	Code string `json:"code"`
 }
 
 // AssertionSummary counts the recognized assertions credited to a test:
-// matchers in its body and in the same-file helpers resolved from it, and
+// matchers in its body and in the helpers resolved from it, and
 // marked assertion helper calls. Caught probes are not counted. It shows what
 // was recognized beside any analysis limit, such as an unresolved helper whose
 // own assertions stay unknown; it is not a measure of adequacy.
@@ -214,7 +217,14 @@ type AssertionSummary struct {
 	// Matchers are the distinct matcher names, sorted: names from the pinned
 	// Playwright API, "custom" for any other matcher, "assertion-helper"
 	// for a marked helper call and "target:" names for target assertions.
-	Matchers []string `json:"matchers"`
+	Matchers []string          `json:"matchers"`
+	Helpers  []HelperAssertion `json:"helpers,omitempty"`
+}
+
+type HelperAssertion struct {
+	Location
+	Site    *Location `json:"site"`
+	Matcher string    `json:"matcher"`
 }
 type Test struct {
 	Location
@@ -228,6 +238,7 @@ type Report struct {
 	AgentProvenance    runner.ProvenanceAssessment `json:"agentProvenance"`
 	Version            int                         `json:"version"`
 	Policy             string                      `json:"policy"`
+	HelperSources      map[string]string           `json:"helperSources,omitempty"`
 	SourceSHA256       string                      `json:"sourceSHA256"`
 	RequirementsSHA256 string                      `json:"requirementsSHA256,omitempty"`
 	Compiler           string                      `json:"compiler"`
@@ -287,13 +298,15 @@ type Options struct {
 	// Titles includes literal test titles, which are source text, for local use.
 	Titles bool
 	// Path is the spec's file name. Its extension decides the parse; its
-	// directory locates relative fixture modules a spec imports `test` from,
-	// which are read and analysed for their exports. A JavaScript
+	// directory locates relative helpers and fixture modules. A JavaScript
 	// extension (.js, .mjs, .cjs, .jsx) parses the source as Playwright loads
 	// it, where TypeScript-only syntax is a typescript-in-javascript failure.
 	// Any other extension, or no path, parses as TSX. Suites use each file's
 	// own path.
 	Path string
+	// SourceRoot, when supplied, is the absolute, canonical directory within
+	// which relative helper and fixture imports may resolve.
+	SourceRoot string
 	// Screens are saved `9l inspect --format json` results; with them, the
 	// test IDs target tests use are checked against what the screens show.
 	Screens *Screens
@@ -330,55 +343,59 @@ func Assess(ctx context.Context, source, contract []byte, opts Options) (Report,
 		return empty, diagnostic("parser-unavailable")
 	}
 	defer cleanup()
-	return assessWithHelper(ctx, source, contract, c, opts, parser, fileTimeout)
+	report, _, err := assessWithHelper(ctx, source, contract, c, opts, parser, fileTimeout)
+	return report, err
 }
 
-func assessWithHelper(parent context.Context, source, contract []byte, c Contract, opts Options, parser string, timeout time.Duration) (Report, error) {
+func assessWithHelper(parent context.Context, source, contract []byte, c Contract, opts Options, parser string, timeout time.Duration) (Report, outcomeMappings, error) {
 	var empty Report
 	// One budget for the file, however many analyzer runs it takes: the
 	// spec, its fixture modules and the spec again.
 	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
-	request := helperRequest{Source: string(source), Titles: opts.Titles, JavaScript: JavaScript(opts.Path)}
+	request := helperRequest{Source: string(source), Titles: opts.Titles, JavaScript: JavaScript(opts.Path), SourceRoot: opts.SourceRoot}
+	if opts.Path != "" {
+		request.Path, _ = filepath.Abs(opts.Path)
+	}
 	raw, err := runHelper(ctx, request, parser, timeout)
 	if err != nil {
-		return empty, err
+		return empty, nil, err
 	}
 	var facts Facts
 	if Decode(raw, &facts) != nil || !validFacts(facts, source, opts.Titles) {
-		return empty, diagnostic("invalid-evidence")
+		return empty, nil, diagnostic("invalid-evidence")
 	}
 	// A spec whose only `test` comes from a local module may import a
 	// createTargetTest fixture declared there. Read each such module beside
 	// the spec and, when it is one, assess the spec again knowing that.
 	var read []readFixture
 	if len(facts.UnrecognizedTestImports) > 0 && opts.Path != "" {
-		modules, fixtures, err := targetModules(ctx, opts.Path, facts.UnrecognizedTestImports, parser, timeout)
+		modules, fixtures, err := targetModules(ctx, opts.Path, opts.SourceRoot, facts.UnrecognizedTestImports, parser, timeout)
 		if err != nil {
-			return empty, err
+			return empty, nil, err
 		}
 		if len(modules) > 0 {
 			read = fixtures
 			request.TargetModules = modules
 			if raw, err = runHelper(ctx, request, parser, timeout); err != nil {
-				return empty, err
+				return empty, nil, err
 			}
 			facts = Facts{}
 			if Decode(raw, &facts) != nil || !validFacts(facts, source, opts.Titles) {
-				return empty, diagnostic("invalid-evidence")
+				return empty, nil, diagnostic("invalid-evidence")
 			}
 		}
 	}
-	report := Build(source, contract, c, facts)
+	report, mapped := build(source, contract, c, facts)
 	if opts.Screens != nil {
 		applyScreens(&report, facts, opts.Screens)
 	}
 	// The credit then depends on files beside the spec: name each and its
 	// digest, so the report says what it was computed from.
 	for _, fixture := range read {
-		report.Limits = append(report.Limits, fmt.Sprintf("target-fixture-module %s: read %s (sha256 %s); its tests are assessed as target tests only while this module and the spec load no other local code.", fixture.specifier, fixture.path, fixture.sha256))
+		report.Limits = append(report.Limits, fmt.Sprintf("target-fixture-module %s: read %s (sha256 %s); its tests are assessed as target tests only while this module and the spec load only recognized passive local code or fixtures.", fixture.specifier, fixture.path, fixture.sha256))
 	}
-	return report, nil
+	return report, mapped, nil
 }
 
 // readFixture records a fixture module whose contents decided the credit.
@@ -387,6 +404,8 @@ type readFixture struct {
 }
 
 type helperRequest struct {
+	Path          string                  `json:"path,omitempty"`
+	SourceRoot    string                  `json:"sourceRoot,omitempty"`
 	Source        string                  `json:"source"`
 	Titles        bool                    `json:"titles"`
 	JavaScript    bool                    `json:"javascript"`
@@ -418,8 +437,7 @@ func validTargetModule(m targetModule) bool {
 
 var aliasName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$`)
 
-// moduleExtensions are the files a relative import without an extension may
-// name, in the order they are tried, as a bundler resolving a spec would.
+// moduleExtensions are the source files a relative import may name.
 var moduleExtensions = []string{".ts", ".tsx", ".mts", ".cts", ".js", ".mjs", ".cjs", ".jsx"}
 
 // targetModules reads the relative modules a spec imports `test` from and
@@ -428,14 +446,21 @@ var moduleExtensions = []string{".ts", ".tsx", ".mts", ".cts", ".js", ".mjs", ".
 // read, and only its exports are analysed; a module that cannot be read or
 // analysed is left out, so its tests stay unrecognized as before. A
 // cancellation or timeout is returned, never mistaken for an unknown module.
-func targetModules(ctx context.Context, specPath string, specifiers []string, parser string, timeout time.Duration) (map[string]targetModule, []readFixture, error) {
+func targetModules(ctx context.Context, specPath, sourceRoot string, specifiers []string, parser string, timeout time.Duration) (map[string]targetModule, []readFixture, error) {
 	modules := map[string]targetModule{}
 	var read []readFixture
 	for _, specifier := range specifiers {
 		if !strings.HasPrefix(specifier, "./") && !strings.HasPrefix(specifier, "../") {
 			continue
 		}
-		path, source := readModule(filepath.Join(filepath.Dir(specPath), filepath.FromSlash(specifier)))
+		if len(specifier) > 512 || strings.ContainsAny(specifier, `\?#:`) || strings.ContainsFunc(specifier, func(r rune) bool { return r < ' ' || r == 0x7f }) {
+			continue
+		}
+		base := filepath.Join(filepath.Dir(specPath), filepath.FromSlash(specifier))
+		if !sourceWithinRoot(sourceRoot, base) {
+			continue
+		}
+		path, source := readModule(base, sourceRoot)
 		if source == nil {
 			continue
 		}
@@ -461,49 +486,65 @@ func targetModules(ctx context.Context, specPath string, specifiers []string, pa
 	return modules, read, nil
 }
 
-// readModule resolves an import path to a regular file, trying it as given,
-// then a TypeScript source for a JavaScript-extension import (TypeScript's
-// ESM convention: './fixtures.js' names fixtures.ts), then with each module
-// extension, then as a directory index. The read is bounded and only a
-// regular file is read.
-func readModule(base string) (string, []byte) {
+// readModule accepts only an unambiguous ordinary relative fixture import.
+// Keep its candidate rules aligned with the helper's sourceLoader.
+func readModule(base, sourceRoot string) (string, []byte) {
 	candidates := []string{}
-	extension := strings.ToLower(filepath.Ext(base))
+	extension := filepath.Ext(base)
 	if slices.Contains(moduleExtensions, extension) {
 		candidates = append(candidates, base)
-	}
-	if typescript, ok := map[string][]string{".js": {".ts", ".tsx"}, ".jsx": {".tsx"}, ".mjs": {".mts"}, ".cjs": {".cts"}}[extension]; ok {
-		for _, replacement := range typescript {
-			candidates = append(candidates, strings.TrimSuffix(base, filepath.Ext(base))+replacement)
+		for _, replacement := range map[string][]string{".js": {".ts", ".tsx"}, ".jsx": {".tsx"}, ".mjs": {".mts"}, ".cjs": {".cts"}}[extension] {
+			candidates = append(candidates, strings.TrimSuffix(base, extension)+replacement)
+		}
+	} else {
+		if _, err := os.Lstat(filepath.Join(base, "package.json")); extension != "" || !errors.Is(err, os.ErrNotExist) {
+			return "", nil
+		}
+		for _, suffix := range moduleExtensions {
+			candidates = append(candidates, base+suffix, filepath.Join(base, "index"+suffix))
 		}
 	}
-	for _, extension := range moduleExtensions {
-		candidates = append(candidates, base+extension)
-	}
-	for _, extension := range moduleExtensions {
-		candidates = append(candidates, filepath.Join(base, "index"+extension))
-	}
+	var selected string
+	var selectedInfo os.FileInfo
 	for _, candidate := range candidates {
-		info, err := os.Stat(candidate)
-		if err != nil || !info.Mode().IsRegular() || info.Size() == 0 || info.Size() > MaxSource {
+		info, err := os.Lstat(candidate)
+		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
-		file, err := os.Open(candidate)
-		if err != nil {
+		if err != nil || selected != "" || !info.Mode().IsRegular() || info.Size() == 0 || info.Size() > MaxSource {
 			return "", nil
 		}
-		opened, err := file.Stat()
-		var source []byte
-		if err == nil && opened.Mode().IsRegular() {
-			source, err = io.ReadAll(io.LimitReader(file, MaxSource+1))
-		}
-		file.Close()
-		if err != nil || len(source) == 0 || len(source) > MaxSource || !utf8.Valid(source) {
-			return "", nil
-		}
-		return candidate, source
+		selected, selectedInfo = candidate, info
 	}
-	return "", nil
+	if selected == "" {
+		return "", nil
+	}
+	resolved, err := filepath.EvalSymlinks(selected)
+	if err != nil || !sourceWithinRoot(sourceRoot, resolved) {
+		return "", nil
+	}
+	file, err := os.Open(resolved)
+	if err != nil {
+		return "", nil
+	}
+	defer file.Close()
+	opened, err := file.Stat()
+	if err != nil || !os.SameFile(opened, selectedInfo) || !opened.Mode().IsRegular() {
+		return "", nil
+	}
+	source, err := io.ReadAll(io.LimitReader(file, MaxSource+1))
+	if err != nil || len(source) == 0 || len(source) > MaxSource || !utf8.Valid(source) {
+		return "", nil
+	}
+	return selected, source
+}
+
+func sourceWithinRoot(root, file string) bool {
+	if root == "" {
+		return true
+	}
+	relative, err := filepath.Rel(root, file)
+	return err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))
 }
 
 // runHelper runs the analyzer once on a request and returns its output, or
@@ -584,7 +625,9 @@ func (b *boundedOutput) Bytes() []byte { return b.buffer.Bytes() }
 
 var moduleName = regexp.MustCompile(`^(?:[@A-Za-z0-9._/-]{1,214}|\(unnamed module\))$`)
 
-var matcherName = regexp.MustCompile(`^(?:to[A-Z][A-Za-z]{0,62}|target:to(?:BeVisible|BeHidden|HaveText|HaveState|HaveKeyboard)|custom|assertion-helper)$`)
+var sourceDigest = regexp.MustCompile(`^[a-f0-9]{64}$`)
+
+var matcherName = regexp.MustCompile(`^(?:to[A-Z][A-Za-z]{0,62}|target:to(?:BeVisible|BeHidden|HaveText|HaveState|HaveError|HaveKeyboard)|custom|assertion-helper)$`)
 
 func validFacts(f Facts, source []byte, titles bool) bool {
 	if f.Version != helperVersion || f.Compiler != parserVersion || f.Tests == nil || len(f.Tests) > 256 || len(f.UnrecognizedTestImports) > 8 || len(f.UnrecognizedTestImports) > 0 && len(f.Tests) > 0 {
@@ -595,9 +638,29 @@ func validFacts(f Facts, source []byte, titles bool) bool {
 			return false
 		}
 	}
+	if len(f.HelperSources) > 16 {
+		return false
+	}
+	for name, hash := range f.HelperSources {
+		if len(name) == 0 || len(name) > 2048 || strings.ContainsAny(name, `\:`) || strings.ContainsFunc(name, func(r rune) bool { return r < ' ' || r == 0x7f }) ||
+			filepath.IsAbs(name) || filepath.ToSlash(filepath.Clean(name)) != name ||
+			!slices.Contains(moduleExtensions, filepath.Ext(name)) || !sourceDigest.MatchString(hash) {
+			return false
+		}
+	}
 	lines := bytes.Split(source, []byte("\n"))
 	valid := func(p Location) bool {
-		return p.Line > 0 && p.Line <= len(lines) && p.Column > 0 && p.Column <= len(lines[p.Line-1])+1
+		return p.Source == "" && p.Line > 0 && p.Line <= len(lines) && p.Column > 0 && p.Column <= len(lines[p.Line-1])+1
+	}
+	validSite := func(p Location, site *Location) bool {
+		if site != nil && !valid(*site) {
+			return false
+		}
+		if p.Source == "" {
+			return valid(p)
+		}
+		_, known := f.HelperSources[p.Source]
+		return site != nil && known && p.Line > 0 && p.Line <= MaxSource && p.Column > 0 && p.Column <= MaxSource+1
 	}
 	ids := func(values []string) bool {
 		seen := map[string]bool{}
@@ -619,18 +682,18 @@ func validFacts(f Facts, source []byte, titles bool) bool {
 		seen[t.Location] = true
 		codes := map[string]bool{}
 		for _, limit := range t.Limits {
-			if !valid(limit.Location) || (limit.Site != nil && !valid(*limit.Site)) || analysisLimits[limit.Code] == "" || codes[limit.Code] {
+			if !validSite(limit.Location, limit.Site) || analysisLimits[limit.Code] == "" || codes[limit.Code] {
 				return false
 			}
 			codes[limit.Code] = true
 		}
 		for _, a := range t.Assertions {
-			if !valid(a.Location) || (a.Site != nil && !valid(*a.Site)) || !ids(a.Outcomes) || !matcherName.MatchString(a.Matcher) {
+			if !validSite(a.Location, a.Site) || !ids(a.Outcomes) || !matcherName.MatchString(a.Matcher) {
 				return false
 			}
 		}
 		for _, p := range t.Sleeps {
-			if !valid(p.Location) || (p.Site != nil && !valid(*p.Site)) {
+			if !validSite(p.Location, p.Site) {
 				return false
 			}
 		}
@@ -639,14 +702,14 @@ func validFacts(f Facts, source []byte, titles bool) bool {
 		}
 		usedIDs := map[string]bool{}
 		for _, id := range t.TestIDs {
-			if !valid(id.Location) || (id.Site != nil && !valid(*id.Site)) || !screenTestID.MatchString(id.ID) || usedIDs[id.ID] {
+			if !validSite(id.Location, id.Site) || !screenTestID.MatchString(id.ID) || usedIDs[id.ID] {
 				return false
 			}
 			usedIDs[id.ID] = true
 		}
 		hazards += len(t.Hazards)
 		for _, h := range t.Hazards {
-			if !valid(h.Location) || (h.Site != nil && !valid(*h.Site)) || hazardRules[h.Kind].rule == "" {
+			if !validSite(h.Location, h.Site) || hazardRules[h.Kind].rule == "" {
 				return false
 			}
 		}
@@ -675,14 +738,59 @@ func validFacts(f Facts, source []byte, titles bool) bool {
 // Build derives findings from parsed facts. A nil contract means none was
 // supplied: requirement references stay unchecked and purpose stays unknown.
 func Build(source, contract []byte, c Contract, facts Facts) Report {
-	report := Report{AgentProvenance: runner.UnknownAgentProvenance(), Version: ReportVersion, Policy: Policy, SourceSHA256: digest(source), Compiler: facts.Compiler, Execution: "not_run", Completeness: "partial", Tests: []Test{}, Limits: []string{
+	report, _ := build(source, contract, c, facts)
+	return report
+}
+
+type outcomeMapping struct {
+	requirement, outcome string
+}
+
+type outcomeMappings map[outcomeMapping]bool
+
+func assertionOutcomes(assertions []Assertion) map[string]bool {
+	outcomes := map[string]bool{}
+	for _, assertion := range assertions {
+		if !assertion.Caught {
+			for _, outcome := range assertion.Outcomes {
+				outcomes[outcome] = true
+			}
+		}
+	}
+	return outcomes
+}
+
+// enabledOutcomeMappings returns only contract pairs mapped by tests that
+// can lend coverage. After-hook modifiers follow the test body, so only
+// pre-execution conditional skips exclude coverage.
+func enabledOutcomeMappings(tests []Fact, requirements map[string]Requirement) outcomeMappings {
+	mapped := outcomeMappings{}
+	for _, fact := range tests {
+		if len(fact.Requirements) == 0 || (fact.Disabled != nil && *fact.Disabled) ||
+			slices.ContainsFunc(fact.ConditionalSkips, func(skip ConditionalSkip) bool { return !skip.AfterExecution }) {
+			continue
+		}
+		own := assertionOutcomes(fact.Assertions)
+		for _, id := range fact.Requirements {
+			for _, outcome := range requirements[id].ExpectedOutcomes {
+				if own[outcome.ID] {
+					mapped[outcomeMapping{id, outcome.ID}] = true
+				}
+			}
+		}
+	}
+	return mapped
+}
+
+func build(source, contract []byte, c Contract, facts Facts) (Report, outcomeMappings) {
+	report := Report{AgentProvenance: runner.UnknownAgentProvenance(), Version: ReportVersion, Policy: Policy, SourceSHA256: digest(source), HelperSources: facts.HelperSources, Compiler: facts.Compiler, Execution: "not_run", Completeness: "partial", Tests: []Test{}, Limits: []string{
 		"Named test/expect imports, createTargetTest declarations and inline tests only; dynamic generation, custom fixtures and helper assertions may be omitted.",
 		"Outcome annotations are reviewed coverage claims, not semantic or behavioral proof. Source-only assessment cannot establish correctness.",
 		"No test, configuration or application module is executed. Runtime evidence requires a separate attributed control experiment.",
 	}}
 	if len(facts.UnrecognizedTestImports) > 0 {
 		report.UnrecognizedTestImports = facts.UnrecognizedTestImports
-		report.Limits = append(report.Limits, "unrecognized-test-import "+strings.Join(facts.UnrecognizedTestImports, ", ")+": this file imports `test` from a module assess does not recognise, so its tests were not assessed. assess recognises @playwright/test, @9l/playwright, and a relative module beside the spec that declares and exports `test` with createTargetTest while it and the spec load no other local code.")
+		report.Limits = append(report.Limits, "unrecognized-test-import "+strings.Join(facts.UnrecognizedTestImports, ", ")+": this file imports `test` from a module assess does not recognise, so its tests were not assessed. assess recognises @playwright/test, @9l/playwright, and a uniquely resolved relative module that declares and exports `test` with createTargetTest.")
 	}
 	if len(facts.Tests) == 0 && len(facts.UnrecognizedTestImports) == 0 {
 		report.Limits = append(report.Limits, NoTestsLimit)
@@ -700,43 +808,9 @@ func Build(source, contract []byte, c Contract, facts Facts) Report {
 	for _, r := range c.Requirements {
 		requirements[r.ID] = r
 	}
-	// A requirement's outcomes may be spread over sibling tests: an outcome
-	// mapped by a test that references the same requirement and is not disabled
-	// or conditionally skipped before execution covers it for other tests that
-	// reference the requirement. After-hook modifiers do not exclude coverage
-	// because the test body has already run. A disabled test, a pre-execution
-	// conditional skip, or a test that does not reference the requirement never
-	// lends coverage; its own mapping still counts for itself. A test that maps
-	// none of the outcomes claims a requirement it does not check and is reported
-	// for every outcome. Mapping in other files is not considered.
-	mapped := map[string]map[string]bool{}
-	for _, fact := range facts.Tests {
-		if fact.Disabled != nil && *fact.Disabled {
-			continue
-		}
-		preExecutionSkip := false
-		for _, skip := range fact.ConditionalSkips {
-			if !skip.AfterExecution {
-				preExecutionSkip = true
-				break
-			}
-		}
-		if preExecutionSkip {
-			continue
-		}
-		for _, requirement := range fact.Requirements {
-			if mapped[requirement] == nil {
-				mapped[requirement] = map[string]bool{}
-			}
-			for _, a := range fact.Assertions {
-				if a.Caught {
-					continue
-				}
-				for _, id := range a.Outcomes {
-					mapped[requirement][id] = true
-				}
-			}
-		}
+	var mapped outcomeMappings
+	if checked {
+		mapped = enabledOutcomeMappings(facts.Tests, requirements)
 	}
 	for _, fact := range facts.Tests {
 		t := Test{Location: fact.Location, Title: fact.Title, Requirements: fact.Requirements, Dimensions: map[string]string{"purpose": "unknown", "intentAlignment": "unknown", "assertionAdequacy": "unknown", "runtimeEvidence": "unknown", "engineeringQuality": "unknown"}, Findings: []Finding{}}
@@ -757,21 +831,16 @@ func Build(source, contract []byte, c Contract, facts Facts) Report {
 			references = nil
 		}
 		known := len(references) > 0
+		var own map[string]bool
+		if known {
+			own = assertionOutcomes(fact.Assertions)
+		}
 		for _, id := range references {
 			r, ok := requirements[id]
 			if !ok {
 				known = false
 				add("unknown-requirement", "unsupported", "purpose", id, "", "The requirement reference is absent from the supplied contract.", "Supply the independently reviewed requirement.", fact.Location)
 				continue
-			}
-			own := map[string]bool{}
-			for _, a := range fact.Assertions {
-				if a.Caught {
-					continue
-				}
-				for _, outcome := range a.Outcomes {
-					own[outcome] = true
-				}
 			}
 			checks := false
 			for _, o := range r.ExpectedOutcomes {
@@ -781,7 +850,7 @@ func Build(source, contract []byte, c Contract, facts Facts) Report {
 				if !checks {
 					add("unmapped-outcome", "suspected", "intentAlignment", id, o.ID, "The test references the requirement but maps none of its outcomes; helpers may protect it.", "Map an assertion in this test to an outcome of the requirement, or reference the requirement it checks.", fact.Location)
 					t.Findings[len(t.Findings)-1].Code = CodeMapsNoOutcome
-				} else if !mapped[id][o.ID] && !own[o.ID] {
+				} else if !mapped[outcomeMapping{id, o.ID}] && !own[o.ID] {
 					add("unmapped-outcome", "suspected", "intentAlignment", id, o.ID, "A required outcome has no declared direct assertion mapping in an enabled test of this file that references the requirement; helpers or other files may protect it.", "Review the gap and map an assertion in this file that checks this outcome.", fact.Location)
 					t.Findings[len(t.Findings)-1].Code = CodeUnmappedInFile
 				}
@@ -807,6 +876,11 @@ func Build(source, contract []byte, c Contract, facts Facts) Report {
 			t.Assertions.Matchers = append(t.Assertions.Matchers, matcher)
 		}
 		sort.Strings(t.Assertions.Matchers)
+		for _, a := range fact.Assertions {
+			if a.Source != "" && !a.Caught {
+				t.Assertions.Helpers = append(t.Assertions.Helpers, HelperAssertion{Location: a.Location, Site: a.Site, Matcher: a.Matcher})
+			}
+		}
 		if credited == 0 && !fact.Unsupported {
 			message := "No direct expect matcher or target assertion was recognized; helper assertions remain unknown."
 			if probes > 0 {
@@ -877,5 +951,5 @@ func Build(source, contract []byte, c Contract, facts Facts) Report {
 		}
 		report.Tests = append(report.Tests, t)
 	}
-	return report
+	return report, mapped
 }

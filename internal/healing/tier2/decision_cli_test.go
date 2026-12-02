@@ -93,3 +93,19 @@ func TestOpenCodeErrorEventKeepsItsMessage(t *testing.T) {
 		t.Fatalf("empty payload: %v", err)
 	}
 }
+
+func TestFailedDecisionCLIKeepsReportedUsage(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell fixture")
+	}
+	dir := t.TempDir()
+	script := "#!/bin/sh\ncat >/dev/null\nprintf '{\"is_error\":true,\"result\":\"fixture error\",\"usage\":{\"input_tokens\":5,\"output_tokens\":7}}'\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	completion, err := (CLIProvider{name: "claude", timeout: cliTestTimeout}).CompleteDecision(context.Background(), "private-fixture-prompt", "", 512)
+	if err == nil || completion.Text != "" || !completion.UsageAvailable || completion.InputTokens != 5 || completion.OutputTokens != 7 {
+		t.Fatal("known usage from a failed CLI decision was discarded")
+	}
+}

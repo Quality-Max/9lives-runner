@@ -268,17 +268,19 @@ func TestDecisionRecordsProviderRequestsAndModel(t *testing.T) {
 	if d := decide(tier2.Completion{Text: complete, RequestsAvailable: true}, nil); d.Requests == nil || *d.Requests != 0 {
 		t.Fatalf("a decision made without asking lost its zero count: %+v", d)
 	}
-	// Unknown is never recorded as zero, and a failed call records nothing.
+	// Unknown is never recorded as zero. A failed decision can still have egress.
 	for _, d := range []runner.GoalDecisionReceipt{
 		decide(tier2.Completion{Text: complete, Requests: 3}, nil),
 		decide(tier2.Completion{Text: complete, Requests: -1, RequestsAvailable: true}, nil),
-		decide(tier2.Completion{Requests: 1, RequestsAvailable: true, Model: "fixture-model"}, errors.New("provider returned HTTP 503")),
 	} {
-		if d.Requests != nil || strings.Contains(d.Model, "fixture") && d.Outcome == "provider_error" {
-			t.Fatalf("unknown or failed request count recorded: %+v", d)
+		if d.Requests != nil {
+			t.Fatalf("unknown request count recorded: %+v", d)
 		}
 	}
-	for _, model := range []string{strings.Repeat("m", 129), "model\n<script>"} {
+	if d := decide(tier2.Completion{Requests: 1, RequestsAvailable: true, Model: "fixture-model", InputTokens: 7, OutputTokens: 3, UsageAvailable: true}, errors.New("provider returned an unusable answer")); d.Outcome != "provider_error" || d.Requests == nil || *d.Requests != 1 || d.Model != "fixture-model" || !d.UsageAvailable || d.InputTokens != 7 || d.OutputTokens != 3 {
+		t.Fatalf("failed decision lost known usage: %+v", d)
+	}
+	for _, model := range []string{strings.Repeat("m", 129), "model\n<script>", "https://fixture.example/page"} {
 		if d := decide(tier2.Completion{Text: complete, Requests: 1, RequestsAvailable: true, Model: model}, nil); d.Model != "" || d.Requests == nil {
 			t.Fatalf("unbounded model name recorded: %+v", d)
 		}

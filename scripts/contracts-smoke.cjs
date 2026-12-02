@@ -31,8 +31,20 @@ try {
   assert.equal(command('go', ['build', '-o', engine, './cmd/9l']).status, 0);
   emit('version', ['version']);
   emit('plan', ['plan', 'testdata/sdk/tests/checkout.spec.ts', '--sdk']);
-  const passed = emit('run-result', ['run', 'testdata/sdk/tests/checkout.spec.ts', '--sdk', '--receipt-dir', receipts]);
-  emit('run-result', ['result', passed.runId, '--receipt-dir', receipts]);
+  active = 'progress-event';
+  const progress = command(engine, ['run', 'testdata/sdk/tests/checkout.spec.ts', '--sdk', '--receipt-dir', receipts, '--events', 'ndjson']);
+  assert.equal(progress.status, 0);
+  const events = progress.stdout.trimEnd().split('\n').map(line => JSON.parse(line));
+  const runId = events[0].runId;
+  assert.equal(events[0].type, 'run_started');
+  assert.equal(events.at(-1).type, 'run_finished');
+  assert.equal(progress.stdout, fs.readFileSync(path.join(receipts, runId, 'events.jsonl'), 'utf8'));
+  for (const [index, document] of events.entries()) {
+    assert.equal(document.runId, runId);
+    assert.equal(document.sequence, index + 1);
+    samples.push({schema: 'progress-event', document, valid: true});
+  }
+  const passed = emit('run-result', ['result', runId, '--receipt-dir', receipts]);
   emit('run-status', ['status', passed.runId, '--receipt-dir', receipts]);
   const failed = emit('run-result', ['run', 'testdata/sdk/tests/goal-mixed-failure.spec.ts', '--sdk', '--receipt-dir', receipts], 1);
   emit('run-result', ['run', 'testdata/sdk/tests/goal-start-failure.spec.ts', '--sdk', '--receipt-dir', receipts], 3);
@@ -41,6 +53,7 @@ try {
   const goal = emit('run-result', ['run', 'testdata/sdk/tests/goal.spec.ts', '--sdk', '--goal-script', 'testdata/sdk/goal-script.json', '--receipt-dir', receipts]);
   const decision = document => document.receipts[0].goals[0].decisions[0];
   assert.ok(decision(goal) && !('requests' in decision(goal)) && !('model' in decision(goal)));
+  assert.equal(goal.goalProviderEgress, undefined);
   emit('assess', ['assess', 'testdata/sdk/tests/checkout.spec.ts']);
   emit('assess-suite', ['assess', 'testdata/sdk/tests/checkout.spec.ts', 'testdata/sdk/tests/defect.spec.ts']);
   // A receipt that did not pass always carries its metadata-only failure summary.
@@ -49,8 +62,6 @@ try {
   for (const receipt of [...passed.receipts, ...failed.receipts, ...goal.receipts]) {
     samples.push({schema: 'receipt', document: JSON.parse(fs.readFileSync(receipt.receiptPath, 'utf8')), valid: true});
   }
-  const events = fs.readFileSync(path.join(receipts, passed.runId, 'events.jsonl'), 'utf8').trim().split('\n');
-  for (const event of events) samples.push({schema: 'progress-event', document: JSON.parse(event), valid: true});
   for (const mutate of [
     doc => { doc.version = 99; },
     doc => { doc.outcome = 'unknown'; },
@@ -73,6 +84,17 @@ try {
   ]) {
     const document = structuredClone(goal);
     mutate(decision(document));
+    samples.push({schema: 'run-result', document, valid});
+  }
+  const egress = {provider: 'fixture', host: 'fixture.example', model: 'fixture-model', decisionCount: 1,
+    decisionsWithUsage: 1, inputTokens: 42, outputTokens: 6, estimatedCostMicros: 9};
+  for (const [mutate, valid] of [
+    [record => { delete record.host; delete record.model; delete record.estimatedCostMicros; }, true],
+    [record => { delete record.decisionCount; }, false],
+    [record => { record.estimatedCostMicros = 'nine'; }, false],
+  ]) {
+    const document = {...goal, goalProviderEgress: {...egress}};
+    mutate(document.goalProviderEgress);
     samples.push({schema: 'run-result', document, valid});
   }
   active = 'independent-validator';

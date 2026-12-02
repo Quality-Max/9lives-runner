@@ -104,13 +104,227 @@ function createAnalyzer(ts) {
     return ts.createProgram([file.fileName], options, host).getSyntacticDiagnostics(file).length === 0;
   };
 
-  function analyze(source, options = {}) {
-    const javascript = options.javascript === true;
-    const file = javascript
-      ? ts.createSourceFile('input.jsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JSX)
-      : ts.createSourceFile('input.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const boundNames = name => ts.isIdentifier(name) ? [name.text]
+    : ts.isBindingPattern(name) ? name.elements.flatMap(element => ts.isBindingElement(element) ? boundNames(element.name) : []) : [];
+  // Only a non-generator const function or function declaration with a body.
+  const functionOf = declaration => {
+    if (ts.isFunctionDeclaration(declaration)) return declaration.body && !declaration.asteriskToken ? declaration : null;
+    if (ts.isVariableDeclaration(declaration) && ts.isIdentifier(declaration.name) && ts.isVariableDeclarationList(declaration.parent)
+      && ts.isVariableStatement(declaration.parent.parent) && (declaration.parent.flags & ts.NodeFlags.Const) && declaration.initializer
+      && (ts.isArrowFunction(declaration.initializer) || (ts.isFunctionExpression(declaration.initializer) && !declaration.initializer.asteriskToken))) return declaration.initializer;
+    return null;
+  };
+  function collectBindings(file) {
+    const bindingsByName = new Map();
+    (function collect(node) {
+      const names = ts.isVariableDeclaration(node) || ts.isParameter(node) ? boundNames(node.name)
+        : (ts.isFunctionDeclaration(node) || ts.isFunctionExpression(node) || ts.isClassDeclaration(node) || ts.isClassExpression(node)
+          || ts.isEnumDeclaration(node) || ts.isModuleDeclaration(node) || ts.isImportClause(node) || ts.isImportSpecifier(node)
+          || ts.isNamespaceImport(node) || ts.isImportEqualsDeclaration(node)) && node.name && ts.isIdentifier(node.name) ? [node.name.text] : [];
+      for (const name of names) {
+        if (!bindingsByName.has(name)) bindingsByName.set(name, []);
+        bindingsByName.get(name).push(node);
+      }
+      ts.forEachChild(node, collect);
+    })(file);
+    return bindingsByName;
+  }
+  const statementOf = declaration => ts.isVariableDeclaration(declaration) ? declaration.parent.parent : declaration;
+  const relative = specifier => specifier.startsWith('./') || specifier.startsWith('../');
+  const hasModifier = (node, kind) => !!node.modifiers?.some(modifier => modifier.kind === kind);
+  const typeImport = clause => !!clause && (clause.isTypeOnly || (!clause.name && clause.namedBindings
+    && ts.isNamedImports(clause.namedBindings) && clause.namedBindings.elements.length > 0
+    && clause.namedBindings.elements.every(binding => binding.isTypeOnly)));
+
+  const valueImports = clause => {
+    if (!clause || (clause.namedBindings && !ts.isNamedImports(clause.namedBindings))) return null;
+    return [...(clause.name ? ['default'] : []), ...(clause.namedBindings?.elements || [])
+      .filter(binding => !binding.isTypeOnly).map(binding => (binding.propertyName || binding.name).text)];
+  };
+  const importsResolve = (clause, dependency) => !!dependency && !!valueImports(clause)?.every(name => dependency.exports.get(name));
+
+  function parse(source, javascript) {
+    const file = ts.createSourceFile(javascript ? 'input.jsx' : 'input.tsx', source, ts.ScriptTarget.Latest, true,
+      javascript ? ts.ScriptKind.JSX : ts.ScriptKind.TSX);
     if (file.parseDiagnostics.length) throw new AnalysisError('syntax');
     if (javascript && !javaScriptOnly(file)) throw new AnalysisError('typescript-in-javascript');
+    return file;
+  }
+
+  // A passive module has only declarations whose initialization cannot run
+  // user code. Checking its value imports transitively also prevents an
+  // apparently harmless helper from loading a fixture override.
+  function moduleGraph(entry, load) {
+    const sources = new Map(), files = new Map(), edges = new Map(), active = new Set();
+    function resolve(from, specifier, depth) {
+      if (!load || depth > 4 || !relative(specifier)) return null;
+      const key = JSON.stringify([from, specifier]);
+      if (edges.has(key)) {
+        const info = edges.get(key);
+        return info && depth + info.height <= 4 ? info : null;
+      }
+      if (edges.size >= 64) return null;
+      edges.set(key, null);
+      const loaded = load(from, specifier);
+      if (!loaded || loaded.path === entry || active.has(loaded.path)) return null;
+      if (files.has(loaded.path)) {
+        const previous = files.get(loaded.path);
+        const result = previous && depth + previous.height <= 4 ? previous : null;
+        edges.set(key, result);
+        return result;
+      }
+      if (files.size >= 16) return null;
+      files.set(loaded.path, null);
+      active.add(loaded.path);
+      try {
+        const file = parse(loaded.source, loaded.javascript);
+        const info = { file, path: loaded.path, height: 0, expects: new Set(), imports: new Map(), exports: new Map(), bindings: collectBindings(file) };
+        for (const statement of file.statements) {
+          if (ts.isImportDeclaration(statement)) {
+            const clause = statement.importClause;
+            if (typeImport(clause)) continue;
+            if (!clause || !ts.isStringLiteralLike(statement.moduleSpecifier) || statement.attributes) return null;
+            const name = statement.moduleSpecifier.text;
+            if (['@playwright/test', '@9l/playwright'].includes(name)) {
+              if (clause.name || !clause.namedBindings || !ts.isNamedImports(clause.namedBindings)) return null;
+              for (const binding of clause.namedBindings.elements) {
+                if (binding.isTypeOnly) continue;
+                if ((binding.propertyName || binding.name).text !== 'expect') return null;
+                info.expects.add(binding.name.text);
+              }
+            } else {
+              const dependency = resolve(info.path, name, depth + 1);
+              if (!importsResolve(clause, dependency)) return null;
+              info.imports.set(statement, dependency);
+              info.height = Math.max(info.height, dependency.height + 1);
+            }
+          } else if (ts.isExportDeclaration(statement)) {
+            if (statement.isTypeOnly) continue;
+            if (statement.moduleSpecifier || !statement.exportClause || !ts.isNamedExports(statement.exportClause)) return null;
+            for (const binding of statement.exportClause.elements) {
+              if (!binding.isTypeOnly) addExport(binding.name.text, (binding.propertyName || binding.name).text);
+            }
+          } else if (ts.isFunctionDeclaration(statement) || ts.isClassDeclaration(statement)) {
+            if (hasModifier(statement, ts.SyntaxKind.DeclareKeyword) || (ts.isClassDeclaration(statement) && !pageClass(statement))) return null;
+            if (hasModifier(statement, ts.SyntaxKind.ExportKeyword)) {
+              addExport(hasModifier(statement, ts.SyntaxKind.DefaultKeyword) ? 'default' : statement.name?.text, statement.name?.text || statement);
+            }
+          } else if (ts.isVariableStatement(statement) && (statement.declarationList.flags & ts.NodeFlags.Const)) {
+            for (const declaration of statement.declarationList.declarations) {
+              if (!ts.isIdentifier(declaration.name) || !declaration.initializer
+                || (!functionOf(declaration) && !ts.isStringLiteralLike(declaration.initializer) && !ts.isNumericLiteral(declaration.initializer)
+                  && ![ts.SyntaxKind.TrueKeyword, ts.SyntaxKind.FalseKeyword, ts.SyntaxKind.NullKeyword].includes(declaration.initializer.kind))) return null;
+              if (hasModifier(statement, ts.SyntaxKind.ExportKeyword)) addExport(declaration.name.text, declaration.name.text);
+            }
+          } else if (!ts.isInterfaceDeclaration(statement) && !ts.isTypeAliasDeclaration(statement) && !ts.isEmptyStatement(statement)) return null;
+        }
+        for (const local of info.exports.values()) {
+          if (!local) return null;
+          if (typeof local !== 'string') continue;
+          const bindings = info.bindings.get(local)?.filter(node => statementOf(node).parent === file);
+          if (bindings?.length !== 1 || (ts.isFunctionDeclaration(bindings[0]) && !bindings[0].body)) return null;
+        }
+        files.set(loaded.path, info);
+        edges.set(key, info);
+        sources.set(info.path, loaded.sha256);
+        return info;
+
+        function addExport(name, local) {
+          info.exports.set(name, info.exports.has(name) ? null : local);
+        }
+      } catch (error) {
+        if (!(error instanceof AnalysisError) && !(error instanceof RangeError)) throw error;
+        return null;
+      } finally {
+        active.delete(loaded.path);
+      }
+    }
+    return { resolve, sources };
+  }
+
+  // Page objects use ordinary prototype methods and fields initialized from
+  // constructor parameters. Class initialization, inheritance, accessors,
+  // computed members and arbitrary constructor calls are outside this model.
+  const locatorMethods = new Set(['locator', 'frameLocator', 'getByRole', 'getByText', 'getByLabel', 'getByPlaceholder',
+    'getByAltText', 'getByTitle', 'getByTestId', 'first', 'last', 'nth']);
+  const thisField = node => ts.isPropertyAccessExpression(node) && !node.questionDotToken
+    && node.expression.kind === ts.SyntaxKind.ThisKeyword ? node.name.text : null;
+  const writesValue = node => {
+    const parent = node.parent;
+    return (ts.isBinaryExpression(parent) && parent.left === node && parent.operatorToken.kind >= ts.SyntaxKind.FirstAssignment
+      && parent.operatorToken.kind <= ts.SyntaxKind.LastAssignment)
+      || (ts.isDeleteExpression(parent) && parent.expression === node)
+      || ((ts.isPrefixUnaryExpression(parent) || ts.isPostfixUnaryExpression(parent)) &&
+        [ts.SyntaxKind.PlusPlusToken, ts.SyntaxKind.MinusMinusToken].includes(parent.operator))
+      || ((ts.isForOfStatement(parent) || ts.isForInStatement(parent)) && parent.initializer === node);
+  };
+  function stableReceiver(node) {
+    if (node.kind === ts.SyntaxKind.ThisKeyword) {
+      let access = node.parent;
+      if (!thisField(access)) return false;
+      while ((ts.isPropertyAccessExpression(access.parent) || ts.isElementAccessExpression(access.parent) || ts.isParenthesizedExpression(access.parent))
+        && access.parent.expression === access) access = access.parent;
+      // Destructuring can write a receiver property without an assignment
+      // operator immediately above that property.
+      while (ts.isArrayLiteralExpression(access.parent) || ts.isObjectLiteralExpression(access.parent)
+        || ts.isPropertyAssignment(access.parent) || ts.isSpreadElement(access.parent) || ts.isSpreadAssignment(access.parent)) access = access.parent;
+      return !writesValue(access);
+    }
+    return !ts.forEachChild(node, child => !stableReceiver(child) || undefined);
+  }
+  function pageClass(node) {
+    if (node.heritageClauses || node.modifiers?.some(ts.isDecorator)) return null;
+    const methods = new Map(), fields = new Map(), members = new Set();
+    let constructor;
+    for (const member of node.members) {
+      if (hasModifier(member, ts.SyntaxKind.StaticKeyword) || member.modifiers?.some(ts.isDecorator)) return null;
+      if (ts.isConstructorDeclaration(member)) {
+        if (constructor || !member.body) return null;
+        constructor = member;
+        continue;
+      }
+      if (!member.name || !ts.isIdentifier(member.name) || member.name.text === 'constructor' || members.has(member.name.text)) return null;
+      members.add(member.name.text);
+      if (ts.isMethodDeclaration(member) && member.body && !member.asteriskToken && stableReceiver(member.body)) methods.set(member.name.text, member);
+      else if (!ts.isPropertyDeclaration(member) || member.initializer) return null;
+    }
+    const parameters = constructor?.parameters || [];
+    const assign = (name, value) => {
+      if (!name || name === '__proto__' || fields.has(name) || methods.has(name)) return false;
+      fields.set(name, value);
+      return true;
+    };
+    for (const [index, parameter] of parameters.entries()) {
+      if (!ts.isIdentifier(parameter.name) || parameter.dotDotDotToken || parameter.initializer || parameter.modifiers?.some(ts.isDecorator)) return null;
+      if (parameter.modifiers?.length && !assign(parameter.name.text, { index })) return null;
+    }
+    const initializer = node => {
+      if (ts.isIdentifier(node)) {
+        const index = parameters.findIndex(parameter => parameter.name.text === node.text);
+        return index >= 0 ? { index } : null;
+      }
+      if (thisField(node)) return fields.get(thisField(node)) || null;
+      if (!ts.isCallExpression(node) || node.questionDotToken || !ts.isPropertyAccessExpression(node.expression)
+        || node.expression.questionDotToken || !locatorMethods.has(node.expression.name.text)
+        || !node.arguments.every(arg => ts.isStringLiteralLike(arg) || ts.isNumericLiteral(arg) || (ts.isObjectLiteralExpression(arg)
+          && arg.properties.every(property => ts.isPropertyAssignment(property) && ts.isIdentifier(property.name)
+            && (ts.isStringLiteralLike(property.initializer) || [ts.SyntaxKind.TrueKeyword, ts.SyntaxKind.FalseKeyword].includes(property.initializer.kind)))))) return null;
+      const receiver = initializer(node.expression.expression);
+      return receiver ? { index: receiver.index, locator: true } : null;
+    };
+    for (const statement of constructor?.body.statements || []) {
+      if (!ts.isExpressionStatement(statement) || !ts.isBinaryExpression(statement.expression)
+        || statement.expression.operatorToken.kind !== ts.SyntaxKind.EqualsToken) return null;
+      const { left, right } = statement.expression;
+      const value = initializer(right);
+      if (!value || !assign(thisField(left), value)) return null;
+    }
+    return { methods, fields };
+  }
+
+  function analyze(source, options = {}) {
+    const file = parse(source, options.javascript === true);
+    const graph = moduleGraph(options.path, options.loadModule);
     // Target tests: a file-level `const test = createTargetTest(...)` from
     // @9l/playwright declares a test whose `app` fixture drives a target.
     const tests = new Set(), expects = new Set(), foreignTests = new Set(), factories = new Set(), targetTests = new Set();
@@ -119,19 +333,22 @@ function createAnalyzer(ts) {
     // Local code can replace a shared fixture's `app` out of sight: a
     // top-level test.use in any module this file loads applies to this
     // file's tests. So a fixture from another module, and a fixture module
-    // itself, are trusted only when the file loads no local module except
-    // through `import {…} from` a known fixture module: no namespace, default
-    // or side-effect import, no other relative import or re-export, and no
-    // dynamic import() or require() of a relative path.
-    const relative = specifier => specifier.startsWith('./') || specifier.startsWith('../');
-    const loadsOnlyKnownModules = (() => {
+    // itself, are trusted only when local imports are named fixture imports or
+    // passive modules. The fixture module itself has no local dependencies.
+    let knownModules;
+    const loadsOnlyKnownModules = () => knownModules ??= checkKnownModules();
+    function checkKnownModules() {
       for (const statement of file.statements) {
         if ((ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement)) && statement.moduleSpecifier
           && ts.isStringLiteralLike(statement.moduleSpecifier) && relative(statement.moduleSpecifier.text)) {
           if (ts.isExportDeclaration(statement)) return false;
           const clause = statement.importClause;
-          if (!targetModules || !Object.prototype.hasOwnProperty.call(targetModules, statement.moduleSpecifier.text)) return false;
-          if (!clause || clause.name || !clause.namedBindings || !ts.isNamedImports(clause.namedBindings)) return false;
+          if (typeImport(clause)) continue;
+          if (!clause || statement.attributes) return false;
+          if (targetModules && Object.hasOwn(targetModules, statement.moduleSpecifier.text)
+            && !clause.name && clause.namedBindings && ts.isNamedImports(clause.namedBindings)
+            && clause.namedBindings.elements.filter(binding => !binding.isTypeOnly).every(binding => (binding.propertyName || binding.name).text === 'test')) continue;
+          if (!importsResolve(clause, graph.resolve(options.path, statement.moduleSpecifier.text, 1))) return false;
         }
       }
       let dynamic = false;
@@ -146,33 +363,34 @@ function createAnalyzer(ts) {
         ts.forEachChild(node, visit);
       })(file);
       return !dynamic;
-    })();
+    }
     for (const statement of file.statements) {
       if (!ts.isImportDeclaration(statement)) continue;
       const bindings = statement.importClause?.namedBindings;
-      if (!bindings || !ts.isNamedImports(bindings)) continue;
+      if (typeImport(statement.importClause) || !bindings || !ts.isNamedImports(bindings)) continue;
       const targetModule = targetModules && Object.prototype.hasOwnProperty.call(targetModules, statement.moduleSpecifier.text)
         ? targetModules[statement.moduleSpecifier.text] : undefined;
       if (targetModule) {
         // A local fixture module whose exported `test` the caller found to be
         // a createTargetTest fixture: its `test` declares target tests here too.
         for (const binding of bindings.elements) {
-          if ((binding.propertyName || binding.name).text !== 'test') continue;
+          if (binding.isTypeOnly || (binding.propertyName || binding.name).text !== 'test') continue;
           tests.add(binding.name.text);
-          if (targetModule.app === true && loadsOnlyKnownModules) targetTests.add(binding.name.text);
+          if (targetModule.app === true && loadsOnlyKnownModules()) targetTests.add(binding.name.text);
         }
         continue;
       }
       if (!['@playwright/test', '@9l/playwright'].includes(statement.moduleSpecifier.text)) {
         // A `test` from another module (a fixture package, another test runner) is
         // not assessed; only its module name, if package-like, is reported.
-        if (bindings.elements.some(binding => (binding.propertyName || binding.name).text === 'test')) {
+        if (bindings.elements.some(binding => !binding.isTypeOnly && (binding.propertyName || binding.name).text === 'test')) {
           const name = statement.moduleSpecifier.text;
           foreignTests.add(/^[@A-Za-z0-9._/-]{1,214}$/.test(name) ? name : '(unnamed module)');
         }
         continue;
       }
       for (const binding of bindings.elements) {
+        if (binding.isTypeOnly) continue;
         const imported = (binding.propertyName || binding.name).text;
         if (imported === 'test') tests.add(binding.name.text);
         if (imported === 'expect') expects.add(binding.name.text);
@@ -208,7 +426,7 @@ function createAnalyzer(ts) {
         if (!ts.isIdentifier(declaration.name) || !factory) continue;
         tests.add(declaration.name.text);
         declaredTargets.add(declaration.name.text);
-        if (factory.app) targetTests.add(declaration.name.text);
+        if (factory.app && (!options.loadModule || loadsOnlyKnownModules())) targetTests.add(declaration.name.text);
       }
     }
     // A target test binding may only be called or have a property read from
@@ -334,17 +552,19 @@ function createAnalyzer(ts) {
         if (!names.includes('test') || !declaredTargets.has(local)) continue;
         // The module itself must load no local code, and its fixture must be
         // reachable only as `test`; otherwise it declares tests without credit.
-        exported = { app: targetTests.has(local) && names.length === 1 && !wholesale && loadsOnlyKnownModules,
+        exported = { app: targetTests.has(local) && names.length === 1 && !wholesale && loadsOnlyKnownModules(),
           ...(aliases.size ? { aliases: Object.fromEntries([...aliases].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) } : {}) };
       }
       // Strict JSON on the Go side has no null: a module without one omits it.
-      return { version: 16, compiler: ts.version, ...(exported ? { targetTest: exported } : {}) };
+      return { version: 17, compiler: ts.version, ...(exported ? { targetTest: exported } : {}) };
     }
-    const location = node => {
-      const pos = file.getLineAndCharacterOfPosition(node.getStart(file));
-      return { line: pos.line + 1, column: pos.character + 1 };
+    const location = (node, info) => {
+      const owner = info?.file || file;
+      const pos = owner.getLineAndCharacterOfPosition(node.getStart(owner));
+      return { line: pos.line + 1, column: pos.character + 1, ...(info ? { source: info.path } : {}) };
     };
     const annotations = (node, kind) => {
+      const source = node.getSourceFile().text;
       const values = [];
       for (const range of ts.getLeadingCommentRanges(source, node.getFullStart()) || []) {
         const comment = source.slice(range.pos, range.end);
@@ -362,6 +582,9 @@ function createAnalyzer(ts) {
       }
       return false;
     };
+    const specExpects = expects, specTests = tests, noBindings = new Set();
+    const hasRelativeImports = options.loadModule && file.statements.some(statement => ts.isImportDeclaration(statement)
+      && !typeImport(statement.importClause) && ts.isStringLiteralLike(statement.moduleSpecifier) && relative(statement.moduleSpecifier.text));
     const results = [];
     // Suite scopes enclosing each recognized test, and skip/fixme modifiers
     // attributed to a suite scope. Playwright applies a suite-level modifier to
@@ -451,13 +674,11 @@ function createAnalyzer(ts) {
       }
       return null;
     };
-    const bindsAlias = name => ts.isIdentifier(name) ? expects.has(name.text) || tests.has(name.text)
-      : ts.isBindingPattern(name) && name.elements.some(element => ts.isBindingElement(element) && bindsAlias(element.name));
-    const boundNames = name => ts.isIdentifier(name) ? [name.text]
-      : ts.isBindingPattern(name) ? name.elements.flatMap(element => ts.isBindingElement(element) ? boundNames(element.name) : []) : [];
+
     const isDeclaration = child => (ts.isVariableDeclaration(child) || ts.isParameter(child) || ts.isFunctionDeclaration(child) || ts.isClassDeclaration(child)) && !!child.name;
     // Declarations whose names are lexically in scope at `node`, excluding file level.
     const enclosingDeclarations = node => {
+      const file = node.getSourceFile();
       const declarations = [];
       for (let ancestor = node.parent; ancestor && ancestor !== file; ancestor = ancestor.parent) {
         if (ts.isFunctionLike(ancestor)) declarations.push(...ancestor.parameters);
@@ -477,23 +698,13 @@ function createAnalyzer(ts) {
     // The marker must be the whole comment, or a whole JSDoc line, directly
     // before the declaration; a mention in prose does not mark anything.
     const marked = node => {
+      const source = node.getSourceFile().text;
       const ranges = ts.getLeadingCommentRanges(source, node.getFullStart()) || [];
       if (!ranges.length) return false;
       const text = source.slice(ranges[ranges.length - 1].pos, ranges[ranges.length - 1].end);
       const lines = text.startsWith('//') ? [text.slice(2)] : text.replace(/^\/\*\*?|\*\/$/g, '').split('\n').map(line => line.replace(/^\s*\*?/, ''));
       return lines.some(line => line.trim() === '@9l-assertion-helper');
     };
-    // A non-generator const function or function declaration with a body;
-    // anything else, such as a parameter, let binding or fixture, is not
-    // resolvable.
-    const functionOf = declaration => {
-      if (ts.isFunctionDeclaration(declaration)) return declaration.body && !declaration.asteriskToken ? declaration : null;
-      if (ts.isVariableDeclaration(declaration) && ts.isIdentifier(declaration.name) && ts.isVariableDeclarationList(declaration.parent)
-        && ts.isVariableStatement(declaration.parent.parent) && (declaration.parent.flags & ts.NodeFlags.Const) && declaration.initializer
-        && (ts.isArrowFunction(declaration.initializer) || (ts.isFunctionExpression(declaration.initializer) && !declaration.initializer.asteriskToken))) return declaration.initializer;
-      return null;
-    };
-    const statementOf = declaration => ts.isVariableDeclaration(declaration) ? declaration.parent.parent : declaration;
     const contains = (ancestor, node) => {
       for (let current = node; current; current = current.parent) if (current === ancestor) return true;
       return false;
@@ -501,41 +712,80 @@ function createAnalyzer(ts) {
     // Every value binding in the file by name. A helper resolves only when its
     // name is bound exactly once, so shadowing, hoisting and block scoping
     // cannot pick the wrong declaration.
-    const bindingsByName = new Map();
-    (function collect(node) {
-      const names = ts.isVariableDeclaration(node) || ts.isParameter(node) ? boundNames(node.name)
-        : (ts.isFunctionDeclaration(node) || ts.isFunctionExpression(node) || ts.isClassDeclaration(node) || ts.isClassExpression(node)
-          || ts.isEnumDeclaration(node) || ts.isModuleDeclaration(node) || ts.isImportClause(node) || ts.isImportSpecifier(node)
-          || ts.isNamespaceImport(node) || ts.isImportEqualsDeclaration(node)) && node.name && ts.isIdentifier(node.name) ? [node.name.text] : [];
-      for (const name of names) bindingsByName.set(name, [...(bindingsByName.get(name) || []), node]);
-      ts.forEachChild(node, collect);
-    })(file);
+    const bindingsByName = collectBindings(file);
     // Imported bindings marked as assertion helpers on their import declaration.
     const importedHelpers = new Set();
     for (const statement of file.statements) {
       if (!ts.isImportDeclaration(statement) || !marked(statement) || ['@playwright/test', '@9l/playwright'].includes(statement.moduleSpecifier.text)) continue;
       const clause = statement.importClause;
+      if (typeImport(clause)) continue;
       if (clause?.name) importedHelpers.add(clause.name.text);
-      if (clause?.namedBindings && ts.isNamedImports(clause.namedBindings)) clause.namedBindings.elements.forEach(binding => importedHelpers.add(binding.name.text));
+      if (clause?.namedBindings && ts.isNamedImports(clause.namedBindings)) clause.namedBindings.elements.forEach(binding => { if (!binding.isTypeOnly) importedHelpers.add(binding.name.text); });
     }
     // A called name resolves to a marked import, or to a function declared in a
     // scope enclosing the call but outside the function being scanned (so it
     // is neither scanned twice nor called before initialization).
-    const resolveHelper = (name, call, scanned) => {
-      const declarations = bindingsByName.get(name) || [];
-      if (declarations.length !== 1) return null;
-      const [declaration] = declarations;
-      if (ts.isImportClause(declaration) || ts.isImportSpecifier(declaration)) return importedHelpers.has(name) ? { marked: true, fn: null } : null;
+    const isConst = declaration => ts.isVariableDeclaration(declaration) && ts.isVariableDeclarationList(declaration.parent)
+      && (declaration.parent.flags & ts.NodeFlags.Const) && ts.isVariableStatement(declaration.parent.parent);
+    const lookup = (name, info) => {
+      if (info && !info.bindings) info.bindings = collectBindings(info.file);
+      const declarations = (info?.bindings || bindingsByName).get(name);
+      return declarations?.length === 1 ? declarations[0] : null;
+    };
+    const exportOf = (declaration, info) => {
+      const clause = ts.isImportClause(declaration) ? declaration : ts.isImportSpecifier(declaration) ? declaration.parent.parent : null;
+      if (!clause || clause.isTypeOnly || declaration.isTypeOnly) return null;
+      const statement = clause.parent;
+      if (statement.attributes || !ts.isStringLiteralLike(statement.moduleSpecifier)) return null;
+      const owner = info ? info.imports.get(statement) : graph.resolve(options.path, statement.moduleSpecifier.text, 1);
+      const name = ts.isImportClause(declaration) ? 'default' : (declaration.propertyName || declaration.name).text;
+      const local = owner?.exports.get(name);
+      const value = typeof local === 'string' ? lookup(local, owner) : local;
+      return value && value.getSourceFile() === owner.file && statementOf(value).parent === owner.file ? { value, owner } : null;
+    };
+    const classUses = new WeakMap();
+    const stableClassImport = declaration => {
+      if (!classUses.has(declaration)) {
+        const name = declaration.name.text;
+        const stable = node => {
+          if (ts.isIdentifier(node) && node.text === name && node !== declaration.name
+            && node !== declaration.propertyName && !(ts.isTypeReferenceNode(node.parent) && node.parent.typeName === node)
+            && !(ts.isNewExpression(node.parent) && node.parent.expression === node)) return false;
+          return !ts.forEachChild(node, child => !stable(child) || undefined);
+        };
+        classUses.set(declaration, stable(declaration.getSourceFile()));
+      }
+      return classUses.get(declaration);
+    };
+    const resolveHelper = (name, call, scanned, info) => {
+      const declaration = lookup(name, info);
+      if (!declaration) return null;
+      if (ts.isImportClause(declaration) || ts.isImportSpecifier(declaration)) {
+        if (!info && importedHelpers.has(name)) return { marked: true, fn: null };
+        const target = exportOf(declaration, info);
+        const fn = target && functionOf(target.value);
+        return fn ? { fn, info: target.owner } : null;
+      }
       const fn = functionOf(declaration);
       if (!fn || !contains(statementOf(declaration).parent, call) || contains(scanned, declaration)) return null;
-      return { marked: marked(statementOf(declaration)), fn };
+      return { marked: marked(statementOf(declaration)), fn, info };
     };
     // Inlining stops before it could exhaust the file's fact limit or its work
     // budget; the abandoned call is then an unresolved helper.
     // Inlined facts may only use what the file's own matcher and wait calls,
     // counted syntactically as an upper bound, leave of the fact limit.
-    class Exhausted {}
-    const budget = { facts: 0, visits: 0 };
+    class Exhausted {
+      constructor(reason) { this.reason = reason; }
+    }
+    const budget = { facts: 0, visits: 0, importBytes: 0 };
+    // Keep imported fact payloads within a share of the helper's 1 MiB
+    // protocol limit, including paths and outcome annotations.
+    const reserveImported = (...evidence) => {
+      const size = Buffer.byteLength(JSON.stringify(evidence));
+      if (budget.importBytes + size > 256 * 1024) return false;
+      budget.importBytes += size;
+      return true;
+    };
     let direct = 0;
     (function count(node) {
       if (ts.isCallExpression(node) && ((ts.isPropertyAccessExpression(node.expression) && ['waitForTimeout', ...targetControlMatchers, ...targetAppMatchers].includes(node.expression.name.text))
@@ -588,10 +838,10 @@ function createAnalyzer(ts) {
           factScopes.set(fact, scopes);
           // A limit inside an inlined helper also carries the test's call site,
           // as its assertions and waits do.
-          const limited = (code, at, site = null) => {
+          const limited = (code, at, site = null, info = null) => {
             fact.unsupported = true;
             // One location per reason keeps diagnostics deterministic and bounded.
-            if (!fact.limits.some(limit => limit.code === code)) fact.limits.push({ code, ...location(at), ...(site ? { site } : {}) });
+            if (!fact.limits.some(limit => limit.code === code)) fact.limits.push({ code, ...location(at, info), ...(site ? { site } : {}) });
           };
           for (let ancestor = node.parent; ancestor && ancestor !== file; ancestor = ancestor.parent) {
             const suiteCallback = ts.isFunctionLike(ancestor) && ts.isCallExpression(ancestor.parent)
@@ -623,13 +873,19 @@ function createAnalyzer(ts) {
             // `targets` holds the names bound to the app fixture ('app') and to a
             // control a const took from app.getByTestId(...) ('control').
             function scanFunction(fn, roots, declarationsAt, ctx, targets = new Map()) {
-              const limit = (code, at) => limited(code, at, ctx.site);
+              const expects = ctx.info?.expects || specExpects;
+              const tests = ctx.info ? noBindings : specTests;
+              let uncertain = false, terminated = false;
+              const limit = (code, at) => {
+                if (['unresolved-helper', 'conditional-flow', 'runtime-skip', 'nested-function', 'shadowed-binding', 'loop'].includes(code)) uncertain = true;
+                limited(code, at, ctx.site, ctx.info);
+              };
               const spend = () => { if (ctx.depth > 0 && ++budget.visits > inlineVisits) throw new Exhausted(); };
               // Conservatively exclude matcher facts if an imported binding is
               // redeclared in this function or an enclosing scope.
               const shadowed = new Set();
               const declare = child => {
-                if (isDeclaration(child) && bindsAlias(child.name)) {
+                if (isDeclaration(child) && boundNames(child.name).some(name => expects.has(name) || tests.has(name))) {
                   limit('shadowed-binding', child);
                   boundNames(child.name).forEach(name => shadowed.add(name));
                 }
@@ -640,7 +896,7 @@ function createAnalyzer(ts) {
               // A fact keeps its own location. One inside an inlined helper also
               // carries the test's call site, so it is reported once per
               // location however many tests call the helper.
-              const at = child => ctx.site ? { ...location(child), site: ctx.site } : location(child);
+              const at = child => ctx.site ? { ...location(child, ctx.info), site: ctx.site } : location(child);
               // The outermost node of a parenthesized expression.
               const unparen = node => { while (ts.isParenthesizedExpression(node.parent)) node = node.parent; return node; };
               // A callback's promises are discarded by forEach, and by map or
@@ -897,6 +1153,7 @@ function createAnalyzer(ts) {
               const targetKind = node => {
                 if (patched) return undefined;
                 node = bare(node);
+                if (thisField(node)) return ctx.fields?.native.get(thisField(node));
                 if (ts.isIdentifier(node)) {
                   const declaration = bindingOf(node);
                   if (!declaration) return undefined;
@@ -907,6 +1164,73 @@ function createAnalyzer(ts) {
                 }
                 return ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'getByTestId'
                   && targetKind(node.expression.expression) === 'app' ? 'control' : undefined;
+              };
+              const browserValue = node => {
+                node = bare(node);
+                if (ts.isIdentifier(node)) {
+                  const declaration = bindingOf(node);
+                  // The browser fixture in a test has a destructured declaration.
+                  if (declaration && ts.isParameter(declaration)) return fn.parameters.includes(declaration) && roots.has(node.text);
+                  if (declaration && isConst(declaration) && declaration.initializer && declaration.end <= node.pos) return browserValue(declaration.initializer);
+                  return false;
+                }
+                if (thisField(node)) return ctx.fields?.browser.has(thisField(node)) || false;
+                return ts.isCallExpression(node) && !node.questionDotToken && ts.isPropertyAccessExpression(node.expression)
+                  && !node.expression.questionDotToken && locatorMethods.has(node.expression.name.text) && browserValue(node.expression.expression);
+              };
+              const receiverOf = node => ts.isPropertyAccessExpression(node) && !node.questionDotToken
+                && (ts.isCallExpression(node.parent) && node.parent.expression === node && !node.parent.questionDotToken);
+              // A const instance is usable only through direct method calls.
+              // An alias, escape, write, optional call or property read makes
+              // its runtime class or method dispatch unknown.
+              const instances = new Map(), references = new Map();
+              if (hasRelativeImports) (function collect(node) {
+                spend();
+                if (ts.isIdentifier(node)) {
+                  if (!references.has(node.text)) references.set(node.text, []);
+                  references.get(node.text).push(node);
+                }
+                ts.forEachChild(node, collect);
+              })(fn);
+              const instanceOf = node => {
+                if (instances.has(node)) return instances.get(node);
+                instances.set(node, null);
+                if (!ts.isNewExpression(node) || !ts.isIdentifier(node.expression) || !node.arguments
+                  || node.arguments.some(ts.isSpreadElement)) return null;
+                const declaration = lookup(node.expression.text, ctx.info);
+                const target = declaration && exportOf(declaration, ctx.info);
+                const model = target && ts.isClassDeclaration(target.value) && stableClassImport(declaration)
+                  && (!target.value.name || stableClassImport(target.value)) && pageClass(target.value);
+                if (!model) return null;
+                const browser = new Set(), native = new Map();
+                for (const [field, {index, locator}] of model.fields) {
+                  const argument = node.arguments[index];
+                  if (!argument) return null;
+                  if (browserValue(argument)) browser.add(field);
+                  else if (locator) return null;
+                  else {
+                    const kind = targetKind(argument);
+                    if (kind) native.set(field, kind);
+                  }
+                }
+                const value = { info: target.owner, methods: model.methods, fields: { browser, native } };
+                instances.set(node, value);
+                return value;
+              };
+              const methodOf = call => {
+                const access = call.expression;
+                if (!receiverOf(access)) return null;
+                const receiver = bare(access.expression);
+                let instance;
+                if (receiver.kind === ts.SyntaxKind.ThisKeyword) instance = ctx.instance;
+                else if (ts.isIdentifier(receiver)) {
+                  const declaration = bindingOf(receiver);
+                  if (!declaration || !isConst(declaration) || declaration.end > receiver.pos || !declaration.initializer
+                    || !references.get(receiver.text)?.every(use => use === declaration.name || (receiverOf(use.parent) && use.parent.expression === use))) return null;
+                  instance = instanceOf(bare(declaration.initializer));
+                }
+                const method = instance?.methods.get(access.name.text);
+                return method ? { fn: method, info: instance.info, instance } : null;
               };
               // Native locators tied to on-screen copy or position: a control
               // reached through a `controls` alias, and a tap at literal
@@ -972,7 +1296,7 @@ function createAnalyzer(ts) {
               let nested = null;
               const browserSide = child => ts.isCallExpression(child.parent) && child.parent.arguments.includes(child)
                 && ts.isPropertyAccessExpression(child.parent.expression) && browserMethods.has(child.parent.expression.name.text)
-                && roots.has(root(child.parent.expression));
+                && (roots.has(root(child.parent.expression)) || browserValue(child.parent.expression.expression));
               // A caught assertion is a conditional probe: it cannot fail the
               // test, so it is no completion signal after a fixed wait.
               const assertion = (child, outcomes, unawaited, isAbsence, matcher, isCaught) => {
@@ -980,8 +1304,28 @@ function createAnalyzer(ts) {
                 fact.assertions.push({ ...at(child), outcomes, unawaited, absence: isAbsence, afterWait: order.waited, caught: isCaught, matcher });
                 if (!isCaught) order.waited = false;
               };
+              // Cross-file facts require a direct, unconditional call. Stops
+              // and unknown calls seen earlier make later external credit unsafe.
+              const straightCall = call => {
+                let cursor = call;
+                while (ts.isParenthesizedExpression(cursor.parent) || ts.isAwaitExpression(cursor.parent)) cursor = cursor.parent;
+                if (cursor === fn.body) return true;
+                let statement = cursor.parent;
+                if (!(ts.isExpressionStatement(statement) || ts.isReturnStatement(statement))) return false;
+                while (ts.isBlock(statement.parent) && statement.parent !== fn.body) statement = statement.parent;
+                return statement.parent === fn.body;
+              };
               function scan(child) {
                 spend();
+                let scannedArguments = false;
+                if (!nested && hasRelativeImports && (ts.isThrowStatement(child) || (ts.isReturnStatement(child) && child.parent !== fn.body))) uncertain = true;
+                if (ctx.info && (ts.isThrowStatement(child) || (ts.isReturnStatement(child) && child.parent !== fn.body)
+                  || ts.isYieldExpression(child) || ts.isTaggedTemplateExpression(child)
+                  || ts.isIterationStatement(child, false) || ts.isClassLike(child) || (ts.isPropertyAccessChain(child) || ts.isCallChain(child)))) limit('conditional-flow', child);
+                if (ts.isNewExpression(child) && hasRelativeImports && !instanceOf(child)) {
+                  if (ctx.info) limit('unresolved-helper', child);
+                  else uncertain = true;
+                }
                 if (ts.isFunctionLike(child)) {
                   // A page function runs serialized in the browser, where no test
                   // assertion or helper is reachable.
@@ -1007,8 +1351,8 @@ function createAnalyzer(ts) {
                 // they do not make a nested function a limit. A location is
                 // reported once per test, at its first call site.
                 for (const hazard of [...hazards(child, roots), ...targetHazards(child)]) {
-                  const here = location(hazard.node);
-                  if (fact.hazards.some(h => h.line === here.line && h.column === here.column)) continue;
+                  const here = location(hazard.node, ctx.info);
+                  if (fact.hazards.some(h => h.source === here.source && h.line === here.line && h.column === here.column)) continue;
                   if (hazardBudget.left === 0) { hazardBudget.truncated = true; continue; }
                   hazardBudget.left--;
                   fact.hazards.push({ ...at(hazard.node), kind: hazard.kind });
@@ -1032,9 +1376,25 @@ function createAnalyzer(ts) {
                   const combinator = ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression)
                     && callee.expression.text === 'Promise' && ['all', 'allSettled', 'race', 'any'].includes(callee.name.text);
                   const start = rootNode(child.expression);
-                  if (!combinator && !expects.has(root(child.expression)) && !tests.has(root(child.expression)) && !roots.has(root(child.expression)) && !(start && targetKind(start))) {
-                    const helper = ts.isIdentifier(child.expression) ? resolveHelper(child.expression.text, child, fn) : null;
-                    if (!helper || (!helper.marked && (ctx.depth >= 4 || ctx.stack.has(helper.fn) || order.expansions >= 64))) {
+                  const receiver = ts.isPropertyAccessExpression(child.expression) && child.expression.expression;
+                  const browserCall = ctx.info ? receiver && browserValue(receiver) : roots.has(root(child.expression));
+                  if (!combinator && !expects.has(root(child.expression)) && !tests.has(root(child.expression)) && !browserCall
+                    && !(start && targetKind(start)) && !(receiver && targetKind(receiver))) {
+                    const helper = ts.isIdentifier(child.expression) ? resolveHelper(child.expression.text, child, fn, ctx.info) : methodOf(child);
+                    if (helper?.info) {
+                      child.arguments.forEach(scan);
+                      scannedArguments = true;
+                    }
+                    // Same-file facts keep their existing scan order. Do not
+                    // follow them to imports if evaluating their arguments
+                    // could prevent entry into their body.
+                    const unresolvedInput = hasRelativeImports && helper && !helper.info && child.arguments.some(argument =>
+                      ts.isSpreadElement(argument) || (mayRun(argument) && !browserValue(argument) && !targetKind(argument)));
+                    const reachable = ctx.reachable && !uncertain && !terminated && !nested && !child.questionDotToken && !unresolvedInput
+                      && !(start && written.has(start.text)) && straightCall(child);
+                    if (!helper || (!helper.marked && (ctx.depth >= 4 || ctx.stack.has(helper.fn) || order.expansions >= 64))
+                      || (helper.info && (!reachable || !loadsOnlyKnownModules()
+                        || child.arguments.some(ts.isSpreadElement) || helper.fn.parameters.some(p => p.initializer || p.dotDotDotToken || !ts.isIdentifier(p.name))))) {
                       limit('unresolved-helper', child);
                     } else if (helper.marked) {
                       // A reviewed assertion helper counts as one attributable
@@ -1058,18 +1418,28 @@ function createAnalyzer(ts) {
                       const spread = child.arguments.findIndex(argument => ts.isSpreadElement(argument));
                       helper.fn.parameters.forEach((parameter, index) => {
                         const argument = spread >= 0 && index >= spread ? undefined : child.arguments[index];
-                        if (ts.isIdentifier(parameter.name) && argument && roots.has(root(argument))) helperRoots.add(parameter.name.text);
+                        if (ts.isIdentifier(parameter.name) && argument && (helper.info ? browserValue(argument) : roots.has(root(argument)))) helperRoots.add(parameter.name.text);
                         const kind = argument && !parameter.dotDotDotToken && targetKind(argument);
                         if (ts.isIdentifier(parameter.name) && kind) helperTargets.set(parameter.name.text, kind);
                       });
                       const settled = consumed(child);
-                      const saved = { assertions: fact.assertions.length, sleeps: fact.sleeps.length, hazards: fact.hazards.length, testIds: fact.testIds.length, hazardBudget: { ...hazardBudget }, limits: [...fact.limits], unsupported: fact.unsupported, waited: order.waited, facts: budget.facts };
+                      const saved = { assertions: fact.assertions.length, sleeps: fact.sleeps.length, hazards: fact.hazards.length,
+                        testIds: fact.testIds.length, hazardBudget: { ...hazardBudget }, limits: [...fact.limits], unsupported: fact.unsupported,
+                        waited: order.waited, facts: budget.facts, importBytes: budget.importBytes };
                       try {
-                        scanFunction(helper.fn, helperRoots, helper.fn, { site: ctx.site || location(child), floating: ctx.floating || (isAsync(helper.fn) && !settled),
+                        const complete = scanFunction(helper.fn, helperRoots, helper.fn, { site: ctx.site || location(child), info: helper.info,
+                          instance: helper.instance, fields: helper.instance?.fields, reachable, floating: ctx.floating || (isAsync(helper.fn) && !settled),
                           returned: settled, depth: ctx.depth + 1, stack: new Set([...ctx.stack, helper.fn]),
                           caught: { throw: handled(child, 'throw'), reject: handled(child, 'reject') } }, helperTargets);
+                        if (hasRelativeImports && !complete) uncertain = true;
+                        if (helper.info && !complete) {
+                          const reason = fact.limits.slice(saved.limits.length).find(limit => limit.source);
+                          throw new Exhausted(reason);
+                        }
+                        if (helper.info && !ctx.info && !reserveImported(fact.assertions.slice(saved.assertions), fact.sleeps.slice(saved.sleeps),
+                          fact.hazards.slice(saved.hazards), fact.testIds.slice(saved.testIds), fact.limits.slice(saved.limits.length))) throw new Exhausted();
                       } catch (error) {
-                        if (!(error instanceof Exhausted)) throw error;
+                        if (!(error instanceof Exhausted) && !(helper.info && error instanceof AnalysisError && error.code === 'annotation')) throw error;
                         fact.assertions.length = saved.assertions;
                         fact.sleeps.length = saved.sleeps;
                         fact.hazards.length = saved.hazards;
@@ -1079,7 +1449,12 @@ function createAnalyzer(ts) {
                         fact.unsupported = saved.unsupported;
                         order.waited = saved.waited;
                         budget.facts = saved.facts;
-                        limit('unresolved-helper', child);
+                        budget.importBytes = saved.importBytes;
+                        if (error.reason && !fact.limits.some(limit => limit.code === error.reason.code) && (ctx.info || reserveImported(error.reason))) {
+                          fact.unsupported = true;
+                          fact.limits.push(error.reason);
+                          uncertain = true;
+                        } else limit('unresolved-helper', child);
                       }
                     }
                   }
@@ -1096,7 +1471,8 @@ function createAnalyzer(ts) {
                     while (anchor.parent && !ts.isStatement(anchor)) anchor = anchor.parent;
                     const [first] = child.arguments;
                     const isAbsence = native === 'toBeHidden' || (native === 'toHaveKeyboard' && !!first && bare(first).kind === ts.SyntaxKind.FalseKeyword);
-                    assertion(child, annotations(anchor, 'outcome'), ctx.floating || !consumed(child), isAbsence, `target:${native}`, caught(child, 'reject'));
+                    if (ctx.info && !straightCall(child)) limit('conditional-flow', child);
+                    else assertion(child, annotations(anchor, 'outcome'), ctx.floating || !consumed(child), isAbsence, `target:${native}`, caught(child, 'reject'));
                   }
                   // The matcher call, rather than expect(...), expect.poll(...) or a
                   // promise method chained after the matcher.
@@ -1126,7 +1502,8 @@ function createAnalyzer(ts) {
                         limit('possibly-soft', child);
                         isCaught = false;
                       }
-                      assertion(child, annotations(anchor, 'outcome'), ctx.floating || (asyncMatcher && !awaited), absence(matcher, modifiers, child.arguments),
+                      if (ctx.info && !straightCall(child)) limit('conditional-flow', child);
+                      else assertion(child, annotations(anchor, 'outcome'), ctx.floating || (asyncMatcher && !awaited), absence(matcher, modifiers, child.arguments),
                         known, isCaught);
                     }
                   }
@@ -1139,6 +1516,7 @@ function createAnalyzer(ts) {
                 // and a for…of or for…in input run once, so a wait there is
                 // recorded in order but does not make the loop a limit.
                 if (ts.isIterationStatement(child, false)) {
+                  if (!nested && hasRelativeImports) uncertain = true;
                   const once = new Set([ts.isForStatement(child) ? child.initializer : null,
                     ts.isForOfStatement(child) || ts.isForInStatement(child) ? child.expression : null]);
                   let repeated = false;
@@ -1150,14 +1528,22 @@ function createAnalyzer(ts) {
                   if (repeated) limit('loop', child);
                   return;
                 }
-                ts.forEachChild(child, scan);
+                if (scannedArguments) scan(child.expression);
+                else ts.forEachChild(child, scan);
               }
               // Include parameters to notice an expect alias being shadowed.
               fn.parameters.forEach(scan);
-              if (ts.isBlock(fn.body)) ts.forEachChild(fn.body, scan);
-              else scan(fn.body);
+              if (ts.isBlock(fn.body)) {
+                for (const statement of fn.body.statements) {
+                  if (ctx.info && terminated) break;
+                  scan(statement);
+                  if (ts.isReturnStatement(statement) || ts.isThrowStatement(statement)) terminated = true;
+                }
+              } else scan(fn.body);
+              return !uncertain;
             }
-            scanFunction(callback, fixtureRoots, node, { site: null, floating: false, returned: true, depth: 0, stack: new Set(), caught: { throw: false, reject: false } },
+            const reachable = !fact.limits.some(limit => limit.code === 'declaration-generation');
+            scanFunction(callback, fixtureRoots, node, { site: null, reachable, floating: false, returned: true, depth: 0, stack: new Set(), caught: { throw: false, reject: false } },
               new Map([...targetApps].map(name => [name, 'app'])));
           }
           results.push(fact);
@@ -1186,10 +1572,76 @@ function createAnalyzer(ts) {
     const modifiers = new Set(results.flatMap(f => [...f.conditionalSkips, ...f.afterHookFails].map(s => `${s.line}:${s.column}`)));
     if (results.reduce((n, f) => n + f.assertions.length + f.sleeps.length + f.limits.length, modifiers.size) > 2048) throw new AnalysisError('limit');
     const unrecognized = tests.size === 0 ? [...foreignTests].sort().slice(0, 8) : [];
-    return { version: 16, compiler: ts.version, tests: results, ...(hazardBudget.truncated ? { hazardsTruncated: true } : {}), ...(unrecognized.length ? { unrecognizedTestImports: unrecognized } : {}) };
+    return { version: 17, compiler: ts.version, tests: results,
+      ...(graph.sources.size ? { helperSources: Object.fromEntries(graph.sources) } : {}), ...(hazardBudget.truncated ? { hazardsTruncated: true } : {}), ...(unrecognized.length ? { unrecognizedTestImports: unrecognized } : {}) };
   }
 
   return analyze;
+}
+
+// The owned Node process may read only candidate JS/TS source paths for
+// explicit relative imports. Keep source out of stdout and never use require
+// or a project compiler/config to resolve application code.
+function sourceLoader(specPath, sourceRoot) {
+  const fs = require('node:fs'), path = require('node:path'), { createHash } = require('node:crypto');
+  const root = path.dirname(specPath);
+  const extensions = ['.ts', '.tsx', '.mts', '.cts', '.js', '.mjs', '.cjs', '.jsx'];
+  const substitutes = { '.js': ['.ts', '.tsx'], '.jsx': ['.tsx'], '.mjs': ['.mts'], '.cjs': ['.cts'] };
+  const maxFile = 1 << 20;
+  const cache = new Map();
+  let bytesLeft = 2 * maxFile;
+  const inside = candidate => {
+    if (!sourceRoot) return true;
+    const relative = path.relative(sourceRoot, candidate);
+    return relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative);
+  };
+  return { path: path.basename(specPath), loadModule(from, specifier) {
+    if (specifier.length > 512 || /[\\\x00-\x1f\x7f?#:]/.test(specifier)) return null;
+    const base = path.resolve(root, path.dirname(from), specifier);
+    if (!inside(base)) return null;
+    const extension = path.extname(base);
+    const exists = candidate => fs.lstatSync(candidate, { throwIfNoEntry: false });
+    try {
+      let candidates;
+      if (extensions.includes(extension)) {
+        candidates = [base, ...(substitutes[extension] || []).map(suffix => base.slice(0, -extension.length) + suffix)];
+      } else {
+        if (extension || exists(path.join(base, 'package.json'))) return null;
+        candidates = extensions.flatMap(suffix => [base + suffix, path.join(base, 'index' + suffix)]);
+      }
+      const found = candidates.flatMap(candidate => {
+        const stat = exists(candidate);
+        return stat ? [{ candidate, stat }] : [];
+      });
+      if (found.length !== 1) return null;
+      const [{candidate, stat}] = found;
+      const name = path.relative(root, candidate).split(path.sep).join('/');
+      if (!name || name.length > 512 || /[\x00-\x1f\x7f]/.test(name) || !stat.isFile() || !stat.size || stat.size > maxFile) return null;
+      if (cache.has(name)) return cache.get(name);
+      if (cache.size >= 16 || stat.size > bytesLeft) return null;
+      cache.set(name, null);
+      const resolved = fs.realpathSync(candidate);
+      if (!inside(resolved)) return null;
+      const fd = fs.openSync(resolved, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+      try {
+        const opened = fs.fstatSync(fd);
+        if (!opened.isFile() || opened.dev !== stat.dev || opened.ino !== stat.ino) return null;
+        const content = Buffer.alloc(stat.size);
+        let offset = 0;
+        while (offset < content.length) {
+          const size = fs.readSync(fd, content, offset, content.length - offset, offset);
+          if (!size) return null;
+          offset += size;
+          bytesLeft -= size;
+        }
+        if (fs.readSync(fd, Buffer.alloc(1), 0, 1, offset)) return null;
+        const loaded = { path: name, source: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(content),
+          javascript: /\.[cm]?jsx?$/.test(candidate), sha256: createHash('sha256').update(content).digest('hex') };
+        cache.set(name, loaded);
+        return loaded;
+      } finally { fs.closeSync(fd); }
+    } catch { return null; }
+  } };
 }
 
 async function main(parserPath = process.argv[1]) {
@@ -1206,12 +1658,13 @@ async function main(parserPath = process.argv[1]) {
     }
     const request = JSON.parse(Buffer.concat(chunks).toString('utf8'));
     const targetModules = request.targetModules && typeof request.targetModules === 'object' ? request.targetModules : undefined;
+    const loader = request.path ? sourceLoader(request.path, request.sourceRoot) : {};
     process.stdout.write(JSON.stringify(analyze(request.source, { titles: request.titles === true, javascript: request.javascript === true,
-      exports: request.exports === true, targetModules })));
+      exports: request.exports === true, targetModules, ...loader })));
   } catch (error) {
     // Diagnostics may contain literal source or credentials. Emit no raw errors.
     const code = error instanceof AnalysisError ? error.code : 'helper-failed';
-    process.stdout.write(JSON.stringify({ version: 16, error: code }));
+    process.stdout.write(JSON.stringify({ version: 17, error: code }));
     process.exitCode = 2;
   }
 }

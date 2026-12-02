@@ -35,7 +35,12 @@ func provenanceCommand(args []string, out, errOut io.Writer) int {
 	fs := flag.NewFlagSet("provenance", flag.ContinueOnError)
 	fs.SetOutput(errOut)
 	agent := fs.String("agent", "", "declared agent identifier (not authenticated authorship)")
-	if fs.Parse(flagsFirst(args, map[string]bool{"--agent": true})) != nil {
+	var inputs []string
+	fs.Func("include", "workspace-relative input file to bind (repeatable)", func(path string) error {
+		inputs = append(inputs, path)
+		return nil
+	})
+	if fs.Parse(flagsFirst(args, map[string]bool{"--agent": true, "-agent": true, "--include": true, "-include": true})) != nil {
 		return 2
 	}
 	if fs.NArg() != 1 || *agent == "" {
@@ -44,7 +49,7 @@ func provenanceCommand(args []string, out, errOut io.Writer) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	record, err := runner.CaptureAgentProvenance(ctx, fs.Arg(0), *agent)
+	record, err := runner.CaptureAgentProvenance(ctx, fs.Arg(0), *agent, inputs...)
 	if err != nil {
 		fmt.Fprintln(errOut, "9l:", err)
 		return 2

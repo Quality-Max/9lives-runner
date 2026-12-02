@@ -69,7 +69,7 @@ func (o *observingJev) Decide(_ context.Context, b jev.Binding, obs jev.Observat
 	probabilities[choice] = 1
 	confidence := .95
 	// Like the real client: one request per answered call, and the model.
-	return jev.Result{Record: jev.Record{Version: jev.Version, Binding: b, Status: "answered", RequestCount: 1, Model: "jev-1.14.0"}, Answers: map[string]jev.Answer{"next": {Type: "choice", Choice: choice, Confidence: &confidence, Probabilities: probabilities}}}, nil
+	return jev.Result{Record: jev.Record{Version: jev.Version, Binding: b, Status: "answered", RequestCount: 1, Model: "jev-1.14.0", Usage: jev.Usage{InputTokens: 122, OutputTokens: 8, Available: true}}, Answers: map[string]jev.Answer{"next": {Type: "choice", Choice: choice, Confidence: &confidence, Probabilities: probabilities}}}, nil
 }
 
 func TestRunSDKGoalWithJevKeepsIndependentAssertions(t *testing.T) {
@@ -141,12 +141,19 @@ func TestRunSDKGoalWithJevKeepsIndependentAssertions(t *testing.T) {
 			if usage == nil || usage.Requests != int64(requests) || usage.RequestsWithUsage != int64(requests) || usage.InputTokens != int64(122*requests) || usage.OutputTokens != int64(8*requests) {
 				t.Fatalf("run usage = %+v for %d calls", usage, requests)
 			}
+			egress := summary.GoalProviderEgress
+			if egress == nil || egress.Provider != "jev" || egress.Host != "api.typesafe.ai" || egress.Model != jev.DefaultModel ||
+				egress.DecisionCount != int64(requests) || egress.DecisionsWithUsage != int64(requests) ||
+				egress.InputTokens != usage.InputTokens || egress.OutputTokens != usage.OutputTokens ||
+				egress.EstimatedCostMicros != nil || egress.EstimatedInputCostNanoUSD == nil || *egress.EstimatedInputCostNanoUSD <= 0 {
+				t.Fatalf("unexpected egress for %d decisions: %+v", requests, egress)
+			}
 			var stored bytes.Buffer
 			if code := run([]string{"result", summary.RunID, "--format", "json", "--receipt-dir", receipts}, &stored, &errOut); code != 0 {
 				t.Fatalf("result exit %d: %s", code, errOut.String())
 			}
 			var saved runner.RunSummary
-			if err := json.Unmarshal(stored.Bytes(), &saved); err != nil || !reflect.DeepEqual(saved.JevUsage, usage) {
+			if err := json.Unmarshal(stored.Bytes(), &saved); err != nil || !reflect.DeepEqual(saved.JevUsage, usage) || !reflect.DeepEqual(saved.GoalProviderEgress, egress) {
 				t.Fatalf("persisted usage = %+v, err = %v", saved.JevUsage, err)
 			}
 			wantStatus := runner.StatusPassed

@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"strings"
@@ -73,6 +74,41 @@ func TestBeforeJobsObservesCancellationRequests(t *testing.T) {
 		if strings.Contains(receipt.Error, "not started") {
 			t.Fatalf("a canceled run was reported as a pre-start failure: %+v", receipt)
 		}
+	}
+}
+
+type finalizeHookStore struct {
+	*runStore
+	beforeFinalize func()
+}
+
+func (store finalizeHookStore) Finalize(summary RunSummary) error {
+	store.beforeFinalize()
+	return store.runStore.Finalize(summary)
+}
+
+func TestProgressStopsObservingCancellationBeforeFinalizing(t *testing.T) {
+	root := t.TempDir()
+	plan := Plan{Version: PlanVersion, RunID: "run-finalizing"}
+	var live bytes.Buffer
+	store := finalizeHookStore{runStore: newRunStore(root, plan.RunID)}
+	store.progress = &live
+	var executing context.Context
+	store.beforeFinalize = func() {
+		if err := RequestCancel(root, plan.RunID); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-executing.Done():
+		case <-time.After(300 * time.Millisecond):
+		}
+	}
+	_, err := Execute(t.Context(), plan, ExecuteOptions{Store: store, BeforeJobs: func(ctx context.Context) error {
+		executing = ctx
+		return nil
+	}})
+	if err != nil || strings.Contains(live.String(), "cancellation_observed") || !strings.Contains(live.String(), "run_finished") {
+		t.Fatalf("run finalization changed after a late cancellation: err=%v events=%s", err, live.String())
 	}
 }
 

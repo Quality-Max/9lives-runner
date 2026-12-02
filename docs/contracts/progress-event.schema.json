@@ -1,7 +1,7 @@
 {
   "$id": "https://github.com/Quality-Max/9lives-runner/blob/main/docs/contracts/progress-event.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "One persisted progress event.",
+  "description": "One progress event shared by the live stream and the persisted run log.",
   "properties": {
     "attemptId": {
       "type": "string"
@@ -37,6 +37,6 @@
     "type",
     "timestamp"
   ],
-  "title": "events.jsonl line",
+  "title": "9l run --events ndjson / events.jsonl line",
   "type": "object"
 }
