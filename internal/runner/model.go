@@ -150,7 +150,10 @@ type Receipt struct {
 	// Annotations are the tests' own annotations from the validated report,
 	// such as a test recording why it returned early. A passed receipt with
 	// annotations may not have exercised everything its tests can check.
-	Annotations []TestAnnotation `json:"annotations,omitempty"`
+	// At most MaxReportedAnnotations are listed, the tests' own before
+	// built-in ones; AnnotationsTruncated says that the report had more.
+	Annotations          []TestAnnotation `json:"annotations,omitempty"`
+	AnnotationsTruncated bool             `json:"annotationsTruncated,omitempty"`
 	// FailureSummary says why an attempt that did not pass ended, on every
 	// such receipt, with or without --failure-details. It holds closed
 	// tokens, counts and test digests only; see FailureSummary.
@@ -341,6 +344,22 @@ type TestAnnotation struct {
 	Description string `json:"description,omitempty"`
 }
 
+// BuiltinAnnotation reports whether an annotation type is one the test
+// framework adds itself: Playwright's skip, fixme, fail and slow modifiers,
+// and the serial annotation it puts on every test of a serial block. A
+// suite can carry hundreds of them, so they never take a receipt's place
+// from the tests' own annotations and the text summary leaves them out.
+// abort is not one: its description is the author's message.
+func BuiltinAnnotation(kind string) bool {
+	switch kind {
+	case "skip", "fixme", "fail", "slow", "serial":
+		return true
+	}
+	return false
+}
+
+// MaxReportedAnnotations bounds a job's annotations. The tests' own
+// annotations are kept first; built-in ones fill only the room left.
 const (
 	MaxReportedAnnotations        = 100
 	MaxAnnotationTypeBytes        = 64

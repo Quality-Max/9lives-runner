@@ -1367,7 +1367,7 @@ func printResult(w io.Writer, result runner.RunSummary) {
 		if receipt.FailureSummary != nil && len(receipt.Failures) == 0 {
 			printFailureSummary(w, *receipt.FailureSummary)
 		}
-		printAnnotations(w, receipt.Annotations)
+		printAnnotations(w, receipt.Annotations, receipt.AnnotationsTruncated)
 		if receipt.PartialTests > 0 {
 			fmt.Fprintf(w, "           %d test(s) passed with an authored 9l-partial annotation\n", receipt.PartialTests)
 		}
@@ -1458,16 +1458,14 @@ func printVerifications(w io.Writer, receipt runner.Receipt) {
 	fmt.Fprintln(w, "           verify checks are engine-observed HTTP postconditions; they do not measure assertion coverage")
 }
 
-// builtinAnnotations are Playwright's own modifiers; a suite can hold many
-// test.fail() pins, so they stay in the receipt but not in the text summary.
-var builtinAnnotations = map[string]bool{"skip": true, "fixme": true, "fail": true, "slow": true}
-
 // printAnnotations shows the tests' own annotations, such as a test noting
 // that it returned early, so a green job does not hide what it skipped.
-func printAnnotations(w io.Writer, annotations []runner.TestAnnotation) {
+// Playwright's built-in ones (runner.BuiltinAnnotation), such as many
+// test.fail() pins or a serial block, stay in the receipt only.
+func printAnnotations(w io.Writer, annotations []runner.TestAnnotation, truncated bool) {
 	shown, hidden := 0, 0
 	for _, annotation := range annotations {
-		if builtinAnnotations[annotation.Type] {
+		if runner.BuiltinAnnotation(annotation.Type) {
 			continue
 		}
 		if shown == 20 {
@@ -1483,6 +1481,12 @@ func printAnnotations(w io.Writer, annotations []runner.TestAnnotation) {
 	}
 	if hidden > 0 {
 		fmt.Fprintf(w, "           … %d more annotation(s) in the receipt\n", hidden)
+	}
+	// Built-in annotations give way to the tests' own, so the cap can have
+	// left some of those out only when it holds nothing else. Built-in ones
+	// may have been the ones left out, so this says that more may exist.
+	if truncated && shown+hidden >= runner.MaxReportedAnnotations {
+		fmt.Fprintf(w, "           the receipt keeps at most %d of the tests' own annotations per job; more may have been left out\n", runner.MaxReportedAnnotations)
 	}
 }
 

@@ -742,13 +742,23 @@ func TestTitles(raw []byte) map[string]string {
 
 // Annotations lists every test's annotations from its last attempt, which
 // includes ones the test pushed at run time, such as a note that it returned
-// early. Static annotations stand in for a test without attempts.
-func (Adapter) Annotations(raw []byte) []runner.TestAnnotation {
+// early. Static annotations stand in for a test without attempts. Of at most
+// runner.MaxReportedAnnotations, the tests' own annotations are kept first,
+// so built-in ones such as a serial block's cannot crowd them out; the kept
+// ones stay in report order. truncated says that the cap left some out.
+func (Adapter) Annotations(raw []byte) (annotations []runner.TestAnnotation, truncated bool) {
 	var parsed failureReport
 	if json.Unmarshal(raw, &parsed) != nil {
-		return nil
+		return nil, false
 	}
-	annotations := []runner.TestAnnotation{}
+	type candidate struct {
+		annotation runner.TestAnnotation
+		builtin    bool
+	}
+	// At most the cap of each kind is collected; which built-ins are kept
+	// depends on how many authored ones the whole report has.
+	candidates := []candidate{}
+	authored, builtins := 0, 0
 	var walk func(failureSuite, []string)
 	walk = func(current failureSuite, titles []string) {
 		for _, spec := range current.Specs {
@@ -762,14 +772,28 @@ func (Adapter) Annotations(raw []byte) []runner.TestAnnotation {
 					title = "[" + test.ProjectName + "] " + title
 				}
 				for _, annotation := range reported {
-					if len(annotations) == runner.MaxReportedAnnotations || annotation.Type == "" {
+					if annotation.Type == "" {
 						continue
 					}
-					annotations = append(annotations, runner.TestAnnotation{
+					builtin := runner.BuiltinAnnotation(annotation.Type)
+					if builtin {
+						if builtins == runner.MaxReportedAnnotations {
+							truncated = true
+							continue
+						}
+						builtins++
+					} else {
+						if authored == runner.MaxReportedAnnotations {
+							truncated = true
+							continue
+						}
+						authored++
+					}
+					candidates = append(candidates, candidate{builtin: builtin, annotation: runner.TestAnnotation{
 						Test:        boundedText(title, 512),
 						Type:        boundedText(annotation.Type, runner.MaxAnnotationTypeBytes),
 						Description: boundedText(annotation.Description, runner.MaxAnnotationDescriptionBytes),
-					})
+					}})
 				}
 			}
 		}
@@ -780,7 +804,19 @@ func (Adapter) Annotations(raw []byte) []runner.TestAnnotation {
 	for _, file := range parsed.Suites {
 		walk(file, nil)
 	}
-	return annotations
+	room := runner.MaxReportedAnnotations - authored
+	annotations = []runner.TestAnnotation{}
+	for _, kept := range candidates {
+		if kept.builtin {
+			if room == 0 {
+				truncated = true
+				continue
+			}
+			room--
+		}
+		annotations = append(annotations, kept.annotation)
+	}
+	return annotations, truncated
 }
 
 // boundedText is text without terminal escapes or line breaks, redacted

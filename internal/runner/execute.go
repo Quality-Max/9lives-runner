@@ -664,7 +664,7 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 		detailReport = nil // an engine stream carries no titles or annotations
 	}
 	if reporter, ok := adapterNamed(opts.Adapters, job.Adapter).(AnnotationReporter); ok && receipt.Validated && detailReport != nil {
-		receipt.Annotations = reporter.Annotations(detailReport)
+		receipt.Annotations, receipt.AnnotationsTruncated = reporter.Annotations(detailReport)
 	}
 	if reporter, ok := adapterNamed(opts.Adapters, job.Adapter).(FailureReporter); ok && receipt.Validated && receipt.FailureCount > 0 && detailReport != nil {
 		// A native target's attachments, such as an opted-in failure capture,

@@ -23,6 +23,16 @@ SDK versions.
   pass while the app was not in front or every later tap went nowhere,
   though the driver reported the taps done; the test then failed at a later
   assertion for the wrong reason (#276, #244).
+- `9l run` and `9l result` no longer print a `note … — serial` line for
+  every test of a serial block: Playwright 1.64 and later annotate those
+  tests with `serial`, which is now treated as built-in like `skip`, `fixme`,
+  `fail` and `slow`. The receipt also keeps the tests' own annotations first
+  within its 100 per job, so a large serial suite's built-in annotations no
+  longer push out a test's note that it returned early. A receipt whose
+  annotations were cut at 100 now says so with the optional
+  `annotationsTruncated` field, additive in receipt version 2; when the
+  tests' own annotations alone fill such a list, the summary says that more
+  may have been left out (#39).
 - `9l assess` no longer reports `analysis-limit/conditional-flow` for flow
   that cannot skip an assertion: a `try` with only a `finally` (unless that
   block holds a `return`, `break`, `continue` or `throw`), and a `?:`, `&&`,

@@ -139,6 +139,14 @@ The cancel hint goes to stderr.
   `skippedTests` and `flakyTests`, not from the length of the list. See
   [cli.md](cli.md).
 
+- A validated receipt lists its tests' annotations in `annotations` (`test`,
+  `type`, `description`), at most 100, the tests' own before Playwright's
+  built-in ones (`skip`, `fixme`, `fail`, `slow`, `serial`).
+  `annotationsTruncated` is `true` when the report had more and some were
+  left out; it is additive in receipt version 2, and receipts written
+  before it never set it, even when their list was cut. See
+  [cli.md](cli.md).
+
 - An authored `9l-partial` on a passing final Playwright attempt contributes
   to the optional receipt count `partialTests`, independently of any
   annotation or test-list cap. An otherwise passing job has `status: "partial"`

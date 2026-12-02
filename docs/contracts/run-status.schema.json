@@ -802,6 +802,9 @@
           },
           "type": "array"
         },
+        "annotationsTruncated": {
+          "type": "boolean"
+        },
         "assertionCoverage": {
           "type": "string"
         },

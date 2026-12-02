@@ -163,9 +163,14 @@
   descriptions capped at 256 bytes and redacted), including ones a test pushes
   at run time, such as a note that it returned early on an older build. `9l run`
   and `9l result` print them under the job as `note  <test> — <type>:
-  <description>`, except Playwright's own `skip`, `fixme`, `fail` and `slow`,
-  which stay in the receipt only. A passed job with such a note may not have
-  exercised everything its tests can check. With `--sdk`, annotations need
+  <description>`, except Playwright's own `skip`, `fixme`, `fail`, `slow` and
+  `serial` (on every test of a serial block), which stay in the receipt only.
+  Within the 100, the tests' own annotations are kept first and built-in ones
+  fill only the room left, in report order; `annotationsTruncated` is `true`
+  when the report had more and some were left out. When the tests' own
+  annotations alone fill a truncated list, the summary says that more may
+  have been left out. A passed job with such a note may not have exercised
+  everything its tests can check. With `--sdk`, annotations need
   `--failure-details`, because the engine protocol carries no titles.
 
   Use the exact type `9l-partial` when a test intentionally returns after
