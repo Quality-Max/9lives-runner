@@ -817,6 +817,9 @@
       },
       "type": "array"
     },
+    "annotationsTruncated": {
+      "type": "boolean"
+    },
     "assertionCoverage": {
       "type": "string"
     },
@@ -890,6 +893,9 @@
     "nonGoalFailureCount": {
       "type": "integer"
     },
+    "partialTests": {
+      "type": "integer"
+    },
     "passedWithoutAssertions": {
       "type": "integer"
     },
@@ -927,7 +933,8 @@
         "failed",
         "canceled",
         "timed_out",
-        "error"
+        "error",
+        "partial"
       ],
       "type": "string"
     },

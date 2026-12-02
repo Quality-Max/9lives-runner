@@ -303,9 +303,10 @@ type suite struct {
 			// test.fail() expectations: expected, unexpected, flaky, skipped.
 			Status string `json:"status"`
 			// ExpectedStatus is "failed" for a test.fail() test.
-			ExpectedStatus string       `json:"expectedStatus"`
-			ProjectName    string       `json:"projectName"`
-			Results        []testResult `json:"results"`
+			ExpectedStatus string          `json:"expectedStatus"`
+			ProjectName    string          `json:"projectName"`
+			Annotations    json.RawMessage `json:"annotations"`
+			Results        []testResult    `json:"results"`
 		} `json:"tests"`
 	} `json:"specs"`
 }
@@ -315,7 +316,8 @@ type reportError struct {
 }
 
 type testResult struct {
-	Status string `json:"status"`
+	Status      string          `json:"status"`
+	Annotations json.RawMessage `json:"annotations"`
 	// Duration is the attempt's time in milliseconds.
 	Duration float64       `json:"duration"`
 	Error    reportError   `json:"error"`
@@ -442,6 +444,18 @@ func (Adapter) Validate(raw []byte) (runner.Validation, error) {
 					unsupported = "unsupported Playwright test outcome: " + outcome
 					continue
 				}
+				if listed.Status == runner.TestPassed || listed.Status == runner.TestFlaky {
+					last := test.Results[len(test.Results)-1]
+					if last.Status == "passed" && (test.ExpectedStatus == "" || test.ExpectedStatus == "passed") {
+						annotations := last.Annotations
+						if len(annotations) == 0 || string(annotations) == "null" {
+							annotations = test.Annotations
+						}
+						if hasPartialAnnotation(annotations) {
+							validation.PartialTests++
+						}
+					}
+				}
 				validation.Tests = append(validation.Tests, listed)
 			}
 		}
@@ -489,6 +503,22 @@ func (Adapter) Validate(raw []byte) (runner.Validation, error) {
 		validation.Description += fmt.Sprintf("; %d test(s) expected to fail passed", unexpectedPasses)
 	}
 	return validation, nil
+}
+
+// Read the reserved type before the display cap, leaving optional metadata
+// such as a description out of outcome validation.
+func hasPartialAnnotation(raw json.RawMessage) bool {
+	var annotations []json.RawMessage
+	if json.Unmarshal(raw, &annotations) != nil {
+		return false
+	}
+	for _, entry := range annotations {
+		var annotation struct{ Type string }
+		if json.Unmarshal(entry, &annotation) == nil && annotation.Type == "9l-partial" {
+			return true
+		}
+	}
+	return false
 }
 
 // maxLoadErrorBytes bounds the load error named in a validation error, as the
@@ -617,13 +647,22 @@ func InstalledCommand(binary string, args ...string) ([]string, error) {
 	return append([]string{node, cli}, args...), nil
 }
 
-// TestFileFilter preserves Windows separators and metacharacters when
-// Playwright interprets its file argument as a regular expression.
+var fileFilterLineTerminators = strings.NewReplacer("\n", `\n`, "\r", `\r`, "\u2028", `\u2028`, "\u2029", `\u2029`)
+
+// TestFileFilter selects one literal absolute path. Playwright matches file
+// arguments as case-insensitive regular expressions unless flags are explicit.
 func TestFileFilter(project, relative string) string {
-	if runtime.GOOS == "windows" {
-		return "^" + regexp.QuoteMeta(filepath.ToSlash(filepath.Join(project, relative))) + "$"
+	path := filepath.Join(project, relative)
+	quote := func(path string) string {
+		return fileFilterLineTerminators.Replace(regexp.QuoteMeta(filepath.ToSlash(path)))
 	}
-	return relative
+	pattern := quote(path)
+	// Discovery can use the process's physical working directory or the
+	// spelling of an explicitly configured test directory.
+	if resolved, err := filepath.EvalSymlinks(project); err == nil && resolved != project {
+		pattern = "(?:" + pattern + "|" + quote(filepath.Join(resolved, relative)) + ")"
+	}
+	return "/^" + pattern + "$/"
 }
 
 type failureReport struct {
@@ -712,13 +751,23 @@ func TestTitles(raw []byte) map[string]string {
 
 // Annotations lists every test's annotations from its last attempt, which
 // includes ones the test pushed at run time, such as a note that it returned
-// early. Static annotations stand in for a test without attempts.
-func (Adapter) Annotations(raw []byte) []runner.TestAnnotation {
+// early. Static annotations stand in for a test without attempts. Of at most
+// runner.MaxReportedAnnotations, the tests' own annotations are kept first,
+// so built-in ones such as a serial block's cannot crowd them out; the kept
+// ones stay in report order. truncated says that the cap left some out.
+func (Adapter) Annotations(raw []byte) (annotations []runner.TestAnnotation, truncated bool) {
 	var parsed failureReport
 	if json.Unmarshal(raw, &parsed) != nil {
-		return nil
+		return nil, false
 	}
-	annotations := []runner.TestAnnotation{}
+	type candidate struct {
+		annotation runner.TestAnnotation
+		builtin    bool
+	}
+	// At most the cap of each kind is collected; which built-ins are kept
+	// depends on how many authored ones the whole report has.
+	candidates := []candidate{}
+	authored, builtins := 0, 0
 	var walk func(failureSuite, []string)
 	walk = func(current failureSuite, titles []string) {
 		for _, spec := range current.Specs {
@@ -732,14 +781,28 @@ func (Adapter) Annotations(raw []byte) []runner.TestAnnotation {
 					title = "[" + test.ProjectName + "] " + title
 				}
 				for _, annotation := range reported {
-					if len(annotations) == runner.MaxReportedAnnotations || annotation.Type == "" {
+					if annotation.Type == "" {
 						continue
 					}
-					annotations = append(annotations, runner.TestAnnotation{
+					builtin := runner.BuiltinAnnotation(annotation.Type)
+					if builtin {
+						if builtins == runner.MaxReportedAnnotations {
+							truncated = true
+							continue
+						}
+						builtins++
+					} else {
+						if authored == runner.MaxReportedAnnotations {
+							truncated = true
+							continue
+						}
+						authored++
+					}
+					candidates = append(candidates, candidate{builtin: builtin, annotation: runner.TestAnnotation{
 						Test:        boundedText(title, 512),
 						Type:        boundedText(annotation.Type, runner.MaxAnnotationTypeBytes),
 						Description: boundedText(annotation.Description, runner.MaxAnnotationDescriptionBytes),
-					})
+					}})
 				}
 			}
 		}
@@ -750,7 +813,19 @@ func (Adapter) Annotations(raw []byte) []runner.TestAnnotation {
 	for _, file := range parsed.Suites {
 		walk(file, nil)
 	}
-	return annotations
+	room := runner.MaxReportedAnnotations - authored
+	annotations = []runner.TestAnnotation{}
+	for _, kept := range candidates {
+		if kept.builtin {
+			if room == 0 {
+				truncated = true
+				continue
+			}
+			room--
+		}
+		annotations = append(annotations, kept.annotation)
+	}
+	return annotations, truncated
 }
 
 // boundedText is text without terminal escapes or line breaks, redacted

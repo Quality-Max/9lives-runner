@@ -94,10 +94,17 @@ func TestDoRejectsResponsesBeyondTheByteLimit(t *testing.T) {
 func TestDoReturnsTheContextErrorWhenCancelled(t *testing.T) {
 	release := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		<-release
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
 	}))
-	t.Cleanup(func() { close(release) })
+	// Cleanups run last-registered first, and server.Close waits for every
+	// request in a handler. Release the handler before closing the server:
+	// when the request reached the handler before the cancel (a slow runner),
+	// the reverse order waited forever.
 	t.Cleanup(server.Close)
+	t.Cleanup(func() { close(release) })
 	ctx, cancel := context.WithCancel(context.Background())
 	req := request(t, http.MethodPost, server.URL).WithContext(ctx)
 	started := make(chan struct{})

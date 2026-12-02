@@ -39,7 +39,7 @@ its one-line text output.
 | 0 | `passed` | Every planned job has a validated passing receipt |
 | 1 | `failed` | Every planned job ran to a validated receipt and at least one reported a test failure |
 | 2 | — | Usage or setup error before execution: invalid flags, no specs, an unavailable provider, invalid provenance, provenance selecting several specs, or an invalid/over-budget supplied plan |
-| 3 | `incomplete` | The run proves neither: skipped inputs, cancellation, run or job timeouts, infrastructure errors, missing or invalid evidence, provenance drift, a goal that did not complete, or a `--wait-for` target not ready (each job's receipt is an error reading `not started: --wait-for target not ready (environment): …`) |
+| 3 | `incomplete` | The run proves neither: author-marked partial results without a failure, skipped inputs, cancellation, run or job timeouts, infrastructure errors, missing or invalid evidence, provenance drift, a goal that did not complete, or a `--wait-for` target not ready (each job's receipt is an error reading `not started: --wait-for target not ready (environment): …`) |
 
 A goal that is policy-blocked, out of budget, interrupted or without a
 provider does not establish a defect in the test that called it. Failures in
@@ -65,9 +65,9 @@ never ran and have no validated evidence. The prerequisite's failing receipt
 and the run's `failed` count remain available to a host. Blocked receipts are
 never promoted to executed or validated outcomes.
 
-Setup errors exit 2 with a diagnostic, no JSON result and no startup/cancel
-hint. The startup message is emitted only after run storage is initialized.
-Storage failures remain operational errors (exit 3).
+Setup errors exit 2 with a diagnostic and leave stdout empty. The startup
+message follows run storage initialization. Storage failures remain
+operational errors (exit 3).
 
 `9l plan` and `9l run --dry-run` exit 0 or 2. `9l status` and `9l result`
 exit 0 whenever they could read the run, whatever its outcome, and 2
@@ -75,10 +75,46 @@ otherwise; read `outcome` from their JSON. `9l result --junit` exits 3 when
 it read the run and could not write the report. `9l assess` exits 0 with advisory
 findings and 2 when any input could not be assessed.
 
+## Changed-spec selection
+
+`9l plan --changed-since <ref>` and `9l run --changed-since <ref>` resolve
+the ref locally and compare the working tree against its merge base with
+HEAD. They work from any subdirectory of the working tree. The plan includes
+tracked changes and non-ignored untracked specs using the selected
+Playwright adapter. A spec renamed to a supported path is selected at the
+destination. A deleted spec or a spec renamed away from a supported path
+appears in `skipped`. Unrunnable specs and specs beyond the job limit use the
+same skip accounting. Paths outside the adapter's spec extensions are out
+of scope. Invalid refs, missing merge bases and positional inputs combined
+with the flag are usage errors (exit 2). A valid selection with zero jobs
+produces a valid plan and an incomplete run (exit 3).
+
+## Live progress
+
+`9l run --events ndjson` writes only newline-delimited version 1 progress
+events to stdout, regardless of `--format`. It accepts a single executing
+run, including a run with zero planned jobs. Read stdout continuously while
+the process runs. The runner mirrors each line from its persisted
+`events.jsonl` in sequence order. Diagnostics and opt-in worker output go
+to stderr. Events contain the run ID, sequence, timestamp and event type.
+Attempt events also contain the job and attempt IDs, and `attempt_finished`
+includes the receipt status in `detail`. Progress carries no spec paths,
+test output, provider payload or page content.
+
+`run_started` identifies the run after its plan is stored.
+`run_finished` is the terminal event. It follows a successful write of
+`result.json` for any outcome. Use the same receipt directory and
+`9l result <run-id> --format json` to retrieve that result. The run exit
+codes are unchanged. Early failures can leave stdout empty, and storage
+failures can leave a stream without `run_finished`. If stdout closes early,
+the runner continues persisting events and the result and reports the
+stream failure on stderr.
+
 ## Run result
 
-`9l run --format json` writes one run result to stdout; `9l result <run-id>
---format json` reads the same object back. The cancel hint goes to stderr.
+With the default output mode, `9l run --format json` writes one run result
+to stdout. `9l result <run-id> --format json` reads the same object back.
+The cancel hint goes to stderr.
 
 - `outcome` (`passed`, `failed`, `incomplete`) is the normative
   classification. The exit code is derived from it.
@@ -110,6 +146,28 @@ findings and 2 when any input could not be assessed.
   `skippedTests` and `flakyTests`, not from the length of the list. See
   [cli.md](cli.md).
 
+- A validated receipt lists its tests' annotations in `annotations` (`test`,
+  `type`, `description`), at most 100, the tests' own before Playwright's
+  built-in ones (`skip`, `fixme`, `fail`, `slow`, `serial`).
+  `annotationsTruncated` is `true` when the report had more and some were
+  left out; it is additive in receipt version 2, and receipts written
+  before it never set it, even when their list was cut. See
+  [cli.md](cli.md).
+
+- An authored `9l-partial` on a passing final Playwright attempt contributes
+  to the optional receipt count `partialTests`, independently of any
+  annotation or test-list cap. An otherwise passing job has `status: "partial"`
+  and `failureSummary.stop: "authored_partial"`; it contributes to the optional
+  run counter `partial` instead of `passed`. The process exit code and
+  `validated` still describe the underlying evidence. An otherwise passing
+  run with a partial job has `outcome: "incomplete"` and `complete: false`.
+  A proven test failure still yields `outcome: "failed"` when every planned
+  job ran and there is no other reason for the run to be incomplete.
+  These fields and the opt-in receipt status extend version 2. Per-test
+  `tests[].status` continues to describe Playwright's own outcome. The
+  portable execution receipt uses verdict `unknown` for a partial job
+  and counts partial passes under `counts.errors`.
+
 - With `9l run --verify`, a receipt lists the engine's independent
   postcondition checks in `verifications` (`id`, `outcomeId`, `method`,
   `result`, `reason`, `httpStatus` and `observedBy`, always `engine`) and
@@ -129,6 +187,30 @@ findings and 2 when any input could not be assessed.
   never pass `--verify` see no change, so the versions stay 2. A host that
   passes it must not assume that `outcome` `failed` implies a failed test.
 
+### Goal-provider egress
+
+Runs configured with a real `--goal-provider` include an optional
+`goalProviderEgress` record in the persisted result. The run ID binds it to
+its attempt receipts. The record includes the selected provider and the
+configured hostname and model when known. A unique provider-reported model
+can supply the model when there is no configured model. Agent CLIs own their
+routing, so their host is omitted. Individual decision receipts can record
+the models and request counts reported by the provider.
+
+`decisionCount` counts decisions reserved for the provider, including failed
+and interrupted decisions. A decision can make zero or multiple requests.
+`decisionsWithUsage` counts decisions with a complete usage record.
+`inputTokens` and `outputTokens` sum those known decision counts. A zero
+total with zero metered decisions means usage was unavailable. Jev also
+reports request-level coverage separately in `jevUsage`.
+
+`estimatedCostMicros` is the input and output estimate for metered
+decisions when both caller-supplied rates are available. Otherwise, Jev
+reports `estimatedInputCostNanoUSD` when its published input rate can be
+applied. Estimates cover measured usage and can be partial. The record
+omits prompts, answers, page content, and request URLs. Scripted goals
+produce no egress record. Goal completion remains unverified.
+
 ## JUnit report
 
 `9l run --junit <file>` and `9l result <run-id> --junit <file>` write a JUnit
@@ -142,6 +224,9 @@ and the exit code. What a consumer can rely on:
   attempt without validated evidence, a canceled or timed-out attempt, or
   an input the plan skipped.
 - An attempt that did not validate contributes no passing testcase.
+- A partial job contributes a job-level `<error>` with type
+  `authored_partial`. A failed job with partial passes also includes a
+  job-level error for those passes alongside its failed test cases.
 - With `--verify`, each independent check is a testcase named `verify <id>`:
   passing when verified, `<failure>` when contradicted, `<error>` when
   unreachable or not run.
@@ -203,7 +288,3 @@ After an intended change to an output type, regenerate the schemas:
 ```sh
 NINELIVES_UPDATE_CONTRACTS=1 go test ./cmd/9l -run TestPublishedContractSchemasMatchOutputTypes
 ```
-
-Not yet in the contract: selecting changed specs, streaming progress events to
-stdout and recording goal-provider egress in receipts
-(issue #27, items 5–7).

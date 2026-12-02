@@ -364,6 +364,45 @@
       ],
       "type": "object"
     },
+    "GoalProviderEgress": {
+      "properties": {
+        "decisionCount": {
+          "type": "integer"
+        },
+        "decisionsWithUsage": {
+          "type": "integer"
+        },
+        "estimatedCostMicros": {
+          "type": "integer"
+        },
+        "estimatedInputCostNanoUSD": {
+          "type": "integer"
+        },
+        "host": {
+          "type": "string"
+        },
+        "inputTokens": {
+          "type": "integer"
+        },
+        "model": {
+          "type": "string"
+        },
+        "outputTokens": {
+          "type": "integer"
+        },
+        "provider": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider",
+        "decisionCount",
+        "decisionsWithUsage",
+        "inputTokens",
+        "outputTokens"
+      ],
+      "type": "object"
+    },
     "GoalReceipt": {
       "properties": {
         "costAvailable": {
@@ -624,6 +663,9 @@
           },
           "type": "array"
         },
+        "annotationsTruncated": {
+          "type": "boolean"
+        },
         "assertionCoverage": {
           "type": "string"
         },
@@ -697,6 +739,9 @@
         "nonGoalFailureCount": {
           "type": "integer"
         },
+        "partialTests": {
+          "type": "integer"
+        },
         "passedWithoutAssertions": {
           "type": "integer"
         },
@@ -734,7 +779,8 @@
             "failed",
             "canceled",
             "timed_out",
-            "error"
+            "error",
+            "partial"
           ],
           "type": "string"
         },
@@ -1165,6 +1211,9 @@
       "format": "date-time",
       "type": "string"
     },
+    "goalProviderEgress": {
+      "$ref": "#/$defs/GoalProviderEgress"
+    },
     "jevUsage": {
       "$ref": "#/$defs/Summary"
     },
@@ -1175,6 +1224,9 @@
         "incomplete"
       ],
       "type": "string"
+    },
+    "partial": {
+      "type": "integer"
     },
     "passEnv": {
       "$ref": "#/$defs/PassedEnvironment"

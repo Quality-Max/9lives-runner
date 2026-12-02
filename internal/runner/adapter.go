@@ -84,9 +84,10 @@ type AttachmentRootReporter interface {
 }
 
 // AnnotationReporter adapters list each test's annotations from a report
-// that already validated.
+// that already validated, at most MaxReportedAnnotations of them; truncated
+// says that the report had more.
 type AnnotationReporter interface {
-	Annotations(report []byte) []TestAnnotation
+	Annotations(report []byte) (annotations []TestAnnotation, truncated bool)
 }
 
 // TitleReporter adapters name tests of an engine stream, which carries only
@@ -107,6 +108,12 @@ type DiagnosticsChannel interface {
 	DiagnosticsEnv() string
 }
 
+// PartialTestsReporter supplements validated engine evidence with a count of
+// author-marked passes from a complete diagnostics report for the attempt.
+type PartialTestsReporter interface {
+	PartialTests(report []byte, receipt Receipt) int
+}
+
 type Validation struct {
 	AndroidRuntimes   []AndroidRuntime
 	IOSRuntimes       []IOSRuntime
@@ -120,6 +127,7 @@ type Validation struct {
 	FailureCount        int
 	ExecutedTests       int
 	SkippedTests        int
+	PartialTests        int
 	VerifiedAssertions  int
 	TargetAssertions    int
 	AssertionCoverage   string

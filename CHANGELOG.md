@@ -18,6 +18,11 @@ SDK versions.
   result showed it. The new field is optional; contract versions are
   unchanged and an unset name does not change the outcome (#135).
   [Controlled environment](docs/cli.md)
+- `9l assess` now credits outcome mappings across successfully assessed files
+  in a suite. Enabled tests that reference the same requirement can cover
+  each other's missing outcomes. Remaining suite gaps use `unmapped-in-suite`
+  and count once per requirement and outcome. Single-file assessment keeps
+  its file-scoped checks (#20).
 - Android: `app.reset()` on an owned emulator no longer passes when the app
   did not come back. It now requires `am start -W` to report the relaunch and
   waits, within its bound, until the input dispatcher focuses the app's
@@ -28,6 +33,28 @@ SDK versions.
   pass while the app was not in front or every later tap went nowhere,
   though the driver reported the taps done; the test then failed at a later
   assertion for the wrong reason (#276, #244).
+- `9l run` and `9l result` no longer print a `note … — serial` line for
+  every test of a serial block: Playwright 1.64 and later annotate those
+  tests with `serial`, which is now treated as built-in like `skip`, `fixme`,
+  `fail` and `slow`. The receipt also keeps the tests' own annotations first
+  within its 100 per job, so a large serial suite's built-in annotations no
+  longer push out a test's note that it returned early. A receipt whose
+  annotations were cut at 100 now says so with the optional
+  `annotationsTruncated` field, additive in receipt version 2; when the
+  tests' own annotations alone fill such a list, the summary says that more
+  may have been left out (#39).
+- `9l assess` no longer reports `analysis-limit/conditional-flow` for flow
+  that cannot skip an assertion: a `try` with only a `finally` (unless that
+  block holds a `return`, `break`, `continue` or `throw`), and a `?:`, `&&`,
+  `||` or `??` whose side that may be skipped holds no call, `new`, tagged
+  template, `await` or `yield`, such as `days.find((d) => d !== a && d > 0)`.
+  A `try` with a `catch`, `cond && expect(x).toBe(1)` and
+  `x ?? await helper()` remain limits. An analysis limit found inside an
+  inlined same-file helper now carries the test's call site as `site` (`via`
+  in text output), as assertions and waits do. Policy
+  `assessment-source-v19`, analyzer helper version 16; report version 3 and
+  suite version 1 are unchanged, as finding `site` was already optional
+  (#141).
 
 ## 0.8.0 — 2026-11-27
 

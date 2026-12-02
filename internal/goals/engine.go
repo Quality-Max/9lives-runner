@@ -17,7 +17,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/Quality-Max/9lives-runner/internal/healing/tier2"
@@ -183,6 +182,22 @@ func (f Factory) Start(parent context.Context, identity runner.AttemptIdentity) 
 	return s, nil
 }
 
+// GoalProviderConfig describes the selected routing without retaining an
+// endpoint URL, credentials or provider payload. Child CLIs own their routing.
+func (f Factory) GoalProviderConfig() runner.GoalProviderConfig {
+	if _, offline := f.Provider.(*Scripted); f.Provider == nil || offline {
+		return runner.GoalProviderConfig{}
+	}
+	model, host := f.Model, ""
+	if routed, ok := f.Provider.(interface{ DecisionDestination(string) (string, string) }); ok {
+		host, model = routed.DecisionDestination(model)
+	}
+	return runner.GoalProviderConfig{
+		Provider: f.Provider.Name(), Host: host, Model: providerModel(model),
+		InputMicrosPerMillion: f.InputMicrosPerMillion, OutputMicrosPerMillion: f.OutputMicrosPerMillion,
+	}
+}
+
 // CredentialNames reports the provider's own credentials so the runner can
 // withhold them from browser workers. Offline providers have none.
 func (f Factory) CredentialNames() []string {
@@ -309,9 +324,13 @@ func (s *service) handle(requestCtx context.Context, r request) response {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	call.g.calling = false
-	if s.closed || call.g.receipt.Status != "active" {
-		// Close (or an invalid concurrent request) already settled this goal;
-		// a late provider result is discarded and cannot change its receipt.
+	if s.closed {
+		// Close already returned the immutable receipt snapshot.
+		return response{GoalID: call.g.receipt.ID, Status: call.g.receipt.Status}
+	}
+	recordDecisionUsage(&call.g.receipt.Decisions[call.index], completion)
+	if call.g.receipt.Status != "active" {
+		// A concurrent request settled this goal. Only account for usage.
 		call.g.receipt.Decisions[call.index].Outcome = "canceled"
 		return response{GoalID: call.g.receipt.ID, Status: call.g.receipt.Status}
 	}
@@ -440,13 +459,32 @@ func providerRequests(c tier2.Completion) *int {
 	return &n
 }
 
-// providerModel keeps a reported model name only when it is short and
-// printable, so provider text cannot fill a receipt.
+// Permit only short model identifiers, including Jev's list of model IDs.
+// Free-form response text never belongs in a model field.
+var modelID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@+-]*$`)
+
 func providerModel(model string) string {
-	if len(model) > 128 || strings.IndexFunc(model, func(r rune) bool { return !unicode.IsPrint(r) }) >= 0 {
+	if len(model) > 128 {
 		return ""
 	}
+	for id := range strings.SplitSeq(model, ", ") {
+		if !modelID.MatchString(id) || strings.Contains(id, "://") {
+			return ""
+		}
+	}
 	return model
+}
+
+func recordDecisionUsage(entry *runner.GoalDecisionReceipt, completion tier2.Completion) {
+	entry.Requests, entry.Model = providerRequests(completion), providerModel(completion.Model)
+	// Jev can report up to 10M tokens per request and make up to two
+	// requests per decision. Discard out-of-range usage from receipts even
+	// when the decision itself was already refused.
+	const maxReportedTokens = 20_000_000
+	if completion.UsageAvailable && completion.InputTokens >= 0 && completion.InputTokens <= maxReportedTokens &&
+		completion.OutputTokens >= 0 && completion.OutputTokens <= maxReportedTokens {
+		entry.InputTokens, entry.OutputTokens, entry.UsageAvailable = completion.InputTokens, completion.OutputTokens, true
+	}
 }
 
 // finish runs under s.mu with the provider's answer for a reserved decision.
@@ -472,8 +510,6 @@ func (s *service) finish(ctx context.Context, call *providerCall, completion tie
 		return g.stop("canceled")
 	}
 	entry := &g.receipt.Decisions[index]
-	entry.InputTokens, entry.OutputTokens, entry.UsageAvailable = completion.InputTokens, completion.OutputTokens, completion.UsageAvailable
-	entry.Requests, entry.Model = providerRequests(completion), providerModel(completion.Model)
 	if len(completion.Text) > 8192 || completion.InputTokens < 0 || completion.OutputTokens < 0 || completion.UsageAvailable && (completion.InputTokens > reserve-outputTokens || completion.OutputTokens > outputTokens) {
 		entry.Outcome = "budget_exhausted"
 		return g.stop("budget_exhausted")

@@ -70,6 +70,35 @@ func TestFailureContextIsStructuredAndBounded(t *testing.T) {
 	}
 }
 
+func TestValidateAuthoredPartialPlaywrightPass(t *testing.T) {
+	marker := `{"type":"9l-partial"}`
+	for _, test := range []struct {
+		name        string
+		fields      string
+		wantPartial int
+		wantFailed  int
+	}{
+		{"marker beyond display cap", `"status":"expected","results":[{"status":"passed","annotations":[` + strings.Repeat(`{"type":"note"},`, 105) + marker + "," + marker + `]}]`, 1, 0},
+		{"exact annotation type", `"status":"expected","results":[{"status":"passed","annotations":[{"type":" 9l-partial"}]}]`, 0, 0},
+		{"marker with malformed metadata", `"status":"expected","results":[{"status":"passed","annotations":[{"type":1},{"type":"9l-partial","description":5}]}]`, 1, 0},
+		{"failed", `"status":"unexpected","results":[{"status":"failed","annotations":[` + marker + `]}]`, 0, 1},
+		{"failed with malformed annotations", `"status":"unexpected","results":[{"status":"failed","annotations":false}]`, 0, 1},
+		{"expected fail", `"status":"expected","expectedStatus":"failed","results":[{"status":"failed","annotations":[` + marker + `]}]`, 0, 0},
+		{"unexpected pass", `"status":"unexpected","expectedStatus":"failed","results":[{"status":"passed","annotations":[` + marker + `]}]`, 0, 1},
+		{"earlier failed retry marked", `"status":"flaky","annotations":[` + marker + `],"results":[{"status":"failed","annotations":[` + marker + `]},{"status":"passed","annotations":[]}]`, 0, 0},
+		{"passing retry marked", `"status":"flaky","results":[{"status":"failed"},{"status":"passed","annotations":[` + marker + `]}]`, 1, 0},
+		{"older reporter with test annotations", `"status":"expected","annotations":[` + marker + `],"results":[{"status":"passed"}]`, 1, 0},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			raw := []byte(`{"stats":{},"suites":[{"specs":[{"tests":[{` + test.fields + `}]}]}]}`)
+			got, err := New().Validate(raw)
+			if err != nil || got.ExecutedTests != 1 || got.PartialTests != test.wantPartial || got.FailureCount != test.wantFailed {
+				t.Fatalf("validation=%+v err=%v, want partial=%d failures=%d", got, err, test.wantPartial, test.wantFailed)
+			}
+		})
+	}
+}
+
 func TestValidateRejectsReportsWithoutCompletedTests(t *testing.T) {
 	_, err := New().Validate([]byte(`{"stats":{"duration":10.5},"suites":[{"specs":[{"tests":[{"results":[{"status":"skipped"}]}]}]}]}`))
 	if err == nil || strings.Contains(err.Error(), "config") {

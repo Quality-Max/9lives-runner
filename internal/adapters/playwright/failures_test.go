@@ -199,8 +199,8 @@ func TestAnnotationsComeFromTheLastAttemptBoundedAndRedacted(t *testing.T) {
 				}},
 			}}}},
 	}}}}}})
-	got := New().Annotations(raw)
-	if len(got) != 2 || got[0].Test != "[chromium] icons › returns early" || got[0].Type != "icon-font" || got[0].Description != "0 visible icon(s) token=[REDACTED]" {
+	got, truncated := New().Annotations(raw)
+	if truncated || len(got) != 2 || got[0].Test != "[chromium] icons › returns early" || got[0].Type != "icon-font" || got[0].Description != "0 visible icon(s) token=[REDACTED]" {
 		t.Fatalf("annotations=%+v", got)
 	}
 	if len(got[1].Type) > runner.MaxAnnotationTypeBytes || !utf8.ValidString(got[1].Type) {
@@ -209,8 +209,69 @@ func TestAnnotationsComeFromTheLastAttemptBoundedAndRedacted(t *testing.T) {
 	if len(got[1].Description) > runner.MaxAnnotationDescriptionBytes || !utf8.ValidString(got[1].Description) {
 		t.Fatalf("description not bounded: %d bytes", len(got[1].Description))
 	}
-	if New().Annotations([]byte("not json")) != nil {
+	if got, truncated := New().Annotations([]byte("not json")); got != nil || truncated {
 		t.Fatal("invalid report produced annotations")
+	}
+}
+
+// A serial block gives every test a built-in serial annotation. However many
+// there are, they must not crowd a test's own note out of the receipt.
+func TestBuiltinAnnotationsNeverCrowdOutTheTestsOwn(t *testing.T) {
+	serialSuite := func(serial, authored int) []byte {
+		specs := []any{}
+		for i := 0; i < serial; i++ {
+			specs = append(specs, map[string]any{"title": fmt.Sprintf("step %d", i), "tests": []any{map[string]any{"status": "expected",
+				"results": []any{map[string]any{"status": "passed", "annotations": []any{map[string]any{"type": "serial"}}}}}}})
+		}
+		for i := 0; i < authored; i++ {
+			specs = append(specs, map[string]any{"title": fmt.Sprintf("returns early %d", i), "tests": []any{map[string]any{"status": "expected",
+				"results": []any{map[string]any{"status": "passed", "annotations": []any{
+					map[string]any{"type": "serial"},
+					map[string]any{"type": "returned-early", "description": "feature flag off"},
+				}}}}}})
+		}
+		raw, _ := json.Marshal(map[string]any{"suites": []any{map[string]any{"title": "f.spec.ts", "suites": []any{map[string]any{"title": "checkout", "specs": specs}}}}})
+		return raw
+	}
+	count := func(annotations []runner.TestAnnotation) (builtin, own int) {
+		for _, annotation := range annotations {
+			if runner.BuiltinAnnotation(annotation.Type) {
+				builtin++
+			} else {
+				own++
+			}
+		}
+		return builtin, own
+	}
+
+	got, truncated := New().Annotations(serialSuite(runner.MaxReportedAnnotations+50, 1))
+	builtin, own := count(got)
+	if !truncated || len(got) != runner.MaxReportedAnnotations || own != 1 || builtin != runner.MaxReportedAnnotations-1 {
+		t.Fatalf("kept %d annotations, %d built-in, %d own, truncated %v", len(got), builtin, own, truncated)
+	}
+	last := got[len(got)-1]
+	if last.Test != "checkout › returns early 0" || last.Type != "returned-early" || last.Description != "feature flag off" {
+		t.Fatalf("own annotation not kept in report order: %+v", last)
+	}
+
+	// More of the tests' own annotations than the cap: none of the
+	// built-in ones is kept.
+	got, truncated = New().Annotations(serialSuite(10, runner.MaxReportedAnnotations+5))
+	if builtin, own := count(got); !truncated || len(got) != runner.MaxReportedAnnotations || builtin != 0 || own != runner.MaxReportedAnnotations {
+		t.Fatalf("kept %d annotations, %d built-in, %d own, truncated %v", len(got), builtin, own, truncated)
+	}
+
+	// Exactly the cap is complete: nothing was left out. The authored test
+	// is in the serial block too, so it carries a serial annotation as well.
+	got, truncated = New().Annotations(serialSuite(runner.MaxReportedAnnotations-2, 1))
+	if truncated || len(got) != runner.MaxReportedAnnotations {
+		t.Fatalf("kept %d annotations, truncated %v", len(got), truncated)
+	}
+
+	// Under the cap everything is kept, in report order.
+	got, truncated = New().Annotations(serialSuite(2, 1))
+	if truncated || len(got) != 4 || got[0].Type != "serial" || got[3].Type != "returned-early" {
+		t.Fatalf("annotations=%+v truncated=%v", got, truncated)
 	}
 }
 

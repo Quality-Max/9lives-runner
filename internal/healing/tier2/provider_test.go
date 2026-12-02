@@ -450,3 +450,21 @@ func TestAutoDetectOffUsesOnlyANamedProvider(t *testing.T) {
 		t.Fatal("invalid setting accepted")
 	}
 }
+
+func TestDecisionTransportPreservesUsageWithoutAnAnswer(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "fixture-key")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"usage":{"prompt_tokens":42,"completion_tokens":6},"model":"fixture-version","content":{"private":"fixture-response"}}`))
+	}))
+	defer server.Close()
+	p := HTTPProvider{name: "openai", baseURL: server.URL + "/fixture-path?fixture=value", model: "fixture-default", timeout: time.Second}
+	host, model := p.DecisionDestination("")
+	if host != "127.0.0.1" || model != "fixture-default" {
+		t.Fatal("routing metadata must contain only the host and model")
+	}
+	completion, err := p.CompleteDecision(context.Background(), "private-fixture-prompt", "", 512)
+	if err == nil || completion.Text != "" || !completion.UsageAvailable || completion.InputTokens != 42 ||
+		completion.OutputTokens != 6 || !completion.RequestsAvailable || completion.Requests != 1 || completion.Model != "fixture-version" {
+		t.Fatal("known usage from an unusable answer was discarded")
+	}
+}

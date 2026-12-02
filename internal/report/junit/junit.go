@@ -162,11 +162,15 @@ func count(target *suite) {
 	}
 }
 
-// reportable says whether a receipt's tests have outcomes to report: only a
-// validated attempt that ended passed or failed. Everything else is one
-// <error>, whatever counts the receipt carries.
+// reportable says whether a validated attempt ended with passed, failed or
+// authored partial outcomes to report. Other attempts get an attempt-level error.
 func reportable(receipt runner.Receipt) bool {
 	switch receipt.Status {
+	case runner.StatusPartial:
+		if receipt.PartialTests <= 0 || receipt.PartialTests > receipt.ExecutedTests {
+			return false
+		}
+		fallthrough
 	case runner.StatusPassed:
 		return receipt.Validated && receipt.Executed && receipt.FailureCount == 0 && receipt.ExecutedTests > 0
 	case runner.StatusFailed:
@@ -198,6 +202,9 @@ func receiptSuite(receipt runner.Receipt) suite {
 	}
 	if stop != "" {
 		items = append(items, property{"stop", stop})
+	}
+	if receipt.PartialTests > 0 {
+		items = append(items, property{"partialTests", strconv.Itoa(receipt.PartialTests)})
 	}
 	if !reportable(receipt) {
 		result.Properties = cleanProperties(items)
@@ -320,6 +327,10 @@ func receiptSuite(receipt runner.Receipt) suite {
 		result.Cases = append(result.Cases, testcase{Name: spec, Classname: spec,
 			Error: &problem{Type: stop, Message: "the attempt did not pass (" + stop + ")", Body: text(receipt.Error, maxBodyBytes)}})
 	}
+	if receipt.PartialTests > 0 {
+		result.Cases = append(result.Cases, testcase{Name: "authored partial results", Classname: spec,
+			Error: &problem{Type: runner.StopPartial, Message: fmt.Sprintf("%d test(s) passed with a 9l-partial annotation", receipt.PartialTests)}})
+	}
 	result.Properties = cleanProperties(items)
 	return result
 }
@@ -382,6 +393,8 @@ func stopReason(receipt runner.Receipt) string {
 		return receipt.FailureSummary.Stop
 	}
 	switch receipt.Status {
+	case runner.StatusPartial:
+		return runner.StopPartial
 	case runner.StatusCanceled:
 		return runner.StopCanceled
 	case runner.StatusTimedOut:

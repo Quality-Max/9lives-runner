@@ -117,7 +117,7 @@ func automaticUpdateAllowed(args []string, code int, inputTerminal, outputTermin
 		}
 		name, value, assigned := strings.Cut(strings.TrimLeft(arg, "-"), "=")
 		switch name {
-		case "h", "help":
+		case "h", "help", "events":
 			return false
 		case "dry-run":
 			if !assigned {

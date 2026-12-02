@@ -142,10 +142,11 @@ func (p CLIProvider) CompleteDecision(ctx context.Context, prompt, model string,
 		if diagnostic == "" && parseErr != nil {
 			diagnostic = parseErr.Error()
 		}
-		return Completion{}, &CallError{Provider: p.name, ExitCode: exitCode, Diagnostic: diagnostic}
+		completion.Text = ""
+		return completion, &CallError{Provider: p.name, ExitCode: exitCode, Diagnostic: diagnostic}
 	}
 	if strings.TrimSpace(completion.Text) == "" {
-		return Completion{}, &CallError{Provider: p.name, ExitCode: -1, Diagnostic: "empty response"}
+		return completion, &CallError{Provider: p.name, ExitCode: -1, Diagnostic: "empty response"}
 	}
 	// A CLI cannot cap generation, so reported usage is the only budget
 	// check; a decision without it is refused rather than accepted unmetered.
@@ -171,15 +172,16 @@ func parseClaudeDecision(raw []byte) (Completion, error) {
 	if json.Unmarshal(bytes.TrimSpace(raw), &result) != nil {
 		return Completion{}, errors.New("claude returned no JSON result")
 	}
-	if result.IsError {
-		return Completion{}, errors.New(cliDiagnostic(result.Result))
-	}
-	completion := Completion{Text: result.Result}
+	var completion Completion
 	if u := result.Usage; u != nil && u.Input != nil && u.Output != nil {
 		completion.InputTokens = *u.Input + u.CacheCreation + u.CacheRead
 		completion.OutputTokens = *u.Output
 		completion.UsageAvailable = true
 	}
+	if result.IsError {
+		return completion, errors.New(cliDiagnostic(result.Result))
+	}
+	completion.Text = result.Result
 	return completion, nil
 }
 
@@ -225,7 +227,7 @@ func parseCodexDecision(raw []byte) (Completion, error) {
 			if message == "" {
 				message = event.Error.Message
 			}
-			return Completion{}, errors.New(cliDiagnostic(message))
+			return completion, errors.New(cliDiagnostic(message))
 		}
 	}
 	return completion, nil
@@ -268,7 +270,7 @@ func parseOpenCodeDecision(raw []byte) (Completion, error) {
 				completion.UsageAvailable = true
 			}
 		case "error":
-			return Completion{}, errors.New(openCodeErrorMessage(event.Error))
+			return completion, errors.New(openCodeErrorMessage(event.Error))
 		}
 	}
 	completion.Text = text.String()
