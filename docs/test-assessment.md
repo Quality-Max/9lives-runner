@@ -268,9 +268,30 @@ parameter given a browser fixture value (`page`, `request`, `context`,
 `browser` or a chain on one) is a fixture inside the helper. When an `async`
 helper's call is neither awaited nor returned, every assertion in it is
 unawaited. Outcome annotations inside a helper apply to every test that calls
-it. Recursion, deeper calls, `let`/`var` functions, parameters, custom fixtures,
-method calls such as page objects, and imports stay `unresolved-helper`; their
-assertions remain unknown and are never assumed.
+it. Recursion, deeper calls, `let`/`var` functions, parameters used as
+callees and custom fixtures stay `unresolved-helper`.
+
+A spec can also call a named or default export from a relative JS or TS
+file. The analyzer follows ordinary imports into helper functions and into
+methods on a `const` page object constructed from an imported class. A page
+object can keep a fixture parameter or a locator built from it in a
+constructor-initialized field and call its own methods. Class inheritance,
+custom constructors, re-exports, dynamic loading, escaping instances and
+ambiguous module paths leave the affected calls unresolved. The analyzer
+reads source only. It follows at most four import edges per path, checks up
+to 16 files and 64 import edges, and reads up to 1 MiB per file and 2 MiB in
+total. The same inlining limits apply across files. Imported facts have a
+256 KiB output budget. In restricted MCP sessions, relative source imports
+must resolve inside the server's working directory.
+
+Imported assertions require a straight-line call from the test. Conditional
+calls, unresolved arguments, unknown calls before the helper, and uncertain
+control flow in the helper leave its assertions unknown. The JSON report lists
+the parsed dependency files and their SHA-256 digests in `helperSources`. Each
+credited imported assertion in `assertions.helpers` carries its `source` path
+relative to the spec directory, its line and column, the matcher, and the
+outermost call `site` in the spec. Findings from those files use the same
+locations.
 
 A `// @9l-assertion-helper` comment, or a JSDoc line consisting of the tag,
 directly before a function declaration, a `const` function or an import
@@ -283,8 +304,7 @@ split imports to mark only some. A marked `async` function whose call is
 neither awaited nor returned is an unawaited assertion; any other unconsumed
 marked helper gives `unknown-matcher`, because whether it returns a promise is
 unknown. Like outcome annotations, the marker is a
-reviewed claim, not proof. Following imports into other files is not yet
-supported. Other calls outside the imported test/expect chains and built-in
+reviewed claim, not proof. Other calls outside the imported test/expect chains and built-in
 browser fixture chains can produce `unresolved-helper`; this can include
 harmless utility calls. A shadowed expect binding's matcher
 calls are excluded conservatively. A call through a test binding redeclared in
@@ -303,10 +323,11 @@ spec may also import `test` from a relative module (as
 that way (`export const test = ...` or an export list naming such a `const`),
 the spec's tests are target tests too. Because any local module a spec loads
 can replace a shared fixture's `app` with a top-level `test.use`, the credit
-holds only while the spec loads no local code except named imports from such
-modules (no namespace, default or side-effect import, other relative import,
-re-export, `require` or dynamic `import()`), and the fixture module loads no
-local code and exports its fixture only as `test`; otherwise its tests are
+holds only while the spec loads local code through named fixture imports or
+passive helper modules. These helper modules can declare functions and simple
+classes and import other passive dependencies without running top-level user
+code. The fixture module itself must load no local code and export its fixture
+only as `test`; otherwise its tests are
 recognized without target credit. The module is only read and analysed for its
 exports, within the source limit and the file's time budget; the report names
 each module read and its SHA-256 as a `target-fixture-module` limit. One that
@@ -314,9 +335,9 @@ cannot be resolved, read or recognized leaves the import unrecognized. In
 such a test the `app` fixture (also when renamed, as in `{app: phone}`) is the
 target app, and these calls are asynchronous assertions with the same await,
 catch, outcome and absence rules as a Playwright matcher: `toBeVisible`,
-`toBeHidden`, `toHaveText` and `toHaveState` on a control from
+`toBeHidden`, `toHaveText`, `toHaveState` and `toHaveError` on a control from
 `app.getByTestId(...)`, whether written directly, held in a `const` or passed
-to a same-file helper, and `app.toHaveKeyboard(...)`. `toBeHidden` and
+to a resolved helper, and `app.toHaveKeyboard(...)`. `toBeHidden` and
 `toHaveKeyboard(false)` are absence checks. Actions such as `tap`, `fill` or
 `back` are not assertions, so a target test with only actions receives
 `no-direct-assertion`. The app is not treated as a target app when an
@@ -338,7 +359,7 @@ independently verified.
 
 Each test lists the assertions it is credited with as
 `assertions: {"count": N, "matchers": [...]}`: every recognized matcher in its
-body and in the same-file helpers resolved from it, and every marked helper
+body and in the helpers resolved from it, and every marked helper
 call, whatever limits the test also has. `matchers` holds the distinct names,
 sorted: names from the pinned Playwright API, `custom` for any other matcher
 `assertion-helper` for a marked helper call and `target:<matcher>` for a
@@ -524,7 +545,11 @@ failure, not a finding.
 
 Findings carry locations, requirement/outcome IDs, rationale and suggested
 action. Reports bind source, contract, TypeScript and policy versions; changed
-inputs invalidate prior assessments. Policy `assessment-source-v19` no longer
+inputs invalidate prior assessments. Policy `assessment-source-v20` adds
+bounded attribution across relative imports and exposes `helperSources`,
+`assertions.helpers` and `source` on findings from imported files. The helper
+version is 17. Report version 3 and suite version 1 are unchanged.
+Policy `assessment-source-v19` no longer
 reports a `try` with only a `finally` that cannot end it early, or a `?:`,
 `&&`, `||` or `??` whose skippable side holds no call, `new`, tagged
 template, `await` or `yield`, as `conditional-flow`, and gives an analysis

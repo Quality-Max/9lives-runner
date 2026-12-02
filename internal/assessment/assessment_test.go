@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -24,7 +25,7 @@ func TestRequirementChangesBannerAssessment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fact := Fact{Location: Location{1, 1}, Requirements: []string{"checkout-order"}, Assertions: []Assertion{{Location: Location{2, 1}, Outcomes: []string{"confirmation"}}}}
+	fact := Fact{Location: Location{Line: 1, Column: 1}, Requirements: []string{"checkout-order"}, Assertions: []Assertion{{Location: Location{Line: 2, Column: 1}, Outcomes: []string{"confirmation"}}}}
 	report := Build([]byte("source"), []byte(contractJSON), c, Facts{Compiler: "5.9.3", Tests: []Fact{fact}})
 	if report.Tests[0].Dimensions["intentAlignment"] != "concern" || len(report.Tests[0].Findings) != 2 {
 		t.Fatalf("missing requirement gaps: %+v", report.Tests[0])
@@ -50,8 +51,8 @@ func TestOutcomesMappedBySiblingTestsCoverTheRequirement(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Two tests share the requirement; each maps one of its outcomes.
-	count := Fact{Location: Location{1, 1}, Requirements: []string{"checkout-order"}, Assertions: []Assertion{{Location: Location{2, 1}, Outcomes: []string{"order-count"}}}}
-	items := Fact{Location: Location{4, 1}, Requirements: []string{"checkout-order"}, Assertions: []Assertion{{Location: Location{5, 1}, Outcomes: []string{"order-items"}}}}
+	count := Fact{Location: Location{Line: 1, Column: 1}, Requirements: []string{"checkout-order"}, Assertions: []Assertion{{Location: Location{Line: 2, Column: 1}, Outcomes: []string{"order-count"}}}}
+	items := Fact{Location: Location{Line: 4, Column: 1}, Requirements: []string{"checkout-order"}, Assertions: []Assertion{{Location: Location{Line: 5, Column: 1}, Outcomes: []string{"order-items"}}}}
 	report := Build([]byte("source"), []byte(contractJSON), c, Facts{Compiler: "5.9.3", Tests: []Fact{count, items}})
 	for _, test := range report.Tests {
 		if len(test.Findings) != 0 || test.Dimensions["intentAlignment"] != "unknown" {
@@ -88,9 +89,9 @@ func TestDisabledOrUnrelatedTestsLendNoOutcomeCoverage(t *testing.T) {
 		t.Fatal(err)
 	}
 	disabled, enabled := true, false
-	runs := Fact{Location: Location{1, 1}, Requirements: []string{"checkout-order"}, Disabled: &enabled, Assertions: []Assertion{{Location: Location{2, 1}, Outcomes: []string{"order-count"}}}}
-	skipped := Fact{Location: Location{4, 1}, Requirements: []string{"checkout-order"}, Disabled: &disabled, Assertions: []Assertion{{Location: Location{5, 1}, Outcomes: []string{"order-items"}}}}
-	unrelated := Fact{Location: Location{7, 1}, Requirements: []string{}, Disabled: &enabled, Assertions: []Assertion{{Location: Location{8, 1}, Outcomes: []string{"order-items"}}}}
+	runs := Fact{Location: Location{Line: 1, Column: 1}, Requirements: []string{"checkout-order"}, Disabled: &enabled, Assertions: []Assertion{{Location: Location{Line: 2, Column: 1}, Outcomes: []string{"order-count"}}}}
+	skipped := Fact{Location: Location{Line: 4, Column: 1}, Requirements: []string{"checkout-order"}, Disabled: &disabled, Assertions: []Assertion{{Location: Location{Line: 5, Column: 1}, Outcomes: []string{"order-items"}}}}
+	unrelated := Fact{Location: Location{Line: 7, Column: 1}, Requirements: []string{}, Disabled: &enabled, Assertions: []Assertion{{Location: Location{Line: 8, Column: 1}, Outcomes: []string{"order-items"}}}}
 	report := Build([]byte("source"), []byte(contractJSON), c, Facts{Compiler: "5.9.3", Tests: []Fact{runs, skipped, unrelated}})
 	var got []string
 	for _, f := range report.Tests[0].Findings {
@@ -107,8 +108,8 @@ func TestConditionalSkipsOnlyExcludePreExecutionCoverageLenders(t *testing.T) {
 		t.Fatal(err)
 	}
 	enabled := false
-	runs := Fact{Location: Location{1, 1}, Requirements: []string{"checkout-order"}, Disabled: &enabled, Assertions: []Assertion{{Location: Location{2, 1}, Outcomes: []string{"order-count"}}}}
-	lender := Fact{Location: Location{4, 1}, Requirements: []string{"checkout-order"}, Disabled: &enabled, Assertions: []Assertion{{Location: Location{5, 1}, Outcomes: []string{"order-items"}}}, ConditionalSkips: []ConditionalSkip{{Location: Location{6, 1}}}}
+	runs := Fact{Location: Location{Line: 1, Column: 1}, Requirements: []string{"checkout-order"}, Disabled: &enabled, Assertions: []Assertion{{Location: Location{Line: 2, Column: 1}, Outcomes: []string{"order-count"}}}}
+	lender := Fact{Location: Location{Line: 4, Column: 1}, Requirements: []string{"checkout-order"}, Disabled: &enabled, Assertions: []Assertion{{Location: Location{Line: 5, Column: 1}, Outcomes: []string{"order-items"}}}, ConditionalSkips: []ConditionalSkip{{Location: Location{Line: 6, Column: 1}}}}
 
 	report := Build([]byte("source"), []byte(contractJSON), c, Facts{Compiler: "5.9.3", Tests: []Fact{runs, lender}})
 	if !hasFinding(report.Tests[0], CodeUnmappedInFile, "order-items") {
@@ -136,8 +137,8 @@ func TestEachTestThatMapsNoOutcomeCountsSeparately(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first := Fact{Location: Location{1, 1}, Requirements: []string{"checkout-order"}, Assertions: []Assertion{{Location: Location{2, 1}}}}
-	second := Fact{Location: Location{4, 1}, Requirements: []string{"checkout-order"}, Assertions: []Assertion{{Location: Location{5, 1}}}}
+	first := Fact{Location: Location{Line: 1, Column: 1}, Requirements: []string{"checkout-order"}, Assertions: []Assertion{{Location: Location{Line: 2, Column: 1}}}}
+	second := Fact{Location: Location{Line: 4, Column: 1}, Requirements: []string{"checkout-order"}, Assertions: []Assertion{{Location: Location{Line: 5, Column: 1}}}}
 	report := Build([]byte("source"), []byte(contractJSON), c, Facts{Compiler: "5.9.3", Tests: []Fact{first, second}})
 	outcomes := 0
 	for _, r := range c.Requirements {
@@ -208,7 +209,7 @@ func TestBundledParserIgnoresConsumerDependenciesAndHooks(t *testing.T) {
 func TestUnsupportedAnalysisDoesNotInventMissingAssertions(t *testing.T) {
 	c, _ := ParseContract([]byte(contractJSON))
 	for code := range analysisLimits {
-		fact := Fact{Location: Location{1, 1}, Unsupported: true, Limits: []AnalysisLimit{{Location: Location{1, 1}, Code: code}}}
+		fact := Fact{Location: Location{Line: 1, Column: 1}, Unsupported: true, Limits: []AnalysisLimit{{Location: Location{Line: 1, Column: 1}, Code: code}}}
 		report := Build([]byte("source"), []byte(contractJSON), c, Facts{Tests: []Fact{fact}})
 		if len(report.Tests[0].Findings) != 1 || report.Tests[0].Findings[0].Code != code || report.Tests[0].Dimensions["assertionAdequacy"] != "unknown" {
 			t.Fatal("unsupported syntax was labeled assertion-free")
@@ -322,7 +323,7 @@ func TestAnalyzerOutputLimitCannotBeBypassedByCopy(t *testing.T) {
 
 func TestMissingIntentAndSourceProvenance(t *testing.T) {
 	c, _ := ParseContract([]byte(contractJSON))
-	a := Build([]byte("a"), []byte(contractJSON), c, Facts{Tests: []Fact{{Location: Location{1, 1}}}})
+	a := Build([]byte("a"), []byte(contractJSON), c, Facts{Tests: []Fact{{Location: Location{Line: 1, Column: 1}}}})
 	b := Build([]byte("b"), []byte(contractJSON), c, Facts{})
 	if a.SourceSHA256 == b.SourceSHA256 || a.Tests[0].Dimensions["purpose"] != "unknown" || a.Tests[0].Findings[0].Classification != "suspected" {
 		t.Fatal("missing intent or provenance lost")
@@ -348,7 +349,7 @@ func TestInvalidContracts(t *testing.T) {
 func TestDisabledTestIsAnEngineeringConcernWithoutRuntimeProof(t *testing.T) {
 	c, _ := ParseContract([]byte(contractJSON))
 	disabled := true
-	fact := Fact{Location: Location{1, 1}, Requirements: []string{"confirmation"}, Disabled: &disabled, Assertions: []Assertion{{Location: Location{2, 1}, Outcomes: []string{"confirmation"}}}}
+	fact := Fact{Location: Location{Line: 1, Column: 1}, Requirements: []string{"confirmation"}, Disabled: &disabled, Assertions: []Assertion{{Location: Location{Line: 2, Column: 1}, Outcomes: []string{"confirmation"}}}}
 	report := Build([]byte("source"), []byte(contractJSON), c, Facts{Tests: []Fact{fact}})
 	test := report.Tests[0]
 	if len(test.Findings) != 1 || test.Findings[0].Rule != "disabled-test" || test.Findings[0].Classification != "demonstrated" || test.Dimensions["engineeringQuality"] != "concern" {
@@ -360,20 +361,20 @@ func TestDisabledTestIsAnEngineeringConcernWithoutRuntimeProof(t *testing.T) {
 }
 
 func TestRejectForeignAndIncompleteFacts(t *testing.T) {
-	f := Facts{Version: helperVersion, Compiler: "5.9.3", Tests: []Fact{{Location: Location{9, 1}, Requirements: []string{}, Assertions: []Assertion{}, Sleeps: []Sleep{}, Hazards: []Hazard{}, TestIDs: []TestID{}, ConditionalSkips: []ConditionalSkip{}, Disabled: new(bool), Limits: []AnalysisLimit{}, AfterHookFails: []AfterHookFail{}}}}
+	f := Facts{Version: helperVersion, Compiler: "5.9.3", Tests: []Fact{{Location: Location{Line: 9, Column: 1}, Requirements: []string{}, Assertions: []Assertion{}, Sleeps: []Sleep{}, Hazards: []Hazard{}, TestIDs: []TestID{}, ConditionalSkips: []ConditionalSkip{}, Disabled: new(bool), Limits: []AnalysisLimit{}, AfterHookFails: []AfterHookFail{}}}}
 	if validFacts(f, []byte("x"), false) {
 		t.Fatal("foreign location accepted")
 	}
-	f.Tests[0].Location = Location{1, 1}
+	f.Tests[0].Location = Location{Line: 1, Column: 1}
 	if !validFacts(f, []byte("x"), false) {
 		t.Fatal("valid facts rejected")
 	}
 	for _, limits := range [][]AnalysisLimit{
 		nil,
-		{{Location: Location{1, 1}, Code: "unknown"}},
-		{{Location: Location{9, 1}, Code: "dynamic-callback"}},
-		{{Location: Location{1, 1}, Code: "dynamic-callback"}, {Location: Location{1, 1}, Code: "dynamic-callback"}},
-		{{Location: Location{1, 1}, Site: &Location{9, 1}, Code: "unresolved-helper"}},
+		{{Location: Location{Line: 1, Column: 1}, Code: "unknown"}},
+		{{Location: Location{Line: 9, Column: 1}, Code: "dynamic-callback"}},
+		{{Location: Location{Line: 1, Column: 1}, Code: "dynamic-callback"}, {Location: Location{Line: 1, Column: 1}, Code: "dynamic-callback"}},
+		{{Location: Location{Line: 1, Column: 1}, Site: &Location{Line: 9, Column: 1}, Code: "unresolved-helper"}},
 	} {
 		f.Tests[0].Limits = limits
 		f.Tests[0].Unsupported = len(limits) > 0
@@ -402,7 +403,7 @@ func TestRejectForeignAndIncompleteFacts(t *testing.T) {
 }
 
 func TestWithoutContractRunsCodeChecksOnly(t *testing.T) {
-	fact := Fact{Location: Location{1, 1}, Requirements: []string{"checkout-order"}, Sleeps: []Sleep{{Location: Location{2, 1}}}}
+	fact := Fact{Location: Location{Line: 1, Column: 1}, Requirements: []string{"checkout-order"}, Sleeps: []Sleep{{Location: Location{Line: 2, Column: 1}}}}
 	report := Build([]byte("source"), nil, Contract{}, Facts{Tests: []Fact{fact}})
 	test := report.Tests[0]
 	var rules []string
@@ -420,8 +421,8 @@ func TestWithoutContractRunsCodeChecksOnly(t *testing.T) {
 func TestEveryFindingCarriesACode(t *testing.T) {
 	c, _ := ParseContract([]byte(contractJSON))
 	disabled := true
-	fact := Fact{Location: Location{1, 1}, Requirements: []string{"checkout-order", "missing"}, Sleeps: []Sleep{{Location: Location{2, 1}}}, ConditionalSkips: []ConditionalSkip{{Location: Location{3, 1}}, {Location: Location{3, 5}, Environment: true}}, AfterHookFails: []AfterHookFail{{Location: Location{3, 9}}}, Disabled: &disabled, Exclusive: true,
-		Assertions: []Assertion{{Location: Location{4, 1}, Unawaited: true, Absence: true, AfterWait: true}}, Unsupported: true, Limits: []AnalysisLimit{{Location: Location{5, 1}, Code: "unresolved-helper"}}}
+	fact := Fact{Location: Location{Line: 1, Column: 1}, Requirements: []string{"checkout-order", "missing"}, Sleeps: []Sleep{{Location: Location{Line: 2, Column: 1}}}, ConditionalSkips: []ConditionalSkip{{Location: Location{Line: 3, Column: 1}}, {Location: Location{Line: 3, Column: 5}, Environment: true}}, AfterHookFails: []AfterHookFail{{Location: Location{Line: 3, Column: 9}}}, Disabled: &disabled, Exclusive: true,
+		Assertions: []Assertion{{Location: Location{Line: 4, Column: 1}, Unawaited: true, Absence: true, AfterWait: true}}, Unsupported: true, Limits: []AnalysisLimit{{Location: Location{Line: 5, Column: 1}, Code: "unresolved-helper"}}}
 	report := Build([]byte("source"), []byte(contractJSON), c, Facts{Tests: []Fact{fact}})
 	seen := map[string]bool{}
 	for _, f := range report.Tests[0].Findings {
@@ -445,9 +446,9 @@ func TestEveryFindingCarriesACode(t *testing.T) {
 }
 
 func TestConditionalSkipIsInformationalAndNotDisabled(t *testing.T) {
-	fact := Fact{Location: Location{1, 1}, Disabled: new(bool), Assertions: []Assertion{{Location: Location{2, 1}}}, ConditionalSkips: []ConditionalSkip{{Location: Location{3, 1}}}}
+	fact := Fact{Location: Location{Line: 1, Column: 1}, Disabled: new(bool), Assertions: []Assertion{{Location: Location{Line: 2, Column: 1}}}, ConditionalSkips: []ConditionalSkip{{Location: Location{Line: 3, Column: 1}}}}
 	test := Build([]byte("source"), nil, Contract{}, Facts{Tests: []Fact{fact}}).Tests[0]
-	if len(test.Findings) != 1 || test.Findings[0].Rule != "conditional-skip" || test.Findings[0].Classification != "informational" || test.Findings[0].Location != (Location{3, 1}) {
+	if len(test.Findings) != 1 || test.Findings[0].Rule != "conditional-skip" || test.Findings[0].Classification != "informational" || test.Findings[0].Location != (Location{Line: 3, Column: 1}) {
 		t.Fatalf("conditional skip misreported: %+v", test.Findings)
 	}
 	if test.Dimensions["engineeringQuality"] != "unknown" {
@@ -469,9 +470,9 @@ func TestConditionalSkipIsInformationalAndNotDisabled(t *testing.T) {
 // with a condition or under a branch, suspected. It does not disable the test
 // or stop its body from lending coverage, since the body runs first.
 func TestAfterHookFailIsAConcern(t *testing.T) {
-	fact := Fact{Location: Location{1, 1}, Disabled: new(bool), Assertions: []Assertion{{Location: Location{2, 1}}}, AfterHookFails: []AfterHookFail{{Location: Location{3, 1}}}}
+	fact := Fact{Location: Location{Line: 1, Column: 1}, Disabled: new(bool), Assertions: []Assertion{{Location: Location{Line: 2, Column: 1}}}, AfterHookFails: []AfterHookFail{{Location: Location{Line: 3, Column: 1}}}}
 	test := Build([]byte("source"), nil, Contract{}, Facts{Tests: []Fact{fact}}).Tests[0]
-	if len(test.Findings) != 1 || test.Findings[0].Rule != "after-hook-fail" || test.Findings[0].Code != "after-hook-fail" || test.Findings[0].Classification != "demonstrated" || test.Findings[0].Location != (Location{3, 1}) {
+	if len(test.Findings) != 1 || test.Findings[0].Rule != "after-hook-fail" || test.Findings[0].Code != "after-hook-fail" || test.Findings[0].Classification != "demonstrated" || test.Findings[0].Location != (Location{Line: 3, Column: 1}) {
 		t.Fatalf("after-hook test.fail() misreported: %+v", test.Findings)
 	}
 	if test.Dimensions["engineeringQuality"] != "concern" || !strings.Contains(test.Findings[0].Message, "exits 0") {
@@ -485,7 +486,7 @@ func TestAfterHookFailIsAConcern(t *testing.T) {
 }
 
 func TestTitlesAndConditionalSkipEvidenceAreValidated(t *testing.T) {
-	f := Facts{Version: helperVersion, Compiler: "5.9.3", Tests: []Fact{{Location: Location{1, 1}, Title: "checkout", Requirements: []string{}, Assertions: []Assertion{}, Sleeps: []Sleep{}, Hazards: []Hazard{}, TestIDs: []TestID{}, ConditionalSkips: []ConditionalSkip{}, Disabled: new(bool), Limits: []AnalysisLimit{}, AfterHookFails: []AfterHookFail{}}}}
+	f := Facts{Version: helperVersion, Compiler: "5.9.3", Tests: []Fact{{Location: Location{Line: 1, Column: 1}, Title: "checkout", Requirements: []string{}, Assertions: []Assertion{}, Sleeps: []Sleep{}, Hazards: []Hazard{}, TestIDs: []TestID{}, ConditionalSkips: []ConditionalSkip{}, Disabled: new(bool), Limits: []AnalysisLimit{}, AfterHookFails: []AfterHookFail{}}}}
 	if validFacts(f, []byte("x"), false) || !validFacts(f, []byte("x"), true) {
 		t.Fatal("title accepted without a request or rejected with one")
 	}
@@ -494,11 +495,11 @@ func TestTitlesAndConditionalSkipEvidenceAreValidated(t *testing.T) {
 		t.Fatal("oversized title accepted")
 	}
 	f.Tests[0].Title = ""
-	f.Tests[0].ConditionalSkips = []ConditionalSkip{{Location: Location{9, 1}}}
+	f.Tests[0].ConditionalSkips = []ConditionalSkip{{Location: Location{Line: 9, Column: 1}}}
 	if validFacts(f, []byte("x"), false) {
 		t.Fatal("foreign conditional skip accepted")
 	}
-	f.Tests[0].ConditionalSkips = []ConditionalSkip{{Location: Location{1, 1}}, {Location: Location{1, 1}, Environment: true}}
+	f.Tests[0].ConditionalSkips = []ConditionalSkip{{Location: Location{Line: 1, Column: 1}}, {Location: Location{Line: 1, Column: 1}, Environment: true}}
 	if validFacts(f, []byte("x"), false) {
 		t.Fatal("duplicate conditional skip accepted")
 	}
@@ -510,21 +511,21 @@ func TestTitlesAndConditionalSkipEvidenceAreValidated(t *testing.T) {
 
 func TestSharedConditionalSkipsCountOnceTowardTheLimit(t *testing.T) {
 	source := []byte(strings.Repeat("xxxxxxxx\n", 256))
-	guards := []ConditionalSkip{{Location: Location{1, 1}}, {Location: Location{2, 1}}, {Location: Location{3, 1}}, {Location: Location{4, 1}}, {Location: Location{5, 1}}}
+	guards := []ConditionalSkip{{Location: Location{Line: 1, Column: 1}}, {Location: Location{Line: 2, Column: 1}}, {Location: Location{Line: 3, Column: 1}}, {Location: Location{Line: 4, Column: 1}}, {Location: Location{Line: 5, Column: 1}}}
 	f := Facts{Version: helperVersion, Compiler: "5.9.3", Tests: []Fact{}}
 	for line := 10; line < 210; line++ {
 		assertions := make([]Assertion, 6)
 		for i := range assertions {
-			assertions[i] = Assertion{Location: Location{line, i + 2}, Outcomes: []string{}, Matcher: "toBe"}
+			assertions[i] = Assertion{Location: Location{Line: line, Column: i + 2}, Outcomes: []string{}, Matcher: "toBe"}
 		}
-		f.Tests = append(f.Tests, Fact{Location: Location{line, 1}, Requirements: []string{}, Assertions: assertions, Sleeps: []Sleep{}, Hazards: []Hazard{}, TestIDs: []TestID{}, ConditionalSkips: guards, Disabled: new(bool), Limits: []AnalysisLimit{}, AfterHookFails: []AfterHookFail{}})
+		f.Tests = append(f.Tests, Fact{Location: Location{Line: line, Column: 1}, Requirements: []string{}, Assertions: assertions, Sleeps: []Sleep{}, Hazards: []Hazard{}, TestIDs: []TestID{}, ConditionalSkips: guards, Disabled: new(bool), Limits: []AnalysisLimit{}, AfterHookFails: []AfterHookFail{}})
 	}
 	if !validFacts(f, source, false) {
 		t.Fatal("shared modifiers counted once per test")
 	}
 	many := make([]ConditionalSkip, 17)
 	for i := range many {
-		many[i] = ConditionalSkip{Location: Location{i + 1, 1}}
+		many[i] = ConditionalSkip{Location: Location{Line: i + 1, Column: 1}}
 	}
 	f.Tests = f.Tests[:1]
 	f.Tests[0].ConditionalSkips = many
@@ -559,9 +560,9 @@ func TestAssessSuiteGuardWithoutContract(t *testing.T) {
 }
 
 func TestEnvironmentSkipIsASuspectedConcern(t *testing.T) {
-	fact := Fact{Location: Location{1, 1}, Disabled: new(bool), Assertions: []Assertion{{Location: Location{2, 1}}}, ConditionalSkips: []ConditionalSkip{{Location: Location{3, 1}, Environment: true}}}
+	fact := Fact{Location: Location{Line: 1, Column: 1}, Disabled: new(bool), Assertions: []Assertion{{Location: Location{Line: 2, Column: 1}}}, ConditionalSkips: []ConditionalSkip{{Location: Location{Line: 3, Column: 1}, Environment: true}}}
 	test := Build([]byte("source"), nil, Contract{}, Facts{Tests: []Fact{fact}}).Tests[0]
-	if len(test.Findings) != 1 || test.Findings[0].Rule != "environment-skip" || test.Findings[0].Code != "environment-skip" || test.Findings[0].Classification != "suspected" || test.Findings[0].Location != (Location{3, 1}) {
+	if len(test.Findings) != 1 || test.Findings[0].Rule != "environment-skip" || test.Findings[0].Code != "environment-skip" || test.Findings[0].Classification != "suspected" || test.Findings[0].Location != (Location{Line: 3, Column: 1}) {
 		t.Fatalf("environment skip misreported: %+v", test.Findings)
 	}
 	if test.Dimensions["engineeringQuality"] != "concern" {
@@ -570,14 +571,14 @@ func TestEnvironmentSkipIsASuspectedConcern(t *testing.T) {
 }
 
 func TestAbsenceAfterWaitIsASuspectedAdequacyConcern(t *testing.T) {
-	fact := Fact{Location: Location{1, 1}, Disabled: new(bool),
-		Sleeps: []Sleep{{Location: Location{2, 3}}, {Location: Location{5, 3}}, {Location: Location{8, 3}}, {Location: Location{9, 3}}},
+	fact := Fact{Location: Location{Line: 1, Column: 1}, Disabled: new(bool),
+		Sleeps: []Sleep{{Location: Location{Line: 2, Column: 3}}, {Location: Location{Line: 5, Column: 3}}, {Location: Location{Line: 8, Column: 3}}, {Location: Location{Line: 9, Column: 3}}},
 		// The analyzer marks the first assertion after a wait in execution order.
 		Assertions: []Assertion{
-			{Location: Location{3, 3}, Absence: true, AfterWait: true},
-			{Location: Location{6, 3}, AfterWait: true}, // positive completion signal
-			{Location: Location{7, 3}, Absence: true},   // not first after a wait
-			{Location: Location{10, 3}, Absence: true, AfterWait: true},
+			{Location: Location{Line: 3, Column: 3}, Absence: true, AfterWait: true},
+			{Location: Location{Line: 6, Column: 3}, AfterWait: true}, // positive completion signal
+			{Location: Location{Line: 7, Column: 3}, Absence: true},   // not first after a wait
+			{Location: Location{Line: 10, Column: 3}, Absence: true, AfterWait: true},
 		}}
 	test := Build([]byte("source"), nil, Contract{}, Facts{Tests: []Fact{fact}}).Tests[0]
 	var flagged []Location
@@ -589,7 +590,7 @@ func TestAbsenceAfterWaitIsASuspectedAdequacyConcern(t *testing.T) {
 			flagged = append(flagged, f.Location)
 		}
 	}
-	if fmt.Sprint(flagged) != "[{3 3} {10 3}]" || test.Dimensions["assertionAdequacy"] != "concern" {
+	if !slices.Equal(flagged, []Location{{Line: 3, Column: 3}, {Line: 10, Column: 3}}) || test.Dimensions["assertionAdequacy"] != "concern" {
 		t.Fatalf("absence after wait flagged at %v; dimensions %v", flagged, test.Dimensions)
 	}
 }
@@ -603,12 +604,12 @@ func TestCaughtAssertionsAreProbesNotAssertions(t *testing.T) {
 	// Only a caught matcher maps the outcome and follows the wait, so it can
 	// neither cover the outcome, nor count as an assertion, nor clear the
 	// absence check that follows it.
-	probeOnly := Fact{Location: Location{1, 1}, Requirements: []string{"confirmation"}, Disabled: &enabled,
-		Assertions: []Assertion{{Location: Location{2, 3}, Outcomes: []string{"confirmation"}, Caught: true, Matcher: "toBeVisible"}}}
-	waitThenProbe := Fact{Location: Location{4, 1}, Disabled: &enabled, Sleeps: []Sleep{{Location: Location{5, 3}}},
+	probeOnly := Fact{Location: Location{Line: 1, Column: 1}, Requirements: []string{"confirmation"}, Disabled: &enabled,
+		Assertions: []Assertion{{Location: Location{Line: 2, Column: 3}, Outcomes: []string{"confirmation"}, Caught: true, Matcher: "toBeVisible"}}}
+	waitThenProbe := Fact{Location: Location{Line: 4, Column: 1}, Disabled: &enabled, Sleeps: []Sleep{{Location: Location{Line: 5, Column: 3}}},
 		Assertions: []Assertion{
-			{Location: Location{6, 3}, AfterWait: true, Caught: true, Matcher: "toBeVisible"},
-			{Location: Location{7, 3}, AfterWait: true, Absence: true, Matcher: "toBeHidden"},
+			{Location: Location{Line: 6, Column: 3}, AfterWait: true, Caught: true, Matcher: "toBeVisible"},
+			{Location: Location{Line: 7, Column: 3}, AfterWait: true, Absence: true, Matcher: "toBeHidden"},
 		}}
 	report := Build([]byte("source"), []byte(contractJSON), c, Facts{Compiler: "5.9.3", Tests: []Fact{probeOnly, waitThenProbe}})
 	var got []string
@@ -665,7 +666,7 @@ func TestAssessReportsCaughtAssertions(t *testing.T) {
 		got = append(got, strings.Join(rules, ","))
 	}
 	want := []string{"no-direct-assertion@2,caught-assertion@3", "caught-assertion@7,fixed-wait@6,absence-after-wait@8", "", ""}
-	if strings.Join(got, " | ") != strings.Join(want, " | ") || report.Policy != "assessment-source-v19" {
+	if strings.Join(got, " | ") != strings.Join(want, " | ") || report.Policy != Policy {
 		t.Fatalf("caught findings %q under %s", got, report.Policy)
 	}
 	if summary := report.Tests[3].Assertions; summary.Count != 3 || strings.Join(summary.Matchers, ",") != "toEqual,toHaveURL" {
@@ -749,13 +750,13 @@ func TestAssessReadsHandlersPollsAndLoopHeadersStructurally(t *testing.T) {
 
 func TestTestsListTheAssertionsTheyAreCreditedWith(t *testing.T) {
 	enabled := false
-	fact := Fact{Location: Location{1, 1}, Disabled: &enabled, Unsupported: true,
-		Limits: []AnalysisLimit{{Location: Location{2, 3}, Code: "unresolved-helper"}},
+	fact := Fact{Location: Location{Line: 1, Column: 1}, Disabled: &enabled, Unsupported: true,
+		Limits: []AnalysisLimit{{Location: Location{Line: 2, Column: 3}, Code: "unresolved-helper"}},
 		Assertions: []Assertion{
-			{Location: Location{3, 3}, Matcher: "toEqual"},
-			{Location: Location{4, 3}, Matcher: "toBe"},
-			{Location: Location{5, 3}, Matcher: "toEqual"},
-			{Location: Location{6, 3}, Matcher: "toBeVisible", Caught: true},
+			{Location: Location{Line: 3, Column: 3}, Matcher: "toEqual"},
+			{Location: Location{Line: 4, Column: 3}, Matcher: "toBe"},
+			{Location: Location{Line: 5, Column: 3}, Matcher: "toEqual"},
+			{Location: Location{Line: 6, Column: 3}, Matcher: "toBeVisible", Caught: true},
 		}}
 	test := Build([]byte("source"), nil, Contract{}, Facts{Tests: []Fact{fact}}).Tests[0]
 	if test.Assertions.Count != 3 || strings.Join(test.Assertions.Matchers, ",") != "toBe,toEqual" {
@@ -766,7 +767,7 @@ func TestTestsListTheAssertionsTheyAreCreditedWith(t *testing.T) {
 	if test.Dimensions["assertionAdequacy"] != "unknown" || test.Dimensions["runtimeEvidence"] != "unknown" {
 		t.Fatalf("dimensions %v", test.Dimensions)
 	}
-	none := Build([]byte("source"), nil, Contract{}, Facts{Tests: []Fact{{Location: Location{1, 1}, Disabled: &enabled}}}).Tests[0]
+	none := Build([]byte("source"), nil, Contract{}, Facts{Tests: []Fact{{Location: Location{Line: 1, Column: 1}, Disabled: &enabled}}}).Tests[0]
 	if none.Assertions.Count != 0 || none.Assertions.Matchers == nil {
 		t.Fatalf("an empty summary must be a count of 0 and an empty list: %+v", none.Assertions)
 	}
@@ -889,7 +890,7 @@ func TestAssessFlagsWaitThenAbsence(t *testing.T) {
 		}
 		rules = append(rules, r)
 	}
-	if fmt.Sprint(rules) != "[[fixed-wait absence-after-wait] [fixed-wait]]" || report.Policy != "assessment-source-v19" {
+	if fmt.Sprint(rules) != "[[fixed-wait absence-after-wait] [fixed-wait]]" || report.Policy != Policy {
 		t.Fatalf("unexpected findings %v under %s", rules, report.Policy)
 	}
 }
@@ -924,22 +925,22 @@ func TestAssessResolvesSameFileAndMarkedHelpers(t *testing.T) {
 	}
 	// Helper facts keep the helper's own line and carry the test's call site.
 	want := []string{"", "no-direct-assertion@8", "fixed-wait@6via9,absence-after-wait@6via9", "analysis-limit/unresolved-helper@10"}
-	if strings.Join(got, " | ") != strings.Join(want, " | ") || report.Policy != "assessment-source-v19" {
+	if strings.Join(got, " | ") != strings.Join(want, " | ") || report.Policy != Policy {
 		t.Fatalf("helper findings %q under %s", got, report.Policy)
 	}
 }
 
 func TestHazardEvidenceIsValidated(t *testing.T) {
-	f := Facts{Version: helperVersion, Compiler: "5.9.3", Tests: []Fact{{Location: Location{1, 1}, Requirements: []string{}, Assertions: []Assertion{}, Sleeps: []Sleep{}, Hazards: []Hazard{{Location: Location{1, 2}, Kind: "xpath"}}, TestIDs: []TestID{}, ConditionalSkips: []ConditionalSkip{}, Disabled: new(bool), Limits: []AnalysisLimit{}, AfterHookFails: []AfterHookFail{}}}}
+	f := Facts{Version: helperVersion, Compiler: "5.9.3", Tests: []Fact{{Location: Location{Line: 1, Column: 1}, Requirements: []string{}, Assertions: []Assertion{}, Sleeps: []Sleep{}, Hazards: []Hazard{{Location: Location{Line: 1, Column: 2}, Kind: "xpath"}}, TestIDs: []TestID{}, ConditionalSkips: []ConditionalSkip{}, Disabled: new(bool), Limits: []AnalysisLimit{}, AfterHookFails: []AfterHookFail{}}}}
 	if !validFacts(f, []byte("xx"), false) {
 		t.Fatal("valid hazard rejected")
 	}
 	for _, hazards := range [][]Hazard{
 		nil,
-		{{Location: Location{1, 2}, Kind: "unknown"}},
-		{{Location: Location{1, 2}, Kind: "unnamed-role"}},
-		{{Location: Location{9, 1}, Kind: "xpath"}},
-		{{Location: Location{1, 2}, Site: &Location{9, 1}, Kind: "page-pause"}},
+		{{Location: Location{Line: 1, Column: 2}, Kind: "unknown"}},
+		{{Location: Location{Line: 1, Column: 2}, Kind: "unnamed-role"}},
+		{{Location: Location{Line: 9, Column: 1}, Kind: "xpath"}},
+		{{Location: Location{Line: 1, Column: 2}, Site: &Location{Line: 9, Column: 1}, Kind: "page-pause"}},
 	} {
 		f.Tests[0].Hazards = hazards
 		if validFacts(f, []byte("xx"), false) {
@@ -954,10 +955,10 @@ func TestHazardEvidenceIsValidated(t *testing.T) {
 }
 
 func TestHazardsBecomeEngineeringQualityFindings(t *testing.T) {
-	site := &Location{2, 1}
-	hazards := []Hazard{{Location: Location{3, 1}, Site: site, Kind: "page-pause"}, {Location: Location{4, 1}, Kind: "debugger-statement"},
-		{Location: Location{5, 1}, Kind: "xpath"}, {Location: Location{6, 1}, Kind: "positional-css"}, {Location: Location{7, 1}, Kind: "position"}}
-	fact := Fact{Location: Location{1, 1}, Requirements: []string{}, Assertions: []Assertion{{Location: Location{8, 1}}}, Hazards: hazards}
+	site := &Location{Line: 2, Column: 1}
+	hazards := []Hazard{{Location: Location{Line: 3, Column: 1}, Site: site, Kind: "page-pause"}, {Location: Location{Line: 4, Column: 1}, Kind: "debugger-statement"},
+		{Location: Location{Line: 5, Column: 1}, Kind: "xpath"}, {Location: Location{Line: 6, Column: 1}, Kind: "positional-css"}, {Location: Location{Line: 7, Column: 1}, Kind: "position"}}
+	fact := Fact{Location: Location{Line: 1, Column: 1}, Requirements: []string{}, Assertions: []Assertion{{Location: Location{Line: 8, Column: 1}}}, Hazards: hazards}
 	report := Build([]byte("source"), nil, Contract{}, Facts{Tests: []Fact{fact}})
 	var got []string
 	for _, f := range report.Tests[0].Findings {
@@ -1000,7 +1001,7 @@ func TestAssessReportsDebuggingLeftoversAndFragileSelectors(t *testing.T) {
 	}
 	// A value typed into a field and a key press are not selectors.
 	want := "debugging-leftover/debugger-statement@4 debugging-leftover/page-pause@2via5 fragile-selector/xpath@6 fragile-selector/positional-css@7 fragile-selector/position@8"
-	if strings.Join(got, " ") != want || report.Policy != "assessment-source-v19" {
+	if strings.Join(got, " ") != want || report.Policy != Policy {
 		t.Fatalf("hazard findings %q under %s", got, report.Policy)
 	}
 	counts, total := CountFindings(report)
@@ -1013,9 +1014,9 @@ func TestTruncatedHazardsAreBoundedAndDisclosed(t *testing.T) {
 	source := []byte(strings.Repeat("xxxxxxxxxx\n", 600))
 	hazards := make([]Hazard, maxHazards+1)
 	for i := range hazards {
-		hazards[i] = Hazard{Location: Location{i%600 + 1, i/600 + 1}, Kind: "xpath"}
+		hazards[i] = Hazard{Location: Location{Line: i%600 + 1, Column: i/600 + 1}, Kind: "xpath"}
 	}
-	fact := Fact{Location: Location{1, 1}, Requirements: []string{}, Assertions: []Assertion{}, Sleeps: []Sleep{}, Hazards: hazards, TestIDs: []TestID{}, ConditionalSkips: []ConditionalSkip{}, Disabled: new(bool), Limits: []AnalysisLimit{}, AfterHookFails: []AfterHookFail{}}
+	fact := Fact{Location: Location{Line: 1, Column: 1}, Requirements: []string{}, Assertions: []Assertion{}, Sleeps: []Sleep{}, Hazards: hazards, TestIDs: []TestID{}, ConditionalSkips: []ConditionalSkip{}, Disabled: new(bool), Limits: []AnalysisLimit{}, AfterHookFails: []AfterHookFail{}}
 	f := Facts{Version: helperVersion, Compiler: "5.9.3", Tests: []Fact{fact}, HazardsTruncated: true}
 	if validFacts(f, source, false) {
 		t.Fatal("more hazards than the budget accepted")
@@ -1050,7 +1051,7 @@ func TestAssessCreditsTargetAssertionsWithoutClaimingVerification(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(report.Tests) != 2 || report.Policy != "assessment-source-v19" || report.Execution != "not_run" {
+	if len(report.Tests) != 2 || report.Policy != Policy || report.Execution != "not_run" {
 		t.Fatalf("target tests not assessed: %+v", report)
 	}
 	confirmed, actions := report.Tests[0], report.Tests[1]
@@ -1163,7 +1164,7 @@ func TestAssessReportsNativeLocatorsTiedToCopyOrPosition(t *testing.T) {
 		}
 	}
 	want := "suspected/copy-alias@3 suspected/data-alias@4 suspected/literal-coordinates@5"
-	if strings.Join(got, " ") != want || report.Policy != "assessment-source-v19" || report.Tests[0].Assertions.Count != 1 {
+	if strings.Join(got, " ") != want || report.Policy != Policy || report.Tests[0].Assertions.Count != 1 {
 		t.Fatalf("native hazards %q, policy %s, assertions %d", strings.Join(got, " "), report.Policy, report.Tests[0].Assertions.Count)
 	}
 }
@@ -1236,7 +1237,7 @@ func TestAssessChecksTestIDsAgainstInspectedScreens(t *testing.T) {
 		}
 	}
 	// username and home.title are on one screen each; back is an alias.
-	if strings.Join(got, " ") != "suspected/repeated-test-id@6 informational/unobserved-test-id@8" || report.Policy != "assessment-source-v19" {
+	if strings.Join(got, " ") != "suspected/repeated-test-id@6 informational/unobserved-test-id@8" || report.Policy != Policy {
 		t.Fatalf("screen findings %q policy %s", strings.Join(got, " "), report.Policy)
 	}
 	if len(report.Screens) != 2 || report.Screens[0].Path != filepath.ToSlash(home) || report.Screens[0].TestIDs != 3 || report.Screens[1].Platform != "ios" || len(report.Screens[0].SHA256) != 64 {
@@ -1286,5 +1287,186 @@ func TestLoadScreensRefusesWhatInspectDoesNotWrite(t *testing.T) {
 	screens, err := LoadScreens([]string{truncated}, readScreen)
 	if err != nil || !screens.Evidence()[0].TestIDsTruncated {
 		t.Fatalf("truncated %v", err)
+	}
+}
+
+func TestAssessRelativeHelpersAndPageObjects(t *testing.T) {
+	requireNode(t)
+	dir := t.TempDir()
+	write := func(name, source string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(source), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	leaf := "import {expect as check} from '@playwright/test';\n\n\n\n\n\n" +
+		"export async function visible(x) {\n  await check(x).toBeVisible();\n}\n"
+	write("shared/assertions.ts", leaf)
+	write("shared/index.ts", `import {visible} from './assertions.js';
+export async function receipt(page) { await visible(page.getByTestId('receipt')); }
+export async function uncertain(page) { await visible(page.getByTestId('receipt')); missing(); }
+export async function conditional(page) { if (flag) await visible(page.getByTestId('receipt')); }
+`)
+	write("pages/checkout.ts", `import {expect} from '@playwright/test';
+import type {Page, Locator} from '@playwright/test';
+export default class Checkout {
+  private readonly confirmation: Locator;
+  constructor(private readonly page: Page) {
+    this.confirmation = page.getByRole('heading', {name: 'Order received'});
+  }
+  async submit() {
+    await this.page.getByRole('button', {name: 'Submit'}).click();
+    await expect(this.confirmation).toBeVisible();
+  }
+  async forgotAwait() {
+    expect(this.confirmation).toHaveText('Order received');
+  }
+  async delegates() { await this.submit(); }
+  async never() { return; await expect(this.confirmation).toBeVisible(); }
+}
+`)
+	spec := []byte(`import {test} from '@playwright/test';
+import {receipt as check, uncertain, conditional} from './shared';
+import Checkout from './pages/checkout';
+test('transitive', async ({page}) => { await check(page); });
+test('page object', async ({page}) => {
+  const checkout = new Checkout(page);
+  await checkout.delegates();
+  await checkout.forgotAwait();
+  await checkout.never();
+});
+test('conditional caller', async ({page}) => { if (flag) await check(page); });
+test('optional call', async ({page}) => { await check?.(page); });
+test('conditional callee', async ({page}) => { await conditional(page); });
+test('unresolved callee', async ({page}) => { await uncertain(page); });
+test('return guard', async ({page}) => { if (stop) return; await check(page); });
+test('escaped instance', async ({page}) => {
+  const checkout = new Checkout(page);
+  replace(checkout);
+  await checkout.submit();
+});
+test('unresolved prelude', async ({page}) => { await missing(); await check(page); });
+test('block return', async ({page}) => { { return; } await check(page); });
+test('unknown argument', async ({page}) => { await check(missing()); });
+test('promise race', async ({page}) => { await Promise.race([check(page), Promise.resolve()]); });
+test('callback', async ({page}) => { await page.evaluate(() => check(page)); });
+if (flag) test('conditional declaration', async ({page}) => { await check(page); });
+function stopNow() { throw 'stop'; }
+test('throwing prelude', async ({page}) => { stopNow(); await check(page); });
+async function local(page, value) { await check(page); }
+test('indirect unknown argument', async ({page}) => { await local(page, missing()); });
+test('unresolved constructor', async ({page}) => { await new Checkout(page, missing()).submit(); });
+`)
+	report, err := Assess(context.Background(), spec, nil, Options{Path: filepath.Join(dir, "billing.spec.ts")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Policy != Policy || len(report.Tests) != 17 || report.HelperSources["shared/assertions.ts"] != digest([]byte(leaf)) {
+		t.Fatalf("unexpected report inventory: %+v", report)
+	}
+	transitive := report.Tests[0].Assertions
+	if transitive.Count != 1 || len(transitive.Helpers) != 1 || transitive.Helpers[0].Source != "shared/assertions.ts" ||
+		transitive.Helpers[0].Line != 8 || transitive.Helpers[0].Site.Line != 4 {
+		t.Fatalf("transitive attribution: %+v", transitive)
+	}
+	object := report.Tests[1]
+	if object.Assertions.Count != 2 || len(object.Findings) != 1 || object.Findings[0].Code != "unawaited-assertion" ||
+		object.Findings[0].Source != "pages/checkout.ts" || object.Findings[0].Site.Line != 8 {
+		t.Fatalf("page object attribution: %+v", object)
+	}
+	for i, check := range report.Tests[2:] {
+		if i+2 == 12 { // The browser callback is outside the test's execution context.
+			continue
+		}
+		if check.Assertions.Count != 0 || check.Dimensions["assertionAdequacy"] != "unknown" {
+			t.Fatalf("guard %d received credit: %+v", i+2, check)
+		}
+	}
+	if report.Tests[5].Findings[0].Source != "shared/index.ts" || report.Tests[5].Findings[0].Site.Line != 14 ||
+		report.Tests[12].Assertions.Count != 0 {
+		t.Fatalf("unresolved provenance or browser callback misattributed: %+v", report.Tests[5:])
+	}
+}
+
+func TestAssessRelativeNativeHelperRequiresTrustedFixtureGraph(t *testing.T) {
+	requireNode(t)
+	dir := t.TempDir()
+	write := func(name, source string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(source), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("fixtures.ts", `import {createTargetTest} from '@9l/playwright'; export const test = createTargetTest({});`)
+	helper := `export async function assertHome(app) { await app.getByTestId('home').toBeVisible(); await app.getByTestId('home').toHaveError('Required'); }`
+	write("home.ts", helper)
+	write("forged.ts", `import {test} from './fixtures'; test.use({app: fake}); export function install() {}`)
+	spec := func(extra string) []byte {
+		return []byte(`import {test} from './fixtures';
+import {assertHome} from './home';
+` + extra + `
+test('native', async ({app}) => { await assertHome(app); });`)
+	}
+	path := filepath.Join(dir, "native.spec.ts")
+	for _, tc := range []struct {
+		name, extra string
+		want        int
+	}{
+		{"passive helper", "", 2},
+		{"active sibling", "import {install} from './forged';", 0},
+		{"missing binding", "import {missing} from './home';", 0},
+		{"runtime override", "test.use({app: fake});", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			report, err := Assess(context.Background(), spec(tc.extra), nil, Options{Path: path})
+			if err != nil || len(report.Tests) != 1 || report.Tests[0].Assertions.Count != tc.want {
+				t.Fatalf("native fixture attribution: %+v %v", report, err)
+			}
+			if tc.want > 0 && (report.Tests[0].Assertions.Helpers[0].Matcher != "target:toBeVisible" || report.Tests[0].Assertions.Helpers[1].Matcher != "target:toHaveError") {
+				t.Fatal(report.Tests[0].Assertions)
+			}
+		})
+	}
+	write("fixtures.js", `export const test = undefined;`)
+	report, err := Assess(context.Background(), spec(""), nil, Options{Path: path})
+	if err != nil || len(report.Tests) != 0 || len(report.UnrecognizedTestImports) != 1 {
+		t.Fatalf("ambiguous native fixture resolution: %+v %v", report, err)
+	}
+}
+
+func TestAssessRelativeHelperResolutionLimits(t *testing.T) {
+	requireNode(t)
+	dir := t.TempDir()
+	write := func(name, source string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(source), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("leaf.ts", `import {expect} from '@playwright/test'; export const check = () => { expect(true).toBe(true); };`)
+	write("leaf.js", `export const check = () => {};`)
+	chain := []string{"one", "two", "three", "four", "last"}
+	for i, n := range chain[:len(chain)-1] {
+		write(n+".ts", `import {check as next} from './`+chain[i+1]+`'; export const check = () => next();`)
+	}
+	write("last.ts", `import {expect} from '@playwright/test'; export const check = () => { expect(true).toBe(true); };`)
+	write("broken.ts", `export {missing}; export function check() {}`)
+	var annotations strings.Builder
+	for i := range 12 {
+		fmt.Fprintf(&annotations, "// @9l-outcome %s%d\n", strings.Repeat("a", 76), i)
+	}
+	write("output.ts", "import {expect} from '@playwright/test';\nexport function check() {\n"+
+		strings.Repeat(annotations.String()+"expect(true).toBe(true);\n", 300)+"}\n")
+	for _, name := range []string{"leaf", "one", "broken", "output"} {
+		t.Run(name, func(t *testing.T) {
+			source := []byte(`import {test} from '@playwright/test'; import {check} from './` + name + `'; test('unresolved', () => { check(); });`)
+			report, err := Assess(context.Background(), source, nil, Options{Path: filepath.Join(dir, "resolution.spec.ts")})
+			if err != nil || len(report.Tests) != 1 || report.Tests[0].Assertions.Count != 0 || report.Tests[0].Dimensions["assertionAdequacy"] != "unknown" {
+				t.Fatalf("invalid graph must stay unresolved: %+v %v", report, err)
+			}
+		})
 	}
 }

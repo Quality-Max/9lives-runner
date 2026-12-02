@@ -148,12 +148,12 @@ It never reports an incomplete run green. run exits 0 passed, 1 failed,
 func assessCommand(args []string, out, errOut io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	return assessContext(ctx, args, out, errOut)
+	return assessContext(ctx, args, "", out, errOut)
 }
 
 // assessContext runs `9l assess` until ctx ends, which stops the analysis
 // helper; the MCP assess_test tool passes its request context.
-func assessContext(ctx context.Context, args []string, out, errOut io.Writer) int {
+func assessContext(ctx context.Context, args []string, sourceRoot string, out, errOut io.Writer) int {
 	fs := flag.NewFlagSet("assess", flag.ContinueOnError)
 	fs.SetOutput(errOut)
 	requirements := fs.String("requirements", "", "shared reviewed requirement contract; without it, requirement checks are not run")
@@ -226,6 +226,7 @@ func assessContext(ctx context.Context, args []string, out, errOut io.Writer) in
 			return 2
 		}
 	}
+	options := assessment.Options{Titles: *titles, Screens: screens, SourceRoot: sourceRoot}
 	// One regular file keeps the single-file report. Several inputs, a
 	// directory or a pattern give one combined suite report.
 	if info, err := os.Stat(fs.Arg(0)); fs.NArg() > 1 || assessment.IsPattern(fs.Arg(0)) || (err == nil && info.IsDir()) {
@@ -233,14 +234,15 @@ func assessContext(ctx context.Context, args []string, out, errOut io.Writer) in
 			fmt.Fprintln(errOut, "9l: --agent-provenance applies to a single spec")
 			return 2
 		}
-		return assessSuite(ctx, fs.Args(), contract, screens, *format, *titles, *limits, read, out, errOut)
+		return assessSuite(ctx, fs.Args(), contract, options, *format, *limits, read, out, errOut)
 	}
 	source, err := read(fs.Arg(0), assessment.MaxSource)
 	if err != nil {
 		fmt.Fprintln(errOut, "9l:", err)
 		return 2
 	}
-	report, err := assessment.Assess(ctx, source, contract, assessment.Options{Titles: *titles, Path: fs.Arg(0), Screens: screens})
+	options.Path = fs.Arg(0)
+	report, err := assessment.Assess(ctx, source, contract, options)
 	if err != nil {
 		fmt.Fprintln(errOut, "9l:", err)
 		return 2
@@ -279,7 +281,7 @@ func assessContext(ctx context.Context, args []string, out, errOut io.Writer) in
 
 // assessSuite reads and assesses every discovered file. It writes the combined
 // report even when some files could not be assessed, then exits 2 for them.
-func assessSuite(ctx context.Context, inputs []string, contract []byte, screens *assessment.Screens, format string, titles, limits bool, read func(string, int64) ([]byte, error), out, errOut io.Writer) int {
+func assessSuite(ctx context.Context, inputs []string, contract []byte, options assessment.Options, format string, limits bool, read func(string, int64) ([]byte, error), out, errOut io.Writer) int {
 	paths, err := assessment.DiscoverSpecs(inputs)
 	if err != nil {
 		fmt.Fprintln(errOut, "9l:", err)
@@ -302,7 +304,7 @@ func assessSuite(ctx context.Context, inputs []string, contract []byte, screens 
 			files[index].Error = "source-limit"
 		}
 	}
-	suite, err := assessment.AssessSuite(ctx, files, contract, assessment.Options{Titles: titles, Screens: screens})
+	suite, err := assessment.AssessSuite(ctx, files, contract, options)
 	if err != nil {
 		fmt.Fprintln(errOut, "9l:", err)
 		return 2
@@ -446,7 +448,11 @@ func writeAssessmentTests(out io.Writer, report assessment.Report, limits bool) 
 				// The finding is inside a helper; the site is the test's call.
 				fields += fmt.Sprintf(" via %d:%d", finding.Site.Line, finding.Site.Column)
 			}
-			fmt.Fprintf(out, "  %s [%s] at %d:%d%s: %s\n", assessment.FindingRule(finding), finding.Classification, finding.Line, finding.Column, fields, finding.Message)
+			source := ""
+			if finding.Source != "" {
+				source = strconv.Quote(finding.Source) + ":"
+			}
+			fmt.Fprintf(out, "  %s [%s] at %s%d:%d%s: %s\n", assessment.FindingRule(finding), finding.Classification, source, finding.Line, finding.Column, fields, finding.Message)
 		}
 	}
 	if len(grouped) > 0 {
