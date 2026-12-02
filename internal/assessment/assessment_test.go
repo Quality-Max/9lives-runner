@@ -373,6 +373,7 @@ func TestRejectForeignAndIncompleteFacts(t *testing.T) {
 		{{Location: Location{1, 1}, Code: "unknown"}},
 		{{Location: Location{9, 1}, Code: "dynamic-callback"}},
 		{{Location: Location{1, 1}, Code: "dynamic-callback"}, {Location: Location{1, 1}, Code: "dynamic-callback"}},
+		{{Location: Location{1, 1}, Site: &Location{9, 1}, Code: "unresolved-helper"}},
 	} {
 		f.Tests[0].Limits = limits
 		f.Tests[0].Unsupported = len(limits) > 0
@@ -664,7 +665,7 @@ func TestAssessReportsCaughtAssertions(t *testing.T) {
 		got = append(got, strings.Join(rules, ","))
 	}
 	want := []string{"no-direct-assertion@2,caught-assertion@3", "caught-assertion@7,fixed-wait@6,absence-after-wait@8", "", ""}
-	if strings.Join(got, " | ") != strings.Join(want, " | ") || report.Policy != "assessment-source-v18" {
+	if strings.Join(got, " | ") != strings.Join(want, " | ") || report.Policy != "assessment-source-v19" {
 		t.Fatalf("caught findings %q under %s", got, report.Policy)
 	}
 	if summary := report.Tests[3].Assertions; summary.Count != 3 || strings.Join(summary.Matchers, ",") != "toEqual,toHaveURL" {
@@ -803,6 +804,55 @@ func TestAssessCreditsDirectAssertionsBesideAnUnresolvedHelperAndLoop(t *testing
 	}
 }
 
+// Issue #141: a try without catch and a short-circuit whose skippable side
+// runs nothing analyzed cannot skip an assertion, so they are no limit; a
+// limit inside an inlined helper names the test's call that reached it.
+func TestAssessLimitsOnlyFlowThatCanSkipAnalyzedCode(t *testing.T) {
+	requireNode(t)
+	source := []byte("import {test,expect} from '@playwright/test';\n" +
+		"function wrapper(page) { return seed(page); }\n" +
+		"async function branchy(page) { if (flag) await expect(page).toHaveURL('/a'); }\n" +
+		"test('cleanup', async ({page}) => { try { await expect(page).toHaveURL('/a'); } finally { await page.close(); } });\n" +
+		"test('pure operands', async ({page}) => { const n = a !== b && b > 0 ? a ?? 1 : a || 2; await expect(page).toHaveURL(`/${n}`); });\n" +
+		"test('caught', async ({page}) => { try { await expect(page).toHaveURL('/a'); } catch {} });\n" +
+		"test('finally returns', async ({page}) => { try { await expect(page).toHaveURL('/a'); } finally { return; } });\n" +
+		"test('skippable assertion', async ({page}) => { ready && await expect(page).toHaveURL('/a'); });\n" +
+		"test('skippable helper', async ({page}) => { const v = x ?? await branchy(page); });\n" +
+		"test('through helpers', async ({page}) => {\n" +
+		"  await wrapper(page);\n" +
+		"  await branchy(page);\n" +
+		"});\n")
+	report, err := Assess(context.Background(), source, nil, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, test := range report.Tests {
+		var rules []string
+		for _, f := range test.Findings {
+			if f.Rule != "analysis-limit" {
+				continue
+			}
+			site := ""
+			if f.Site != nil {
+				site = "via" + fmt.Sprint(f.Site.Line)
+			}
+			rules = append(rules, f.Code+"@"+fmt.Sprint(f.Line)+site)
+		}
+		got = append(got, strings.Join(rules, ","))
+	}
+	want := []string{"", "", "conditional-flow@6", "conditional-flow@7", "conditional-flow@8",
+		"conditional-flow@9", "unresolved-helper@2via11,conditional-flow@3via12"}
+	if strings.Join(got, " | ") != strings.Join(want, " | ") {
+		t.Fatalf("limits %q", got)
+	}
+	// The site reaches the JSON report as the finding's optional field.
+	raw, err := json.Marshal(report.Tests[6].Findings)
+	if err != nil || !strings.Contains(string(raw), `"site":{"line":11,"column":9}`) {
+		t.Fatalf("limit site missing from JSON: %s %v", raw, err)
+	}
+}
+
 func TestAFileWithNoTestsSaysSo(t *testing.T) {
 	report := Build([]byte("source"), nil, Contract{}, Facts{Compiler: "5.9.3", Tests: []Fact{}})
 	if !strings.Contains(strings.Join(report.Limits, "\n"), NoTestsLimit) {
@@ -839,7 +889,7 @@ func TestAssessFlagsWaitThenAbsence(t *testing.T) {
 		}
 		rules = append(rules, r)
 	}
-	if fmt.Sprint(rules) != "[[fixed-wait absence-after-wait] [fixed-wait]]" || report.Policy != "assessment-source-v18" {
+	if fmt.Sprint(rules) != "[[fixed-wait absence-after-wait] [fixed-wait]]" || report.Policy != "assessment-source-v19" {
 		t.Fatalf("unexpected findings %v under %s", rules, report.Policy)
 	}
 }
@@ -874,7 +924,7 @@ func TestAssessResolvesSameFileAndMarkedHelpers(t *testing.T) {
 	}
 	// Helper facts keep the helper's own line and carry the test's call site.
 	want := []string{"", "no-direct-assertion@8", "fixed-wait@6via9,absence-after-wait@6via9", "analysis-limit/unresolved-helper@10"}
-	if strings.Join(got, " | ") != strings.Join(want, " | ") || report.Policy != "assessment-source-v18" {
+	if strings.Join(got, " | ") != strings.Join(want, " | ") || report.Policy != "assessment-source-v19" {
 		t.Fatalf("helper findings %q under %s", got, report.Policy)
 	}
 }
@@ -950,7 +1000,7 @@ func TestAssessReportsDebuggingLeftoversAndFragileSelectors(t *testing.T) {
 	}
 	// A value typed into a field and a key press are not selectors.
 	want := "debugging-leftover/debugger-statement@4 debugging-leftover/page-pause@2via5 fragile-selector/xpath@6 fragile-selector/positional-css@7 fragile-selector/position@8"
-	if strings.Join(got, " ") != want || report.Policy != "assessment-source-v18" {
+	if strings.Join(got, " ") != want || report.Policy != "assessment-source-v19" {
 		t.Fatalf("hazard findings %q under %s", got, report.Policy)
 	}
 	counts, total := CountFindings(report)
@@ -1000,7 +1050,7 @@ func TestAssessCreditsTargetAssertionsWithoutClaimingVerification(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(report.Tests) != 2 || report.Policy != "assessment-source-v18" || report.Execution != "not_run" {
+	if len(report.Tests) != 2 || report.Policy != "assessment-source-v19" || report.Execution != "not_run" {
 		t.Fatalf("target tests not assessed: %+v", report)
 	}
 	confirmed, actions := report.Tests[0], report.Tests[1]
@@ -1113,7 +1163,7 @@ func TestAssessReportsNativeLocatorsTiedToCopyOrPosition(t *testing.T) {
 		}
 	}
 	want := "suspected/copy-alias@3 suspected/data-alias@4 suspected/literal-coordinates@5"
-	if strings.Join(got, " ") != want || report.Policy != "assessment-source-v18" || report.Tests[0].Assertions.Count != 1 {
+	if strings.Join(got, " ") != want || report.Policy != "assessment-source-v19" || report.Tests[0].Assertions.Count != 1 {
 		t.Fatalf("native hazards %q, policy %s, assertions %d", strings.Join(got, " "), report.Policy, report.Tests[0].Assertions.Count)
 	}
 }
@@ -1186,7 +1236,7 @@ func TestAssessChecksTestIDsAgainstInspectedScreens(t *testing.T) {
 		}
 	}
 	// username and home.title are on one screen each; back is an alias.
-	if strings.Join(got, " ") != "suspected/repeated-test-id@6 informational/unobserved-test-id@8" || report.Policy != "assessment-source-v18" {
+	if strings.Join(got, " ") != "suspected/repeated-test-id@6 informational/unobserved-test-id@8" || report.Policy != "assessment-source-v19" {
 		t.Fatalf("screen findings %q policy %s", strings.Join(got, " "), report.Policy)
 	}
 	if len(report.Screens) != 2 || report.Screens[0].Path != filepath.ToSlash(home) || report.Screens[0].TestIDs != 3 || report.Screens[1].Platform != "ios" || len(report.Screens[0].SHA256) != 64 {

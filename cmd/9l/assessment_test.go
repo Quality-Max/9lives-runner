@@ -514,3 +514,33 @@ func TestAssessScreensChecksTestIDsAndNamesTheScreens(t *testing.T) {
 		}
 	}
 }
+
+// Issue #141: a limit reached inside a same-file helper names the test's call
+// in the text report, and flow that cannot skip an assertion is no limit.
+func TestAssessTextNamesTheCallThatReachedAHelperLimit(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		if os.Getenv("NINELIVES_REQUIRE_ASSESSMENT") == "1" {
+			t.Fatal("CI requires Node for assessment qualification")
+		}
+		t.Skip("requires Node")
+	}
+	spec := filepath.Join(t.TempDir(), "helper.spec.ts")
+	source := "import {test,expect} from '@playwright/test';\n" +
+		"function wrapper(page) { return seed(page); }\n" +
+		"test('a', async ({page}) => {\n" +
+		"  try { await wrapper(page); } finally { await page.close(); }\n" +
+		"  const n = a !== b && b > 0 ? a ?? 1 : 2;\n" +
+		"  await expect(page).toHaveURL(`/${n}`);\n" +
+		"});\n"
+	if err := os.WriteFile(spec, []byte(source), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := assessCommand([]string{spec, "--limits"}, &stdout, &stderr); code != 0 || stderr.Len() != 0 {
+		t.Fatalf("assessment failed: code=%d stderr=%q", code, stderr.String())
+	}
+	text := stdout.String()
+	if !strings.Contains(text, "  analysis-limit/unresolved-helper [unsupported] at 2:33 via 4:15: ") || strings.Contains(text, "conditional-flow") {
+		t.Fatalf("helper limit without its call site, or a false branch limit:\n%s", text)
+	}
+}
