@@ -4,7 +4,42 @@ From 0.2.0 the CLI and `@9l/playwright` share one version and are released
 together by one `v<version>` tag. Earlier entries keep their separate CLI and
 SDK versions.
 
-## Unreleased
+## 0.8.2 — 2026-12-02
+
+9lives adds assessment baselines, changed-spec runs, authored partial outcomes
+and advisory isolation checks. Update the CLI and `@9l/playwright` together.
+The engine (`9l.engine/1`), target (`9l.target/6`) and version 2 receipt,
+run result and run status contracts retain their versions. Receipt job status
+adds `partial`, and the new diagnostic fields are optional. Assessment keeps
+report version 3 and suite version 1 and uses policy `assessment-source-v22`.
+Opt-in version 3 provenance snapshots require a reader that supports v3.
+
+### Added
+
+- Assessment attributes assertions in supported imported helpers and page
+  objects to the originating file and the test's call site. It also reports
+  definite assertion-free early returns and breaks as `vacuous-path`
+  findings (#4, #40).
+- `9l assess --write-baseline` saves finding fingerprints. `--baseline`
+  classifies new, known and resolved findings, `--since` filters by changed
+  origin lines, and `--fail-on-new` makes new findings fail the command (#44).
+- Repeatable `9l provenance --include` binds workspace-relative files outside
+  the primary spec to an opt-in v3 snapshot. The runner continues to read v1
+  and v2 snapshots (#22).
+- `--changed-since` selects changed spec files by literal path in `9l plan`
+  and `9l run`. `9l run --events ndjson` emits sanitized progress, and
+  goal runs persist the provider egress diagnostic (#27, #359).
+- A passing Playwright attempt marked `9l-partial` produces a partial job
+  and an incomplete run (exit 3). SDK runs need `--failure-details` to
+  detect the annotation. JUnit retains per-test outcomes and timings
+  (#39, #359).
+- Startup cleanup and `9l gc` reclaim eligible scratch data and finalize
+  interrupted run records. Failure screenshots can expire while their
+  receipt metadata stays available (#47).
+- `9l run --isolation-check` compares grouped and solo Playwright outcomes
+  and records differences without changing the grouped verdict (#48).
+- CLI and MCP native healing results include bounded, redacted attempt
+  history and identify the accepted attempt when verification succeeds (#76).
 
 ### Fixed
 
@@ -50,10 +85,17 @@ SDK versions.
   A `try` with a `catch`, `cond && expect(x).toBe(1)` and
   `x ?? await helper()` remain limits. An analysis limit found inside an
   inlined same-file helper now carries the test's call site as `site` (`via`
-  in text output), as assertions and waits do. Policy
-  `assessment-source-v19`, analyzer helper version 16; report version 3 and
-  suite version 1 are unchanged, as finding `site` was already optional
-  (#141).
+  in text output), as assertions and waits do (#141).
+- Android qualification records app-handled taps and the stopping point for
+  each case. CI also fixes a hanging test and a Chromium install failure
+  (#341, #353).
+
+### Documentation and demos
+
+- The README demonstrates a Playwright run that exits green after skipping a
+  required assertion. The project site features The Great Little Hunt, which
+  adds timed rooms, moving targets and a public leaderboard
+  (#348, #349, #350, #352).
 
 ## 0.8.0 — 2026-11-27
 
