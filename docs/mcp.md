@@ -56,6 +56,7 @@ selected or its tool cache.
 | `heal_test` | `spec`, optional `apply` (default false), `max_proposals` (1–5, default 1), `run_timeout`, `review_trace` (default false), [`check_competition`](healing-review.md#checking-for-a-competing-passing-repair) (default false) | Native healing session: `state`, run results (`original`, `tier1`, `verified`), `attemptHistory`, `attemptHistoryTruncated`, `acceptedAttempt` when verified, [target review evidence](healing-review.md), `savedPath` or `applied`, `diff`, a `note` for `needs_human`, and `passEnv` |
 | `assess_test` | `path` (spec or directory), optional `requirements`, `screens` (saved inspect results to [check test IDs against](test-assessment.md#test-ids-against-inspected-screens)) | The [assessment](test-assessment.md) report under `report`; a suite with unassessed files also carries `error` |
 | `confirm_finding` | `spec`, `unfixed` (Git revision), optional `fixed` (default the working tree), `finding_id`, `finding`, `run_timeout` (seconds, per run) | The [confirmation](confirm.md) report under `report` and its `reportPath`, and `passEnv`; only `verdict` `confirmed` means the reproduction failed before and passed after |
+| `prove_wrong_target` | `profile`, `action`, `alternative`, optional `run_timeout` | The [wrong-target proof](prove.md#wrong-target-fixture-experiment) with receipt paths, observed injection and assertion result |
 | `scan_url` | `url`, optional `checks`, `max_links` (0–250, default 50), `baseline` (a previous result or a path to one), `weight_budget`, `viewport`, `screenshot`, `allow_private_network`, `storage_state_path` with `acknowledge_private_content: true`, `format` (`json`, `markdown`, `issue`), `min_severity`, `timeout` (seconds) | The [scan](cli.md) result: `score` with `scoring` (scale, severity weights, grade thresholds and grade), `findings` with stable `id`s, reproduction steps and fixes, `metrics`, and with a baseline a `delta` of `new`, `fixed` and `unchanged`. `markdown` and `issue` return the rendered text instead of JSON |
 | `inspect_page` | `url`, optional `include_accessibility_tree`, `include_forms`, `viewport`, `allow_private_network`, `storage_state_path` with `acknowledge_private_content: true`, `format` (`json`, `markdown`), `timeout` | Title, headings, forms and `interactive` controls with ranked `recommendedLocator`, `stability` and the page testability verdict; optionally Chromium's accessibility tree |
 | `inspect_screen` | `platform` (`android` or `ios`); for Android optional `serial` (required when several devices are attached) and `package`; for iOS optional `udid` (required when several simulators are booted); optional `format` (`json`, `markdown`), `timeout` (seconds) | `controls` ranked by handle (`stable`, `repeated`, `copy`, `none`; Android copy controls carry their `controls` alias), `apps`, `testability` with the share of controls that have a unique test ID, and `warnings`. Android reads the active window with one `uiautomator dump`; iOS reads the booted Simulator's foreground app through a private Appium session that names no app, and needs `NINELIVES_IOS_TOOLS` and, to start in seconds, `NINELIVES_IOS_WDA_PRODUCTS`. See [page checks](scan.md#test-ids-on-an-android-screen) |
@@ -140,3 +141,15 @@ that runs inline code.
   `.9lives/healing-receipts`).
 - Protocol versions `2025-06-18`, `2025-03-26` and `2024-11-05` are accepted;
   the server offers tools only.
+
+### `prove_wrong_target`
+
+Run a passing baseline and redirect the selected `open-editor` click in the
+built-in disposable two-record fixture. Pass `profile` (`weak` or `strong`),
+`action` (`open-editor`), and `alternative` (`record-b` or the missing-target
+control `record-missing`). The optional `run_timeout` is capped at 30 seconds
+per run and defaults to 20. The host needs local Playwright and Chromium.
+
+The report links the baseline and mutant receipts and records observed
+injection separately from assertion failure. `caught` and `survived` describe
+only the selected fixture mutation. See [the prove guide](prove.md#wrong-target-fixture-experiment).

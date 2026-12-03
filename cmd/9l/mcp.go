@@ -21,6 +21,7 @@ import (
 	"github.com/Quality-Max/9lives-runner/internal/browsercheck"
 	"github.com/Quality-Max/9lives-runner/internal/confirm"
 	"github.com/Quality-Max/9lives-runner/internal/healing/tier2"
+	"github.com/Quality-Max/9lives-runner/internal/prove/wrongtarget"
 	"github.com/Quality-Max/9lives-runner/internal/runner"
 )
 
@@ -57,6 +58,22 @@ const mcpInstructions = "9lives Go runner. run_test executes one Playwright spec
 
 // mcpTools are advertised by tools/list.
 var mcpTools = []map[string]any{
+	{
+		"name":        "prove_wrong_target",
+		"title":       "Prove sensitivity to one wrong-target action",
+		"description": "Run a passing baseline and redirect one selected Edit click in the built-in disposable two-record fixture. Caught and survived apply only to the selected action, alternate record and assertion profile. No project specs or external sites are run.",
+		"inputSchema": map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"profile":     map[string]any{"type": "string", "enum": []string{"weak", "strong"}},
+				"action":      map[string]any{"type": "string", "enum": []string{"open-editor"}},
+				"alternative": map[string]any{"type": "string", "enum": []string{"record-b", "record-missing"}},
+				"run_timeout": map[string]any{"type": "integer", "minimum": 1, "maximum": int(wrongtarget.MaxTimeout / time.Second), "description": "Seconds per run (default 20)"},
+			},
+			"required":             []string{"profile", "action", "alternative"},
+			"additionalProperties": false,
+		},
+	},
 	{
 		"name":        "run_test",
 		"title":       "Run a Playwright spec",
@@ -551,6 +568,29 @@ func (s *mcpServer) timeoutArgument(seconds *int) (time.Duration, error) {
 
 func (s *mcpServer) runTool(ctx context.Context, name string, raw json.RawMessage) (any, error) {
 	switch name {
+	case "prove_wrong_target":
+		var args struct {
+			wrongtarget.Selection
+			RunTimeout *int `json:"run_timeout"`
+		}
+		if err := decodeArguments(name, raw, &args); err != nil {
+			return nil, err
+		}
+		timeout := wrongtarget.DefaultTimeout
+		if args.RunTimeout != nil {
+			if *args.RunTimeout < 1 || *args.RunTimeout > int(wrongtarget.MaxTimeout/time.Second) {
+				return nil, toolError{"run_timeout must be between 1 and 30 seconds"}
+			}
+			timeout = time.Duration(*args.RunTimeout) * time.Second
+		}
+		if err := args.Selection.Validate(); err != nil {
+			return nil, toolError{err.Error()}
+		}
+		report, err := runWrongTarget(ctx, args.Selection, s.receiptDir, timeout)
+		if err != nil {
+			return nil, toolError{err.Error()}
+		}
+		return report, nil
 	case "run_test":
 		var args struct {
 			Spec       string `json:"spec"`

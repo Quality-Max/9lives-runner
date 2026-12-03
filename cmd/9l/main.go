@@ -121,7 +121,7 @@ Usage:
           # verified locator healing: offline Tier 1, then an agent CLI (its own login) or API (heal-native is an alias)
   9l diagnose <spec> [--jev [--jev-model MODEL] [--jev-images off|synthetic]] [--run-timeout D] [--pass-env NAME]... [--receipt-dir DIR] [--format text|json]
           # experimental: run once; on failure report observed facts and, with --jev, one bounded Jev diagnosis; never changes the result
-  9l mcp [--pass-env NAME]... [--provider NAME|none]  # MCP server on stdio: run_test, heal_test, assess_test, confirm_finding,
+  9l mcp [--pass-env NAME]... [--provider NAME|none]  # MCP server on stdio: run_test, heal_test, assess_test, confirm_finding, prove_wrong_target,
           # scan_url, inspect_page, inspect_screen, generate_playwright_repro
   9l scan <url> [--checks LIST] [--format markdown|json|issue] [--baseline FILE [--fail-on-new]] [--allow-private-network]
           # one Chromium page load: console, links, accessibility, vitals, SEO, headers, cookies, mixed content, weight
@@ -135,6 +135,7 @@ Usage:
   9l prove <spec> [--faults KINDS] [--max-faults N] [--paths] [--format text|json]  # experimental: inject network faults
           # needs @9l/playwright installed and a spec importing test from it; faults reach only fetch/XHR
           # made through its page or context fixtures, not Node-side fetch or database clients
+  9l prove --wrong-target --profile weak|strong --action open-editor --alternative record-b  # experimental: redirect a fixture click
   9l confirm <spec> --unfixed REV [--fixed REV] [--finding-id ID] [--format text|json]
           # experimental: does a reproduction spec fail before a fix and pass after it? needs @9l/playwright
   9l provenance <spec> --agent <id> [--include <workspace-relative file> ...]

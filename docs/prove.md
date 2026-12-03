@@ -321,3 +321,41 @@ all fixed before merge:
 
 Review evidence for merged work lives with the pull request; the fixture and
 controls above are what later changes must keep passing.
+
+## Wrong-target fixture experiment
+
+With local `@playwright/test` and Chromium installed, run the disposable
+two-record fixture from that workspace:
+
+```sh
+9l prove --wrong-target --profile weak --action open-editor --alternative record-b --format json
+9l prove --wrong-target --profile strong --action open-editor --alternative record-b --format json
+```
+
+The runner uses its built-in fixture and config in a temporary project. Each
+run starts a fresh Chromium context with records `record-a` and `record-b`.
+Their buttons are both named **Edit**. The baseline must pass and the app
+must report opening `record-a` before the runner redirects the one selected
+click. Both runs use the same test and assertions for the selected profile.
+The fixture intercepts requests locally and blocks other routes. There is
+no project-spec, URL or arbitrary locator input.
+
+The weak assertion checks that an editor opens and the redirected click
+`survived`. The strong profile also checks the exact record ID. The
+redirected click is `caught` when the app reports opening the selected
+alternate record and the test fails at that exact ID assertion. Identifiers
+and receipt paths link the baseline and mutant attempts. `injected` records
+the observed redirect separately from the assertion result.
+
+Use `--alternative record-missing` to exercise a missing target. It reports
+`not-exercised` with reason `missing-target`. A timeout, cancellation,
+setup failure, invalid evidence or a failed baseline cannot establish a
+verdict. The runner caps each run at 30 seconds and runs at most two attempts
+with no retries. The CLI exits 0 for `caught` or `survived`, 1 for an
+inconclusive execution and 2 for invalid arguments.
+
+The MCP tool `prove_wrong_target` accepts the same selection as
+`{"profile":"strong","action":"open-editor","alternative":"record-b"}` and
+an optional `run_timeout` in seconds. Its report has the same scope as the
+CLI report. The verdict applies to the selected action, alternate record
+and assertion profile.
