@@ -61,9 +61,11 @@ try {
   const first = runNpm('npx', args, { input: initialize });
   checkInitialize(first);
   assert.match(first.stderr, /downloading and verifying/);
+  // NODE_OPTIONS parses quoted backslashes as escapes, including on Windows.
+  const preload = JSON.stringify(join(__dirname, 'network.cjs'));
   const second = runNpm('npx', args, {
     input: initialize,
-    env: { ...environment, NODE_OPTIONS: `--require="${join(__dirname, 'network.cjs')}"`, NINELIVES_TEST_ASSETS: '' },
+    env: { ...environment, NODE_OPTIONS: `--require=${preload}`, NINELIVES_TEST_ASSETS: '' },
   });
   checkInitialize(second);
   assert.doesNotMatch(second.stderr, /downloading and verifying/);
