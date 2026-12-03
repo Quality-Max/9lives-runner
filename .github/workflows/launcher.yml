@@ -1,0 +1,50 @@
+name: Verified CLI launcher
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/launcher.yml'
+      - 'packages/cli/**'
+      - 'install/**'
+      - 'website/public/install.sh'
+      - 'docs/install.md'
+      - 'docs/mcp.md'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/launcher.yml'
+      - 'packages/cli/**'
+      - 'install/**'
+      - 'website/public/install.sh'
+      - 'docs/install.md'
+      - 'docs/mcp.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  launcher:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: macos-15-intel, arch: x64}
+          - {runner: macos-15, arch: arm64}
+          - {runner: ubuntu-24.04, arch: x64}
+          - {runner: ubuntu-24.04-arm, arch: arm64}
+          - {runner: windows-2022, arch: x64}
+          - {runner: windows-11-arm, arch: arm64}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+          architecture: ${{ matrix.arch }}
+      - run: npm test --prefix packages/cli
+      - name: Verify the packed pin, both MCP launch paths and the offline cache
+        run: node packages/cli/test/release-smoke.cjs ${{ matrix.arch }}

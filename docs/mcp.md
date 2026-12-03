@@ -15,9 +15,61 @@ Other hosts use the same command and arguments, for example
 Python `9lives` package is also installed, its `9l` command may come first on
 PATH; use the Go binary's absolute path in the host configuration.
 
+## Use an exact npm launcher version
+
+These examples use the proposed `@9l/cli@0.8.3` package. They require a
+maintainer-approved package release or a local installation of the packed
+launcher. Use Node 22 or later. Each example starts the same stdio command,
+`npx -y @9l/cli@0.8.3 mcp`, which selects CLI v0.8.3.
+
+**Claude Code** ([stdio configuration](https://code.claude.com/docs/en/mcp))
+
+```sh
+claude mcp add --transport stdio 9lives -- npx -y @9l/cli@0.8.3 mcp
+```
+
+**Cursor** ([MCP configuration](https://cursor.com/guides/coding-agent-mcp))
+uses `.cursor/mcp.json` in the project or `~/.cursor/mcp.json` for the user.
+
+```json
+{
+  "mcpServers": {
+    "9lives": { "command": "npx", "args": ["-y", "@9l/cli@0.8.3", "mcp"] }
+  }
+}
+```
+
+**Codex** ([MCP configuration](https://learn.chatgpt.com/docs/extend/mcp?surface=cli))
+uses `~/.codex/config.toml`.
+
+```toml
+[mcp_servers.9lives]
+command = "npx"
+args = ["-y", "@9l/cli@0.8.3", "mcp"]
+startup_timeout_sec = 150
+```
+
+**VS Code** ([stdio configuration](https://code.visualstudio.com/docs/agents/reference/mcp-configuration))
+uses `.vscode/mcp.json`.
+
+```json
+{
+  "servers": {
+    "9lives": { "type": "stdio", "command": "npx", "args": ["-y", "@9l/cli@0.8.3", "mcp"] }
+  }
+}
+```
+
+On native Windows, if your client needs a command that can start `npx.cmd`,
+use `cmd.exe` with arguments `["/d", "/c", "npx", "-y", "@9l/cli@0.8.3", "mcp"]`.
+If the first download exceeds your client's startup timeout, run
+`npx -y @9l/cli@0.8.3 --version` in the same user environment to fill the cache.
+
 ## Verify the server your host launches
 
-First follow the [CLI selection checks](install.md#verify-the-selected-cli)
+For the npm launcher, run the same pinned command with `--version` in place
+of `mcp`, then compare with the response below. For an installed binary,
+follow the [CLI selection checks](install.md#verify-the-selected-cli)
 with the absolute Go binary path. Its `--help` should include `scan` and
 `inspect` on releases with the browser tools. Configure that same path in
 your host, for example (replace the placeholder):

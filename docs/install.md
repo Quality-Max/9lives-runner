@@ -19,6 +19,61 @@ through 1.65.1 with the 0.8.0 CLI and Chromium. See the [compatibility matrix](c
 and [SDK contract](sdk-bridge.md) for the source version pairing and limits.
 Preserve the existing project configuration and assertions.
 
+## Version-pinned launcher
+
+The source for `@9l/cli` is in [packages/cli](../packages/cli). A maintainer
+must approve publishing it. To try the package locally against the official
+CLI release, pack it from this checkout and install the tarball in a scratch
+project:
+
+```sh
+npm pack ./packages/cli
+# From a scratch project, using the path to the archive created above
+npm install --ignore-scripts /absolute/path/to/9l-cli-0.8.3.tgz
+npx -y @9l/cli@0.8.3 --version
+```
+
+The package version determines the exact GitHub release tag. The first
+invocation downloads and checks the archive against that tag's `SHA256SUMS`,
+checks the binary's version and commits it to the cache. Progress goes to
+stderr. The npm install itself has no download hook. Node 22+ and native
+`tar` are required (Windows uses its bundled `tar.exe`).
+
+Subsequent launches check and use the cached binary without contacting
+GitHub. Launching through npm offline also requires the package to be
+available locally to npm. Use `npx --offline -y @9l/cli@0.8.3 …` in that case.
+The binary cache defaults to `~/.cache/9lives-launcher`. Set
+`NINELIVES_LAUNCHER_CACHE_DIR` to an absolute, user-controlled directory to
+override it. If the launcher reports an incomplete or modified cache entry,
+remove the reported entry and retry. Select upgrades by changing the package
+pin in your command or [MCP configuration](mcp.md#use-an-exact-npm-launcher-version).
+
+## Pinned shell installers
+
+On macOS or Linux, pass a stable release tag to the existing shell installer:
+
+```sh
+curl -fsSL https://9lives.run/install.sh | NINELIVES_VERSION=v0.8.3 sh
+```
+
+The shell installer prints the PATH entry to add. If the target directory
+contains a binary without a matching installer ownership digest, choose a
+new directory with `NINELIVES_INSTALL_DIR`. This includes older installations
+that predate the digest and binaries replaced by `9l update`.
+
+On Windows, with PowerShell 7 from a checkout, run:
+
+```powershell
+.\install\9l.run.ps1 -Version v0.8.3
+```
+
+The Windows installer creates a versioned directory under
+`%LOCALAPPDATA%\9lives-runner` by default and prints the PowerShell command
+that adds it to the current PATH. Pass `-InstallDir` or set
+`NINELIVES_INSTALL_DIR` to use a different absolute parent directory.
+Both installers verify the release checksum and binary identity before
+installing. The resulting binaries run directly from PATH without the installer.
+
 ## CLI from source
 
 With Go 1.27.3 or newer:
