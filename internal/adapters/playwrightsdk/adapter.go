@@ -224,10 +224,9 @@ func (Adapter) FailuresWithin(report []byte, workDir string, roots []string) []r
 	return playwright.New().FailuresWithin(report, workDir, roots)
 }
 
-// TestTitles names the stream's test digests from Playwright's JSON report,
-// which exists only with failure details; see playwright.TestTitles.
-func (Adapter) TestTitles(report []byte) map[string]string {
-	return playwright.TestTitles(report)
+// TestDetails supplies titles and timings from the opt-in Playwright report.
+func (Adapter) TestDetails(report []byte) map[string]runner.TestDetails {
+	return playwright.TestDetails(report)
 }
 
 func (Adapter) SanitizeEvidence(stdout, _ []byte, validated bool) ([]byte, []byte) {

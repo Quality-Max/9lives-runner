@@ -117,26 +117,28 @@ func TestRetriesReportListsTestsNotAttempts(t *testing.T) {
 	}
 }
 
-func TestTestTitlesNamesOnlyTestsTheReportIdentifies(t *testing.T) {
+func TestTestDetailsOnlyMatchUnambiguousTestDigests(t *testing.T) {
 	digest := func(id string) string {
 		sum := sha256.Sum256([]byte(id))
 		return hex.EncodeToString(sum[:])
 	}
 	test := func(project string) string {
-		return fmt.Sprintf(`{"status":"expected","projectName":%q,"results":[{"status":"passed"}]}`, project)
+		return fmt.Sprintf(`{"status":"flaky","projectName":%q,"results":[{"status":"failed","duration":40},{"status":"passed","duration":62},{"status":"skipped","duration":-1},{"status":"skipped","duration":1e16}]}`, project)
 	}
 	raw := []byte(`{"suites":[{"title":"tests/cart.spec.ts","specs":[
 		{"id":"id-one","title":"adds an item","tests":[` + test("chromium") + `]},
 		{"id":"id-merged","title":"runs in two projects","tests":[` + test("chromium") + `,` + test("firefox") + `]},
 		{"title":"has no id","tests":[` + test("") + `]},
 		{"id":"id-twice","title":"first","tests":[` + test("") + `]},
-		{"id":"id-twice","title":"second","tests":[` + test("") + `]}
+		{"id":"id-twice","title":"second","tests":[` + test("") + `]},
+		{"id":"id-merged","title":"same id as merged entry","tests":[` + test("") + `]}
 	],"suites":[{"title":"totals","specs":[{"id":"id-nested","title":"sums\nup","tests":[` + test("") + `]}]}]}]}`)
-	titles := TestTitles(raw)
-	if len(titles) != 2 || titles[digest("id-one")] != "[chromium] adds an item" || titles[digest("id-nested")] != "totals › sums up" {
-		t.Fatalf("titles %v", titles)
+	details := TestDetails(raw)
+	if len(details) != 2 || details[digest("id-one")] != (runner.TestDetails{Title: "[chromium] adds an item", DurationMS: 102}) ||
+		details[digest("id-nested")] != (runner.TestDetails{Title: "totals › sums up", DurationMS: 102}) {
+		t.Fatalf("details %v", details)
 	}
-	if TestTitles([]byte("not json")) != nil {
-		t.Fatal("an unreadable report named tests")
+	if TestDetails([]byte("not json")) != nil {
+		t.Fatal("an unreadable report provided test details")
 	}
 }

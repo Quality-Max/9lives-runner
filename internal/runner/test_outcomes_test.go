@@ -17,7 +17,7 @@ import (
 type listingAdapter struct {
 	fakeAdapter
 	passed, failed int
-	titles         map[string]string
+	details        map[string]TestDetails
 }
 
 func (adapter listingAdapter) Validate(stdout []byte) (Validation, error) {
@@ -35,7 +35,7 @@ func (adapter listingAdapter) Validate(stdout []byte) (Validation, error) {
 	return validation, nil
 }
 
-func (adapter listingAdapter) TestTitles([]byte) map[string]string { return adapter.titles }
+func (adapter listingAdapter) TestDetails([]byte) map[string]TestDetails { return adapter.details }
 
 // withoutDetails is an engine adapter run without --failure-details: it has
 // a diagnostics channel and did not open it, so no report names its tests.
@@ -97,16 +97,19 @@ func TestReceiptTestListIsBoundedAndKeepsFailures(t *testing.T) {
 	}
 }
 
-func TestEngineTitlesComeOnlyFromTheReportThatIdentifiesTheTest(t *testing.T) {
-	titles := map[string]string{fmt.Sprintf("%064x", 0): "cart \x1b[31m› adds\nan item password=hunter2", strings.Repeat("f", 64): "not in this run"}
-	receipt := executeOne(t, "success", listingAdapter{passed: 2, titles: titles})
-	if receipt.Tests[0].Title != "cart › adds an item password=[REDACTED]" || receipt.Tests[1].Title != "" || !receipt.ValidTests() {
-		t.Fatalf("titles: %+v", receipt.Tests)
+func TestEngineTestDetailsComeOnlyFromTheReportThatIdentifiesTheTest(t *testing.T) {
+	details := map[string]TestDetails{
+		fmt.Sprintf("%064x", 0): {Title: "cart \x1b[31m› adds\nan item password=hunter2", DurationMS: 125},
+		strings.Repeat("f", 64): {Title: "not in this run", DurationMS: 140},
 	}
-	// Without failure details no title is kept, whatever the adapter could name.
-	for _, test := range executeOne(t, "success", withoutDetails{listingAdapter{passed: 2, titles: titles}}).Tests {
-		if test.Title != "" || test.TestID == "" {
-			t.Fatalf("a title was kept without failure details: %+v", test)
+	receipt := executeOne(t, "success", listingAdapter{passed: 2, details: details})
+	if receipt.Tests[0].Title != "cart › adds an item password=[REDACTED]" || receipt.Tests[0].DurationMS != 125 ||
+		receipt.Tests[1].Title != "" || receipt.Tests[1].DurationMS != 0 || !receipt.ValidTests() {
+		t.Fatalf("test list: %+v", receipt.Tests)
+	}
+	for _, test := range executeOne(t, "success", withoutDetails{listingAdapter{passed: 2, details: details}}).Tests {
+		if test.Title != "" || test.DurationMS != 0 || test.TestID == "" {
+			t.Fatalf("test details were kept without opt-in: %+v", test)
 		}
 	}
 }

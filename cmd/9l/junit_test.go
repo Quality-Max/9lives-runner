@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -117,6 +118,83 @@ func TestRunWritesJUnitForEachOutcome(t *testing.T) {
 				t.Fatalf("result --junit differs from run --junit:\n%s\n---\n%s", rebuilt, raw)
 			}
 		})
+	}
+}
+
+func TestSDKPartialJUnitRetainsTestTimes(t *testing.T) {
+	root := browserProject(t)
+	t.Chdir(root)
+	if _, err := os.Stat(filepath.Join("node_modules", "@9l", "playwright", "dist", "reporter.js")); err != nil {
+		if os.Getenv("NINELIVES_REQUIRE_BROWSER") == "1" {
+			t.Fatal("NINELIVES_REQUIRE_BROWSER=1 but @9l/playwright is not built")
+		}
+		t.Skip("npm run build to run the SDK regression")
+	}
+	writeTestFile(t, "package.json", `{"devDependencies":{"@playwright/test":"*"}}`)
+	writeTestFile(t, "checkout.spec.ts", `import { test, expect } from '@9l/playwright';
+test('checkout totals verified', async ({page}) => {
+  await page.setContent('<output>$12.50</output>');
+  await expect(page.locator('output')).toHaveText('$12.50');
+});
+test('checkout confirmation still pending', async ({page}) => {
+  await page.setContent('<output>$12.50</output>');
+  await expect(page.locator('output')).toHaveText('$12.50');
+  test.info().annotations.push({type: '9l-partial'});
+});
+`)
+	receipts := t.TempDir()
+	report := filepath.Join(t.TempDir(), "partial.xml")
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"run", "checkout.spec.ts", "--sdk", "--failure-details", "--junit", report,
+		"--receipt-dir", receipts, "--format", "json", "--timeout", "30s"}, &stdout, &stderr); code != exitIncomplete {
+		t.Fatalf("exit %d, want %d: %s", code, exitIncomplete, stderr.String())
+	}
+	var result runner.RunSummary
+	if err := json.Unmarshal(stdout.Bytes(), &result); err != nil || len(result.Receipts) != 1 {
+		t.Fatalf("expected one receipt, got %d: %v", len(result.Receipts), err)
+	}
+	receipt := result.Receipts[0]
+	if !receipt.Validated || receipt.Status != runner.StatusPartial || receipt.PartialTests != 1 || receipt.ExecutedTests != 2 {
+		t.Fatalf("unexpected receipt: status=%s validated=%v partial=%d executed=%d", receipt.Status, receipt.Validated, receipt.PartialTests, receipt.ExecutedTests)
+	}
+	totals, raw := readJUnit(t, report)
+	if totals != (junitTotals{Tests: 3, Errors: 1}) || !strings.Contains(raw, `<error type="authored_partial"`) {
+		t.Fatalf("JUnit lost partial outcome: %s", raw)
+	}
+	var doc struct {
+		Cases []struct {
+			Name string `xml:"name,attr"`
+			Time string `xml:"time,attr"`
+		} `xml:"testsuite>testcase"`
+	}
+	if err := xml.Unmarshal([]byte(raw), &doc); err != nil {
+		t.Fatal(err)
+	}
+	millis := map[string]int64{}
+	for _, test := range receipt.Tests {
+		millis[test.Title] = test.DurationMS
+	}
+	timed := 0
+	for _, test := range doc.Cases {
+		if test.Name != "checkout totals verified" && test.Name != "checkout confirmation still pending" {
+			continue
+		}
+		seconds, err := strconv.ParseFloat(test.Time, 64)
+		if err != nil || seconds <= 0 || seconds != float64(millis[test.Name])/1000 {
+			t.Errorf("%s has JUnit time %q and receipt duration %d ms", test.Name, test.Time, millis[test.Name])
+		}
+		timed++
+	}
+	if timed != 2 {
+		t.Fatalf("expected both named tests, found %d", timed)
+	}
+	again := filepath.Join(filepath.Dir(report), "rebuilt.xml")
+	stdout.Reset()
+	if code := run([]string{"result", result.RunID, "--receipt-dir", receipts, "--junit", again}, &stdout, &stderr); code != exitPassed {
+		t.Fatalf("result exit %d: %s", code, stderr.String())
+	}
+	if _, rebuilt := readJUnit(t, again); rebuilt != raw {
+		t.Fatal("rebuilt JUnit does not match the initial report")
 	}
 }
 

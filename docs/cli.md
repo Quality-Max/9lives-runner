@@ -348,11 +348,11 @@
   and, for a plain Playwright run, the `title` (describe path and name, with
   the project in brackets; one line, redacted, at most 512 bytes) and
   `durationMs` over all of the test's Playwright attempts. With `--sdk` the
-  engine stream carries digests and no timing, so an entry has the test's
-  SHA-256 `testId` and no duration; a `title` is added only with
-  `--failure-details`, and only for a test Playwright's own report
-  identifies by the same digest (a spec that ran in several projects in one
-  job keeps digests). An attempt that did not validate lists no tests. Go
+  engine stream supplies the SHA-256 `testId`. With `--failure-details`,
+  the receipt also records the title and any reported duration for tests
+  Playwright's own report unambiguously identifies by the same digest.
+  A spec merged across several projects in one job keeps only its digests.
+  An attempt that did not validate lists no tests. Go
   validates the list as a closed record against the receipt's counts, and
   `9l result` and `9l status` withhold a saved list that is not one.
 - JUnit report: `9l run <specs> --junit <file>` also writes a JUnit XML
@@ -389,9 +389,10 @@
   otherwise the class with the target operation, control and stop reason
   from `failureSummary`; the element text adds the failing line and the
   bounded error. A plain run names testcases by title and reports `time`.
-  An `--sdk` run names them `test <first 12 digits of the digest>`, with
-  the full digest as the property `testId`, and omits `time` on testcases
-  instead of inventing one; `--failure-details` adds titles as above. Tests
+  In an `--sdk` run, each testcase keeps the full digest as the property
+  `testId`. With `--failure-details`, matched testcases use their titles
+  and report `time` when the receipt has a positive duration. Other SDK
+  testcases use `test <first 12 digits of the digest>` as their names. Tests
   a truncated list left out, and the tests of a result written before
   receipts listed them, are accounted for by one testcase per outcome, such
   as `3 more failed test(s), not listed individually` (a `<failure>`), so a
