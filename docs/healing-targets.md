@@ -76,8 +76,10 @@ The POSIX provider stub returns a single fixed local proposal per session. The
 wrong-form and zero-test controls each run once in save mode and once with
 `--yes` to request application. The suite
 uses one worker, zero retries, a 500 ms action timeout, a 15-second run timeout,
-and a 35-second session deadline. It checks receipt counts and report digests,
-and stores only bounded metadata and synthetic observations in
+and a 35-second session deadline. It checks receipt counts and report digests. For each passing repair it also
+checks that the target review belongs to the verification attempt and that the
+observed control key matches the independently audited record ID. It stores
+only bounded metadata and synthetic observations in
 `.context/healing-targets/repairs.json`. CI runs both fixture groups in the
 existing Ubuntu SDK job with the pinned Playwright version. On Windows the
 command runs the original two-record group and reports the repair group as

@@ -11,7 +11,7 @@ export async function installRepairApp(page: Page, layout: Layout, info: TestInf
   const label = layout === 'forms' ? 'Save' : layout === 'single' ? 'Publish' : 'Edit';
   const events: { action: string; recordId: string }[] = [];
   const controls = ids.map(id => {
-    const button = `<button type="button"><span>${label}</span></button>`;
+    const button = `<button type="button" data-testid="${id}"><span>${label}</span></button>`;
     return layout === 'forms'
       ? `<form data-record-id="${id}" aria-label="${id}">${button}</form>`
       : `<li data-record-id="${id}">Entry ${button}</li>`;

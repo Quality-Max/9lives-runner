@@ -164,6 +164,15 @@ module.exports = function qualifyRepairs({ engine, work, project, evidenceDir, i
         source: spec, isolated: true, ids, events, status: scenario.zero ? 'error' : successful ? 'passed' : 'failed',
         ...(state === 'needs_human' ? { failure: /toHaveText/, failureLine: 8 } : {}),
       }, name);
+      if (successful) {
+        const review = verification.targetReview;
+        assert.equal(review.status, 'observed', name);
+        assert.equal(review.runId, verified.runId, name);
+        assert.equal(review.attemptId, verified.attemptId, name);
+        assert.equal(review.receipt, verification.receipt, name);
+        assert.equal(review.target.key.value, verified.observation.events[0].recordId, name);
+        verified.observedTargetKey = review.target.key.value;
+      }
     } else {
       assert.equal(verification, null, name);
       assert.equal(fs.readdirSync(receiptDir).filter(entry => /^\d{2}-/.test(entry)).length, 1, name);
