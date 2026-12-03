@@ -57,9 +57,9 @@ This qualifies the fixture and its assertions. It does not run a healer or show
 that a proposed repair picked the intended target. General wrong-target
 injection ([#79](https://github.com/Quality-Max/9lives-runner/issues/79)), competing
 passing-candidate ambiguity protection
-([#78](https://github.com/Quality-Max/9lives-runner/issues/78)), and actual-target
-repair evidence ([#77](https://github.com/Quality-Max/9lives-runner/issues/77))
-remain separate work. Other #80 scenarios, including duplicate forms, locator
+([#78](https://github.com/Quality-Max/9lives-runner/issues/78)) remain separate
+work. [Native repair review](healing-review.md) qualifies actual-target evidence
+separately. Other #80 scenarios, including duplicate forms, locator
 repair preservation/refusal and failing or zero-test candidate application,
 remain open. CI runs this qualification in the existing Ubuntu SDK job with
 Chromium and the pinned Playwright version; other engines are unqualified.

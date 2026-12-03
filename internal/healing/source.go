@@ -2,6 +2,7 @@ package healing
 
 import (
 	"strings"
+	"unicode/utf16"
 	"unicode/utf8"
 )
 
@@ -451,6 +452,33 @@ func LocatorReplacementMethod(source, candidate, old, framework string) string {
 	}
 	locator, _ := parseLocatorExpression(old) // already checked by sourceLocators
 	return locator.method
+}
+
+// ActionLocation identifies the validated action expression in the candidate's
+// physical source. Columns count UTF-16 code units, as in Playwright stacks.
+type ActionLocation struct {
+	Method      string `json:"method"`
+	StartLine   int    `json:"startLine"`
+	StartColumn int    `json:"startColumn"`
+	EndLine     int    `json:"endLine"`
+	EndColumn   int    `json:"endColumn"`
+}
+
+func PlaywrightRepairAction(source, candidate, old string) ActionLocation {
+	if LocatorReplacementMethod(source, candidate, old, "playwright") == "" {
+		return ActionLocation{}
+	}
+	m, _ := editableLocatorMatch(source, old, "playwright")
+	method, open, _ := actionCall(m.tokens, m)
+	start := m.tokens[m.call].start
+	end := m.tokens[open].start + len(candidate) - len(source)
+	position := func(offset int) (int, int) {
+		prefix := candidate[:offset]
+		return strings.Count(prefix, "\n") + 1, len(utf16.Encode([]rune(prefix[strings.LastIndex(prefix, "\n")+1:]))) + 1
+	}
+	firstLine, firstCol := position(start)
+	lastLine, lastCol := position(end)
+	return ActionLocation{method, firstLine, firstCol, lastLine, lastCol}
 }
 
 // EditableLocatorAction reports whether ExactLocatorSelectorReplacement can

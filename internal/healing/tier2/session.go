@@ -24,10 +24,11 @@ import (
 // receipts or accidentally reuse an earlier run's artifacts.
 type RunFunc func(context.Context, string, string) RunResult
 type RunResult struct {
-	Passed        bool   `json:"passed"`
-	ExecutedTests int    `json:"executedTests"`
-	Failure       string `json:"failure,omitempty"`
-	Receipt       string `json:"receipt,omitempty"`
+	Review        *healing.TargetReview `json:"targetReview,omitempty"`
+	Passed        bool                  `json:"passed"`
+	ExecutedTests int                   `json:"executedTests"`
+	Failure       string                `json:"failure,omitempty"`
+	Receipt       string                `json:"receipt,omitempty"`
 	// Snapshot is the page's ARIA snapshot at failure, when the run captured
 	// one. It is page content: it feeds Tier 1 and the provider prompt and is
 	// never part of the session result.
@@ -67,6 +68,8 @@ type SessionOptions struct {
 	Apply                  bool
 	Interactive            func(context.Context) bool
 	Preview                func(original, candidate string)
+	PreviewTarget          func(*healing.TargetReview)
+	RunCandidate           func(context.Context, string, string, healing.ActionLocation) RunResult
 	Provider               Provider
 	Run                    RunFunc
 	// Grounded is optional and runs after Tier 1, before any Tier 2 provider.
@@ -186,7 +189,12 @@ func Heal(ctx context.Context, opts SessionOptions, tier1 func(source, failure, 
 			result.recordAttempt(attempt)
 			return nil
 		}
-		verified := verify(ctx, opts, candidate, attempt.ID)
+		var action healing.ActionLocation
+		if opts.RunCandidate != nil {
+			action = healing.PlaywrightRepairAction(source, candidate, selector)
+		}
+		verified := verify(ctx, opts, candidate, attempt.ID, action)
+		attempt.Target = verified.Review
 		attempt.recordRun(verified, result.Original.ExecutedTests, ctx.Err())
 		result.recordAttempt(attempt)
 		if attempt.Disposition == "passed" {
@@ -384,12 +392,19 @@ func (result *Session) stopAfterFailedVerification(verified RunResult, expectedT
 	return false
 }
 
-func verify(ctx context.Context, opts SessionOptions, candidate, label string) RunResult {
+func verify(ctx context.Context, opts SessionOptions, candidate, label string, action healing.ActionLocation) RunResult {
 	copyPath, err := ownedCopy(opts.Spec, []byte(candidate))
 	if err != nil {
-		return RunResult{Failure: "could not create isolated candidate"}
+		unavailable := RunResult{Failure: "could not create isolated candidate"}
+		if opts.RunCandidate != nil {
+			unavailable.Review = &healing.TargetReview{Version: 1, Action: action, OriginalTarget: "unknown", Status: "unavailable"}
+		}
+		return unavailable
 	}
 	defer removeOwnedCopy(copyPath)
+	if opts.RunCandidate != nil {
+		return opts.RunCandidate(ctx, copyPath, label, action)
+	}
 	return opts.Run(ctx, copyPath, label)
 }
 func finish(ctx context.Context, opts SessionOptions, original []byte, candidate string, verified RunResult, result Session) (Session, error) {
@@ -399,6 +414,9 @@ func finish(ctx context.Context, opts SessionOptions, original []byte, candidate
 	result.Reason = ""
 	if opts.Preview != nil && !opts.Apply {
 		opts.Preview(string(original), candidate)
+	}
+	if opts.PreviewTarget != nil && !opts.Apply {
+		opts.PreviewTarget(verified.Review)
 	}
 	approved := opts.Apply || (opts.Interactive != nil && opts.Interactive(ctx))
 	if err := ctx.Err(); err != nil {

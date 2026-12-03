@@ -73,11 +73,12 @@ var mcpTools = []map[string]any{
 	{
 		"name":        "heal_test",
 		"title":       "Heal a failing Playwright spec",
-		"description": "Run a spec and, if a locator action failed, propose a selector-only repair, verify it in an isolated copy and return the diff. state is passed, verified (saved as savedPath), applied, needs_human, unverified, provider_error or canceled. needs_human means a failing assertion: do not force the test green.",
+		"description": "Run a spec and, if a locator action failed, propose a selector-only repair, verify it in an isolated copy and return the diff with candidate target review evidence when available. state is passed, verified (saved as savedPath), applied, needs_human, unverified, provider_error or canceled. needs_human means a failing assertion: do not force the test green.",
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"spec":          map[string]any{"type": "string", "description": "Path to the spec file"},
+				"review_trace":  map[string]any{"type": "boolean", "default": false, "description": "Save a local masked pre-input action diagram"},
 				"apply":         map[string]any{"type": "boolean", "default": false, "description": "Write the verified candidate to the spec in place (default: save <spec>.healed)"},
 				"max_proposals": map[string]any{"type": "integer", "minimum": 1, "maximum": 5, "default": 1, "description": "Maximum Tier 2 proposals"},
 				"run_timeout":   map[string]any{"type": "integer", "minimum": 1, "description": "Max seconds for each verification run (default 300, or NINELIVES_RUN_TIMEOUT)"},
@@ -569,6 +570,7 @@ func (s *mcpServer) runTool(ctx context.Context, name string, raw json.RawMessag
 		var args struct {
 			Spec         string `json:"spec"`
 			Apply        bool   `json:"apply"`
+			ReviewTrace  bool   `json:"review_trace"`
 			MaxProposals *int   `json:"max_proposals"`
 			RunTimeout   *int   `json:"run_timeout"`
 		}
@@ -590,7 +592,7 @@ func (s *mcpServer) runTool(ctx context.Context, name string, raw json.RawMessag
 			}
 			proposals = *args.MaxProposals
 		}
-		return s.healTest(ctx, spec, args.Apply, proposals, timeout)
+		return s.healTest(ctx, spec, args.Apply, proposals, timeout, args.ReviewTrace)
 	case "confirm_finding":
 		var args struct {
 			Spec       string `json:"spec"`
@@ -751,7 +753,7 @@ type mcpHealResult struct {
 	PassEnv *runner.PassedEnvironment `json:"passEnv,omitempty"`
 }
 
-func (s *mcpServer) healTest(ctx context.Context, spec string, apply bool, proposals int, timeout time.Duration) (any, error) {
+func (s *mcpServer) healTest(ctx context.Context, spec string, apply bool, proposals int, timeout time.Duration, reviewTrace bool) (any, error) {
 	select {
 	case s.healSlot <- struct{}{}:
 		defer func() { <-s.healSlot }()
@@ -772,7 +774,7 @@ func (s *mcpServer) healTest(ctx context.Context, spec string, apply bool, propo
 	}
 	// apply=true is the caller's explicit approval; nothing is applied without it.
 	var passEnv *runner.PassedEnvironment
-	session, err := healSpec(ctx, healOptions{Spec: spec, Provider: s.provider, Model: s.model, MaxProposals: proposals, RunTimeout: timeout, ReceiptDir: s.healReceipt, PassEnv: s.passEnv, passEnvReport: &passEnv, Apply: apply})
+	session, err := healSpec(ctx, healOptions{Spec: spec, Provider: s.provider, Model: s.model, MaxProposals: proposals, RunTimeout: timeout, ReceiptDir: s.healReceipt, PassEnv: s.passEnv, passEnvReport: &passEnv, Apply: apply, ReviewTrace: reviewTrace})
 	if err != nil && session.State == "" {
 		return nil, toolError{"healing did not start: " + bounded(err.Error())}
 	}

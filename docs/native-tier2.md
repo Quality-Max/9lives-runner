@@ -1,5 +1,8 @@
 # Native Tier 2 healing
 
+See [reviewing a locator repair](healing-review.md) for the observed target,
+its action and receipt, and the optional local action diagram.
+
 `9l heal <spec>` (alias `heal-native`) is the native healing command; it
 replaced the Python bridge. Normal `9l run` is unchanged. Without a provider,
 healing is offline Tier 1 only: a spec Tier 1 cannot repair ends `unverified`
