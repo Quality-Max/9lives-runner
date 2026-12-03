@@ -65,6 +65,7 @@ const MaxSourceBytes = 1 << 20
 type SessionOptions struct {
 	Spec, Framework, Model string
 	MaxProposals           int
+	CheckCompetition       bool // caller attests to the reset and target identity fixture contract
 	Apply                  bool
 	Interactive            func(context.Context) bool
 	Preview                func(original, candidate string)
@@ -90,6 +91,7 @@ const (
 )
 
 type Session struct {
+	Competition             *Competition     `json:"competition,omitempty"`
 	AttemptHistory          []HealingAttempt `json:"attemptHistory"`
 	AttemptHistoryTruncated int              `json:"attemptHistoryTruncated"`
 	AcceptedAttempt         string           `json:"acceptedAttempt,omitempty"`
@@ -202,11 +204,17 @@ func Heal(ctx context.Context, opts SessionOptions, tier1 func(source, failure, 
 		}
 		return &verified
 	}
+	finishCandidate := func(candidate string, verified RunResult) (Session, error) {
+		if opts.CheckCompetition {
+			return checkCompetition(ctx, opts, string(original), originalSelector, candidate, verified, result)
+		}
+		return finish(ctx, opts, original, candidate, verified, result)
+	}
 	if proposal, ok := tier1(string(original), result.Original.Failure, result.Original.Snapshot); ok {
 		proposal = preserveNewlines(string(original), proposal)
 		result.Tier1 = try(HealingAttempt{ID: "tier1", Origin: "offline"}, string(original), proposal, originalSelector)
 		if result.AcceptedAttempt != "" {
-			return finish(ctx, opts, original, proposal, *result.Tier1, result)
+			return finishCandidate(proposal, *result.Tier1)
 		}
 		if ctx.Err() == nil && result.Tier1 != nil && result.stopAfterFailedVerification(*result.Tier1, result.Original.ExecutedTests) {
 			return result, nil
@@ -224,7 +232,7 @@ func Heal(ctx context.Context, opts SessionOptions, tier1 func(source, failure, 
 			candidate = preserveNewlines(string(original), candidate)
 			result.Grounded = try(HealingAttempt{ID: "grounded", Origin: "provider"}, string(original), candidate, originalSelector)
 			if result.AcceptedAttempt != "" {
-				return finish(ctx, opts, original, candidate, *result.Grounded, result)
+				return finishCandidate(candidate, *result.Grounded)
 			}
 			if ctx.Err() == nil && result.Grounded != nil && result.stopAfterFailedVerification(*result.Grounded, result.Original.ExecutedTests) {
 				return result, nil
@@ -314,7 +322,7 @@ func Heal(ctx context.Context, opts SessionOptions, tier1 func(source, failure, 
 		candidate = preserveNewlines(string(original), candidate)
 		verified := try(entry, latestSource, candidate, failedSelector)
 		if result.AcceptedAttempt != "" {
-			return finish(ctx, opts, original, candidate, *verified, result)
+			return finishCandidate(candidate, *verified)
 		}
 		if ctx.Err() != nil {
 			if verified != nil {
@@ -328,7 +336,9 @@ func Heal(ctx context.Context, opts SessionOptions, tier1 func(source, failure, 
 			continue
 		}
 		result.Verified = verified
-		latestSource, latestFailure, latestSnapshot = candidate, verified.Failure, verified.Snapshot
+		if !opts.CheckCompetition {
+			latestSource, latestFailure, latestSnapshot = candidate, verified.Failure, verified.Snapshot
+		}
 		if result.stopAfterFailedVerification(*verified, result.Original.ExecutedTests) {
 			return result, nil
 		}

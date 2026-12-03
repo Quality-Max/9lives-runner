@@ -46,17 +46,18 @@ var newRepairDecider = func(config jev.Config) jevassist.NewDecider {
 type healOptions struct {
 	Spec string
 	// Provider proposes Tier 2 candidates; nil heals with offline Tier 1 only.
-	Provider      tier2.Provider
-	Model         string
-	MaxProposals  int
-	RunTimeout    time.Duration
-	ReceiptDir    string
-	PassEnv       []string
-	Apply         bool
-	Interactive   func(context.Context) bool
-	Preview       func(original, candidate string)
-	PreviewTarget func(*healing.TargetReview)
-	ReviewTrace   bool
+	Provider         tier2.Provider
+	Model            string
+	MaxProposals     int
+	RunTimeout       time.Duration
+	ReceiptDir       string
+	PassEnv          []string
+	Apply            bool
+	Interactive      func(context.Context) bool
+	Preview          func(original, candidate string)
+	PreviewTarget    func(*healing.TargetReview)
+	ReviewTrace      bool
+	CheckCompetition bool
 	// Grounded is the optional Jev proposer; nil keeps healing unchanged.
 	Grounded      tier2.GroundedProposer
 	passEnvReport **runner.PassedEnvironment
@@ -127,7 +128,7 @@ func healSpec(ctx context.Context, o healOptions) (tier2.Session, error) {
 		}
 		return result
 	}
-	return tier2.Heal(ctx, tier2.SessionOptions{Spec: o.Spec, Framework: "playwright", Model: o.Model, MaxProposals: o.MaxProposals, Apply: o.Apply, Interactive: o.Interactive, Preview: o.Preview, PreviewTarget: o.PreviewTarget, Provider: o.Provider, RunCandidate: runSpec, Run: func(ctx context.Context, spec, label string) tier2.RunResult {
+	return tier2.Heal(ctx, tier2.SessionOptions{Spec: o.Spec, Framework: "playwright", Model: o.Model, MaxProposals: o.MaxProposals, CheckCompetition: o.CheckCompetition, Apply: o.Apply, Interactive: o.Interactive, Preview: o.Preview, PreviewTarget: o.PreviewTarget, Provider: o.Provider, RunCandidate: runSpec, Run: func(ctx context.Context, spec, label string) tier2.RunResult {
 		return runSpec(ctx, spec, label, healing.ActionLocation{})
 	}, Grounded: o.Grounded}, func(source, failure, snapshot string) (string, bool) {
 		proposal := healing.Heal(healing.Request{Version: healing.Version, Framework: "playwright", ErrorMessage: failure, FailedSelector: healing.FailedLocator(failure), TestCode: source, AriaSnapshot: snapshot})
@@ -213,6 +214,7 @@ func healCommand(args []string, out, errOut io.Writer) int {
 	var passEnv envNames
 	fs.Var(&passEnv, "pass-env", "forward this environment variable only to test processes (repeatable or comma-separated)")
 	format := fs.String("format", "json", "json (the session result) or text (state, reason and the candidate diff)")
+	checkCompetition := fs.Bool("check-competition", false, "check one competing repair in a resettable test fixture with stable control keys")
 	reviewTrace := fs.Bool("review-trace", false, "save a local masked pre-input action diagram beside candidate review evidence")
 	useJev := fs.Bool("jev", false, "after Tier 1, let Jev choose among observed accessible names for a failed getByRole/getByLabel action (one paid request; requires TYPESAFE_API_KEY)")
 	jevModel := fs.String("jev-model", jev.DefaultModel, "explicit Jev model")
@@ -297,7 +299,7 @@ func healCommand(args []string, out, errOut io.Writer) int {
 		original, _ = readSource(spec)
 	}
 	sweepOnStart(*receipts)
-	result, err := healSpec(ctx, healOptions{Spec: spec, Provider: provider, Model: *model, MaxProposals: *maxProposals, RunTimeout: runTimeout, ReceiptDir: *receipts, PassEnv: passEnv, Grounded: grounded, Apply: *yes, Interactive: terminalApproval(os.Stdin, errOut), Preview: previewDiff(errOut), PreviewTarget: func(review *healing.TargetReview) { printTargetReview(errOut, review) }, ReviewTrace: *reviewTrace})
+	result, err := healSpec(ctx, healOptions{Spec: spec, Provider: provider, Model: *model, MaxProposals: *maxProposals, RunTimeout: runTimeout, ReceiptDir: *receipts, PassEnv: passEnv, Grounded: grounded, Apply: *yes, Interactive: terminalApproval(os.Stdin, errOut), Preview: previewDiff(errOut), PreviewTarget: func(review *healing.TargetReview) { printTargetReview(errOut, review) }, ReviewTrace: *reviewTrace, CheckCompetition: *checkCompetition})
 	result.JevUsage = usage.Summary()
 	if *format == "text" {
 		if writeErr := printHealText(out, spec, original, result); writeErr != nil {
@@ -374,6 +376,14 @@ func printHealText(w io.Writer, spec string, original []byte, result tier2.Sessi
 		fmt.Fprintln(&out)
 		if attempt.ID != result.AcceptedAttempt {
 			printTargetReview(&out, attempt.Target)
+		}
+	}
+	if check := result.Competition; check != nil {
+		fmt.Fprintf(&out, "competition: %s (%d extra provider calls, %d extra candidate runs)\n", check.Outcome, check.ProviderCalls, check.CandidateRuns)
+		fmt.Fprintf(&out, "first passing locator argument (%s): %q\n", check.FirstAttempt, check.FirstLocator)
+		if other := check.Alternative; other != nil {
+			fmt.Fprintf(&out, "alternative locator argument: %q, %s (%s), receipt: %q\n", check.OtherLocator, other.Disposition, other.Reason, other.Receipt)
+			printTargetReview(&out, other.Target)
 		}
 	}
 	if result.AttemptHistoryTruncated > 0 {

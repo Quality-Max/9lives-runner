@@ -61,3 +61,56 @@ different resolved tags such as a button and its span can all vary without
 identifying a different application target. Treat identity as unknown when
 the stable-key and provenance requirements cannot be established. A
 matching key supports identity only under the same application contract.
+
+## Checking for a competing passing repair
+
+Use `9l heal tests/records.spec.ts --check-competition --format text` or
+`"check_competition": true` in MCP `heal_test`. Enable this only for an
+audited test fixture. By opting in you attest to both of these conditions:
+
+- Each independent spec invocation recreates the same test state before
+  the action, including browser, server and persistent state. Use a fixture
+  that rebuilds this state inside the spec or its setup hooks. Starting a
+  fresh browser or copying the spec does not reset a shared backend. Keep
+  production, shared or non-resettable data out of this mode.
+- Both actions run in the same fixture application and main-document
+  page scope. The clicked controls use unique, stable keys of the same
+  kind (`data-testid` or `id`). Keys identify application controls across
+  runs, including when the DOM order changes. Use synthetic locator
+  arguments and keys that are safe to report.
+
+The verifier runs existing setup and assertions in each independent
+attempt. It cannot certify backend resets or key stability from DOM
+evidence. Leave the option off if you cannot establish the fixture
+contract. The comparison accepts only receipt-bound click observations of
+the control itself with compatible main-document keys. Missing, masked,
+frame-local and ancestor-only observations are inconclusive.
+
+After the first verified candidate, the check allows at most one extra
+Tier 2 provider call and one additional isolated verification of an exact
+locator-only edit against the original source. Extra work shares a
+30-second deadline and respects tighter session and run limits. The extra
+call is separate from the initial `max_proposals` budget and uses the
+primary provider without fallback. With no provider or no usable first
+observation, no additional verification runs. A different locator argument
+can only be confirmed to select a different control after observing the
+action. Equal stable control keys indicate equivalent targets.
+
+Two distinct passing targets produce `ambiguous`. Every other completed
+competition outcome is `inconclusive`, including a failed assertion, a
+timeout, an unavailable or rejected proposal, or a passing alternative
+with unknown identity. These outcomes require human review. They leave
+the source untouched and do not write a `.healed` file, even with CLI
+`--yes` or MCP `apply: true`. Normal healing remains first-pass when the
+option is omitted.
+
+The report gives the first attempt ID and locator argument plus the
+alternative locator argument, disposition, receipt and action observation
+when available. `competition.providerCalls` and
+`competition.candidateRuns` count extra provider invocations and started
+runner processes with execution evidence. The first passing candidate's verification is in `verified`. A timeout or canceled
+provider request is recorded in `competition.outcome`. CLI interruption
+reports the canceled session. On MCP protocol cancellation the server
+stops the work and suppresses the response under the existing cancellation
+policy. Started runner attempts still have terminal receipts when the
+engine can persist them.

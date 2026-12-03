@@ -427,13 +427,25 @@ func ExactLocatorSelectorReplacement(source, candidate, old, framework string) b
 // LocatorReplacementMethod proves the same boundary and exposes only the
 // allowlisted locator method. Neither original nor proposed text is returned.
 func LocatorReplacementMethod(source, candidate, old, framework string) string {
+	method, _ := locatorReplacement(source, candidate, old, framework)
+	return method
+}
+
+// ReplacementLiteral returns the proposed locator argument after checking the
+// exact replacement boundary. Callers must sanitize it before reporting it.
+func ReplacementLiteral(source, candidate, old, framework string) string {
+	_, literal := locatorReplacement(source, candidate, old, framework)
+	return literal
+}
+
+func locatorReplacement(source, candidate, old, framework string) (method, literal string) {
 	matches, ok := sourceLocators(source, old, framework)
 	if !ok || len(matches) != 1 || assertionOwnsMatch(source, matches[0], framework) || !sourceArgumentContextSafe(matches[0]) || !directActionMatch(source, matches[0]) {
-		return ""
+		return "", ""
 	}
 	m := matches[0]
 	if !strings.HasPrefix(candidate, source[:m.start]) || !strings.HasSuffix(candidate, source[m.end:]) || len(candidate) <= m.start+len(source)-m.end {
-		return ""
+		return "", ""
 	}
 	replacement := candidate[m.start : len(candidate)-len(source[m.end:])]
 	// A different, non-empty value only: an empty or whitespace-only getBy
@@ -441,17 +453,17 @@ func LocatorReplacementMethod(source, candidate, old, framework string) string {
 	// Playwright matches names as substrings, so a bare space hits nearly
 	// every named control.
 	if replacement == source[m.start:m.end] || strings.TrimSpace(replacement) == "" || strings.ContainsAny(replacement, "\\\\\r\n") || strings.ContainsRune(replacement, rune(m.quote)) {
-		return ""
+		return "", ""
 	}
 	expected, ok := replaceSelector(source, old, replacement, framework)
 	if !ok || expected != candidate {
-		return ""
+		return "", ""
 	}
 	if framework == "selenium" || framework == "cypress" {
-		return "selector"
+		return "selector", replacement
 	}
 	locator, _ := parseLocatorExpression(old) // already checked by sourceLocators
-	return locator.method
+	return locator.method, replacement
 }
 
 // ActionLocation identifies the validated action expression in the candidate's
