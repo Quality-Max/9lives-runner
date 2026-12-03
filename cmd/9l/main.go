@@ -107,7 +107,7 @@ Usage:
           # with --sdk add --reporter list to see a spec's console.log
           [--sdk]  # opt-in @9l/playwright engine protocol
           [--target web:<app-alias>|android:<app-alias>|ios:<app-alias>|android-fake:<app-alias>]...  # with --sdk; one attempt per target project
-          [--failure-details]  # with --sdk, collect Playwright failure details and annotations
+          [--failure-details]  # with --sdk, collect Playwright diagnostics and per-test details
           [--pin-skip "<file> › <title>"]...  # with --sdk, accept a declared skip
           [--headed]  # show the browser, one job at a time unless --workers is set
           [--junit FILE]  # also write a JUnit XML report; an incomplete run is reported as errors
@@ -779,7 +779,7 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 		fs.StringVar(events, "events", "", "ndjson: stream only progress events on stdout; use 9l result for the final result")
 		fs.BoolVar(showOutput, "show-output", false, "stream each worker's stdout and stderr to stderr while it runs, prefixed by job and stream; never persisted, redaction is best effort, so do not publish it")
 	}
-	failureDetails := fs.Bool("failure-details", false, "with --sdk, collect annotations and failed test titles, errors and attachments from Playwright's JSON reporter beside the evidence stream")
+	failureDetails := fs.Bool("failure-details", false, "with --sdk, collect test titles, timings, annotations and failure diagnostics from Playwright's JSON reporter beside the evidence stream")
 	headed := fs.Bool("headed", false, "show the browser: run Playwright headed, one job at a time unless --workers is set")
 	agentRecord := fs.String("agent-provenance", "", "require the agent creation snapshot to match")
 	goalProvider := fs.String("goal-provider", "", "explicit goal provider: openai or anthropic (API key), claude, codex or opencode (the CLI's own login), or jev (TYPESAFE_API_KEY; experimental)")

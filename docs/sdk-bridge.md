@@ -173,8 +173,11 @@ the protocol: Playwright's JSON reporter runs beside the engine reporter and
 writes to a separate private per-attempt file. After the attempt validates
 from the engine stream, the runner reads each failed test's title, failing
 line, bounded redacted error and attachment paths from that file into the
-receipt's `failures`, then deletes it. It never validates or replaces engine
-evidence.
+receipt's `failures`. For each test it can match by digest, the runner adds
+the title and available duration to the receipt's test list. JUnit uses
+those details when rendering the receipt. The runner deletes the private
+file after processing it. The engine stream remains the source of validated
+test outcomes.
 
 The runner persists validated bounded protocol output beside its local and
 canonical execution receipts and applies its existing output redaction. The

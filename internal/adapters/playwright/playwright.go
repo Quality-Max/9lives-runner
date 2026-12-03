@@ -297,6 +297,7 @@ type suite struct {
 	Title  string  `json:"title"`
 	Suites []suite `json:"suites"`
 	Specs  []struct {
+		ID    string `json:"id"`
 		Title string `json:"title"`
 		Tests []struct {
 			// Status is Playwright's per-test outcome after retries and
@@ -322,6 +323,17 @@ type testResult struct {
 	Duration float64       `json:"duration"`
 	Error    reportError   `json:"error"`
 	Errors   []reportError `json:"errors"`
+}
+
+// testDurationMS sums the reported retry attempts within the receipt bound.
+func testDurationMS(results []testResult) int64 {
+	var total int64
+	for _, result := range results {
+		if result.Duration > 0 && result.Duration <= runner.MaxTestDurationMS {
+			total = min(total+int64(result.Duration), runner.MaxTestDurationMS)
+		}
+	}
+	return total
 }
 
 var browserBuild = regexp.MustCompile(`[/\\]((chromium(?:_headless_shell)?|firefox|webkit)-[0-9]{1,10})[/\\]`)
@@ -404,12 +416,7 @@ func (Adapter) Validate(raw []byte) (runner.Validation, error) {
 				if test.ProjectName != "" {
 					title = "[" + test.ProjectName + "] " + title
 				}
-				listed := runner.TestOutcome{Title: runner.TestTitle(title)}
-				for _, result := range test.Results {
-					if result.Duration > 0 && result.Duration <= runner.MaxTestDurationMS {
-						listed.DurationMS = min(listed.DurationMS+int64(result.Duration), runner.MaxTestDurationMS)
-					}
-				}
+				listed := runner.TestOutcome{Title: runner.TestTitle(title), DurationMS: testDurationMS(test.Results)}
 				switch outcome {
 				case "expected":
 					if !hasCompletedAttempt(test.Results) {
@@ -673,8 +680,6 @@ type failureSuite struct {
 	Title  string         `json:"title"`
 	Suites []failureSuite `json:"suites"`
 	Specs  []struct {
-		// ID is Playwright's own test ID.
-		ID    string `json:"id"`
 		Title string `json:"title"`
 		File  string `json:"file"`
 		Line  int    `json:"line"`
@@ -708,33 +713,38 @@ type reportAnnotation struct {
 	Description string `json:"description"`
 }
 
-// TestTitles maps the engine's digest of each test in a JSON report to its
-// title, as Failures composes it. The report carries Playwright's test ID on
-// the spec, and the engine's digest is its SHA-256. A spec that merged
-// several projects' tests carries one ID for all of them, so it names none.
-func TestTitles(raw []byte) map[string]string {
-	var parsed failureReport
+// TestDetails maps the engine's digest of each test to its title and duration
+// in Playwright's JSON report. A spec that merged several projects' tests
+// carries one ID for all of them, so it supplies details for none.
+func TestDetails(raw []byte) map[string]runner.TestDetails {
+	var parsed report
 	if json.Unmarshal(raw, &parsed) != nil {
 		return nil
 	}
-	titles := map[string]string{}
-	ambiguous := map[string]bool{}
-	var walk func(failureSuite, []string)
-	walk = func(current failureSuite, path []string) {
+	details := map[string]runner.TestDetails{}
+	seen := map[string]bool{}
+	var walk func(suite, []string)
+	walk = func(current suite, path []string) {
 		for _, spec := range current.Specs {
-			if spec.ID == "" || len(spec.Tests) != 1 {
+			if spec.ID == "" {
 				continue
 			}
 			sum := sha256.Sum256([]byte(spec.ID))
 			digest := hex.EncodeToString(sum[:])
+			if seen[digest] {
+				delete(details, digest)
+				continue
+			}
+			seen[digest] = true
+			if len(spec.Tests) != 1 {
+				continue
+			}
+			test := spec.Tests[0]
 			title := strings.Join(append(append([]string{}, path...), spec.Title), " › ")
-			if name := spec.Tests[0].ProjectName; name != "" {
+			if name := test.ProjectName; name != "" {
 				title = "[" + name + "] " + title
 			}
-			if _, seen := titles[digest]; seen {
-				ambiguous[digest] = true
-			}
-			titles[digest] = runner.TestTitle(title)
+			details[digest] = runner.TestDetails{Title: runner.TestTitle(title), DurationMS: testDurationMS(test.Results)}
 		}
 		for _, child := range current.Suites {
 			walk(child, append(append([]string{}, path...), child.Title))
@@ -743,10 +753,7 @@ func TestTitles(raw []byte) map[string]string {
 	for _, file := range parsed.Suites {
 		walk(file, nil)
 	}
-	for digest := range ambiguous {
-		delete(titles, digest)
-	}
-	return titles
+	return details
 }
 
 // Annotations lists every test's annotations from its last attempt, which

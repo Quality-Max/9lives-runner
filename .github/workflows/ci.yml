@@ -120,10 +120,10 @@ jobs:
       - run: npm run smoke:targets
       - name: Verify embedded browser checks and run them in real Chromium
         run: npm run smoke:browser
-      - name: Qualify Playwright file selection, browser tools, and missing-browser outcomes
+      - name: Qualify Playwright file selection, SDK JUnit timing, and browser tools
         env:
           NINELIVES_REQUIRE_BROWSER: '1'
-        run: go test ./cmd/9l -run '^(TestChangedSinceRunsOnlyTheLiteralPlaywrightSpec|TestBrowserToolsScanAndInspectALocalPage|TestScanFailsOnNewFindingsSinceItsBaseline|TestInspectLoadsAStorageStateForAnAuthenticatedPage|TestScanNamesTheInstallCommandForAMissingBrowser|TestMissingBrowserCLIAndMCPOutcomes|TestMCPMissingBrowserConfirmationIsInconclusive|TestDoctorFindsInstalledAndMissingChromium|TestUnreachableBrowserTargetHasSharedRemediation)$' -count=1
+        run: go test ./cmd/9l -run '^(TestChangedSinceRunsOnlyTheLiteralPlaywrightSpec|TestSDKPartialJUnitRetainsTestTimes|TestBrowserToolsScanAndInspectALocalPage|TestScanFailsOnNewFindingsSinceItsBaseline|TestInspectLoadsAStorageStateForAnAuthenticatedPage|TestScanNamesTheInstallCommandForAMissingBrowser|TestMissingBrowserCLIAndMCPOutcomes|TestMCPMissingBrowserConfirmationIsInconclusive|TestDoctorFindsInstalledAndMissingChromium|TestUnreachableBrowserTargetHasSharedRemediation)$' -count=1
       - name: Validate emitted CLI documents against published schemas
         run: npm run smoke:contracts
       - run: npm run smoke:assessment

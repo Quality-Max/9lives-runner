@@ -90,13 +90,15 @@ type AnnotationReporter interface {
 	Annotations(report []byte) (annotations []TestAnnotation, truncated bool)
 }
 
-// TitleReporter adapters name tests of an engine stream, which carries only
-// digests, from the framework's own report: a map from test digest to title
-// for each test the report identifies unambiguously. It is consulted only
-// where FailureReporter is, so titles are kept only when the user asked for
-// failure details.
-type TitleReporter interface {
-	TestTitles(report []byte) map[string]string
+type TestDetails struct {
+	Title      string
+	DurationMS int64
+}
+
+// TestDetailsReporter supplements validated engine outcomes by digest from
+// the framework's opt-in diagnostics report.
+type TestDetailsReporter interface {
+	TestDetails(report []byte) map[string]TestDetails
 }
 
 // DiagnosticsChannel adapters write a separate per-attempt report for

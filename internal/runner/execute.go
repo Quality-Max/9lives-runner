@@ -691,10 +691,10 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 	// Per-test details come from the framework's own report: the evidence
 	// itself, or a separate diagnostics report beside an engine stream.
 	detailReport := output.Stdout
+	var detailReportTruncated bool
 	if diagnosticsPath != "" {
-		var truncated bool
-		detailReport, truncated = readEvidence(diagnosticsPath, opts.MaxOutputBytes)
-		if reporter, ok := adapterNamed(opts.Adapters, job.Adapter).(PartialTestsReporter); ok && receipt.Validated && !truncated && len(detailReport) > 0 {
+		detailReport, detailReportTruncated = readEvidence(diagnosticsPath, opts.MaxOutputBytes)
+		if reporter, ok := adapterNamed(opts.Adapters, job.Adapter).(PartialTestsReporter); ok && receipt.Validated && !detailReportTruncated && len(detailReport) > 0 {
 			receipt.PartialTests = reporter.PartialTests(detailReport, receipt)
 		}
 	} else if _, engine := adapterNamed(opts.Adapters, job.Adapter).(DiagnosticsChannel); engine {
@@ -742,8 +742,8 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 	// The test list belongs to validated evidence only: an attempt whose
 	// validation was withdrawn above reports no test outcomes.
 	if receipt.Validated && len(tests) > 0 {
-		if reporter, ok := adapterNamed(opts.Adapters, job.Adapter).(TitleReporter); ok && detailReport != nil {
-			tests = withTitles(tests, reporter.TestTitles(detailReport))
+		if reporter, ok := adapterNamed(opts.Adapters, job.Adapter).(TestDetailsReporter); ok && !detailReportTruncated && detailReport != nil {
+			tests = withTestDetails(tests, reporter.TestDetails(detailReport))
 		}
 		receipt.Tests, receipt.TestsTruncated = boundTestOutcomes(tests)
 	}
@@ -892,19 +892,22 @@ func validateValidation(validation Validation) error {
 	return nil
 }
 
-// withTitles names the listed tests the framework's report identified by
-// digest. A test it did not identify keeps its digest only.
-func withTitles(tests []TestOutcome, titles map[string]string) []TestOutcome {
-	if len(titles) == 0 {
+// withTestDetails attaches diagnostics by digest, preserving the validated
+// outcomes and counts.
+func withTestDetails(tests []TestOutcome, details map[string]TestDetails) []TestOutcome {
+	if len(details) == 0 {
 		return tests
 	}
-	named := slices.Clone(tests)
-	for index, test := range named {
-		if title, ok := titles[test.TestID]; ok && test.TestID != "" {
-			named[index].Title = TestTitle(title)
+	enriched := slices.Clone(tests)
+	for index, test := range enriched {
+		if detail, ok := details[test.TestID]; ok && test.TestID != "" {
+			enriched[index].Title = TestTitle(detail.Title)
+			if detail.DurationMS > 0 && detail.DurationMS <= MaxTestDurationMS {
+				enriched[index].DurationMS = detail.DurationMS
+			}
 		}
 	}
-	return named
+	return enriched
 }
 
 // statusFor distinguishes a per-job or run-wide deadline from a user

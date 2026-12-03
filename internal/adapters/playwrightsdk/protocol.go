@@ -363,8 +363,8 @@ func validate(raw []byte, identity runner.AttemptIdentity, skipPins map[string]b
 				return invalid("inconsistent test outcome")
 			}
 			state.final = true
-			// One entry per test, in result order. The stream has digests
-			// and no timestamps: no title and no duration is recorded.
+			// One entry per test, in result order. Only the opt-in
+			// diagnostics report can add titles and durations.
 			listed := runner.TestOutcome{TestID: frame.TestID, Status: runner.TestPassed}
 			switch frame.Outcome {
 			case "skipped":

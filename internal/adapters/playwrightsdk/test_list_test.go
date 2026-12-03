@@ -131,10 +131,10 @@ func TestRejectedStreamListsNoTests(t *testing.T) {
 	}
 }
 
-func TestTitlesComeFromTheDiagnosticsReportByDigest(t *testing.T) {
-	titles := New().TestTitles([]byte(`{"suites":[{"title":"a.spec.ts","specs":[{"id":"abc","title":"adds","tests":[{"status":"expected","results":[]}]}]}]}`))
+func TestTestDetailsComeFromTheDiagnosticsReportByDigest(t *testing.T) {
+	details := New().TestDetails([]byte(`{"suites":[{"title":"a.spec.ts","specs":[{"id":"abc","title":"adds","tests":[{"status":"expected","results":[{"status":"passed","duration":23}]}]}]}]}`))
 	// sha256("abc"), as the reporter derives a test's digest from its ID.
-	if len(titles) != 1 || titles["ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"] != "adds" {
-		t.Fatalf("titles %v", titles)
+	if len(details) != 1 || details["ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"] != (runner.TestDetails{Title: "adds", DurationMS: 23}) {
+		t.Fatalf("details %v", details)
 	}
 }
