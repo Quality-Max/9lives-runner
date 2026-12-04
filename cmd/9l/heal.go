@@ -52,6 +52,7 @@ type healOptions struct {
 	RunTimeout       time.Duration
 	ReceiptDir       string
 	PassEnv          []string
+	PassEnvValues    map[string]string
 	Apply            bool
 	Interactive      func(context.Context) bool
 	Preview          func(original, candidate string)
@@ -61,6 +62,7 @@ type healOptions struct {
 	// Grounded is the optional Jev proposer; nil keeps healing unchanged.
 	Grounded      tier2.GroundedProposer
 	passEnvReport **runner.PassedEnvironment
+	approve       func(context.Context, runner.Job, string, string, *runner.ExecuteOptions) error
 }
 
 var receiptLabel = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
@@ -69,7 +71,7 @@ var receiptLabel = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 // owned copy before saving or applying it.
 func healSpec(ctx context.Context, o healOptions) (tier2.Session, error) {
 	runCount := 0
-	runSpec := func(ctx context.Context, spec, label string, action healing.ActionLocation) (result tier2.RunResult) {
+	runSpec := func(ctx context.Context, spec, label string, action healing.ActionLocation, expectedSHA string) (result tier2.RunResult) {
 		candidate := label != "original"
 		if candidate {
 			defer func() {
@@ -93,7 +95,13 @@ func healSpec(ctx context.Context, o healOptions) (tier2.Session, error) {
 			defer scratch.Close()
 		}
 		dir := filepath.Join(o.ReceiptDir, fmt.Sprintf("%02d-%s", runCount, label))
-		summary, execErr := runner.Execute(ctx, plan, runner.ExecuteOptions{Workers: 1, Timeout: o.RunTimeout, MaxAttempts: 1, MaxOutputBytes: 4 << 20, PassEnv: o.PassEnv, ReceiptDir: dir, Adapters: []runner.Adapter{playwright.New()}})
+		execution := runner.ExecuteOptions{Workers: 1, Timeout: o.RunTimeout, MaxAttempts: 1, MaxOutputBytes: 4 << 20, PassEnv: o.PassEnv, PassEnvValues: o.PassEnvValues, ReceiptDir: dir, Adapters: []runner.Adapter{playwright.New()}}
+		if o.approve != nil {
+			if err := o.approve(ctx, plan.Jobs[0], label, expectedSHA, &execution); err != nil {
+				return tier2.RunResult{Failure: err.Error()}
+			}
+		}
+		summary, execErr := runner.Execute(ctx, plan, execution)
 		if o.passEnvReport != nil && label == "original" {
 			*o.passEnvReport = summary.PassEnv
 		}
@@ -104,10 +112,13 @@ func healSpec(ctx context.Context, o healOptions) (tier2.Session, error) {
 		// The engine returns the terminal receipt and a context error when an
 		// in-flight run is interrupted. Keep the receipt without treating the
 		// interrupted run as a pass or trusting other execution errors.
-		if execErr != nil && receipt.Status != runner.StatusCanceled && receipt.Status != runner.StatusTimedOut {
+		if execErr != nil && receipt.Status != runner.StatusCanceled && receipt.Status != runner.StatusTimedOut && !receipt.ApprovalRefused {
 			return tier2.RunResult{Failure: "verification did not complete"}
 		}
 		failure := string(receipt.Status)
+		if receipt.Approval != nil && !receipt.Executed && receipt.Error != "" {
+			failure = receipt.Error
+		}
 		if receipt.Evidence.StdoutPath != "" && receipt.Status != runner.StatusPassed {
 			if raw, readErr := os.ReadFile(receipt.Evidence.StdoutPath); readErr == nil {
 				if diagnostic := playwright.FailureContext(raw); diagnostic != "" {
@@ -128,9 +139,7 @@ func healSpec(ctx context.Context, o healOptions) (tier2.Session, error) {
 		}
 		return result
 	}
-	return tier2.Heal(ctx, tier2.SessionOptions{Spec: o.Spec, Framework: "playwright", Model: o.Model, MaxProposals: o.MaxProposals, CheckCompetition: o.CheckCompetition, Apply: o.Apply, Interactive: o.Interactive, Preview: o.Preview, PreviewTarget: o.PreviewTarget, Provider: o.Provider, RunCandidate: runSpec, Run: func(ctx context.Context, spec, label string) tier2.RunResult {
-		return runSpec(ctx, spec, label, healing.ActionLocation{})
-	}, Grounded: o.Grounded}, func(source, failure, snapshot string) (string, bool) {
+	return tier2.Heal(ctx, tier2.SessionOptions{Spec: o.Spec, Framework: "playwright", Model: o.Model, MaxProposals: o.MaxProposals, CheckCompetition: o.CheckCompetition, Apply: o.Apply, Interactive: o.Interactive, Preview: o.Preview, PreviewTarget: o.PreviewTarget, Provider: o.Provider, RunBound: runSpec, Grounded: o.Grounded}, func(source, failure, snapshot string) (string, bool) {
 		proposal := healing.Heal(healing.Request{Version: healing.Version, Framework: "playwright", ErrorMessage: failure, FailedSelector: healing.FailedLocator(failure), TestCode: source, AriaSnapshot: snapshot})
 		if old, _ := proposal.Metadata["oldSelector"].(string); healing.EquivalentSelectors(old, fmt.Sprint(proposal.Metadata["newSelector"])) {
 			return "", false // selects the same missing element; skip its verification run

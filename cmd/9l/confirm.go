@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -31,18 +32,23 @@ var findingIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._#:/-]{0,63}$`
 const maxFindingBytes = 64 << 10
 
 type confirmOptions struct {
-	spec      string
-	unfixed   string
-	fixed     string
-	finding   string
-	findingID string
+	allowedOrigins []string
+	spec           string
+	unfixed        string
+	fixed          string
+	finding        string
+	findingID      string
+	environments   *confirmEnvironments
 	// The rest bound each of the two runs.
 	workers        int
 	timeout        time.Duration
 	maxOutputBytes int
 	passEnv        []string
+	passEnvValues  map[string]string
 	passEnvReport  **runner.PassedEnvironment
 	receiptDir     string
+	approval       *runner.ExecutionApproval
+	approve        func(context.Context, confirm.Repository, confirm.Revision, confirm.Revision, [2]runner.Plan) (approvedExecution, error)
 }
 
 func confirmCommand(args []string, out, errOut io.Writer) int {
@@ -50,7 +56,9 @@ func confirmCommand(args []string, out, errOut io.Writer) int {
 	fs.SetOutput(errOut)
 	options := confirmOptions{}
 	format := fs.String("format", "text", "text or json")
-	fs.StringVar(&options.unfixed, "unfixed", "", "revision the finding was reported against (required)")
+	fs.StringVar(&options.unfixed, "unfixed", "", "revision the finding was reported against")
+	unfixedEnv := fs.String("unfixed-env", "", "JSON environment file for the unfixed side")
+	fixedEnv := fs.String("fixed-env", "", "JSON environment file for the fixed side")
 	fs.StringVar(&options.fixed, "fixed", "", "revision that claims to fix it (default: the working tree)")
 	fs.StringVar(&options.finding, "finding", "", "finding text; only its SHA-256 is recorded")
 	fs.StringVar(&options.findingID, "finding-id", "", "short finding label recorded as given, such as an issue key")
@@ -67,6 +75,7 @@ func confirmCommand(args []string, out, errOut io.Writer) int {
 		"-timeout": true, "--timeout": true, "-deadline": true, "--deadline": true,
 		"-max-output-bytes": true, "--max-output-bytes": true, "-receipt-dir": true, "--receipt-dir": true,
 		"-pass-env": true, "--pass-env": true,
+		"-unfixed-env": true, "--unfixed-env": true, "-fixed-env": true, "--fixed-env": true,
 	})
 	if err := fs.Parse(normalized); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -78,8 +87,10 @@ func confirmCommand(args []string, out, errOut io.Writer) int {
 		fmt.Fprintln(errOut, "9l: confirm requires exactly one reproduction spec and text or json format")
 		return exitUsage
 	}
-	if options.unfixed == "" {
-		fmt.Fprintln(errOut, "9l: confirm requires --unfixed <revision>")
+	present := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { present[f.Name] = true })
+	if err := validateConfirmMode(options.unfixed != "", present["unfixed-env"], present["fixed-env"], present["unfixed"] || present["fixed"]); err != nil {
+		fmt.Fprintln(errOut, "9l: confirm:", err)
 		return exitUsage
 	}
 	if options.workers < 1 || options.timeout <= 0 || *deadline < 0 || options.maxOutputBytes < 1024 {
@@ -87,6 +98,19 @@ func confirmCommand(args []string, out, errOut io.Writer) int {
 		return exitUsage
 	}
 	options.spec, options.passEnv = fs.Arg(0), passEnv
+	if present["unfixed-env"] {
+		unfixed, err := loadConfirmEnv(*unfixedEnv, passEnv)
+		if err != nil {
+			fmt.Fprintln(errOut, "9l: confirm: unfixed environment:", err)
+			return exitUsage
+		}
+		fixed, err := loadConfirmEnv(*fixedEnv, passEnv)
+		if err != nil {
+			fmt.Fprintln(errOut, "9l: confirm: fixed environment:", err)
+			return exitUsage
+		}
+		options.environments = &confirmEnvironments{unfixed: unfixed, fixed: fixed}
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -127,8 +151,8 @@ func confirmCommand(args []string, out, errOut io.Writer) int {
 	}
 }
 
-// confirmFinding runs the reproduction spec on the unfixed revision and then
-// the fixed one, classifies the pair and saves the report. A
+// confirmFinding runs the unfixed and fixed sides in order, classifies the
+// pair and saves the report. A
 // confirm.SetupError is something the caller can fix; any other error is
 // operational. A report whose save failed is returned with an empty path.
 func confirmFinding(ctx context.Context, options confirmOptions, progress io.Writer) (confirm.Report, string, error) {
@@ -143,29 +167,9 @@ func confirmFinding(ctx context.Context, options confirmOptions, progress io.Wri
 	if err != nil {
 		return report, "", err
 	}
-	unfixedCommit, err := repo.Resolve(ctx, options.unfixed)
+	unfixed, fixed, err := confirmationSides(ctx, repo, options)
 	if err != nil {
 		return report, "", err
-	}
-	fixed := confirm.Revision{Ref: "working-tree"}
-	if options.fixed != "" {
-		if fixed.Commit, err = repo.Resolve(ctx, options.fixed); err != nil {
-			return report, "", err
-		}
-		fixed.Ref = options.fixed
-		if fixed.Commit == unfixedCommit {
-			return report, "", confirm.SetupError{Message: "--unfixed and --fixed name the same commit"}
-		}
-	} else {
-		if fixed.Commit, err = repo.Head(ctx); err != nil {
-			return report, "", err
-		}
-		if fixed.Dirty, err = repo.Dirty(ctx); err != nil {
-			return report, "", err
-		}
-		if !fixed.Dirty && fixed.Commit == unfixedCommit {
-			return report, "", confirm.SetupError{Message: "the working tree has no changes beyond the reproduction spec since " + options.unfixed + "; make the fix or pass --fixed"}
-		}
 	}
 	receiptDir, err := filepath.Abs(options.receiptDir)
 	if err != nil {
@@ -178,38 +182,80 @@ func confirmFinding(ctx context.Context, options confirmOptions, progress io.Wri
 	}
 	report = confirm.Report{
 		Version: confirm.ReportVersion, Policy: confirm.Policy, ID: id, Spec: repo.SpecPath, SpecSHA256: repo.SpecSHA256(),
-		FindingID: options.findingID, Unfixed: confirm.Revision{Ref: options.unfixed, Commit: unfixedCommit}, Fixed: fixed,
+		FindingID: options.findingID, Unfixed: unfixed, Fixed: fixed,
 		Tests: []confirm.TestResult{}, Limits: confirm.Limits,
 	}
 	if options.finding != "" {
 		sum := sha256.Sum256([]byte(options.finding))
 		report.FindingSHA256 = hex.EncodeToString(sum[:])
 	}
-	report.Unfixed.Spec = repo.SpecAt(ctx, unfixedCommit)
-	report.Fixed.Spec = repo.SpecAt(ctx, fixed.Commit)
-	if options.fixed == "" {
-		// The working tree runs the spec itself.
-		report.Fixed.Spec = confirm.SpecSame
-	}
-	report.DependenciesDiffer = repo.DependenciesDiffer(ctx, unfixedCommit) || (options.fixed != "" && repo.DependenciesDiffer(ctx, fixed.Commit))
+	unfixedCommit, fixedCommit := unfixed.Commit, fixed.Commit
 
-	fmt.Fprintf(progress, "unfixed %s (%s)\n", shortCommit(unfixedCommit), options.unfixed)
-	unfixedFacts, err := runRevision(ctx, repo, unfixedCommit, options, &report.Unfixed)
-	if err != nil {
-		return report, "", err
-	}
-	fixedFacts := confirm.RunFacts{}
-	if ctx.Err() == nil {
-		fmt.Fprintf(progress, "fixed %s (%s)\n", shortCommit(fixed.Commit), fixed.Ref)
-		commit := fixed.Commit
-		if options.fixed == "" {
-			commit = ""
+	if options.environments != nil {
+		unfixedCommit, fixedCommit = "", ""
+		report.Limits = []string{
+			"Both variants run the same spec from the working tree; the test must select the application through its environment.",
+			"Each variant runs once with Playwright retries disabled; a nondeterministic application can give another verdict.",
+			"The verdict describes the reproduction's assertions; review the spec to determine whether it exercises the reported finding.",
 		}
-		if fixedFacts, err = runRevision(ctx, repo, commit, options, &report.Fixed); err != nil {
+	} else {
+		report.DependenciesDiffer = repo.DependenciesDiffer(ctx, unfixedCommit) || (options.fixed != "" && repo.DependenciesDiffer(ctx, fixedCommit))
+		if options.fixed == "" {
+			fixedCommit = ""
+		}
+	}
+
+	commits := [2]string{unfixedCommit, fixedCommit}
+	var plans [2]runner.Plan
+	if options.approve != nil {
+		for i, commit := range commits {
+			plan, closeRevision, err := prepareRevision(ctx, repo, commit, options)
+			if err != nil {
+				return report, "", err
+			}
+			defer closeRevision()
+			plans[i] = plan
+		}
+	}
+	approved := approvedExecution{record: options.approval}
+	if options.approve != nil {
+		approved, err = options.approve(ctx, repo, report.Unfixed, report.Fixed, plans)
+		if err != nil {
 			return report, "", err
 		}
 	}
-	report.Verdict, report.InconclusiveReason, report.Tests = confirm.Classify(unfixedFacts, fixedFacts)
+	report.Approval = approved.record
+	var facts [2]revisionFacts
+	for i, revision := range []*confirm.Revision{&report.Unfixed, &report.Fixed} {
+		if ctx.Err() != nil {
+			break
+		}
+		fmt.Fprintf(progress, "%s %s (%s)\n", []string{"unfixed", "fixed"}[i], shortCommit(revision.Commit), revision.Ref)
+		plan := plans[i]
+		var closeRevision func()
+		if options.approve == nil {
+			plan, closeRevision, err = prepareRevision(ctx, repo, commits[i], options)
+			if err != nil {
+				return report, "", err
+			}
+		}
+		facts[i], err = runRevision(ctx, repo, plan, options, revision, options.sideEnv(i), approved, i)
+		if closeRevision != nil {
+			closeRevision()
+		}
+		if err != nil {
+			return report, "", err
+		}
+		if facts[i].LaunchRefusal != "" {
+			break
+		}
+	}
+	report.Verdict, report.InconclusiveReason, report.Tests = confirm.Classify(facts[0].RunFacts, facts[1].RunFacts)
+	for _, side := range facts {
+		if side.LaunchRefusal != "" {
+			report.InconclusiveReason = side.LaunchRefusal
+		}
+	}
 	if report.Tests == nil {
 		report.Tests = []confirm.TestResult{}
 	}
@@ -221,42 +267,128 @@ func confirmFinding(ctx context.Context, options confirmOptions, progress io.Wri
 	return report, saved, nil
 }
 
-// runRevision runs the reproduction spec once on a commit, or in the working
-// tree when commit is empty, as an ordinary receipted SDK run without
-// Playwright retries.
-func runRevision(ctx context.Context, repo confirm.Repository, commit string, options confirmOptions, revision *confirm.Revision) (confirm.RunFacts, error) {
-	facts := confirm.RunFacts{Tests: map[string]confirm.TestFacts{}}
+func confirmationSides(ctx context.Context, repo confirm.Repository, options confirmOptions) (unfixed, fixed confirm.Revision, err error) {
+	if options.environments != nil {
+		head, err := repo.Head(ctx)
+		if err != nil {
+			return unfixed, fixed, err
+		}
+		dirty, err := repo.Dirty(ctx)
+		if err != nil {
+			return unfixed, fixed, err
+		}
+		unfixed = confirm.Revision{Ref: "working-tree", Commit: head, Dirty: dirty, Spec: confirm.SpecSame}
+		fixed = unfixed
+		unfixed.Environment, fixed.Environment, err = environmentEvidence(*options.environments)
+		return unfixed, fixed, err
+	}
+	unfixedCommit, err := repo.Resolve(ctx, options.unfixed)
+	if err != nil {
+		return unfixed, fixed, err
+	}
+	fixed = confirm.Revision{Ref: "working-tree"}
+	if options.fixed != "" {
+		if fixed.Commit, err = repo.Resolve(ctx, options.fixed); err != nil {
+			return unfixed, fixed, err
+		}
+		fixed.Ref = options.fixed
+		if fixed.Commit == unfixedCommit {
+			return unfixed, fixed, confirm.SetupError{Message: "--unfixed and --fixed name the same commit"}
+		}
+	} else {
+		if fixed.Commit, err = repo.Head(ctx); err != nil {
+			return unfixed, fixed, err
+		}
+		if fixed.Dirty, err = repo.Dirty(ctx); err != nil {
+			return unfixed, fixed, err
+		}
+		if !fixed.Dirty && fixed.Commit == unfixedCommit {
+			return unfixed, fixed, confirm.SetupError{Message: "the working tree has no changes beyond the reproduction spec since " + options.unfixed + "; make the fix or pass --fixed"}
+		}
+	}
+	unfixed = confirm.Revision{Ref: options.unfixed, Commit: unfixedCommit, Spec: repo.SpecAt(ctx, unfixedCommit)}
+	fixed.Spec = confirm.SpecSame
+	if options.fixed != "" {
+		fixed.Spec = repo.SpecAt(ctx, fixed.Commit)
+	}
+	return unfixed, fixed, nil
+}
+
+func (options confirmOptions) sideEnv(index int) mcpCallEnv {
+	if options.environments == nil {
+		return mcpCallEnv{Names: options.passEnv, Values: options.passEnvValues}
+	}
+	return [2]mcpCallEnv{options.environments.unfixed, options.environments.fixed}[index]
+}
+
+// prepareRevision retains the actual checkout and plan for execution.
+func prepareRevision(ctx context.Context, repo confirm.Repository, commit string, options confirmOptions) (runner.Plan, func(), error) {
+	closeRevision := func() {}
 	spec := filepath.Join(repo.Root, filepath.FromSlash(repo.SpecPath))
 	if commit != "" {
 		checkout, err := repo.Checkout(ctx, commit)
 		if err != nil {
-			return facts, err
+			return runner.Plan{}, nil, err
 		}
-		defer checkout.Close()
+		closeRevision = checkout.Close
 		spec = checkout.Spec
 	}
-	adapters := []runner.Adapter{playwrightsdk.New()}
-	plan, err := runner.BuildPlan([]string{spec}, runner.PlanOptions{MaxJobs: 1, MaxParallel: options.workers, MaxAttempts: 1, MaxOutputBytes: options.maxOutputBytes, Adapters: adapters})
+	plan, err := buildConfirmationPlan(spec, options)
 	if err != nil {
-		return facts, confirm.SetupError{Message: "plan: " + err.Error()}
+		closeRevision()
+		return runner.Plan{}, nil, err
+	}
+	return plan, closeRevision, nil
+}
+
+// The same planner is used for previewing a launch and executing it. The
+// resolved environment is supplied separately and never enters the plan.
+func buildConfirmationPlan(spec string, options confirmOptions) (runner.Plan, error) {
+	plan, err := runner.BuildPlan([]string{spec}, runner.PlanOptions{MaxJobs: 1, MaxParallel: options.workers, MaxAttempts: 1, MaxOutputBytes: options.maxOutputBytes, Adapters: []runner.Adapter{playwrightsdk.New().WithOrigins(options.allowedOrigins)}})
+	if err != nil {
+		return runner.Plan{}, confirm.SetupError{Message: "plan: " + err.Error()}
 	}
 	if len(plan.Skipped) != 0 {
-		return facts, confirm.SetupError{Message: "the reproduction spec cannot run: " + plan.Skipped[0].Reason}
+		return runner.Plan{}, confirm.SetupError{Message: "the reproduction spec cannot run: " + plan.Skipped[0].Reason}
 	}
 	if len(plan.Jobs) != 1 {
-		return facts, confirm.SetupError{Message: "the reproduction spec is not a Playwright spec this runner can execute"}
+		return runner.Plan{}, confirm.SetupError{Message: "the reproduction spec is not a Playwright spec this runner can execute"}
 	}
 	// A retry would hide whether the first attempt failed.
 	plan.Jobs[0].Command = append(plan.Jobs[0].Command, "--retries=0")
-	summary, execErr := runner.Execute(ctx, plan, runner.ExecuteOptions{
+	return plan, nil
+}
+
+type revisionFacts struct {
+	confirm.RunFacts
+	LaunchRefusal string
+}
+
+func runRevision(ctx context.Context, repo confirm.Repository, plan runner.Plan, options confirmOptions, revision *confirm.Revision, env mcpCallEnv, approved approvedExecution, index int) (revisionFacts, error) {
+	facts := revisionFacts{RunFacts: confirm.RunFacts{Tests: map[string]confirm.TestFacts{}}}
+	spec := filepath.Join(repo.Root, filepath.FromSlash(repo.SpecPath))
+	var evidence playwrightsdk.AssertionFacts
+	adapters := []runner.Adapter{playwrightsdk.New().WithOrigins(options.allowedOrigins)}
+	if options.environments != nil {
+		if !sameConfirmationSpec(spec, repo.Spec) {
+			return facts, errors.New("working-tree reproduction spec changed during confirmation")
+		}
+		adapters[0] = privateConfirmAdapter{Adapter: playwrightsdk.New().WithOrigins(options.allowedOrigins), evidence: &evidence}
+	}
+	execution := runner.ExecuteOptions{
 		Workers: options.workers, Timeout: options.timeout, MaxAttempts: 1, MaxOutputBytes: options.maxOutputBytes,
-		PassEnv: options.passEnv, ReceiptDir: options.receiptDir, Adapters: adapters, Executor: confirmExecutor,
-	})
+		PassEnv: env.Names, PassEnvValues: env.Values, ReceiptDir: options.receiptDir,
+		OmitWorkerDiagnostics: options.environments != nil, Adapters: adapters, Executor: confirmExecutor,
+	}
+	approved.attach(&execution, index)
+	summary, execErr := runner.Execute(ctx, plan, execution)
 	var setup runner.SetupError
 	if errors.As(execErr, &setup) {
 		return facts, confirm.SetupError{Message: setup.Error()}
 	}
-	if options.passEnvReport != nil && *options.passEnvReport == nil {
+	if revision.Environment != nil {
+		revision.Environment.PassEnv = summary.PassEnv
+	} else if options.passEnvReport != nil && *options.passEnvReport == nil {
 		*options.passEnvReport = summary.PassEnv
 	}
 	revision.RunID = summary.RunID
@@ -267,6 +399,9 @@ func runRevision(ctx context.Context, repo confirm.Repository, commit string, op
 		return facts, nil
 	}
 	receipt := summary.Receipts[0]
+	if execution.BeforeLaunch != nil && receipt.ApprovalRefused {
+		facts.LaunchRefusal = receipt.Error
+	}
 	revision.Status, revision.ExecutedTests = string(receipt.Status), receipt.ExecutedTests
 	// A goal that failed or stopped leaves the run incomplete even when
 	// Playwright reports the test as expected; neither side may count it.
@@ -274,16 +409,45 @@ func runRevision(ctx context.Context, repo confirm.Repository, commit string, op
 	if !facts.Validated {
 		return facts, nil
 	}
-	raw, err := os.ReadFile(receipt.Evidence.StdoutPath)
-	evidence, factsErr := playwrightsdk.Assertions(raw)
-	if err != nil || factsErr != nil {
-		facts.Validated = false
+	if options.environments != nil {
+		if !sameConfirmationSpec(spec, repo.Spec) {
+			return facts, errors.New("working-tree reproduction spec changed during confirmation")
+		}
+		facts.Validated = evidence.Tests != nil
+	} else {
+		raw, err := os.ReadFile(receipt.Evidence.StdoutPath)
+		var factsErr error
+		evidence, factsErr = playwrightsdk.Assertions(raw)
+		facts.Validated = err == nil && factsErr == nil
+	}
+	if !facts.Validated {
 		return facts, nil
 	}
 	for id, test := range evidence.Tests {
 		facts.Tests[id] = confirm.TestFacts{Outcome: test.Outcome, Attempts: test.Attempts, AssertionFailed: test.AssertionFailed}
 	}
 	return facts, nil
+}
+
+func sameConfirmationSpec(path string, expected []byte) bool {
+	actual, err := os.ReadFile(path)
+	return err == nil && bytes.Equal(actual, expected)
+}
+
+// Keep assertion facts in memory. SDK stdout can include worker-supplied
+// metadata, so environment confirmation saves the receipt without raw frames.
+type privateConfirmAdapter struct {
+	playwrightsdk.Adapter
+	evidence *playwrightsdk.AssertionFacts
+}
+
+func (adapter privateConfirmAdapter) SanitizeEvidence(stdout, _ []byte, validated bool) ([]byte, []byte) {
+	if validated {
+		if facts, err := playwrightsdk.Assertions(stdout); err == nil {
+			*adapter.evidence = facts
+		}
+	}
+	return nil, nil
 }
 
 func confirmationID() (string, error) {
@@ -311,6 +475,9 @@ func printConfirmation(w io.Writer, report confirm.Report, saved string) {
 		if side.revision.Dirty {
 			ref += ", uncommitted changes"
 		}
+		if env := side.revision.Environment; env != nil {
+			fmt.Fprintf(w, "  %-8s environment names %q digest %s\n", side.label, env.Names, env.Digest)
+		}
 		status := side.revision.Status
 		if status == "" {
 			status = "not run"
@@ -334,6 +501,9 @@ func printConfirmation(w io.Writer, report confirm.Report, saved string) {
 	}
 	if report.DependenciesDiffer {
 		fmt.Fprintln(w, "  DEPENDENCIES DIFFER: a revision's package manifest or lockfile differs from the installed dependencies both runs used")
+	}
+	if report.Unfixed.Environment != nil {
+		return
 	}
 	switch report.Verdict {
 	case confirm.Confirmed:

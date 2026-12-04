@@ -5,7 +5,11 @@
 // shows that the spec tests the reported finding.
 package confirm
 
-import "sort"
+import (
+	"sort"
+
+	"github.com/Quality-Max/9lives-runner/internal/runner"
+)
 
 // Policy names the classification rules. Change it whenever they change, so
 // reports from different rules are never compared as equal.
@@ -160,6 +164,13 @@ func Classify(unfixed, fixed RunFacts) (verdict, reason string, tests []TestResu
 // Conclusive reports whether a verdict says something about the revisions.
 func Conclusive(verdict string) bool { return verdict != Inconclusive }
 
+// Environment describes a resolved execution environment without exporting values.
+type Environment struct {
+	Names   []string                  `json:"names"`
+	Digest  string                    `json:"digest"`
+	PassEnv *runner.PassedEnvironment `json:"passEnv,omitempty"`
+}
+
 // Revision describes one side of the comparison.
 type Revision struct {
 	// Ref is the reference as given, or "working-tree".
@@ -169,10 +180,11 @@ type Revision struct {
 	Dirty bool `json:"dirty,omitempty"`
 	// Spec says how the reproduction spec relates to this revision's file at
 	// the same path: absent, same or replaced.
-	Spec          string `json:"spec"`
-	RunID         string `json:"runId,omitempty"`
-	Status        string `json:"status,omitempty"`
-	ExecutedTests int    `json:"executedTests"`
+	Spec          string       `json:"spec"`
+	RunID         string       `json:"runId,omitempty"`
+	Status        string       `json:"status,omitempty"`
+	ExecutedTests int          `json:"executedTests"`
+	Environment   *Environment `json:"environment,omitempty"`
 }
 
 // How the reproduction spec relates to a revision's file at its path.
@@ -183,9 +195,10 @@ const (
 )
 
 type Report struct {
-	Version int    `json:"version"`
-	Policy  string `json:"policy"`
-	ID      string `json:"id"`
+	Approval *runner.ExecutionApproval `json:"approval,omitempty"`
+	Version  int                       `json:"version"`
+	Policy   string                    `json:"policy"`
+	ID       string                    `json:"id"`
 	// Spec is the reproduction spec's path relative to the repository root.
 	Spec       string `json:"spec"`
 	SpecSHA256 string `json:"specSHA256"`

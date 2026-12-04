@@ -6,6 +6,8 @@ import {validIOSRuntime, iosRuntimeType} from './ios-runtime';
 import {validAndroidRuntime, androidRuntimeType} from './android-runtime';
 import {validTargetSetup, targetSetupType, validTargetDiagnostic, targetDiagnosticType, failureCaptureAttachments} from './target-setup';
 
+import {originAttachment, validOrigin, maxOrigins, maxOriginCount} from './origin-evidence';
+
 function insideAssertion(step: TestStep) {
   for (let ancestor = step.parent; ancestor; ancestor = ancestor.parent) {
     if (ancestor.category === 'expect') return true;
@@ -95,7 +97,30 @@ export default class EngineReporter implements Reporter {
     });
   }
   onTestEnd(test: TestCase, result: TestResult) {
-    if (result.attachments.length > 32) { this.emit('engine_error'); return; }
+    const originSummaries = result.attachments.filter(attachment => attachment.name === originAttachment);
+    if (result.attachments.length - originSummaries.length > 32) { this.emit('engine_error'); return; }
+    if (originSummaries.length) {
+      const [attachment] = originSummaries;
+      if (originSummaries.length !== 1 || !attachment.body || attachment.body.length > maxFrameBytes || attachment.contentType !== 'application/json') {
+        this.emit('engine_error'); return;
+      }
+      try {
+        const {version, runId, jobId, attemptId, testId, retry, entries, truncated, blocked} = JSON.parse(attachment.body.toString('utf8'));
+        if (version !== this.identity.version || runId !== this.identity.runId || jobId !== this.identity.jobId ||
+            attemptId !== this.identity.attemptId || testId !== this.testId(test) || retry !== result.retry ||
+            typeof truncated !== 'boolean' || typeof blocked !== 'boolean' || !Array.isArray(entries) || entries.length > maxOrigins) {
+          this.emit('engine_error'); return;
+        }
+        const count = (n: unknown) => typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= maxOriginCount;
+        const origins = entries.map(({origin, count: observed, blocked: refused}) => {
+          if (!validOrigin(origin) || !count(observed) || !count(refused)) throw new Error('invalid origin entry');
+          return {origin, count: observed, blocked: refused};
+        });
+        this.emit('test_origins', {testId, retry, origins, truncated, blocked});
+      } catch {
+        this.emit('engine_error'); return;
+      }
+    }
     // Bounded classifications from a native target only: at most one made
     // before the test ran (a recovered baseline) and one from a recheck.
     const setups = result.attachments.filter(attachment => attachment.name === '9l.target-setup');
@@ -144,7 +169,7 @@ export default class EngineReporter implements Reporter {
     }
     this.emit('test_end', {
       testId: this.testId(test), retry: result.retry, status: result.status, expectedStatus: test.expectedStatus,
-      artifacts: result.attachments.map((attachment, index) => ({
+      artifacts: result.attachments.filter(attachment => attachment.name !== originAttachment).map((attachment, index) => ({
         id: `artifact-${index + 1}`,
         kind: attachment.contentType.startsWith('image/') ? 'image' : attachment.contentType === 'application/json' ? 'json' : 'other',
         retained: false,

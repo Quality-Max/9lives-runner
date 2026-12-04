@@ -1,0 +1,75 @@
+# 9lives security threat model
+
+This model covers local CLI and stdio MCP execution, Playwright and its SDK,
+web scans and inspection, healing, goal providers, and release distribution.
+It protects the operator's credentials and workspace, limits unintended
+application effects, and preserves the integrity and confidentiality of
+execution evidence. The operator trusts the local workspace's runnable code,
+dependencies, and installed tools. Treat MCP arguments, page content, model
+decisions, and incoming evidence as untrusted inputs. Other processes running
+as the same OS user share that user's privileges.
+
+## Assets and trust boundaries
+
+| Boundary | Assets and authority |
+| --- | --- |
+| MCP client → Go `9l mcp` | Tool requests can cause test execution, application traffic and workspace writes. Server startup establishes the workspace, receipt directories, `--pass-env` and `--allow-env` names, the execution approval mode, and any SDK origin policy. The operator can lift test-tool path confinement through `NINELIVES_MCP_UNRESTRICTED`. Browser-tool file inputs and repro output keep their workspace boundary. Stdio protocol output is separate from diagnostics. [MCP boundaries](mcp.md#boundaries) |
+| Go → test process | Playwright specs, configs, imports and dependencies execute as the local user with filesystem and network access. Go constructs an environment from runtime keys and explicitly named application variables. Values reach the test process and the `passEnv` report lists names. Go owns process lifetime using Unix process ownership tracking or Windows Job Objects. [Environment test](../internal/runner/followup_test.go), [Windows ownership test](../internal/runner/process_windows_test.go) |
+| Go → embedded Node browser helper → project Playwright and Chromium | Go sends a bounded exchange over stdio and supplies a selected runtime environment. The helper loads project Playwright. Web checks use connection-time destination enforcement. Consented workspace storage-state files give the temporary browser context authenticated cookies and storage. Scan and inspect results may expose private account data. [Helper implementation](../internal/browsercheck/browsercheck.go), [Page scan guide](scan.md) |
+| SDK worker ↔ Go goal listener | Typed requests carry run, job and attempt identity through a private local socket or a user-restricted Windows pipe. The browser worker holds goal parameter values and browser handles. Go owns stop policy, decision validation and budgets. [Goal ownership and transport](goals.md#ownership-and-transport) |
+| Go → provider API or installed provider CLI | Tier 2 and goal providers receive task context. HTTP credentials stay in Go's provider transport. Agent CLIs use their own login and run with a selected environment. The provider endpoint, CLI binary, its login state, and any provider-side retention are part of the trust decision. [Tier 2 providers](native-tier2.md), [Goal CLI providers](goals.md#agent-cli-providers) |
+| Healing and repro → workspace | The input spec and its assertions are integrity assets. Healing can save a verified sibling `.healed` candidate or explicitly apply it to the source. Repro generation writes a template within the workspace. Reviewing code before execution remains the operator's responsibility. [Healing review](healing-review.md), [Repro writer](../internal/repro/repro.go) |
+| Local evidence → shared CI artifacts | Receipts, logs, attachments and scratch can contain test or account data. The runner controls its own evidence, including SDK protocol output. Playwright and CI control their own artifact collection, access and retention. Treat opt-in artifacts and diagnostic text as sensitive before sharing. [SDK privacy and artifacts](sdk-bridge.md#privacy-and-artifacts) |
+| Release sources and build jobs → GitHub Releases, npm, Go module consumers | GitHub distributes CLI archives, checksums and workflow attestations. npm distributes the SDK through trusted publishing. `go install` builds from a Go module version using the Go toolchain's module trust settings. These paths have distinct verification; the CLI archive attestation applies to the GitHub archive. [Release workflow](../.github/workflows/release.yml), [Install and verification](install.md) |
+
+## Abuse cases and residual risks
+
+Each evidence link names the observable behavior covered. Residuals describe
+the limits an operator must account for at that boundary.
+
+| Abuse case | Control and regression evidence | Residual risk |
+| --- | --- | --- |
+| MCP or repro paths reach outside the workspace | MCP confines test paths by default and checks assessment imports. Repro generation rejects unsafe destinations, including symlinks. [MCP path and imports tests](../cmd/9l/mcp_test.go#L171), [Repro refusal test](../internal/repro/repro_test.go#L66) | Path checks govern tool entry points. Executed code has local-user access. The unrestricted startup setting extends test-tool paths. |
+| A caller executes or heals a spec without human review | Operators can require MCP form consent before launch. The approval digest binds the resolved launch plans, including the effective adapter, configured SDK origin policy, and private frozen environment values. Refusal or prelaunch drift prevents the affected launch. [Approval regression tests](../cmd/9l/mcp_approval_test.go#L37), [Loopback Chromium qualification](../scripts/origins-smoke.cjs) | Legacy startup allows unprompted execution for client compatibility. Explicit unattended startup also authorizes execution without prompts. The client presents consent, and executed project code has the user's permissions. |
+| A worker accidentally inherits unrelated caller credentials | Runner tests assert runtime keys and explicitly named values are forwarded. CLI and MCP tests assert `passEnv` name reporting. [Runner forwarding tests](../internal/runner/followup_test.go#L217), [MCP name-reporting tests](../cmd/9l/passenv_test.go#L131) | Only operator-allowed names can be overridden per MCP call. Each resolved snapshot is private to the call. [Override tests](../cmd/9l/mcp_env_test.go#L10) A forwarded value is available to the test and anything it launches. Hostile same-user code can access other local credential sources. |
+| A cancellation leaves owned processes running | MCP cancellation reaches the run. Windows tests verify Job Object ownership, and Unix tests exercise bounded process ownership and output drain. [MCP cancellation test](../cmd/9l/mcp_test.go#L299), [Windows process tree test](../internal/runner/process_windows_test.go#L85), [Unix cancellation test](../internal/runner/process_unix_test.go#L175) | Cleanup applies to processes the runner owns or tracks. Effects already committed by the application remain. |
+| A web scan follows DNS changes or redirects to a disallowed address | Node requests and the local Chromium proxy validate the address used for the connection. Each redirect is checked and explicit loopback consent is scoped to the approved origin. [Connect-time and proxy tests](../packages/browser-checks/test/network-pinning.test.cjs), [Chromium redirect tests](../packages/browser-checks/test/browser/redirect-policy.test.cjs), [closed #108](https://github.com/Quality-Max/9lives-runner/issues/108) | Public destinations and the consented loopback origin can still have side effects. Connect-time tests exercise Node and the proxy directly, and Chromium tests cover navigation redirects. Browser-level WebSocket coverage remains a test gap. |
+| An authenticated check discloses storage state or private account data | Loading state requires explicit acknowledgment and a confined path. Tests exercise argument refusal, authenticated inspection and bounded link behavior. [MCP input test](../cmd/9l/browser_test.go#L36), [Authenticated inspection test](../packages/browser-checks/test/browser/authenticated-inspect.test.cjs), [Authenticated link tests](../packages/browser-checks/test/browser/authenticated-links.test.cjs) | The state file remains a credential. Reports can include private page-derived data. Skipping links with mutation-like names is heuristic, and ordinary navigation can have effects. |
+| Foreign evidence or an unsafe decision steers a goal | The listener scope and attempt identity scope requests to the owning attempt. Go validates typed decisions, preserves raw stop signals, and stops when an issued action has unknown effect. [Goal validation tests](../internal/goals/engine_test.go#L49), [Raw policy test](../internal/goals/engine_test.go#L294), [Windows pipe test](../internal/goals/transport_windows_test.go#L21) | Page text and provider output can steer choices among admissible actions; a typed action can have an application effect the policy cannot infer. Same-user test code retains its ordinary access. |
+| A provider response leaks diagnostics or escapes request boundaries | The tested HTTP transport rejects redirects, bounds response bytes and omits error bodies. CLI adapter tests cover prompt delivery on stdin and bounded, sanitized diagnostics. [HTTP transport tests](../internal/providerhttp/http_test.go), [CLI provider tests](../internal/healing/tier2/provider_test.go#L54) | Providers see the context intentionally sent to them and can retain it. Sanitization covers known forms. Installed CLI behavior and provider-side retention depend on the chosen provider. |
+| Missing, foreign or malformed SDK evidence produces a passing receipt | The protocol validates attempt identity, stream structure and required outcomes. [Attempt binding and rejection tests](../internal/adapters/playwrightsdk/protocol_test.go#L47) | This evidence depends on trusted runner, reporter, and project code. A passing assertion or a completed goal alone cannot establish independently verified application state. |
+| Published artifacts contain private diagnostics or attachment bodies | Copying ordinary attachment bodies into receipts is opt-in. SDK protocol output is validated before persistence. Generic output strips recognized credentials and terminal escapes. [Attachment retention tests](../internal/runner/attachments_test.go), [Persisted output redaction test](../internal/runner/fake_adapter_test.go#L320), [SDK stream persistence test](../internal/runner/sdk_redaction_test.go#L19), [Terminal sanitization tests](../internal/runner/terminal_test.go) | Redaction is best effort. Opted-in failure details and retained files can contain private material. Playwright-owned outputs and external artifact upload rules are outside the receipt policy. |
+| A candidate changes test intent or writes after failed verification | Tier 1 refuses unsupported edits including assertion edits; the verification gate refuses to save failed candidates. [Tier 1 refusal tests](../internal/healing/healing_test.go#L29), [Healing verification tests](../internal/healing/tier2/verification_regression_test.go#L13) | Passing a candidate run can miss a semantic change or depend on test data. Review the diff and use isolated targets because verification executes the tests. |
+| A killed process leaves sensitive scratch or cleanup deletes unrelated files | Bounded macOS/Linux recovery checks leases, identity, path and symlinks. Eligible incomplete runs get an interrupted record. [Scratch ownership tests](../internal/reclaim/scratch_test.go), [Receipt recovery tests](../internal/runner/recovery_test.go), [closed #47](https://github.com/Quality-Max/9lives-runner/issues/47) | A later eligible sweep is required. Windows, unsafe or untracked paths, Playwright output and retained receipts are outside automatic reclamation. [Interrupted runs](cli.md#interrupted-runs) |
+| Release bytes are corrupted or substituted | The release job attests archives and checksum manifest and verifies published bytes and workflow provenance. Local updater tests enforce checksums, archive structure and binary identity. [Release workflow](../.github/workflows/release.yml#L102), [Updater tests](../internal/selfupdate/update_test.go#L217), [closed #112](https://github.com/Quality-Max/9lives-runner/issues/112) | Checksum-only install and self-update rely on GitHub serving authentic release assets. Provenance verification is a separate consumer step for attested archives. A compromised trusted build can still produce attested bytes. [Verify build provenance](install.md#verify-build-provenance) |
+
+## SDK origin policy and environment confirmation
+
+- SDK workers record bounded per-test HTTP(S) and WS(S) origins. An optional
+  launch policy enforces canonical origins for SDK-owned Chromium contexts,
+  including redirects and prove traffic. The loopback fixture checks denied
+  HTTP and HTTPS redirects against destination connection counters and checks
+  that origin summaries omit URL paths and query strings. Ordinary SDK
+  receipts and Git-mode confirmation can disclose the origin of a destination
+  supplied through an environment value. Node traffic, manually created
+  contexts, and other local-user code remain outside this browser
+  boundary. [SDK scope and evidence](sdk-bridge.md), [Origin smoke](../scripts/origins-smoke.cjs)
+- Environment confirmation runs one working-tree spec twice with separate
+  resolved environments. MCP restricts overrides to the startup allowlist
+  and approval binds both snapshots before either side starts. Confirmation
+  compares executed assertions and records environment names and comparison-local
+  digests. Environment confirmation omits observed browser origins and
+  worker diagnostics from its receipts. Configured browser policy still applies
+  to both variants, and approval prompts can show the operator's configured
+  allowlist. Conventional Playwright diagnostics can echo forwarded values
+  outside environment confirmation. The same application state or external side effects may persist
+  between runs. [Environment comparison tests](../cmd/9l/confirm_env_test.go#L19),
+  [MCP allowlist test](../cmd/9l/confirm_env_test.go#L134),
+  [Loopback Chromium qualification](../scripts/origins-smoke.cjs)
+
+## Review trigger
+
+Update this model in the same PR that adds persistence, an MCP tool, an
+outbound destination, or a credential source. Recheck affected trust
+boundaries, regression evidence and residual risks during review. Link open
+control gaps to their tracking issues.

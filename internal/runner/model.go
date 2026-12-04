@@ -56,11 +56,21 @@ const (
 	StatusError    ReceiptStatus = "error"
 )
 
+// ExecutionApproval records the mechanism used to authorize local execution.
+type ExecutionApproval struct {
+	Mechanism string `json:"mechanism"`
+	Digest    string `json:"digest,omitempty"`
+	Client    string `json:"client,omitempty"`
+}
+
 // Receipt is one job's immutable execution record. Executed and Validated are
 // separate so a launched process with missing evidence cannot be called green.
 type Receipt struct {
-	AndroidRuntimes []AndroidRuntime `json:"androidRuntimes,omitempty"`
-	IOSRuntimes     []IOSRuntime     `json:"iosRuntimes,omitempty"`
+	Approval        *ExecutionApproval `json:"approval,omitempty"`
+	ApprovalRefused bool               `json:"approvalRefused,omitempty"`
+	AndroidRuntimes []AndroidRuntime   `json:"androidRuntimes,omitempty"`
+	IOSRuntimes     []IOSRuntime       `json:"iosRuntimes,omitempty"`
+	BrowserOrigins  []BrowserOrigins   `json:"browserOrigins,omitempty"`
 	// TargetSetup lists the native target tests whose driver classified the
 	// device or app state before, or after a failed, application assertion:
 	// blocked (locked device), dirty (state left by a previous test),

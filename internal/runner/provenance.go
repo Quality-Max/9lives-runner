@@ -212,22 +212,9 @@ func captureAgentProvenance(ctx context.Context, spec, agent string, version int
 	if err != nil {
 		return empty, err
 	}
-	info, err := os.Stat(abs)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > provenanceSourceLimit {
-		return empty, errors.New("source unavailable or too large")
-	}
-	file, err := os.Open(abs)
+	data, err := readProvenanceSource(abs)
 	if err != nil {
-		return empty, errors.New("source unavailable")
-	}
-	defer file.Close()
-	info, err = file.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Size() > provenanceSourceLimit {
-		return empty, errors.New("source unavailable or too large")
-	}
-	data, err := io.ReadAll(io.LimitReader(file, provenanceSourceLimit+1))
-	if err != nil || len(data) > provenanceSourceLimit {
-		return empty, errors.New("source unavailable or too large")
+		return empty, err
 	}
 	p := AgentProvenance{Version: version, Agent: agent, Repository: provenanceHash([]byte(root)), Branch: branch, Commit: commit, Source: provenanceHash(data), SourcePath: provenanceHash([]byte(filepath.ToSlash(rel)))}
 	if version >= 2 {
@@ -351,4 +338,44 @@ func compareDependencies(expected, actual AgentProvenance) (string, []Provenance
 
 func UnknownAgentProvenance() ProvenanceAssessment {
 	return ProvenanceAssessment{Status: "unknown", Branch: "unknown", Commit: "unknown", Source: "unknown", Repository: "unknown", Dependencies: "unknown"}
+}
+
+// CaptureExecutionSource hashes the source and the same bounded static import
+// and lockfile scope used for agent provenance, including in detached and
+// non-Git workspaces.
+func CaptureExecutionSource(ctx context.Context, root, source string) (string, string, error) {
+	rel, err := filepath.Rel(root, source)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", "", errors.New("source outside execution workspace")
+	}
+	data, err := readProvenanceSource(source)
+	if err != nil {
+		return "", "", err
+	}
+	deps, err := captureDependencies(ctx, root, source, filepath.ToSlash(rel), data)
+	if err != nil {
+		return "", "", err
+	}
+	return provenanceHash(data), dependenciesDigest(deps), nil
+}
+
+func readProvenanceSource(abs string) ([]byte, error) {
+	info, err := os.Stat(abs)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > provenanceSourceLimit {
+		return nil, errors.New("source unavailable or too large")
+	}
+	file, err := os.Open(abs)
+	if err != nil {
+		return nil, errors.New("source unavailable")
+	}
+	defer file.Close()
+	info, err = file.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() > provenanceSourceLimit {
+		return nil, errors.New("source unavailable or too large")
+	}
+	data, err := io.ReadAll(io.LimitReader(file, provenanceSourceLimit+1))
+	if err != nil || len(data) > provenanceSourceLimit {
+		return nil, errors.New("source unavailable or too large")
+	}
+	return data, nil
 }

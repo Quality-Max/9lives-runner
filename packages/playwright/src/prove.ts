@@ -167,7 +167,7 @@ function isJSON(contentType: string | undefined) {
   return media.endsWith('/json') || media.endsWith('+json');
 }
 
-export async function instrument(context: BrowserContext, channel: ProveChannel, options: {holdMs?: number} = {}) {
+export async function instrument(context: BrowserContext, channel: ProveChannel, options: {holdMs?: number; originPolicy?: boolean} = {}) {
   const fault = channel.fault;
   const holdMs = options.holdMs ?? delayHoldMs;
   if (!fault) {
@@ -216,7 +216,7 @@ export async function instrument(context: BrowserContext, channel: ProveChannel,
     // object or array.
     let response;
     try {
-      response = await route.fetch();
+      response = await route.fetch(options.originPolicy ? {maxRedirects: 0} : undefined);
     } catch {
       return unreachable(route, channel, fault);
     }
