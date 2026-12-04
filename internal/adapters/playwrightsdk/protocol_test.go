@@ -661,3 +661,85 @@ func TestSkipAfterAssertionsReflectsTheLastAttempt(t *testing.T) {
 		}
 	}
 }
+
+func TestBrowserOriginFrames(t *testing.T) {
+	const allowed = "http://127.0.0.1:8000"
+	const other = "http://127.0.0.1:8001"
+	adapter := New().WithOrigins([]string{allowed})
+	frames := func() []map[string]any {
+		evidence := passingFrames()
+		origin := map[string]any{"type": "test_origins", "testId": testKey, "retry": 0, "truncated": false,
+			"blocked": true, "origins": []map[string]any{{"origin": allowed, "count": 2, "blocked": 0}, {"origin": other, "count": 1, "blocked": 1}}}
+		return slices.Insert(evidence, 3, origin)
+	}
+	outcome, err := adapter.ValidateAttempt(stream(frames()), owner)
+	if err != nil || outcome.FailureCount != 0 || outcome.ExecutedTests != 1 || len(outcome.BrowserOrigins) != 1 ||
+		!outcome.BrowserOrigins[0].Blocked || outcome.BrowserOrigins[0].Origins[1].Blocked != 1 {
+		t.Fatalf("expected a passing test with a blocked origin, got %+v, %v", outcome, err)
+	}
+	for name, replace := range map[string]any{
+		"path":         other + "/private",
+		"query":        other + "?private",
+		"userinfo":     "http://private@127.0.0.1:8001",
+		"noncanonical": "HTTP://127.0.0.1:8001",
+		"duplicate":    allowed,
+	} {
+		t.Run(name, func(t *testing.T) {
+			raw := frames()
+			raw[3]["origins"].([]map[string]any)[1]["origin"] = replace
+			if _, err := adapter.ValidateAttempt(stream(raw), owner); err == nil {
+				t.Fatal("invalid origin accepted")
+			}
+		})
+	}
+	for name, mutate := range map[string]func([]map[string]any) []map[string]any{
+		"missing":       func(f []map[string]any) []map[string]any { return slices.Delete(f, 3, 4) },
+		"duplicates":    func(f []map[string]any) []map[string]any { return slices.Insert(f, 3, f[3]) },
+		"late":          func(f []map[string]any) []map[string]any { f[3], f[4] = f[4], f[3]; return f },
+		"stale run":     func(f []map[string]any) []map[string]any { f[3]["runId"] = "run-stale"; return f },
+		"stale retry":   func(f []map[string]any) []map[string]any { f[3]["retry"] = 1; return f },
+		"contradiction": func(f []map[string]any) []map[string]any { f[3]["blocked"] = false; return f },
+		"invalid count": func(f []map[string]any) []map[string]any {
+			f[3]["origins"].([]map[string]any)[0]["count"] = maxOriginCount + 1
+			return f
+		},
+		"oversized origin list": func(f []map[string]any) []map[string]any {
+			entries := make([]map[string]any, maxOrigins+1)
+			for i := range entries {
+				entries[i] = map[string]any{"origin": fmt.Sprintf("http://127.0.0.1:%d", 9000+i), "count": 1, "blocked": 1}
+			}
+			f[3]["origins"] = entries
+			return f
+		},
+		"extra entry field": func(f []map[string]any) []map[string]any {
+			f[3]["origins"].([]map[string]any)[0]["storageState"] = "synthetic canary"
+			return f
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := adapter.ValidateAttempt(stream(mutate(frames())), owner); err == nil {
+				t.Fatal("invalid origin stream accepted")
+			}
+		})
+	}
+	bounded := frames()
+	bounded[3]["origins"] = []any{}
+	bounded[3]["truncated"] = true
+	if _, err := adapter.ValidateAttempt(stream(bounded), owner); err != nil {
+		t.Fatalf("truncation may omit blocked entries, got %v", err)
+	}
+}
+
+func TestCanonicalBrowserOrigin(t *testing.T) {
+	for raw, expected := range map[string]string{
+		"HTTPS://Example.TEST:0443/":     "https://example.test",
+		"ws://127.0.0.1:8000":            "ws://127.0.0.1:8000",
+		"http://[::ffff:127.0.0.1]:8080": "http://[::ffff:7f00:1]:8080",
+		"http://127.1":                   "", "http://localhost:": "", "http://user@localhost": "", "file://localhost": "",
+	} {
+		result, err := CanonicalOrigin(raw)
+		if result != expected || (err != nil) != (expected == "") {
+			t.Errorf("canonical origin for %q = %q, %v", raw, result, err)
+		}
+	}
+}

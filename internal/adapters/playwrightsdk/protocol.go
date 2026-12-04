@@ -55,12 +55,16 @@ type event struct {
 	IOSRuntime    *runner.IOSRuntime       `json:"iosRuntime"`
 	Runtime       *runner.AndroidRuntime   `json:"runtime"`
 	Setup         *runner.TargetSetup      `json:"setup"`
+	Origins       []runner.BrowserOrigin   `json:"origins"`
+	Blocked       bool                     `json:"blocked"`
+	Truncated     bool                     `json:"truncated"`
 	Diagnostic    *runner.TargetDiagnostic `json:"diagnostic"`
 }
 
 type testState struct {
 	retry    int
 	active   bool
+	origins  bool
 	statuses []string
 	// declared is the expected status the worker reported before the first
 	// attempt ran; expected is the one it reported when the last attempt
@@ -137,7 +141,7 @@ func invalid(reason string) (runner.Validation, error) {
 
 // skipPins holds SkipPinKey digests the caller declared before the run. A
 // skipped test is complete evidence only when its key is pinned.
-func validate(raw []byte, identity runner.AttemptIdentity, skipPins map[string]bool) (runner.Validation, error) {
+func validate(raw []byte, identity runner.AttemptIdentity, skipPins map[string]bool, allowOrigins []string) (runner.Validation, error) {
 	if identity.RunID == "" || identity.JobID == "" || identity.AttemptID == "" {
 		return invalid("missing owning attempt identity")
 	}
@@ -150,6 +154,10 @@ func validate(raw []byte, identity runner.AttemptIdentity, skipPins map[string]b
 	lines := bytes.Split(raw[:len(raw)-1], []byte("\n"))
 	tests := make(map[string]*testState)
 	steps := make(map[string]bool)
+	allowed := make(map[string]bool, len(allowOrigins))
+	for _, origin := range allowOrigins {
+		allowed[origin] = true
+	}
 	total, unpinned := 0, 0
 	targeted := identity.Target != ""
 	if targeted && !ValidTarget(identity.Target) {
@@ -230,6 +238,7 @@ func validate(raw []byte, identity runner.AttemptIdentity, skipPins map[string]b
 			}
 			state.retry, state.active, state.reportedAttempt, state.declared = frame.Retry, true, 0, frame.ExpectedStatus
 			state.failedAttempt = failedStep{}
+			state.origins = false
 		case "ios_runtime":
 			if !strings.HasPrefix(identity.Target, "ios:") || summarizing || state == nil || !state.active || frame.Retry != state.retry || state.runtime || frame.IOSRuntime == nil || !validIOSRuntime(*frame.IOSRuntime) {
 				return invalid("missing, foreign or malformed iOS runtime")
@@ -305,12 +314,25 @@ func validate(raw []byte, identity runner.AttemptIdentity, skipPins map[string]b
 			if frame.Category == "goal" && frame.Status == "failed" {
 				validation.GoalFailed, state.goalFailed = true, true
 			}
+		case "test_origins":
+			if summarizing || state == nil || !state.active || state.origins || state.retry != frame.Retry {
+				return invalid("missing, foreign or duplicate browser origin summary")
+			}
+			summary := runner.BrowserOrigins{TestID: frame.TestID, Retry: frame.Retry, Origins: frame.Origins, Blocked: frame.Blocked, Truncated: frame.Truncated}
+			if !validOriginSummary(summary, allowed) {
+				return invalid("malformed browser origin summary")
+			}
+			state.origins = true
+			validation.BrowserOrigins = append(validation.BrowserOrigins, summary)
 		case "test_end":
 			if summarizing || state == nil || !state.active || frame.Retry != state.retry {
 				return invalid("missing or duplicate test end")
 			}
 			if !oneOf(frame.Status, "passed", "failed", "timedOut", "skipped") || !oneOf(frame.ExpectedStatus, "passed", "failed", "skipped") {
 				return invalid("unfinished or unsupported test status")
+			}
+			if len(allowed) > 0 && frame.Status != "skipped" && !state.origins {
+				return invalid("browser origin policy needs an instrumented @9l/playwright test")
 			}
 			if targeted {
 				// Skips stay subject to --pin-skip. An expected failure would
@@ -608,6 +630,8 @@ func decodeEvent(raw []byte) (event, error) {
 		if frame.Reason != "" {
 			fields = append(fields, "reason")
 		}
+	case "test_origins":
+		fields = append(fields, "testId", "retry", "origins", "truncated", "blocked")
 	case "test_end":
 		fields = append(fields, "testId", "retry", "status", "expectedStatus", "artifacts")
 	case "test_result":
@@ -627,6 +651,18 @@ func decodeEvent(raw []byte) (event, error) {
 	for _, key := range fields {
 		if values[key] == nil {
 			return frame, fmt.Errorf("missing field")
+		}
+	}
+	if frame.Type == "test_origins" {
+		var entries []map[string]json.RawMessage
+		if json.Unmarshal(values["origins"], &entries) != nil || entries == nil || len(entries) > maxOrigins {
+			return frame, fmt.Errorf("invalid browser origin entries")
+		}
+		for _, entry := range entries {
+			if len(entry) != 3 || entry["origin"] == nil || entry["count"] == nil || entry["blocked"] == nil ||
+				string(entry["origin"]) == "null" || string(entry["count"]) == "null" || string(entry["blocked"]) == "null" {
+				return frame, fmt.Errorf("invalid browser origin entry fields")
+			}
 		}
 	}
 	// Artifact objects are a closed metadata schema too.

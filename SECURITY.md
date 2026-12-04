@@ -26,3 +26,15 @@ in browser settings, command arguments, goal text or published evidence.
 Diagnostics and receipts are bounded and sanitized; page content and attachment
 bodies are omitted by default. See the [SDK evidence contract](docs/sdk-bridge.md)
 and [goal policy](docs/goals.md) for the exact boundaries.
+
+See the [security threat model](docs/security-threat-model.md) for assets, trust
+boundaries, regression evidence and residual risks.
+
+### SDK browser-origin allowlists
+
+`9l run --sdk --allow-origin` and the matching MCP startup option filter
+Chromium HTTP destinations, including redirect hops, through a local
+connection proxy. The SDK also checks page WebSocket origins. The policy
+applies to the SDK browser fixtures. Node code and Playwright's API
+request fixtures have independent networking.
+See [SDK browser origins](docs/sdk-bridge.md#browser-origins).

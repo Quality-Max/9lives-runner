@@ -131,6 +131,16 @@ func (repo Repository) Head(ctx context.Context) (string, error) {
 	return repo.Resolve(ctx, "HEAD")
 }
 
+// ExecutionRevision returns the current commit and branch name, if attached.
+func (repo Repository) ExecutionRevision(ctx context.Context) (string, string, error) {
+	commit, err := repo.Head(ctx)
+	if err != nil {
+		return "", "", err
+	}
+	raw, err := git(ctx, repo.Root, "rev-parse", "--abbrev-ref", "HEAD")
+	return commit, strings.TrimSpace(string(raw)), err
+}
+
 // Dirty reports whether the working tree has changes other than the
 // reproduction spec, including untracked files.
 func (repo Repository) Dirty(ctx context.Context) (bool, error) {

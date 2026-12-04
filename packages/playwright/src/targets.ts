@@ -1,4 +1,5 @@
 import {test as base, type Locator, type Page, type TestInfo} from '@playwright/test';
+import {browserTest} from './origins';
 import {setTimeout as delay} from 'node:timers/promises';
 import {createHash} from 'node:crypto';
 import {mkdtemp, rm, writeFile} from 'node:fs/promises';
@@ -861,7 +862,7 @@ export function createTargetTest(options: TargetOptions) {
     if (info.retry !== 0 || info.project.name !== target.name) throw stopped('repeated_or_foreign_target');
   };
   if (process.env.NINELIVES_TARGET?.startsWith('web:')) {
-    return base.extend<TargetFixtures>({app: async ({page}, use, info) => {
+    return browserTest.extend<TargetFixtures>({app: async ({page}, use, info) => {
       const target = resolve();
       owned(target, info);
       if (!options.web) throw stopped('unsupported_target');

@@ -75,8 +75,8 @@ troubleshooting are in the [quickstart](docs/run-existing-project.md).
 9l confirm tests/repro/order-count.spec.ts --unfixed HEAD
 ```
 
-`confirm` runs the reproduction on each Git revision in its own checkout and
-reports `confirmed`, `not-reproduced`, `fix-ineffective`, `regressed` or
+`confirm` compares Git revisions or runs the working-tree reproduction against
+two explicit environment variants. It reports `confirmed`, `not-reproduced`, `fix-ineffective`, `regressed` or
 `inconclusive`. It is qualified on one synthetic repository in Chromium. See
 [confirm](docs/confirm.md), and [prove](docs/prove.md) for fault injection.
 

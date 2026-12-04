@@ -70,9 +70,11 @@ type SessionOptions struct {
 	Interactive            func(context.Context) bool
 	Preview                func(original, candidate string)
 	PreviewTarget          func(*healing.TargetReview)
-	RunCandidate           func(context.Context, string, string, healing.ActionLocation) RunResult
-	Provider               Provider
-	Run                    RunFunc
+	// RunBound receives the hash of the source the healing session intends to verify.
+	RunBound     func(context.Context, string, string, healing.ActionLocation, string) RunResult
+	RunCandidate func(context.Context, string, string, healing.ActionLocation) RunResult
+	Provider     Provider
+	Run          RunFunc
 	// Grounded is optional and runs after Tier 1, before any Tier 2 provider.
 	Grounded GroundedProposer
 }
@@ -130,7 +132,7 @@ type Session struct {
 // only when a non-zero test count passed in its own run.
 func Heal(ctx context.Context, opts SessionOptions, tier1 func(source, failure, snapshot string) (string, bool)) (result Session, err error) {
 	result.AttemptHistory = []HealingAttempt{}
-	if opts.Run == nil || opts.Spec == "" {
+	if (opts.Run == nil && opts.RunBound == nil) || opts.Spec == "" {
 		return result, errors.New("native healing requires spec and runner")
 	}
 	if opts.MaxProposals <= 0 {
@@ -148,7 +150,11 @@ func Heal(ctx context.Context, opts SessionOptions, tier1 func(source, failure, 
 		result.Provider = opts.Provider.Name()
 	}
 	result.OriginalHash = hash(original)
-	result.Original = opts.Run(ctx, opts.Spec, "original")
+	if opts.RunBound != nil {
+		result.Original = opts.RunBound(ctx, opts.Spec, "original", healing.ActionLocation{}, result.OriginalHash)
+	} else {
+		result.Original = opts.Run(ctx, opts.Spec, "original")
+	}
 	if err := ctx.Err(); err != nil {
 		result.State = "canceled"
 		return result, err
@@ -192,7 +198,7 @@ func Heal(ctx context.Context, opts SessionOptions, tier1 func(source, failure, 
 			return nil
 		}
 		var action healing.ActionLocation
-		if opts.RunCandidate != nil {
+		if opts.RunCandidate != nil || opts.RunBound != nil {
 			action = healing.PlaywrightRepairAction(source, candidate, selector)
 		}
 		verified := verify(ctx, opts, candidate, attempt.ID, action)
@@ -406,12 +412,15 @@ func verify(ctx context.Context, opts SessionOptions, candidate, label string, a
 	copyPath, err := ownedCopy(opts.Spec, []byte(candidate))
 	if err != nil {
 		unavailable := RunResult{Failure: "could not create isolated candidate"}
-		if opts.RunCandidate != nil {
+		if opts.RunCandidate != nil || opts.RunBound != nil {
 			unavailable.Review = &healing.TargetReview{Version: 1, Action: action, OriginalTarget: "unknown", Status: "unavailable"}
 		}
 		return unavailable
 	}
 	defer removeOwnedCopy(copyPath)
+	if opts.RunBound != nil {
+		return opts.RunBound(ctx, copyPath, label, action, hash([]byte(candidate)))
+	}
 	if opts.RunCandidate != nil {
 		return opts.RunCandidate(ctx, copyPath, label, action)
 	}

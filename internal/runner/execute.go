@@ -34,6 +34,10 @@ type ExecuteOptions struct {
 	// jobs are reported canceled or timed out as for any interrupted run.
 	BeforeJobs      func(context.Context) error
 	AgentProvenance *AgentProvenance
+	// Approval records the local authorization for this attempt. BeforeLaunch
+	// rechecks the approved inputs immediately before invoking the executor.
+	Approval     *ExecutionApproval
+	BeforeLaunch func(context.Context, Job, map[string]string) error
 	// Verifier performs independent postcondition checks after the attempt's
 	// process tree stopped. It requires exactly one planned job: a job
 	// running beside it could change the state the checks observe. Nothing
@@ -47,6 +51,13 @@ type ExecuteOptions struct {
 	// PassEnv names caller variables forwarded to test processes in addition
 	// to the inherited runtime environment.
 	PassEnv []string
+	// PassEnvValues supplies a resolved, read-only snapshot for PassEnv. A nil
+	// map keeps the CLI lookup behavior. Missing keys remain unset.
+	PassEnvValues map[string]string `json:"-"`
+	// OmitWorkerDiagnostics keeps test messages, attachments, startup errors
+	// and observed browser origins out of receipts. The adapter still validates
+	// its private protocol and controls whether any of that protocol is persisted.
+	OmitWorkerDiagnostics bool
 	// KeepAttachments copies each failed test's attachments into the attempt's
 	// receipt directory. Without it they are only referenced, because they
 	// can hold page content.
@@ -412,7 +423,7 @@ func executeJob(parent context.Context, runID string, job Job, opts ExecuteOptio
 		receipt = executeAttempt(parent, runID, job, attempt, opts, store, executor)
 		// An interrupted goal may already have changed the application. Never
 		// replay the entire worker automatically after an uncertain effect.
-		if job.Target != "" || receipt.Status != StatusError || parent.Err() != nil || len(receipt.Goals) > 0 || receipt.GoalFailed || (receipt.AgentProvenance != nil && receipt.AgentProvenance.Status != "matched") || verificationDecided(receipt) {
+		if job.Target != "" || receipt.ApprovalRefused || receipt.Status != StatusError || parent.Err() != nil || len(receipt.Goals) > 0 || receipt.GoalFailed || (receipt.AgentProvenance != nil && receipt.AgentProvenance.Status != "matched") || verificationDecided(receipt) {
 			break
 		}
 	}
@@ -427,7 +438,7 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 		Attempt: attempt, AttemptID: fmt.Sprintf("%s-attempt-%03d", job.ID, attempt),
 		Adapter: job.Adapter, StartedAt: started, ExitCode: -1,
 		Evidence:        Evidence{Command: redactArguments(job.Command), Artifacts: []ArtifactReference{}},
-		KeepAttachments: opts.KeepAttachments,
+		KeepAttachments: opts.KeepAttachments, Approval: opts.Approval,
 	}
 	if runID == "" || job.ID == "" || len(job.Command) == 0 {
 		receipt.Status, receipt.Error = StatusError, "invalid planned job"
@@ -468,7 +479,20 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 			return infrastructureError("checkout differs from the agent creation snapshot; execution refused")
 		}
 	}
-	callerEnv := passedEnvironment(opts.PassEnv)
+	var callerEnv map[string]string
+	if opts.PassEnvValues == nil {
+		callerEnv = passedEnvironment(opts.PassEnv)
+	} else {
+		callerEnv = make(map[string]string, len(opts.PassEnv))
+		for _, name := range opts.PassEnv {
+			if value, ok := opts.PassEnvValues[name]; ok {
+				callerEnv[name] = value
+			}
+		}
+	}
+	// Keep the plan for the process-start check. The runner adds attempt-owned
+	// identities and ephemeral evidence paths to its execution copy.
+	plannedJob := job
 	job.Env = mergeMaps(job.Env, map[string]string{"CI": "1", "NINELIVES_RUN_ID": runID, "NINELIVES_JOB_ID": job.ID, "NINELIVES_ATTEMPT_ID": receipt.AttemptID})
 	if job.Target != "" {
 		deadline, _ := ctx.Deadline()
@@ -499,6 +523,9 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 		}
 		defer scratchDir.Close()
 		directory := scratchDir.Path
+		if opts.OmitWorkerDiagnostics && job.Target == "" {
+			job.Command = append(job.Command, "--output="+filepath.Join(directory, "playwright-output"))
+		}
 		if strings.HasPrefix(job.Target, "android:") || strings.HasPrefix(job.Target, "ios:") {
 			scratch := filepath.Join(directory, "native")
 			if err := os.Mkdir(scratch, 0o700); err != nil {
@@ -540,6 +567,15 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 	if opts.passEnvReport != nil {
 		opts.passEnvReport.observe(callerEnv, job.Env, credentials)
 	}
+	if opts.BeforeLaunch != nil {
+		if err := opts.BeforeLaunch(ctx, plannedJob, callerEnv); err != nil {
+			receipt.ApprovalRefused = true
+			if service != nil {
+				receipt.Goals = service.Close()
+			}
+			return infrastructureError(err.Error())
+		}
+	}
 	job.Env = mergeMaps(callerEnv, job.Env)
 	output := executor.Run(ctx, job, opts.MaxOutputBytes)
 	// Whether the attempt was canceled or ran out of time is decided by the
@@ -571,7 +607,10 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 			receipt.Termination = terminationFor(stopped)
 		}
 	} else if output.Err != nil && output.ExitCode < 0 {
-		receipt.Status, receipt.Error = StatusError, output.Err.Error()
+		receipt.Status, receipt.Error = StatusError, "worker process failed to start"
+		if !opts.OmitWorkerDiagnostics {
+			receipt.Error = output.Err.Error()
+		}
 	}
 
 	// failedTests is the engine's own account of the failed tests, kept for
@@ -600,7 +639,7 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 			}
 			// A runner that exits before writing its report, such as Playwright
 			// with an unknown --project or a broken config, says why on stderr.
-			if validationErr != nil && len(output.Stdout) == 0 && receipt.ExitCode != 0 {
+			if !opts.OmitWorkerDiagnostics && validationErr != nil && len(output.Stdout) == 0 && receipt.ExitCode != 0 {
 				if reason := runnerErrorLine(output.Stderr); reason != "" {
 					validationErr = fmt.Errorf("%w; the test runner reported: %s", validationErr, reason)
 				}
@@ -614,6 +653,9 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 				receipt.Status, receipt.Error, receipt.Validation = StatusError, err.Error(), invalidReport
 			} else {
 				receipt.Validated = true
+				if !opts.OmitWorkerDiagnostics {
+					receipt.BrowserOrigins = validation.BrowserOrigins
+				}
 				receipt.FailureCount = validation.FailureCount
 				receipt.GoalFailed = validation.GoalFailed
 				receipt.NonGoalFailureCount = validation.NonGoalFailureCount
@@ -699,6 +741,9 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 		}
 	} else if _, engine := adapterNamed(opts.Adapters, job.Adapter).(DiagnosticsChannel); engine {
 		detailReport = nil // an engine stream carries no titles or annotations
+	}
+	if opts.OmitWorkerDiagnostics {
+		detailReport = nil
 	}
 	if reporter, ok := adapterNamed(opts.Adapters, job.Adapter).(AnnotationReporter); ok && receipt.Validated && detailReport != nil {
 		receipt.Annotations, receipt.AnnotationsTruncated = reporter.Annotations(detailReport)
