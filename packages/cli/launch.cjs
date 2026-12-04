@@ -149,6 +149,10 @@ async function cacheHit(directory, binary) {
 }
 
 async function main() {
+  const args = process.argv.slice(2);
+  if (args[0] === 'update') {
+    throw new Error('update is unavailable for a pinned launcher; change the @9l/cli version pin');
+  }
   const asset = platformAsset();
   const root = process.env.NINELIVES_LAUNCHER_CACHE_DIR || join(homedir(), '.cache', '9lives-launcher');
   if (!isAbsolute(root)) throw new Error('NINELIVES_LAUNCHER_CACHE_DIR must be absolute');
@@ -172,7 +176,6 @@ async function main() {
   }
 
   const executable = join(cache, asset.binary);
-  const args = process.argv.slice(2);
   const environment = { ...process.env, NINELIVES_NO_UPDATE_CHECK: '1' };
   const execve = process.execve;
   if (execve && process.platform !== 'win32') {

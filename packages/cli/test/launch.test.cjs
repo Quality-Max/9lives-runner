@@ -20,8 +20,8 @@ function fixture(t) {
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
   const cache = join(directory, 'cache');
   const destination = join(cache, `v${version}-${bundle}`);
-  const run = (overrides = {}) => spawnSync(process.execPath, [
-    '--require', join(__dirname, 'network.cjs'), launcher, '--version',
+  const run = (overrides = {}, args = ['--version']) => spawnSync(process.execPath, [
+    '--require', join(__dirname, 'network.cjs'), launcher, ...args,
   ], {
     env: { ...process.env, NINELIVES_TEST_ASSETS: directory, NINELIVES_LAUNCHER_CACHE_DIR: cache, ...overrides },
     encoding: 'utf8',
@@ -41,6 +41,12 @@ function failed(result, message) {
 test('unsupported platforms fail before network or cache access', t => {
   const { cache, run } = fixture(t);
   failed(run({ NINELIVES_TEST_ARCH: 'ia32' }), /unsupported platform .*\/ia32/);
+  assert.equal(fs.existsSync(cache), false);
+});
+
+test('pinned launchers reject self-update before accessing the cache or network', t => {
+  const { cache, run } = fixture(t);
+  failed(run({}, ['update', '--yes']), /change the @9l\/cli version pin/);
   assert.equal(fs.existsSync(cache), false);
 });
 

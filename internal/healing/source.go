@@ -483,7 +483,11 @@ func PlaywrightRepairAction(source, candidate, old string) ActionLocation {
 	m, _ := editableLocatorMatch(source, old, "playwright")
 	method, open, _ := actionCall(m.tokens, m)
 	start := m.tokens[m.call].start
-	end := m.tokens[open].start + len(candidate) - len(source)
+	end := m.tokens[open].start
+	// Only locator chains edit a literal before the action's opening parenthesis.
+	if !m.shorthand {
+		end += len(candidate) - len(source)
+	}
 	position := func(offset int) (int, int) {
 		prefix := candidate[:offset]
 		return strings.Count(prefix, "\n") + 1, len(utf16.Encode([]rune(prefix[strings.LastIndex(prefix, "\n")+1:]))) + 1

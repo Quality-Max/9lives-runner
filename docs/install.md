@@ -47,6 +47,7 @@ The binary cache defaults to `~/.cache/9lives-launcher`. Set
 override it. If the launcher reports an incomplete or modified cache entry,
 remove the reported entry and retry. Select upgrades by changing the package
 pin in your command or [MCP configuration](mcp.md#use-an-exact-npm-launcher-version).
+The launcher's cache is fixed to that pin. The standalone CLI supports `9l update`.
 
 ## Pinned shell installers
 
