@@ -44,7 +44,7 @@ func TestNativeHealingCompetitionChromium(t *testing.T) {
 	write("playwright.config.ts", "import { defineConfig } from '@playwright/test'; export default defineConfig({ retries: 0, workers: 1, timeout: 20000, expect: { timeout: 10000 } });")
 	const first = `<button id="save-a" data-choice="a" onclick="document.querySelector('output').textContent='saved'">Save</button>`
 	const second = `<button id="save-b" onclick="document.querySelector('output').textContent='saved'">Save</button>`
-	const rest = `<button id="failure" onclick="document.querySelector('output').textContent='wrong'">Save</button><button id="unknown" data-9l-mask onclick="document.querySelector('output').textContent='saved'">Save</button><button id="slow" onclick="window.markSlow().then(() => { while (true) {} })">Save</button><output></output>`
+	const rest = `<button id="failure" onclick="document.querySelector('output').textContent='wrong'">Save</button><button id="unknown" data-9l-mask onclick="document.querySelector('output').textContent='saved'">Save</button><button id="slow" onclick="document.querySelector('output').textContent='slow'">Save</button><output></output>`
 	fixture := func(html string) {
 		data, _ := json.Marshal(html + rest)
 		write("fixture.ts", "export const html = "+string(data)+";\n")
@@ -54,9 +54,12 @@ import { html } from './fixture';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 test('save', async ({page}) => {
-  await page.exposeFunction('markSlow', () => writeFileSync(join(__dirname, 'slow-started'), ''));
   await page.setContent(html);
   await page.locator('#missing-control').click({timeout: 500});
+  if (await page.locator('output').textContent() === 'slow') {
+    writeFileSync(join(__dirname, 'slow-started'), '');
+    await new Promise(() => {});
+  }
   await expect(page.locator('output')).toHaveText('saved', {timeout: 700});
 });
 `
@@ -116,6 +119,11 @@ test('save', async ({page}) => {
 			}
 			if tc.state == "ambiguous" && (result.Verified.Review.Target.Key.Value != "save-a" || c.Alternative.Target.Target.Key.Value != "save-b") {
 				t.Fatal("reordered controls lacked distinct stable action keys")
+			}
+			if tc.name == "timeout" {
+				if _, err := os.Stat(filepath.Join(root, "slow-started")); err != nil {
+					t.Fatalf("alternative did not finish its click before the runner deadline: %v", err)
+				}
 			}
 			if tc.name == "failed_assertion" && c.Alternative.Reason != "assertion_failed" {
 				t.Fatal("failed assertion was not reported")
