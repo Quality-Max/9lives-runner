@@ -4,6 +4,39 @@ From 0.2.0 the CLI and `@9l/playwright` share one version and are released
 together by one `v<version>` tag. Earlier entries keep their separate CLI and
 SDK versions.
 
+## 0.8.4 — 2026-12-04
+
+9lives adds target evidence for locator repairs and can withhold a repair
+when two passing candidates select different records. Update the CLI and
+`@9l/playwright` together. The engine protocol stays at `9l.engine/1`.
+Healing results add optional review and competition fields.
+
+### Added
+
+- Native Playwright healing shows the candidate source diff and the observed
+  target, linked to the isolated verification attempt. Opt in to a local
+  pointer geometry diagram with `--review-trace` (#77, #365).
+- Use `--check-competition` on an audited, resettable fixture to check one
+  additional locator repair. If both candidates pass and select different
+  controls with stable keys, healing leaves the source untouched. CLI and
+  MCP report the result (#78, #365).
+- `9l prove --wrong-target` and MCP `prove_wrong_target` use a bundled
+  Chromium fixture to check whether an assertion catches a click on the
+  wrong record (#79, #365).
+- The shell installer accepts an exact stable release pin. The repository
+  also includes a PowerShell installer and the source for a version-pinned,
+  checksum-verified npm launcher (#101, #365).
+
+### Fixed
+
+- JUnit reports preserve SDK per-test durations (#363, #364).
+
+### Validation
+
+- Chromium fixtures exercise reordered or repeated controls, failed
+  assertions, zero-test runs, timeouts, and cancellation before a repair
+  can change source or be saved (#80, #365).
+
 ## 0.8.3 — 2026-12-02
 
 This release includes the changes listed under the unpublished 0.8.2 tag
