@@ -129,6 +129,28 @@ func TestPageActionShorthandSelectorIsEditable(t *testing.T) {
 	}
 }
 
+func TestPlaywrightRepairActionTracksCandidateSource(t *testing.T) {
+	longSelector := "#" + strings.Repeat("missing-", 16)
+	prefix := "test('x', async ({ page }) => {\n  await "
+	suffix := ";\n});\n"
+	for _, tc := range []struct {
+		name, before, after, selector string
+		endColumn                     int
+	}{
+		{"shorter shorthand", "page.click('" + longSelector + "')", "page.click('#ok')", longSelector, 19},
+		{"longer shorthand", "page.click('#old')", "page.click('#replacement')", "#old", 19},
+		{"shorter locator chain", "page.locator('#very-long-selector').click()", "page.locator('#ok').click()", "#very-long-selector", 34},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := PlaywrightRepairAction(prefix+tc.before+suffix, prefix+tc.after+suffix, tc.selector)
+			want := ActionLocation{Method: "click", StartLine: 2, StartColumn: 9, EndLine: 2, EndColumn: tc.endColumn}
+			if got != want {
+				t.Fatalf("repair action = %+v, want %+v", got, want)
+			}
+		})
+	}
+}
+
 func TestEmptyOrUnchangedLocatorLiteralIsRefused(t *testing.T) {
 	source := "test('x', async ({ page }) => {\n  await page.getByRole('button', { name: 'Sign in' }).click();\n  await page.getByText('Welcome').click();\n  await page.fill('#email', 'a');\n});\n"
 	for failed, candidate := range map[string]string{

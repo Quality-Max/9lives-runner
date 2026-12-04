@@ -80,6 +80,11 @@ def installer(tmp_path):
     return package, run, environment, destination, assets, requests, temporary
 
 
+def own(destination, binary):
+    executable(destination / "9l", binary)
+    (destination / ".9l-installer.sha256").write_text(hashlib.sha256((destination / "9l").read_bytes()).hexdigest() + "\n")
+
+
 @pytest.mark.parametrize(
     ("system", "architecture", "bundle"),
     [
@@ -101,7 +106,7 @@ def test_installs_verified_platform_and_prints_usable_path(installer, system, ar
     ]
     for artifact in ("9l", "LICENSE", "NOTICE", "THIRD-PARTY-NOTICES.txt"):
         assert (destination / artifact).read_bytes() == (source / artifact).read_bytes()
-    assert sorted(path.name for path in destination.iterdir()) == ["9l", "LICENSE", "NOTICE", "THIRD-PARTY-NOTICES.txt"]
+    assert sorted(path.name for path in destination.iterdir()) == [".9l-installer.sha256", "9l", "LICENSE", "NOTICE", "THIRD-PARTY-NOTICES.txt"]
     assert os.access(destination / "9l", os.X_OK)
     path_line = next(line.strip() for line in result.stdout.splitlines() if line.strip().startswith("export PATH="))
     selected = subprocess.run(
@@ -124,7 +129,7 @@ def test_bad_checksums_never_install_or_replace_a_binary(installer, checksum):
     package()
     destination.mkdir()
     original = "#!/bin/sh\necho '9l 0.0.0 (Go runner)'\n"
-    executable(destination / "9l", original)
+    own(destination, original)
     manifest = assets / "SHA256SUMS"
     if checksum == "mismatch":
         manifest.write_text("0" * 64 + "  9l-darwin-arm64.tar.gz\n")
@@ -136,7 +141,7 @@ def test_bad_checksums_never_install_or_replace_a_binary(installer, checksum):
     assert result.returncode != 0
     assert "checksum" in result.stderr
     assert (destination / "9l").read_text() == original
-    assert list(destination.iterdir()) == [destination / "9l"]
+    assert sorted(path.name for path in destination.iterdir()) == [".9l-installer.sha256", "9l"]
     assert list(temporary.iterdir()) == []
 
 
@@ -156,7 +161,7 @@ def test_wrong_release_identity_preserves_existing_go_binary(installer):
     package(version="0.1.0")
     destination.mkdir()
     original = "#!/bin/sh\necho '9l 0.0.0 (Go runner)'\n"
-    executable(destination / "9l", original)
+    own(destination, original)
     result = run()
     assert result.returncode != 0
     assert "version does not match" in result.stderr
@@ -188,7 +193,7 @@ def test_can_update_its_existing_go_binary(installer):
     package, run, _, destination, _, _, _ = installer
     source = package()
     destination.mkdir()
-    executable(destination / "9l", "#!/bin/sh\necho '9l 0.0.0 (Go runner)'\n")
+    own(destination, "#!/bin/sh\necho '9l 0.0.0 (Go runner)'\n")
     assert run().returncode == 0
     assert (destination / "9l").read_bytes() == (source / "9l").read_bytes()
 
@@ -240,7 +245,7 @@ def test_update_replaces_regular_legal_files(installer):
     package, run, _, destination, _, _, _ = installer
     source = package()
     destination.mkdir()
-    executable(destination / "9l", "#!/bin/sh\necho '9l 0.0.0 (Go runner)'\n")
+    own(destination, "#!/bin/sh\necho '9l 0.0.0 (Go runner)'\n")
     for legal in ("LICENSE", "NOTICE", "THIRD-PARTY-NOTICES.txt"):
         (destination / legal).write_text("previous release\n")
     result = run()
@@ -260,7 +265,7 @@ def test_without_a_pinned_version_installs_the_latest_release(installer):
     environment["INSTALLER_TEST_LATEST"] = "https://github.com/Quality-Max/9lives-runner/releases/tag/v0.1.1"
     result = run()
     assert result.returncode == 0, result.stderr
-    assert "downloading Go runner v0.1.1" in result.stdout
+    assert "downloading Go runner v0.1.1" in result.stderr
     assert (destination / "9l").exists()
     assert requests.read_text().splitlines()[0] == LATEST
 
@@ -305,3 +310,28 @@ def test_a_failed_latest_lookup_names_the_pin(installer):
     assert "could not find the latest release; set NINELIVES_VERSION" in result.stderr
     assert requests.read_text().splitlines() == [LATEST]
     assert not (destination / "9l").exists()
+
+
+def test_failed_download_has_a_clear_error(installer):
+    _, run, _, destination, _, _, temporary = installer
+    result = run()
+    assert result.returncode != 0
+    assert "could not download 9l-darwin-arm64.tar.gz" in result.stderr
+    assert not destination.exists()
+    assert list(temporary.iterdir()) == []
+
+
+def test_rejects_archive_symlink_even_with_valid_checksum(installer):
+    package, run, _, destination, assets, _, temporary = installer
+    source = package()
+    archive = assets / "9l-darwin-arm64.tar.gz"
+    (source / "9l").unlink()
+    (source / "9l").symlink_to("/bin/sh")
+    with tarfile.open(archive, "w:gz") as tar:
+        tar.add(source, arcname=source.name)
+    (assets / "SHA256SUMS").write_text(hashlib.sha256(archive.read_bytes()).hexdigest() + f"  {archive.name}\n")
+    result = run()
+    assert result.returncode != 0
+    assert "unsafe release archive member" in result.stderr
+    assert not destination.exists()
+    assert list(temporary.iterdir()) == []

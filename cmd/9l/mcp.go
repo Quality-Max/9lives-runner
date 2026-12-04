@@ -21,6 +21,7 @@ import (
 	"github.com/Quality-Max/9lives-runner/internal/browsercheck"
 	"github.com/Quality-Max/9lives-runner/internal/confirm"
 	"github.com/Quality-Max/9lives-runner/internal/healing/tier2"
+	"github.com/Quality-Max/9lives-runner/internal/prove/wrongtarget"
 	"github.com/Quality-Max/9lives-runner/internal/runner"
 )
 
@@ -42,7 +43,8 @@ var mcpProtocols = map[string]bool{"2025-06-18": true, "2025-03-26": true, "2024
 const mcpInstructions = "9lives Go runner. run_test executes one Playwright spec with bounded time and validated receipts; " +
 	"only status passed with complete evidence means the test passed. heal_test re-runs a failing spec and repairs a drifted " +
 	"selector (offline Tier 1, then the configured agent CLI or API), verifying the candidate in an isolated copy before " +
-	"saving it as <spec>.healed or, with apply=true, writing it in place. needs_human means an assertion failed: a possible " +
+	"saving it as <spec>.healed or, with apply=true, writing it in place. The opt-in competition check requires human review. " +
+	"needs_human means an assertion failed: a possible " +
 	"real bug that healing will not mask. assess_test statically reviews a spec or directory for weak or missing assertions " +
 	"and analysis limits without running it. confirm_finding runs a reproduction spec on the revision a finding was reported " +
 	"against and on the fixing revision (default: the working tree); only verdict confirmed means its assertions failed before " +
@@ -56,6 +58,22 @@ const mcpInstructions = "9lives Go runner. run_test executes one Playwright spec
 
 // mcpTools are advertised by tools/list.
 var mcpTools = []map[string]any{
+	{
+		"name":        "prove_wrong_target",
+		"title":       "Prove sensitivity to one wrong-target action",
+		"description": "Run a passing baseline and redirect one selected Edit click in the built-in disposable two-record fixture. Caught and survived apply only to the selected action, alternate record and assertion profile. No project specs or external sites are run.",
+		"inputSchema": map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"profile":     map[string]any{"type": "string", "enum": []string{"weak", "strong"}},
+				"action":      map[string]any{"type": "string", "enum": []string{"open-editor"}},
+				"alternative": map[string]any{"type": "string", "enum": []string{"record-b", "record-missing"}},
+				"run_timeout": map[string]any{"type": "integer", "minimum": 1, "maximum": int(wrongtarget.MaxTimeout / time.Second), "description": "Seconds per run (default 20)"},
+			},
+			"required":             []string{"profile", "action", "alternative"},
+			"additionalProperties": false,
+		},
+	},
 	{
 		"name":        "run_test",
 		"title":       "Run a Playwright spec",
@@ -73,14 +91,16 @@ var mcpTools = []map[string]any{
 	{
 		"name":        "heal_test",
 		"title":       "Heal a failing Playwright spec",
-		"description": "Run a spec and, if a locator action failed, propose a selector-only repair, verify it in an isolated copy and return the diff. state is passed, verified (saved as savedPath), applied, needs_human, unverified, provider_error or canceled. needs_human means a failing assertion: do not force the test green.",
+		"description": "Run a spec and, if a locator action failed, propose a selector-only repair, verify it in an isolated copy and return the diff with candidate target review evidence when available. state is passed, verified (saved as savedPath), applied, needs_human, unverified, provider_error, canceled, ambiguous or inconclusive. needs_human means a failing assertion: do not force the test green.",
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"spec":          map[string]any{"type": "string", "description": "Path to the spec file"},
-				"apply":         map[string]any{"type": "boolean", "default": false, "description": "Write the verified candidate to the spec in place (default: save <spec>.healed)"},
-				"max_proposals": map[string]any{"type": "integer", "minimum": 1, "maximum": 5, "default": 1, "description": "Maximum Tier 2 proposals"},
-				"run_timeout":   map[string]any{"type": "integer", "minimum": 1, "description": "Max seconds for each verification run (default 300, or NINELIVES_RUN_TIMEOUT)"},
+				"spec":              map[string]any{"type": "string", "description": "Path to the spec file"},
+				"check_competition": map[string]any{"type": "boolean", "default": false, "description": "Check one competing repair only for test fixtures that reset state on each run and use stable unique control keys. Requires human review."},
+				"review_trace":      map[string]any{"type": "boolean", "default": false, "description": "Save a local masked pre-input action diagram"},
+				"apply":             map[string]any{"type": "boolean", "default": false, "description": "Write the verified candidate to the spec in place (default: save <spec>.healed)"},
+				"max_proposals":     map[string]any{"type": "integer", "minimum": 1, "maximum": 5, "default": 1, "description": "Maximum Tier 2 proposals"},
+				"run_timeout":       map[string]any{"type": "integer", "minimum": 1, "description": "Max seconds for each verification run (default 300, or NINELIVES_RUN_TIMEOUT)"},
 			},
 			"required":             []string{"spec"},
 			"additionalProperties": false,
@@ -548,6 +568,29 @@ func (s *mcpServer) timeoutArgument(seconds *int) (time.Duration, error) {
 
 func (s *mcpServer) runTool(ctx context.Context, name string, raw json.RawMessage) (any, error) {
 	switch name {
+	case "prove_wrong_target":
+		var args struct {
+			wrongtarget.Selection
+			RunTimeout *int `json:"run_timeout"`
+		}
+		if err := decodeArguments(name, raw, &args); err != nil {
+			return nil, err
+		}
+		timeout := wrongtarget.DefaultTimeout
+		if args.RunTimeout != nil {
+			if *args.RunTimeout < 1 || *args.RunTimeout > int(wrongtarget.MaxTimeout/time.Second) {
+				return nil, toolError{"run_timeout must be between 1 and 30 seconds"}
+			}
+			timeout = time.Duration(*args.RunTimeout) * time.Second
+		}
+		if err := args.Selection.Validate(); err != nil {
+			return nil, toolError{err.Error()}
+		}
+		report, err := runWrongTarget(ctx, args.Selection, s.receiptDir, timeout)
+		if err != nil {
+			return nil, toolError{err.Error()}
+		}
+		return report, nil
 	case "run_test":
 		var args struct {
 			Spec       string `json:"spec"`
@@ -567,10 +610,12 @@ func (s *mcpServer) runTool(ctx context.Context, name string, raw json.RawMessag
 		return s.runTest(ctx, spec, timeout)
 	case "heal_test":
 		var args struct {
-			Spec         string `json:"spec"`
-			Apply        bool   `json:"apply"`
-			MaxProposals *int   `json:"max_proposals"`
-			RunTimeout   *int   `json:"run_timeout"`
+			Spec             string `json:"spec"`
+			Apply            bool   `json:"apply"`
+			ReviewTrace      bool   `json:"review_trace"`
+			CheckCompetition bool   `json:"check_competition"`
+			MaxProposals     *int   `json:"max_proposals"`
+			RunTimeout       *int   `json:"run_timeout"`
 		}
 		if err := decodeArguments(name, raw, &args); err != nil {
 			return nil, err
@@ -590,7 +635,7 @@ func (s *mcpServer) runTool(ctx context.Context, name string, raw json.RawMessag
 			}
 			proposals = *args.MaxProposals
 		}
-		return s.healTest(ctx, spec, args.Apply, proposals, timeout)
+		return s.healTest(ctx, spec, args.Apply, proposals, timeout, args.ReviewTrace, args.CheckCompetition)
 	case "confirm_finding":
 		var args struct {
 			Spec       string `json:"spec"`
@@ -751,7 +796,7 @@ type mcpHealResult struct {
 	PassEnv *runner.PassedEnvironment `json:"passEnv,omitempty"`
 }
 
-func (s *mcpServer) healTest(ctx context.Context, spec string, apply bool, proposals int, timeout time.Duration) (any, error) {
+func (s *mcpServer) healTest(ctx context.Context, spec string, apply bool, proposals int, timeout time.Duration, reviewTrace, checkCompetition bool) (any, error) {
 	select {
 	case s.healSlot <- struct{}{}:
 		defer func() { <-s.healSlot }()
@@ -770,9 +815,9 @@ func (s *mcpServer) healTest(ctx context.Context, spec string, apply bool, propo
 	if err != nil {
 		return nil, toolError{"spec cannot be read"}
 	}
-	// apply=true is the caller's explicit approval; nothing is applied without it.
+	// apply=true requests an automatic write when the session permits it.
 	var passEnv *runner.PassedEnvironment
-	session, err := healSpec(ctx, healOptions{Spec: spec, Provider: s.provider, Model: s.model, MaxProposals: proposals, RunTimeout: timeout, ReceiptDir: s.healReceipt, PassEnv: s.passEnv, passEnvReport: &passEnv, Apply: apply})
+	session, err := healSpec(ctx, healOptions{Spec: spec, Provider: s.provider, Model: s.model, MaxProposals: proposals, RunTimeout: timeout, ReceiptDir: s.healReceipt, PassEnv: s.passEnv, passEnvReport: &passEnv, Apply: apply, ReviewTrace: reviewTrace, CheckCompetition: checkCompetition})
 	if err != nil && session.State == "" {
 		return nil, toolError{"healing did not start: " + bounded(err.Error())}
 	}

@@ -135,7 +135,7 @@ func TestMCPProtocolFraming(t *testing.T) {
 	for _, tool := range h.next(t)["result"].(map[string]any)["tools"].([]any) {
 		names = append(names, tool.(map[string]any)["name"].(string))
 	}
-	if strings.Join(names, ",") != "run_test,heal_test,assess_test,confirm_finding,scan_url,inspect_page,inspect_screen,generate_playwright_repro" {
+	if strings.Join(names, ",") != "prove_wrong_target,run_test,heal_test,assess_test,confirm_finding,scan_url,inspect_page,inspect_screen,generate_playwright_repro" {
 		t.Fatalf("tools %v", names)
 	}
 	for line, code := range map[string]float64{
@@ -160,6 +160,7 @@ func TestMCPProtocolFraming(t *testing.T) {
 		{"assess_test", map[string]any{"spec": "a.spec.ts"}},
 		{"heal_test", map[string]any{"spec": "a.spec.ts", "path": "a.spec.ts"}},
 		{"confirm_finding", map[string]any{"spec": "a.spec.ts", "unfixed": "HEAD", "apply": true}},
+		{"prove_wrong_target", map[string]any{"profile": "weak", "action": "open-editor", "alternative": "record-b", "spec": "a.spec.ts"}},
 	} {
 		if payload, isError := h.toolCall(t, 8+i, call.name, call.arguments); !isError || !strings.Contains(payload["error"].(string), "invalid arguments") {
 			t.Fatalf("%s accepted %v: %v", call.name, call.arguments, payload)

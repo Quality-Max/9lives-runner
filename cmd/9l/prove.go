@@ -67,10 +67,14 @@ type proveRun struct {
 }
 
 func proveCommand(args []string, out, errOut io.Writer) int {
+	if len(args) > 0 && args[0] == "--wrong-target" {
+		return wrongTargetCommand(args[1:], out, errOut)
+	}
 	fs := flag.NewFlagSet("prove", flag.ContinueOnError)
 	fs.SetOutput(errOut)
 	fs.Usage = func() {
 		fmt.Fprintln(errOut, "Usage: 9l prove <spec> [flags]")
+		fmt.Fprintln(errOut, "       9l prove --wrong-target --profile weak|strong --action open-editor --alternative record-b [flags]")
 		fmt.Fprintln(errOut, "  Needs @9l/playwright installed in the project and a spec that imports test from it.")
 		fmt.Fprintln(errOut, "  Faults reach only fetch and XHR requests made through its page or context fixtures;")
 		fmt.Fprintln(errOut, "  Node-side fetch, APIRequestContext and database clients cannot be faulted.")

@@ -1,0 +1,11 @@
+{
+  "name": "@9l/cli",
+  "version": "0.8.3",
+  "description": "Launch the matching checksum-verified 9lives Go runner",
+  "license": "Apache-2.0",
+  "repository": "https://github.com/Quality-Max/9lives-runner",
+  "bin": { "9l": "launch.cjs" },
+  "engines": { "node": ">=22" },
+  "files": ["launch.cjs"],
+  "scripts": { "test": "node --test test/*.test.cjs" }
+}

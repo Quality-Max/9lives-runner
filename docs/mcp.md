@@ -15,9 +15,61 @@ Other hosts use the same command and arguments, for example
 Python `9lives` package is also installed, its `9l` command may come first on
 PATH; use the Go binary's absolute path in the host configuration.
 
+## Use an exact npm launcher version
+
+These examples use the proposed `@9l/cli@0.8.3` package. They require a
+maintainer-approved package release or a local installation of the packed
+launcher. Use Node 22 or later. Each example starts the same stdio command,
+`npx -y @9l/cli@0.8.3 mcp`, which selects CLI v0.8.3.
+
+**Claude Code** ([stdio configuration](https://code.claude.com/docs/en/mcp))
+
+```sh
+claude mcp add --transport stdio 9lives -- npx -y @9l/cli@0.8.3 mcp
+```
+
+**Cursor** ([MCP configuration](https://cursor.com/guides/coding-agent-mcp))
+uses `.cursor/mcp.json` in the project or `~/.cursor/mcp.json` for the user.
+
+```json
+{
+  "mcpServers": {
+    "9lives": { "command": "npx", "args": ["-y", "@9l/cli@0.8.3", "mcp"] }
+  }
+}
+```
+
+**Codex** ([MCP configuration](https://learn.chatgpt.com/docs/extend/mcp?surface=cli))
+uses `~/.codex/config.toml`.
+
+```toml
+[mcp_servers.9lives]
+command = "npx"
+args = ["-y", "@9l/cli@0.8.3", "mcp"]
+startup_timeout_sec = 150
+```
+
+**VS Code** ([stdio configuration](https://code.visualstudio.com/docs/agents/reference/mcp-configuration))
+uses `.vscode/mcp.json`.
+
+```json
+{
+  "servers": {
+    "9lives": { "type": "stdio", "command": "npx", "args": ["-y", "@9l/cli@0.8.3", "mcp"] }
+  }
+}
+```
+
+On native Windows, if your client needs a command that can start `npx.cmd`,
+use `cmd.exe` with arguments `["/d", "/c", "npx", "-y", "@9l/cli@0.8.3", "mcp"]`.
+If the first download exceeds your client's startup timeout, run
+`npx -y @9l/cli@0.8.3 --version` in the same user environment to fill the cache.
+
 ## Verify the server your host launches
 
-First follow the [CLI selection checks](install.md#verify-the-selected-cli)
+For the npm launcher, run the same pinned command with `--version` in place
+of `mcp`, then compare with the response below. For an installed binary,
+follow the [CLI selection checks](install.md#verify-the-selected-cli)
 with the absolute Go binary path. Its `--help` should include `scan` and
 `inspect` on releases with the browser tools. Configure that same path in
 your host, for example (replace the placeholder):
@@ -53,9 +105,10 @@ selected or its tool cache.
 | Tool | Arguments | Result |
 | --- | --- | --- |
 | `run_test` | `spec`, optional `run_timeout` (seconds) | `status` `passed`, `failed` or `incomplete`; test counts; `reason`; bounded `failure` context; `failures` (each failed test's title, failing line, error start, `expectedStatus`, last `status` and attachments; a `test.fail()` test that passed has `status` `passed` and the message `Expected to fail, but passed.`); `failureContext` (the first failure's Playwright `error-context.md`, redacted, at most 8 KiB); receipt path; `passEnv` |
-| `heal_test` | `spec`, optional `apply` (default false), `max_proposals` (1–5, default 1), `run_timeout` | Native healing session: `state`, run results (`original`, `tier1`, `verified`), `attemptHistory`, `attemptHistoryTruncated`, `acceptedAttempt` when verified, `savedPath` or `applied`, `diff`, a `note` for `needs_human`, and `passEnv` |
+| `heal_test` | `spec`, optional `apply` (default false), `max_proposals` (1–5, default 1), `run_timeout`, `review_trace` (default false), [`check_competition`](healing-review.md#checking-for-a-competing-passing-repair) (default false) | Native healing session: `state`, run results (`original`, `tier1`, `verified`), `attemptHistory`, `attemptHistoryTruncated`, `acceptedAttempt` when verified, [target review evidence](healing-review.md), `savedPath` or `applied`, `diff`, a `note` for `needs_human`, and `passEnv` |
 | `assess_test` | `path` (spec or directory), optional `requirements`, `screens` (saved inspect results to [check test IDs against](test-assessment.md#test-ids-against-inspected-screens)) | The [assessment](test-assessment.md) report under `report`; a suite with unassessed files also carries `error` |
 | `confirm_finding` | `spec`, `unfixed` (Git revision), optional `fixed` (default the working tree), `finding_id`, `finding`, `run_timeout` (seconds, per run) | The [confirmation](confirm.md) report under `report` and its `reportPath`, and `passEnv`; only `verdict` `confirmed` means the reproduction failed before and passed after |
+| `prove_wrong_target` | `profile`, `action`, `alternative`, optional `run_timeout` | The [wrong-target proof](prove.md#wrong-target-fixture-experiment) with receipt paths, observed injection and assertion result |
 | `scan_url` | `url`, optional `checks`, `max_links` (0–250, default 50), `baseline` (a previous result or a path to one), `weight_budget`, `viewport`, `screenshot`, `allow_private_network`, `storage_state_path` with `acknowledge_private_content: true`, `format` (`json`, `markdown`, `issue`), `min_severity`, `timeout` (seconds) | The [scan](cli.md) result: `score` with `scoring` (scale, severity weights, grade thresholds and grade), `findings` with stable `id`s, reproduction steps and fixes, `metrics`, and with a baseline a `delta` of `new`, `fixed` and `unchanged`. `markdown` and `issue` return the rendered text instead of JSON |
 | `inspect_page` | `url`, optional `include_accessibility_tree`, `include_forms`, `viewport`, `allow_private_network`, `storage_state_path` with `acknowledge_private_content: true`, `format` (`json`, `markdown`), `timeout` | Title, headings, forms and `interactive` controls with ranked `recommendedLocator`, `stability` and the page testability verdict; optionally Chromium's accessibility tree |
 | `inspect_screen` | `platform` (`android` or `ios`); for Android optional `serial` (required when several devices are attached) and `package`; for iOS optional `udid` (required when several simulators are booted); optional `format` (`json`, `markdown`), `timeout` (seconds) | `controls` ranked by handle (`stable`, `repeated`, `copy`, `none`; Android copy controls carry their `controls` alias), `apps`, `testability` with the share of controls that have a unique test ID, and `warnings`. Android reads the active window with one `uiautomator dump`; iOS reads the booted Simulator's foreground app through a private Appium session that names no app, and needs `NINELIVES_IOS_TOOLS` and, to start in seconds, `NINELIVES_IOS_WDA_PRODUCTS`. See [page checks](scan.md#test-ids-on-an-android-screen) |
@@ -140,3 +193,15 @@ that runs inline code.
   `.9lives/healing-receipts`).
 - Protocol versions `2025-06-18`, `2025-03-26` and `2024-11-05` are accepted;
   the server offers tools only.
+
+### `prove_wrong_target`
+
+Run a passing baseline and redirect the selected `open-editor` click in the
+built-in disposable two-record fixture. Pass `profile` (`weak` or `strong`),
+`action` (`open-editor`), and `alternative` (`record-b` or the missing-target
+control `record-missing`). The optional `run_timeout` is capped at 30 seconds
+per run and defaults to 20. The host needs local Playwright and Chromium.
+
+The report links the baseline and mutant receipts and records observed
+injection separately from assertion failure. `caught` and `survived` describe
+only the selected fixture mutation. See [the prove guide](prove.md#wrong-target-fixture-experiment).

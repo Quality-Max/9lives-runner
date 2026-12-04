@@ -100,7 +100,9 @@ function readObservation(result, control) {
 
 try {
   fs.mkdirSync(evidenceDir, { recursive: true, mode: 0o700 });
-  fs.rmSync(path.join(evidenceDir, 'qualification.json'), { force: true });
+  for (const report of ['qualification.json', 'repairs.json']) {
+    fs.rmSync(path.join(evidenceDir, report), { force: true });
+  }
   assert.equal(invoke('go', ['build', '-o', engine, './cmd/9l']).status, 0, 'engine build failed');
   fs.cpSync(path.join(root, 'testdata/healing-targets'), project, {
     recursive: true, filter: source => !['node_modules', 'test-results'].includes(path.basename(source)),
@@ -184,6 +186,11 @@ try {
   fs.writeFileSync(path.join(evidenceDir, 'qualification.json'), JSON.stringify(qualification, null, 2) + '\n', { mode: 0o600 });
   fs.writeFileSync(path.join(evidenceDir, 'report.json'), JSON.stringify(assessment, null, 2) + '\n', { mode: 0o600 });
   console.log('Target fixture qualified in real Chromium: wrong row passes weak check, fails exact ID; reordered rows pass; wrong-ID canary fails; setup failure and timeout stay inconclusive. Six validated 9l receipts.');
+  if (process.platform === 'win32') {
+    console.log('Healing repair controls skipped on Windows because the fixed provider stub uses a POSIX shell.');
+  } else {
+    require('./healing-repairs-smoke.cjs')({ engine, work, project, evidenceDir, invoke, setStage: value => { stage = value; } });
+  }
 } catch {
   console.error(`Target qualification failed during ${stage}; no success claim. Inspect locally without publishing raw test logs.`);
   process.exitCode = 1;

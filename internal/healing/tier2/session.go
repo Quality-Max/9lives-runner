@@ -24,10 +24,11 @@ import (
 // receipts or accidentally reuse an earlier run's artifacts.
 type RunFunc func(context.Context, string, string) RunResult
 type RunResult struct {
-	Passed        bool   `json:"passed"`
-	ExecutedTests int    `json:"executedTests"`
-	Failure       string `json:"failure,omitempty"`
-	Receipt       string `json:"receipt,omitempty"`
+	Review        *healing.TargetReview `json:"targetReview,omitempty"`
+	Passed        bool                  `json:"passed"`
+	ExecutedTests int                   `json:"executedTests"`
+	Failure       string                `json:"failure,omitempty"`
+	Receipt       string                `json:"receipt,omitempty"`
 	// Snapshot is the page's ARIA snapshot at failure, when the run captured
 	// one. It is page content: it feeds Tier 1 and the provider prompt and is
 	// never part of the session result.
@@ -64,9 +65,12 @@ const MaxSourceBytes = 1 << 20
 type SessionOptions struct {
 	Spec, Framework, Model string
 	MaxProposals           int
+	CheckCompetition       bool // caller attests to the reset and target identity fixture contract
 	Apply                  bool
 	Interactive            func(context.Context) bool
 	Preview                func(original, candidate string)
+	PreviewTarget          func(*healing.TargetReview)
+	RunCandidate           func(context.Context, string, string, healing.ActionLocation) RunResult
 	Provider               Provider
 	Run                    RunFunc
 	// Grounded is optional and runs after Tier 1, before any Tier 2 provider.
@@ -87,6 +91,7 @@ const (
 )
 
 type Session struct {
+	Competition             *Competition     `json:"competition,omitempty"`
 	AttemptHistory          []HealingAttempt `json:"attemptHistory"`
 	AttemptHistoryTruncated int              `json:"attemptHistoryTruncated"`
 	AcceptedAttempt         string           `json:"acceptedAttempt,omitempty"`
@@ -186,7 +191,12 @@ func Heal(ctx context.Context, opts SessionOptions, tier1 func(source, failure, 
 			result.recordAttempt(attempt)
 			return nil
 		}
-		verified := verify(ctx, opts, candidate, attempt.ID)
+		var action healing.ActionLocation
+		if opts.RunCandidate != nil {
+			action = healing.PlaywrightRepairAction(source, candidate, selector)
+		}
+		verified := verify(ctx, opts, candidate, attempt.ID, action)
+		attempt.Target = verified.Review
 		attempt.recordRun(verified, result.Original.ExecutedTests, ctx.Err())
 		result.recordAttempt(attempt)
 		if attempt.Disposition == "passed" {
@@ -194,11 +204,17 @@ func Heal(ctx context.Context, opts SessionOptions, tier1 func(source, failure, 
 		}
 		return &verified
 	}
+	finishCandidate := func(candidate string, verified RunResult) (Session, error) {
+		if opts.CheckCompetition {
+			return checkCompetition(ctx, opts, string(original), originalSelector, candidate, verified, result)
+		}
+		return finish(ctx, opts, original, candidate, verified, result)
+	}
 	if proposal, ok := tier1(string(original), result.Original.Failure, result.Original.Snapshot); ok {
 		proposal = preserveNewlines(string(original), proposal)
 		result.Tier1 = try(HealingAttempt{ID: "tier1", Origin: "offline"}, string(original), proposal, originalSelector)
 		if result.AcceptedAttempt != "" {
-			return finish(ctx, opts, original, proposal, *result.Tier1, result)
+			return finishCandidate(proposal, *result.Tier1)
 		}
 		if ctx.Err() == nil && result.Tier1 != nil && result.stopAfterFailedVerification(*result.Tier1, result.Original.ExecutedTests) {
 			return result, nil
@@ -216,7 +232,7 @@ func Heal(ctx context.Context, opts SessionOptions, tier1 func(source, failure, 
 			candidate = preserveNewlines(string(original), candidate)
 			result.Grounded = try(HealingAttempt{ID: "grounded", Origin: "provider"}, string(original), candidate, originalSelector)
 			if result.AcceptedAttempt != "" {
-				return finish(ctx, opts, original, candidate, *result.Grounded, result)
+				return finishCandidate(candidate, *result.Grounded)
 			}
 			if ctx.Err() == nil && result.Grounded != nil && result.stopAfterFailedVerification(*result.Grounded, result.Original.ExecutedTests) {
 				return result, nil
@@ -306,7 +322,7 @@ func Heal(ctx context.Context, opts SessionOptions, tier1 func(source, failure, 
 		candidate = preserveNewlines(string(original), candidate)
 		verified := try(entry, latestSource, candidate, failedSelector)
 		if result.AcceptedAttempt != "" {
-			return finish(ctx, opts, original, candidate, *verified, result)
+			return finishCandidate(candidate, *verified)
 		}
 		if ctx.Err() != nil {
 			if verified != nil {
@@ -320,7 +336,9 @@ func Heal(ctx context.Context, opts SessionOptions, tier1 func(source, failure, 
 			continue
 		}
 		result.Verified = verified
-		latestSource, latestFailure, latestSnapshot = candidate, verified.Failure, verified.Snapshot
+		if !opts.CheckCompetition {
+			latestSource, latestFailure, latestSnapshot = candidate, verified.Failure, verified.Snapshot
+		}
 		if result.stopAfterFailedVerification(*verified, result.Original.ExecutedTests) {
 			return result, nil
 		}
@@ -384,12 +402,19 @@ func (result *Session) stopAfterFailedVerification(verified RunResult, expectedT
 	return false
 }
 
-func verify(ctx context.Context, opts SessionOptions, candidate, label string) RunResult {
+func verify(ctx context.Context, opts SessionOptions, candidate, label string, action healing.ActionLocation) RunResult {
 	copyPath, err := ownedCopy(opts.Spec, []byte(candidate))
 	if err != nil {
-		return RunResult{Failure: "could not create isolated candidate"}
+		unavailable := RunResult{Failure: "could not create isolated candidate"}
+		if opts.RunCandidate != nil {
+			unavailable.Review = &healing.TargetReview{Version: 1, Action: action, OriginalTarget: "unknown", Status: "unavailable"}
+		}
+		return unavailable
 	}
 	defer removeOwnedCopy(copyPath)
+	if opts.RunCandidate != nil {
+		return opts.RunCandidate(ctx, copyPath, label, action)
+	}
 	return opts.Run(ctx, copyPath, label)
 }
 func finish(ctx context.Context, opts SessionOptions, original []byte, candidate string, verified RunResult, result Session) (Session, error) {
@@ -399,6 +424,9 @@ func finish(ctx context.Context, opts SessionOptions, original []byte, candidate
 	result.Reason = ""
 	if opts.Preview != nil && !opts.Apply {
 		opts.Preview(string(original), candidate)
+	}
+	if opts.PreviewTarget != nil && !opts.Apply {
+		opts.PreviewTarget(verified.Review)
 	}
 	approved := opts.Apply || (opts.Interactive != nil && opts.Interactive(ctx))
 	if err := ctx.Err(); err != nil {

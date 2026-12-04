@@ -17,6 +17,7 @@ type HealingAttempt struct {
 	Locator     *ProposedLocatorMetadata `json:"locator,omitempty"`
 	Disposition string                   `json:"disposition"`
 	Reason      string                   `json:"reason"`
+	Target      *healing.TargetReview    `json:"targetReview,omitempty"`
 	Receipt     string                   `json:"receipt,omitempty"`
 }
 
