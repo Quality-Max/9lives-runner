@@ -4,6 +4,34 @@ From 0.2.0 the CLI and `@9l/playwright` share one version and are released
 together by one `v<version>` tag. Earlier entries keep their separate CLI and
 SDK versions.
 
+## 0.8.5 — 2026-12-05
+
+9lives adds MCP execution approval, browser origin controls and confirmation
+against two environments. Update the CLI and `@9l/playwright` together. The
+engine protocol stays at `9l.engine/1`. SDK receipts can include optional
+`browserOrigins` summaries, and MCP execution results can include approval
+and environment metadata.
+
+### Added
+
+- Use `9l mcp --execution-approval=elicit` to require client consent before
+  `run_test`, `heal_test` or `confirm_finding` launches a worker. Approval binds
+  the resolved inputs and refuses launch when those inputs change. Existing
+  MCP startup keeps its legacy behavior (#111, #367).
+- SDK browser receipts summarize observed HTTP, HTTPS and WebSocket origins.
+  Use `--allow-origin` with SDK runs, proofs or MCP startup to enforce an
+  origin allowlist in SDK-owned Chromium contexts, including redirects
+  (#115, #367).
+- Use `9l mcp --allow-env NAME` to permit a per-call environment value.
+  `--pass-env` also supplies an ambient default. Tool results report the
+  forwarded names (#135, #367).
+- CLI and MCP confirmation can run the same spec against two environment
+  variants. Saved variant receipts omit observed origins and worker
+  diagnostics (#136, #367).
+- Document the runner's trust boundaries, verified controls and coverage
+  limits in the [security threat model](docs/security-threat-model.md)
+  (#113, #367).
+
 ## 0.8.4 — 2026-12-04
 
 9lives adds target evidence for locator repairs and can withhold a repair
