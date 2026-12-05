@@ -104,10 +104,10 @@ selected or its tool cache.
 
 | Tool | Arguments | Result |
 | --- | --- | --- |
-| `run_test` | `spec`, optional `run_timeout` (seconds) | `status` `passed`, `failed` or `incomplete`; test counts; `reason`; bounded `failure` context; `failures` (each failed test's title, failing line, error start, `expectedStatus`, last `status` and attachments; a `test.fail()` test that passed has `status` `passed` and the message `Expected to fail, but passed.`); `failureContext` (the first failure's Playwright `error-context.md`, redacted, at most 8 KiB); receipt path; `passEnv` |
-| `heal_test` | `spec`, optional `apply` (default false), `max_proposals` (1–5, default 1), `run_timeout`, `review_trace` (default false), [`check_competition`](healing-review.md#checking-for-a-competing-passing-repair) (default false) | Native healing session: `state`, run results (`original`, `tier1`, `verified`), `attemptHistory`, `attemptHistoryTruncated`, `acceptedAttempt` when verified, [target review evidence](healing-review.md), `savedPath` or `applied`, `diff`, a `note` for `needs_human`, and `passEnv` |
+| `run_test` | `spec`, optional `env` and `run_timeout` (seconds) | `status` `passed`, `failed` or `incomplete`; test counts; `reason`; bounded `failure` context; `failures` (each failed test's title, failing line, error start, `expectedStatus`, last `status` and attachments; a `test.fail()` test that passed has `status` `passed` and the message `Expected to fail, but passed.`); `failureContext` (the first failure's Playwright `error-context.md`, redacted, at most 8 KiB); receipt path; `passEnv` |
+| `heal_test` | `spec`, optional `env`, `apply` (default false), `max_proposals` (1–5, default 1), `run_timeout`, `review_trace` (default false), [`check_competition`](healing-review.md#checking-for-a-competing-passing-repair) (default false) | Native healing session: `state`, run results (`original`, `tier1`, `verified`), `attemptHistory`, `attemptHistoryTruncated`, `acceptedAttempt` when verified, [target review evidence](healing-review.md), `savedPath` or `applied`, `diff`, a `note` for `needs_human`, and `passEnv` |
 | `assess_test` | `path` (spec or directory), optional `requirements`, `screens` (saved inspect results to [check test IDs against](test-assessment.md#test-ids-against-inspected-screens)) | The [assessment](test-assessment.md) report under `report`; a suite with unassessed files also carries `error` |
-| `confirm_finding` | `spec`, `unfixed` (Git revision), optional `fixed` (default the working tree), `finding_id`, `finding`, `run_timeout` (seconds, per run) | The [confirmation](confirm.md) report under `report` and its `reportPath`, and `passEnv`; only `verdict` `confirmed` means the reproduction failed before and passed after |
+| `confirm_finding` | `spec`, either `unfixed` (Git revision) with optional `fixed` (default the working tree), or both `unfixed_env` and `fixed_env` (allowlisted objects), plus optional `finding_id`, `finding`, `run_timeout` (seconds, per run) | The [confirmation](confirm.md) report under `report` and its `reportPath`; only `verdict` `confirmed` means the reproduction failed before and passed after |
 | `prove_wrong_target` | `profile`, `action`, `alternative`, optional `run_timeout` | The [wrong-target proof](prove.md#wrong-target-fixture-experiment) with receipt paths, observed injection and assertion result |
 | `scan_url` | `url`, optional `checks`, `max_links` (0–250, default 50), `baseline` (a previous result or a path to one), `weight_budget`, `viewport`, `screenshot`, `allow_private_network`, `storage_state_path` with `acknowledge_private_content: true`, `format` (`json`, `markdown`, `issue`), `min_severity`, `timeout` (seconds) | The [scan](cli.md) result: `score` with `scoring` (scale, severity weights, grade thresholds and grade), `findings` with stable `id`s, reproduction steps and fixes, `metrics`, and with a baseline a `delta` of `new`, `fixed` and `unchanged`. `markdown` and `issue` return the rendered text instead of JSON |
 | `inspect_page` | `url`, optional `include_accessibility_tree`, `include_forms`, `viewport`, `allow_private_network`, `storage_state_path` with `acknowledge_private_content: true`, `format` (`json`, `markdown`), `timeout` | Title, headings, forms and `interactive` controls with ranked `recommendedLocator`, `stability` and the page testability verdict; optionally Chromium's accessibility tree |
@@ -132,10 +132,9 @@ result records `provider` and `providerCalls`; a failed call carries
 `providerDiagnostic`. The ordered, redacted attempt history uses the same
 fields as the [CLI session](native-tier2.md). Every admitted candidate runs in an
 isolated copy first. Without `apply`, a verified candidate is saved as
-`<spec>.healed`; `apply: true` is the caller's explicit approval to write it
-in place, which still happens only if the spec is unchanged since it was
-tested. An assertion failure returns `needs_human`: a possible real bug that
-healing does not mask. A session that ends in an error, such as a provider
+`<spec>.healed`; `apply: true` requests an in-place write after verification,
+which requires the original spec to be unchanged. An assertion failure returns
+`needs_human` because it may indicate a real bug. A session that ends in an error, such as a provider
 failure or a verified candidate that could not be saved or applied, returns
 `isError: true` with its evidence and an `error` message; only `savedPath` or
 `applied` means something was written. Heal calls run one at a time; a heal
@@ -166,6 +165,42 @@ with `overwrite: true`, never through a symbolic link. `sdk: true` imports
 Use `run_test` to execute a generated reproduction; there is no separate tool
 that runs inline code.
 
+## Execution approval
+
+Configure the mode in the client’s server startup arguments. It applies to
+`run_test`, `heal_test`, and `confirm_finding` for the lifetime of that server.
+The tools advertise destructive and open-world behavior.
+
+| Startup arguments | How execution is authorized |
+| --- | --- |
+| `9l mcp --execution-approval=elicit` | Requires a client advertising MCP form elicitation. The server shows the workspace, spec, effects, and digest, and starts only after the form is accepted with approval checked. A missing capability, decline, cancel, or two-minute prompt timeout refuses the execution. |
+| `9l mcp --execution-approval=unattended` | The process-start flag authorizes calls without a prompt. The mode is announced in `initialize` and on stderr. |
+| `9l mcp` | Legacy compatibility. Successful tool admission authorizes execution without prompting or requiring elicitation. This mode is disclosed in `initialize` and the result and receipt carry the `legacy` mechanism without a bound digest. Existing client configurations keep working. |
+
+Each explicit-mode approval binds the actual launch plans, including the
+workspace, spec and config paths and contents, bounded local import and
+lockfile provenance, runtime entry points, effective adapter, configured SDK origin policy, timeout
+and other resolved options. The prompt can show passed environment names
+and configured browser origins.
+The runner freezes the effective values for each launch plan, commits them with
+a server-local key, and omits them from approval prompts and approval metadata.
+Form approval applies to one call and cannot be reused. Healing can ask
+again for each exact candidate it will run. Confirmation shows both resolved
+commits or working-tree environment variants and gates the pair before running
+either side. Each launch also
+rechecks its own inputs, so a change while the first side runs can prevent the
+second launch. A drift refusal yields an incomplete run or an inconclusive
+comparison. Results and receipts record the approval mechanism and, for the
+explicit modes, its digest and any client name supplied at initialization.
+
+The client presents and reports consent. Its self-reported name does not
+establish the approver’s identity. An approved spec, its config, and installed
+dependencies run unsandboxed with the user’s permissions and network reach.
+Provenance follows the runner’s bounded static local-import and lockfile
+contract. Runtime resolution through aliases, computed imports, external
+services, and arbitrary code in installed dependencies remains outside that
+closure. The check runs before launch against files on a mutable filesystem.
+
 ## Boundaries
 
 - Every path must resolve, after symbolic links, inside the directory the
@@ -173,14 +208,30 @@ that runs inline code.
   `NINELIVES_MCP_UNRESTRICTED=1` to lift this for the test tools; files read
   by `scan_url` and `inspect_page` and written by
   `generate_playwright_repro` stay inside that directory regardless.
-- Test processes receive only the environment variables named with
-  `--pass-env` when the server starts. Tools cannot add names. `run_test`,
-  `heal_test` and `confirm_finding` return `passEnv` when names were given:
-  sorted `forwarded` and `unset` name lists, never values, as in the
-  [`9l run` result](cli.md). A name set to an empty string counts as
-  forwarded. A name that was unset when the server started is not forwarded
-  to any call; restart the server with it set. An unset name does not change
-  a call's `status` or `verdict`.
+- Use `--pass-env NAME` to forward a startup value and permit a per-call
+  override. Use `--allow-env NAME` to permit a per-call value without
+  forwarding the startup value. Both flags accept repetitions or comma-separated
+  names. If a name appears in both, its startup value is forwarded by default.
+- `run_test` and `heal_test` accept an optional `env` object, for example
+  `{"spec":"checkout.spec.ts","env":{"BASE_URL":"http://127.0.0.1:4123"}}`.
+  Each key must exactly match an enabled name and use ASCII letters, digits
+  and underscores, starting with a letter or underscore (128 bytes maximum).
+  Up to 64 keys are allowed. Values must be strings with no NUL bytes, at most
+  8 KiB each and 32 KiB across keys and values. Runner and Playwright
+  transport, loader and other process-control names such as `CI`,
+  `NINELIVES_RUN_ID`, `PATH` and `NODE_OPTIONS` are reserved. Overrides
+  apply only to that call, including healing verification. The same rules
+  apply independently to the two `confirm_finding` variant objects.
+- `run_test`, `heal_test` and `confirm_finding` return `passEnv` when names
+  were configured for the execution. The `forwarded` and `unset` lists contain
+  names only, as in the [`9l run` result](cli.md). An empty string counts as
+  forwarded. A configured name with no value remains unset, which can cause a
+  test to use its own defaults. Revision confirmation returns startup settings
+  in the top-level `passEnv`. Variant confirmation returns effective names in
+  each side's `environment.passEnv` and omits worker diagnostics and observed
+  browser origins from saved runner evidence. The configured browser origin
+  policy still applies to both variants. Test code can read its worker
+  environment and write its own output.
 - Up to four tool calls run at once; more are refused rather than queued.
   `notifications/cancelled` stops the named call, including a queued heal and
   the analysis helper of an assessment, along with its test processes, and
@@ -205,3 +256,16 @@ per run and defaults to 20. The host needs local Playwright and Chromium.
 The report links the baseline and mutant receipts and records observed
 injection separately from assertion failure. `caught` and `survived` describe
 only the selected fixture mutation. See [the prove guide](prove.md#wrong-target-fixture-experiment).
+
+### Browser origin policy
+
+Start the server with repeated `--allow-origin` options to apply the SDK
+browser-origin policy to `run_test` and `confirm_finding`. With a policy
+configured, `run_test` runs through the SDK and returns validated
+`browserOrigins` summaries. The policy is fixed at startup and tool arguments
+cannot set or override it. The unconfigured `run_test` continues to use
+ordinary Playwright. While the policy is active, `heal_test` and the bundled
+`prove_wrong_target` are unavailable because their execution paths cannot
+apply this policy. The browser scan and inspection tools use their own
+policies. See the [SDK browser origin contract](sdk-bridge.md#browser-origins)
+for the scope of Chromium routing and redirects.

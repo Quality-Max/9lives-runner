@@ -146,6 +146,31 @@ func TestMCPRunAndHealReportPassEnvNames(t *testing.T) {
 	assertNoPassEnvSecret(t, root, mustJSON(t, payload), mustJSON(t, healed))
 }
 
+func TestMCPPerCallEnvironmentReachesRunAndHeal(t *testing.T) {
+	root := passEnvProject(t)
+	setPassEnvVariables(t)
+	t.Setenv("QUA135_ALLOW_ONLY", passEnvSecret)
+	h := startMCP(t, root, func(s *mcpServer) {
+		s.passEnv = []string{"QUA135_SIDE_PORT"}
+		s.allowEnv = []string{"QUA135_SIDE_BASE_URL", "QUA135_ALLOW_ONLY"}
+	})
+	for i, tool := range []string{"run_test", "heal_test"} {
+		args := map[string]any{"spec": "side.spec.ts", "env": map[string]string{
+			"QUA135_SIDE_BASE_URL": passEnvSecret, "QUA135_ALLOW_ONLY": "",
+		}}
+		payload, isError := h.toolCall(t, i+1, tool, args)
+		want := map[string]any{
+			"forwarded": []any{"QUA135_ALLOW_ONLY", "QUA135_SIDE_BASE_URL"},
+			"unset":     []any{"QUA135_SIDE_PORT"},
+		}
+		if isError || (payload["status"] != "passed" && payload["state"] != "passed") ||
+			!reflect.DeepEqual(payload["passEnv"], want) {
+			t.Fatalf("%s did not pass with its resolved environment", tool)
+		}
+		assertNoPassEnvSecret(t, root, mustJSON(t, payload))
+	}
+}
+
 func TestMCPConfirmFindingReportsPassEnvNames(t *testing.T) {
 	root, _, _ := confirmRepository(t)
 	setPassEnvVariables(t)

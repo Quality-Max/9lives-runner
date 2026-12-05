@@ -56,6 +56,7 @@ per LF-terminated line, with no CR or other surrounding whitespace. Every frame 
 | `hello` | Total tests and exact capabilities: steps, artifact metadata, terminal outcomes, declared outcomes |
 | `test_begin` | Hashed Playwright test ID, retry index and the expected status declared before any attempt ran |
 | `step_end` | Owning test/retry, unique step ID, category and passed/failed outcome |
+| `test_origins` | Optional bounded origin summary for the active browser test retry, required for executed tests under an allowlist |
 | `test_end` | Actual/expected attempt status and bounded attachment metadata |
 | `test_result` | Final expected/unexpected/flaky/skipped outcome per test; skipped results add a `skipKey` digest |
 | `end` | Passed/failed terminal suite outcome after all final results |
@@ -235,3 +236,61 @@ requires that frame and a successful target assertion. The receipt stores the
 record under `iosRuntimes`; neither runtime attribution nor a target assertion
 increments independent `verifiedAssertions`. Only a check the engine verified
 itself with [`--verify`](verify.md) does.
+
+## Browser origins
+
+For tests using the SDK's browser context, `9l run --sdk` includes a
+`browserOrigins` receipt field with one summary per observed test retry, keyed
+by its hashed test ID. A summary contains serialized HTTP, HTTPS, WS and WSS
+origins (scheme, hostname and non-default port), event counts, a blocked count
+per origin, and summary-level `blocked` and `truncated` flags. A summary keeps
+up to 32 distinct origins and one million counts per origin per counter. It
+keeps counts for blocked attempts separately because a blocked connection and a
+browser request notification are distinct events. Request events can also
+represent redirected or fulfilled requests. Paths, queries, URL credentials,
+headers, bodies, and browser storage are outside this evidence.
+
+Pass `--allow-origin` repeatedly on `9l run --sdk` or `9l prove` to configure
+an exact allowlist with up to 32 distinct origins. Explicit target jobs must
+use a web target. A default port and optional
+trailing slash are canonicalized. List WebSocket origins separately from HTTP
+origins. For example:
+
+```sh
+9l run tests/checkout.spec.ts --sdk \
+  --allow-origin http://127.0.0.1:3000 \
+  --allow-origin ws://127.0.0.1:3000
+```
+
+The SDK aborts out-of-list HTTP requests that reach its context route, closes
+out-of-list routed WebSockets before contacting the server, and sets
+Playwright's service-worker option to `block` for the supplied context. A
+blocked attempt leaves test assertions in charge of the verdict. Missing or
+invalid summaries from executed tests under the policy make the receipt
+incomplete. Plain Playwright execution retains its existing behavior.
+
+The SDK route delegates allowed requests to existing prove fault routes.
+With a policy configured, the SDK launches Chromium with a worker-owned
+loopback proxy. It checks each HTTP request and the authority of each HTTPS
+tunnel before connecting, including redirected requests. Chromium still
+handles redirect method and body rules, cookies, CORS, and TLS. Direct HTTP
+and page WebSocket requests also go through the SDK's scheme-aware route
+checks. Plain WebSocket upgrades through the proxy require a listed
+`ws://` origin. Encrypted WebSockets require both the listed `wss://` origin
+for the page route and its matching `https://` origin for the TLS tunnel.
+A `wss://` entry alone cannot authorize an opaque TLS connection.
+
+Policy execution requires locally launched Chromium using the SDK fixtures.
+Remote browsers, other browser engines, competing proxy configuration, and
+Playwright client-certificate proxying are unsupported and fail setup.
+Direct networking from Node, Playwright API request fixtures, deliberate
+fixture overrides, and browser traffic outside HTTP and WebSocket routing
+are outside this policy. The TLS tunnel can see the destination authority;
+the exact scheme check for encrypted WebSockets applies to page WebSockets
+that the SDK route handles. Passive service-worker traffic has no
+enforcement guarantee.
+
+Run the fixture qualification with
+`node scripts/origins-smoke.cjs /absolute/path/to/9l` after building the SDK and
+installing Playwright Chromium. The local HTTPS and WSS fixture uses OpenSSL
+to generate a short-lived loopback certificate.

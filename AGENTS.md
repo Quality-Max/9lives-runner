@@ -81,6 +81,11 @@ goals, and replay verified actions without depending on a platform account.
   about what is released, and report each verification as passed, failed or
   not run; a skipped check is never a pass.
 
+## Threat model review
+
+Update the [security threat model](docs/security-threat-model.md) in the same
+PR as any new persistence, MCP tool, outbound destination or credential source.
+
 ## Mandatory secret handling
 
 - Never run, display or capture commands that dump all environment variables,

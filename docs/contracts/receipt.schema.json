@@ -157,6 +157,62 @@
       ],
       "type": "object"
     },
+    "BrowserOrigin": {
+      "properties": {
+        "blocked": {
+          "type": "integer"
+        },
+        "count": {
+          "type": "integer"
+        },
+        "origin": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "origin",
+        "count",
+        "blocked"
+      ],
+      "type": "object"
+    },
+    "BrowserOrigins": {
+      "properties": {
+        "blocked": {
+          "type": "boolean"
+        },
+        "origins": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/BrowserOrigin"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "retry": {
+          "type": "integer"
+        },
+        "testId": {
+          "type": "string"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "testId",
+        "retry",
+        "origins",
+        "truncated",
+        "blocked"
+      ],
+      "type": "object"
+    },
     "Evidence": {
       "properties": {
         "artifacts": {
@@ -207,6 +263,23 @@
       "required": [
         "command",
         "artifacts"
+      ],
+      "type": "object"
+    },
+    "ExecutionApproval": {
+      "properties": {
+        "client": {
+          "type": "string"
+        },
+        "digest": {
+          "type": "string"
+        },
+        "mechanism": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "mechanism"
       ],
       "type": "object"
     },
@@ -820,6 +893,12 @@
     "annotationsTruncated": {
       "type": "boolean"
     },
+    "approval": {
+      "$ref": "#/$defs/ExecutionApproval"
+    },
+    "approvalRefused": {
+      "type": "boolean"
+    },
     "assertionCoverage": {
       "type": "string"
     },
@@ -828,6 +907,12 @@
     },
     "attemptId": {
       "type": "string"
+    },
+    "browserOrigins": {
+      "items": {
+        "$ref": "#/$defs/BrowserOrigins"
+      },
+      "type": "array"
     },
     "durationMs": {
       "type": "integer"

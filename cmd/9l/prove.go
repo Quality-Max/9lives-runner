@@ -92,6 +92,8 @@ func proveCommand(args []string, out, errOut io.Writer) int {
 	configFile := fs.String("config", "", "Playwright config file to run the spec with, instead of the one Playwright finds")
 	var projects projectNames
 	fs.Var(&projects, "project", "run only this Playwright project (repeatable)")
+	var originFlags browserOriginFlags
+	fs.Var(&originFlags, "allow-origin", "allow this browser origin in the baseline and fault runs (repeatable)")
 	var passEnv envNames
 	fs.Var(&passEnv, "pass-env", "forward this environment variable to test processes (repeatable or comma-separated)")
 	var skipPins skipPinList
@@ -103,12 +105,17 @@ func proveCommand(args []string, out, errOut io.Writer) int {
 		"-receipt-dir": true, "--receipt-dir": true, "-pass-env": true, "--pass-env": true,
 		"-pin-skip": true, "--pin-skip": true, "-faults": true, "--faults": true,
 		"-config": true, "--config": true, "-project": true, "--project": true,
+		"-allow-origin": true, "--allow-origin": true,
 	})
 	if err := fs.Parse(normalized); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
 		}
 		return 2
+	}
+	if err := originFlags.validate(); err != nil {
+		fmt.Fprintln(errOut, "9l:", err)
+		return exitUsage
 	}
 	if fs.NArg() != 1 || (*format != "text" && *format != "json") {
 		fmt.Fprintln(errOut, "9l: prove requires exactly one spec and text or json format")
@@ -138,7 +145,7 @@ func proveCommand(args []string, out, errOut io.Writer) int {
 		config = absolute
 	}
 	sweepOnStart(*receiptDir)
-	settings := proveSettings{spec: fs.Arg(0), adapter: adapter, workers: *workers, timeout: *timeout, maxOutputBytes: *maxOutputBytes, passEnv: passEnv, receiptDir: *receiptDir, config: config, projects: projects}
+	settings := proveSettings{spec: fs.Arg(0), adapter: adapter.WithOrigins(originFlags.origins), workers: *workers, timeout: *timeout, maxOutputBytes: *maxOutputBytes, passEnv: passEnv, receiptDir: *receiptDir, config: config, projects: projects}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

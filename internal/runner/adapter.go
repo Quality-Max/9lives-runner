@@ -117,6 +117,7 @@ type PartialTestsReporter interface {
 }
 
 type Validation struct {
+	BrowserOrigins    []BrowserOrigins
 	AndroidRuntimes   []AndroidRuntime
 	IOSRuntimes       []IOSRuntime
 	TargetSetup       []TargetSetup

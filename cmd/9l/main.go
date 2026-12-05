@@ -106,6 +106,7 @@ Usage:
           [--show-output]  # stream test stdout/stderr to stderr while it runs; never saved, redaction best effort;
           # with --sdk add --reporter list to see a spec's console.log
           [--sdk]  # opt-in @9l/playwright engine protocol
+          [--allow-origin ORIGIN]...  # with --sdk, filter routed browser requests
           [--target web:<app-alias>|android:<app-alias>|ios:<app-alias>|android-fake:<app-alias>]...  # with --sdk; one attempt per target project
           [--failure-details]  # with --sdk, collect Playwright diagnostics and per-test details
           [--pin-skip "<file> › <title>"]...  # with --sdk, accept a declared skip
@@ -121,7 +122,7 @@ Usage:
           # verified locator healing: offline Tier 1, then an agent CLI (its own login) or API (heal-native is an alias)
   9l diagnose <spec> [--jev [--jev-model MODEL] [--jev-images off|synthetic]] [--run-timeout D] [--pass-env NAME]... [--receipt-dir DIR] [--format text|json]
           # experimental: run once; on failure report observed facts and, with --jev, one bounded Jev diagnosis; never changes the result
-  9l mcp [--pass-env NAME]... [--provider NAME|none]  # MCP server on stdio: run_test, heal_test, assess_test, confirm_finding, prove_wrong_target,
+  9l mcp [--pass-env NAME]... [--allow-env NAME]... [--allow-origin ORIGIN]... [--execution-approval MODE] [--provider NAME|none]  # MCP server on stdio: run_test, heal_test, assess_test, confirm_finding, prove_wrong_target,
           # scan_url, inspect_page, inspect_screen, generate_playwright_repro
   9l scan <url> [--checks LIST] [--format markdown|json|issue] [--baseline FILE [--fail-on-new]] [--allow-private-network]
           # one Chromium page load: console, links, accessibility, vitals, SEO, headers, cookies, mixed content, weight
@@ -137,6 +138,7 @@ Usage:
           # made through its page or context fixtures, not Node-side fetch or database clients
   9l prove --wrong-target --profile weak|strong --action open-editor --alternative record-b  # experimental: redirect a fixture click
   9l confirm <spec> --unfixed REV [--fixed REV] [--finding-id ID] [--format text|json]
+  9l confirm <spec> --unfixed-env FILE --fixed-env FILE [--finding-id ID] [--format text|json]
           # experimental: does a reproduction spec fail before a fix and pass after it? needs @9l/playwright
   9l provenance <spec> --agent <id> [--include <workspace-relative file> ...]
   9l doctor [--sdk [spec]] [--android] [--paths] [--format text|json]  # read-only local prerequisite checks
@@ -768,6 +770,8 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 	fs.Var(&projects, "project", "run only this Playwright project (repeatable)")
 	reporters := fs.String("reporter", "", "also run these Playwright reporters beside 9l's own, comma-separated (for example html); json is reserved for evidence")
 	keepAttachments := fs.Bool("keep-attachments", false, "copy each failed test's attachments (error context, screenshot, trace) into its receipt directory; they can hold page content")
+	var originFlags browserOriginFlags
+	fs.Var(&originFlags, "allow-origin", "with --sdk, allow this browser origin (repeatable)")
 	sdk := fs.Bool("sdk", false, "use the installed @9l/playwright engine bridge")
 	var targets projectNames
 	fs.Var(&targets, "target", "with --sdk, schedule one job per target project: web:<app-alias>, android:<app-alias>, ios:<app-alias> or android-fake:<app-alias> (repeatable; no automatic retries)")
@@ -829,12 +833,21 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 		"-goal-provider": true, "--goal-provider": true, "-goal-model": true, "--goal-model": true, "-goal-script": true, "--goal-script": true,
 		"-goal-max-actions": true, "--goal-max-actions": true, "-goal-max-decisions": true, "--goal-max-decisions": true, "-goal-max-tokens": true, "--goal-max-tokens": true, "-goal-timeout-ms": true, "--goal-timeout-ms": true,
 		"-goal-max-cost-micros": true, "--goal-max-cost-micros": true, "-goal-input-micros-per-million": true, "--goal-input-micros-per-million": true, "-goal-output-micros-per-million": true, "--goal-output-micros-per-million": true,
+		"-allow-origin": true, "--allow-origin": true,
 	})
 	if err := fs.Parse(normalized); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
 		}
 		return 2
+	}
+	if err := originFlags.validate(); err != nil {
+		fmt.Fprintln(errOut, "9l:", err)
+		return exitUsage
+	}
+	if len(originFlags.origins) > 0 && !*sdk {
+		fmt.Fprintln(errOut, "9l: --allow-origin requires --sdk")
+		return exitUsage
 	}
 	if *format != "text" && *format != "json" {
 		fmt.Fprintln(errOut, "9l: --format must be text or json")
@@ -1013,6 +1026,10 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 				fmt.Fprintln(errOut, "9l: targets must be distinct web:<app-alias>, android:<app-alias>, ios:<app-alias> or android-fake:<app-alias> projects")
 				return 2
 			}
+			if len(originFlags.origins) > 0 && !strings.HasPrefix(target, "web:") {
+				fmt.Fprintln(errOut, "9l: --allow-origin supports web targets only")
+				return exitUsage
+			}
 			seen[target] = true
 		}
 	}
@@ -1027,7 +1044,7 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 			fmt.Fprintf(errOut, "9l: --pin-skip: %v\n", err)
 			return 2
 		}
-		availableAdapters = []runner.Adapter{adapter.WithFailureDetails(*failureDetails)}
+		availableAdapters = []runner.Adapter{adapter.WithFailureDetails(*failureDetails).WithOrigins(originFlags.origins)}
 	}
 	config := ""
 	if *configFile != "" {
@@ -1434,6 +1451,19 @@ func printResult(w io.Writer, result runner.RunSummary) {
 		// the summary still says which tests failed and how.
 		if receipt.FailureSummary != nil && len(receipt.Failures) == 0 {
 			printFailureSummary(w, *receipt.FailureSummary)
+		}
+		for _, summary := range receipt.BrowserOrigins {
+			fmt.Fprintf(w, "           browser origins for %s (retry %d)", summary.TestID, summary.Retry)
+			if summary.Truncated {
+				fmt.Fprint(w, " [truncated]")
+			}
+			if summary.Blocked {
+				fmt.Fprint(w, " [blocked]")
+			}
+			fmt.Fprintln(w)
+			for _, entry := range summary.Origins {
+				fmt.Fprintf(w, "             %s  observed=%d blocked=%d\n", entry.Origin, entry.Count, entry.Blocked)
+			}
 		}
 		printAnnotations(w, receipt.Annotations, receipt.AnnotationsTruncated)
 		if receipt.PartialTests > 0 {

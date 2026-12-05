@@ -37,7 +37,37 @@ it fail, then confirm. A confirmed verdict shows that the spec's assertions
 tell the two revisions apart. It does not show that the spec tests the
 reported finding; that is still a review of the spec.
 
-## How it works
+## Compare two environments
+
+Use this mode when the application runs separately from the tests, such as a
+broken and fixed backend image. Both sides run the same SDK spec in the same
+Git working tree. Have the spec or its Playwright configuration read the
+settings that select the corresponding backend, such as `process.env.BASE_URL`.
+
+```sh
+9l confirm tests/repro/order-count.spec.ts --unfixed-env /tmp/broken.json --fixed-env /tmp/fixed.json
+```
+
+Each file is a JSON object mapping environment names to string values, for
+example `{"BASE_URL":"http://127.0.0.1:4123"}`. Keep private files out of
+source control and restrict access to them. Supply both files, using `{}`
+for an empty variant. Mixing either environment flag with either revision flag
+is a usage error. Values are passed in the corresponding worker environment.
+`--pass-env` supplies shared defaults from the caller, which a file can override
+with a string, including an empty one. A missing value for a forwarded name
+remains unset. Both sets are resolved before either test runs.
+Saved environment-confirmation receipts omit worker diagnostics and observed
+browser origins. Revision confirmation retains the regular SDK evidence.
+
+Files must be regular files and fit within 256 KiB. Each object may contain
+up to 64 distinct keys and 32 KiB of decoded keys and values. Names use ASCII
+letters, digits and underscores, start with a letter or underscore, and can
+have up to 128 characters. Each value may have up to 8 KiB and must be NUL-free.
+Process-control names such as `PATH`, `NODE_OPTIONS`, and runner and Playwright
+protocol variables are reserved. Keep the spec and its dependencies stable
+during both runs.
+
+## How revision comparison works
 
 1. **Revisions.** `--unfixed` names the revision the finding was reported
    against. `--fixed` names the fixing revision; without it, the working tree
@@ -46,8 +76,11 @@ reported finding; that is still a review of the spec.
    sides must differ: the same commit twice, or a working tree with no
    changes beyond the spec since `--unfixed`, is a usage error.
 2. **Checkouts.** Each commit is checked out as a detached Git worktree in a
-   private temporary directory, with repository hooks disabled and Git LFS
-   downloads skipped. The working tree is never modified. The reproduction
+   private temporary directory. Confirmation disables repository hooks and
+   checkout filters, skips Git LFS downloads, and checks working-tree status
+   without clean filters or a configured filesystem monitor. Files that rely
+   on checkout filters may differ from a normal checkout. The working tree is
+   never modified. The reproduction
    spec is read from the working tree and written at the same path into each
    checkout, so both sides run identical spec bytes, whether or not the spec
    exists at that revision. Every `node_modules` directory from the
@@ -134,11 +167,26 @@ given (up to 64 letters, digits or `._#:/-`); `--finding` text is recorded
 only as its SHA-256. Test identities are the engine's hashed test IDs, never
 titles.
 
+In environment mode, each side adds an `environment` object with the resolved
+variable names, a digest, and the same effective `passEnv` name reporting as a
+normal run. The digest is HMAC-SHA-256 of the sorted name list and resolved
+key/value map, using a fresh random key shared by both sides of one confirmation.
+The key is discarded. Digests show whether the resolved inputs were equal
+within one comparison, distinguish an unset name from a set empty string, and
+cannot be used to correlate comparisons or check guesses offline. Receipts
+retain verdict evidence as statuses, test identities and counts. Worker logs,
+assertion messages, raw SDK frames and Playwright output artifacts are excluded
+from saved runner evidence in this mode. Test code and application services
+still control anything they write themselves. Keep values out of test names.
+
 ## MCP
 
 `9l mcp` serves the same command as the `confirm_finding` tool, with
 `spec`, `unfixed`, optional `fixed`, `finding_id`, `finding` and
-`run_timeout`. The result carries the report and `reportPath`; a usage or
+`run_timeout`. In environment mode supply `unfixed_env` and `fixed_env`
+as objects and omit both revision fields. Keys must be enabled at server
+startup with `--allow-env` or `--pass-env`, using the same rules as
+`run_test.env`. MCP accepts inline objects only. The result carries the report and `reportPath`; a usage or
 setup error is an error result. See [MCP server](mcp.md).
 
 ## Boundaries
@@ -171,3 +219,8 @@ does and does not establish: one repository, one defect and one execution
 per side. It shows that each side runs its own revision's code and that the
 classification separates a real fix from an unrelated change. It is not a
 benchmark and says nothing about other applications.
+
+The smoke also runs one working-tree spec against broken and fixed endpoints
+on an owned loopback service, through both CLI and MCP. It checks four validated
+Chromium receipts and verifies that the deliberately logged synthetic value and
+endpoint values stay out of runner evidence.

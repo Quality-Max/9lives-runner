@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/Quality-Max/9lives-runner/internal/adapters/playwright"
+	"github.com/Quality-Max/9lives-runner/internal/adapters/playwrightsdk"
 	"github.com/Quality-Max/9lives-runner/internal/browsercheck"
 	"github.com/Quality-Max/9lives-runner/internal/confirm"
 	"github.com/Quality-Max/9lives-runner/internal/healing/tier2"
@@ -46,8 +48,7 @@ const mcpInstructions = "9lives Go runner. run_test executes one Playwright spec
 	"saving it as <spec>.healed or, with apply=true, writing it in place. The opt-in competition check requires human review. " +
 	"needs_human means an assertion failed: a possible " +
 	"real bug that healing will not mask. assess_test statically reviews a spec or directory for weak or missing assertions " +
-	"and analysis limits without running it. confirm_finding runs a reproduction spec on the revision a finding was reported " +
-	"against and on the fixing revision (default: the working tree); only verdict confirmed means its assertions failed before " +
+	"and analysis limits without running it. confirm_finding compares a reproduction spec across two environment variants or across Git revisions; only verdict confirmed means its assertions failed before " +
 	"and passed after, and even that does not show the spec tests the finding. scan_url loads a page once in Chromium and reports " +
 	"console, link, accessibility, Core Web Vitals, SEO, security-header, cookie, mixed-content and page-weight findings; " +
 	"inspect_page returns the page's structure and ranked role/name locators. Both are observations, not authorization to change " +
@@ -77,10 +78,12 @@ var mcpTools = []map[string]any{
 	{
 		"name":        "run_test",
 		"title":       "Run a Playwright spec",
-		"description": "Run one Playwright spec through the installed project with a bounded timeout. Returns status passed, failed or incomplete, test counts, each failed test with its failing line and error, Playwright's error context for the first failure (error, ARIA snapshot of the page, marked source) and the receipt path. A test.fail() test that passed is listed as failed with expectedStatus failed, status passed and the message 'Expected to fail, but passed.'; it has no error context. incomplete is never a pass.",
+		"description": "Execute the code in one Playwright spec through the installed project with a bounded timeout. Returns status passed, failed or incomplete, test counts, each failed test with its failing line and error, Playwright's error context for the first failure (error, ARIA snapshot of the page, marked source) and the receipt path. A test.fail() test that passed is listed as failed with expectedStatus failed, status passed and the message 'Expected to fail, but passed.'; it has no error context. incomplete is never a pass.",
+		"annotations": executionAnnotations,
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
+				"env":         mcpEnvSchema,
 				"spec":        map[string]any{"type": "string", "description": "Path to the spec file"},
 				"run_timeout": map[string]any{"type": "integer", "minimum": 1, "description": "Max seconds for the run (default 300, or NINELIVES_RUN_TIMEOUT)"},
 			},
@@ -91,10 +94,12 @@ var mcpTools = []map[string]any{
 	{
 		"name":        "heal_test",
 		"title":       "Heal a failing Playwright spec",
-		"description": "Run a spec and, if a locator action failed, propose a selector-only repair, verify it in an isolated copy and return the diff with candidate target review evidence when available. state is passed, verified (saved as savedPath), applied, needs_human, unverified, provider_error, canceled, ambiguous or inconclusive. needs_human means a failing assertion: do not force the test green.",
+		"description": "Execute the code in a Playwright spec and, if a locator action failed, propose a selector-only repair, verify it in an isolated copy and return the diff with candidate target review evidence when available. state is passed, verified (saved as savedPath), applied, needs_human, unverified, provider_error, canceled, ambiguous or inconclusive. needs_human means a failing assertion: do not force the test green.",
+		"annotations": executionAnnotations,
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
+				"env":               mcpEnvSchema,
 				"spec":              map[string]any{"type": "string", "description": "Path to the spec file"},
 				"check_competition": map[string]any{"type": "boolean", "default": false, "description": "Check one competing repair only for test fixtures that reset state on each run and use stable unique control keys. Requires human review."},
 				"review_trace":      map[string]any{"type": "boolean", "default": false, "description": "Save a local masked pre-input action diagram"},
@@ -124,10 +129,13 @@ var mcpTools = []map[string]any{
 	{
 		"name":        "confirm_finding",
 		"title":       "Confirm a reported finding",
-		"description": "Run a reproduction spec, which must import test from @9l/playwright, once on the unfixed revision and once on the fixed revision (default: the working tree), each in its own checkout. verdict is confirmed (assertion failed before, passed after), not-reproduced, fix-ineffective, regressed or inconclusive. Write the reproduction before fixing a finding; do not call a finding confirmed without this verdict.",
+		"description": "Execute the code in a reproduction spec, which must import test from @9l/playwright, across Git revisions or on the working tree with two allowlisted environment variants. verdict is confirmed (assertion failed before, passed after), not-reproduced, fix-ineffective, regressed or inconclusive. Write the reproduction before fixing a finding; do not call a finding confirmed without this verdict.",
+		"annotations": executionAnnotations,
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
+				"unfixed_env": mcpEnvSchema,
+				"fixed_env":   mcpEnvSchema,
 				"spec":        map[string]any{"type": "string", "description": "Path to the reproduction spec in the working tree"},
 				"unfixed":     map[string]any{"type": "string", "description": "Git revision the finding was reported against, such as HEAD or main"},
 				"fixed":       map[string]any{"type": "string", "description": "Git revision with the fix (default: the working tree)"},
@@ -135,7 +143,7 @@ var mcpTools = []map[string]any{
 				"finding":     map[string]any{"type": "string", "description": "Finding text; only its SHA-256 is recorded"},
 				"run_timeout": map[string]any{"type": "integer", "minimum": 1, "description": "Max seconds for each of the two runs (default 300, or NINELIVES_RUN_TIMEOUT)"},
 			},
-			"required":             []string{"spec", "unfixed"},
+			"required":             []string{"spec"},
 			"additionalProperties": false,
 		},
 	},
@@ -268,15 +276,22 @@ var mcpToolNames = func() map[string]bool {
 type textResult string
 
 type mcpMessage struct {
-	ID     json.RawMessage `json:"id,omitempty"`
-	Method string          `json:"method"`
-	Params json.RawMessage `json:"params,omitempty"`
+	JSONRPC string          `json:"jsonrpc"`
+	Result  json.RawMessage `json:"result"`
+	Error   json.RawMessage `json:"error"`
+	ID      json.RawMessage `json:"id,omitempty"`
+	Method  string          `json:"method"`
+	Params  json.RawMessage `json:"params,omitempty"`
 }
 
 type mcpServer struct {
+	approval       mcpApproval
+	allowedOrigins []string
 	// root contains every tool path; empty when NINELIVES_MCP_UNRESTRICTED=1.
 	root        string
+	workspace   string
 	passEnv     []string
+	allowEnv    []string
 	provider    tier2.Provider
 	model       string
 	runTimeout  time.Duration
@@ -313,18 +328,52 @@ func mcpCommand(args []string, in io.Reader, out, errOut io.Writer) int {
 	providerURL := fs.String("provider-url", "", "local/provider HTTP URL")
 	receiptDir := fs.String("receipt-dir", defaultReceipts, "run_test receipts")
 	healReceipts := fs.String("heal-receipt-dir", ".9lives/healing-receipts", "heal_test verification receipts")
-	var passEnv envNames
+	approvalMode := fs.String("execution-approval", "", "authorization for execution tools: elicit or unattended (omitted: legacy)")
+	var passEnv, allowEnv envNames
+	var originFlags browserOriginFlags
+	fs.Var(&originFlags, "allow-origin", "run SDK specs with this browser origin allowed (repeatable)")
 	fs.Var(&passEnv, "pass-env", "forward this environment variable to test processes (repeatable or comma-separated)")
+	fs.Var(&allowEnv, "allow-env", "allow a per-call test variable without forwarding its startup value (repeatable or comma-separated)")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
 		}
 		return exitUsage
 	}
+	if err := originFlags.validate(); err != nil {
+		fmt.Fprintln(errOut, "9l:", err)
+		return exitUsage
+	}
 	if fs.NArg() != 0 {
 		fmt.Fprintln(errOut, "9l: mcp takes no arguments; start it in the project directory")
 		return exitUsage
 	}
+	for _, name := range allowEnv {
+		if !mcpEnvName.MatchString(name) || reservedMCPEnv(name) {
+			fmt.Fprintln(errOut, "9l: --allow-env requires a valid, non-reserved environment variable name")
+			return exitUsage
+		}
+	}
+	approval := mcpApproval{mode: *approvalMode}
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "execution-approval" && approval.mode == "" {
+			approval.mode = "invalid"
+		}
+	})
+	switch approval.mode {
+	case "", approvalElicit, approvalUnattended:
+	default:
+		fmt.Fprintln(errOut, "9l: --execution-approval must be elicit or unattended")
+		return exitUsage
+	}
+	if approval.mode != "" {
+		if _, err := rand.Read(approval.key[:]); err != nil {
+			fmt.Fprintln(errOut, "9l: could not initialize execution approval")
+			return exitUsage
+		}
+		fmt.Fprintln(errOut, "9l:"+approval.instructions())
+	}
+
 	sweepOnStart(*receiptDir, *healReceipts)
 	provider, err := resolveHealProvider(*providerName, *model, *providerURL)
 	if err != nil {
@@ -335,9 +384,9 @@ func mcpCommand(args []string, in io.Reader, out, errOut io.Writer) int {
 		}
 		return exitUsage
 	}
-	server := &mcpServer{passEnv: passEnv, provider: provider, model: *model, runTimeout: nativeRunTimeout(),
+	server := &mcpServer{approval: approval, allowedOrigins: originFlags.origins, passEnv: passEnv, allowEnv: allowEnv, provider: provider, model: *model, runTimeout: nativeRunTimeout(),
 		receiptDir: *receiptDir, healReceipt: *healReceipts, out: out, log: errOut, calls: map[string]context.CancelFunc{}, healSlot: make(chan struct{}, 1)}
-	if os.Getenv("NINELIVES_MCP_UNRESTRICTED") != "1" {
+	{
 		cwd, err := os.Getwd()
 		if err == nil {
 			cwd, err = filepath.EvalSymlinks(cwd)
@@ -346,7 +395,10 @@ func mcpCommand(args []string, in io.Reader, out, errOut io.Writer) int {
 			fmt.Fprintln(errOut, "9l: mcp cannot resolve its working directory")
 			return exitUsage
 		}
-		server.root = cwd
+		server.workspace = cwd
+		if os.Getenv("NINELIVES_MCP_UNRESTRICTED") != "1" {
+			server.root = cwd
+		}
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -440,6 +492,10 @@ func (s *mcpServer) handle(ctx context.Context, line []byte) {
 		s.send(map[string]any{"jsonrpc": "2.0", "id": nil, "error": map[string]any{"code": -32700, "message": "Parse error"}})
 		return
 	}
+	if message.Method == "" && (len(message.Result) != 0 || len(message.Error) != 0) {
+		s.approvalReply(message, line)
+		return
+	}
 	notification := len(message.ID) == 0
 	switch message.Method {
 	case "initialize":
@@ -451,11 +507,14 @@ func (s *mcpServer) handle(ctx context.Context, line []byte) {
 		if mcpProtocols[params.ProtocolVersion] {
 			protocol = params.ProtocolVersion
 		}
+		if !notification && message.JSONRPC == "2.0" {
+			s.initializeApproval(protocol, message.Params)
+		}
 		s.result(message.ID, map[string]any{
 			"protocolVersion": protocol,
 			"capabilities":    map[string]any{"tools": map[string]any{}},
 			"serverInfo":      map[string]any{"name": "9lives", "title": "9lives Go runner", "version": version},
-			"instructions":    mcpInstructions + " heal_test provider: " + tier2.Describe(s.provider) + ".",
+			"instructions":    mcpInstructions + " heal_test provider: " + tier2.Describe(s.provider) + "." + s.approval.instructions(),
 		})
 	case "ping":
 		s.result(message.ID, map[string]any{})
@@ -563,12 +622,18 @@ func (s *mcpServer) timeoutArgument(seconds *int) (time.Duration, error) {
 	if *seconds < 1 {
 		return 0, toolError{"run_timeout must be at least 1 second"}
 	}
+	if int64(*seconds) > int64((1<<63-1)/time.Second) {
+		return 0, toolError{"run_timeout is too large"}
+	}
 	return time.Duration(*seconds) * time.Second, nil
 }
 
 func (s *mcpServer) runTool(ctx context.Context, name string, raw json.RawMessage) (any, error) {
 	switch name {
 	case "prove_wrong_target":
+		if len(s.allowedOrigins) > 0 {
+			return nil, toolError{"prove_wrong_target requires its own dynamic loopback origins and is unavailable with --allow-origin"}
+		}
 		var args struct {
 			wrongtarget.Selection
 			RunTimeout *int `json:"run_timeout"`
@@ -593,8 +658,9 @@ func (s *mcpServer) runTool(ctx context.Context, name string, raw json.RawMessag
 		return report, nil
 	case "run_test":
 		var args struct {
-			Spec       string `json:"spec"`
-			RunTimeout *int   `json:"run_timeout"`
+			Env        json.RawMessage `json:"env"`
+			Spec       string          `json:"spec"`
+			RunTimeout *int            `json:"run_timeout"`
 		}
 		if err := decodeArguments(name, raw, &args); err != nil {
 			return nil, err
@@ -607,15 +673,23 @@ func (s *mcpServer) runTool(ctx context.Context, name string, raw json.RawMessag
 		if err != nil {
 			return nil, err
 		}
-		return s.runTest(ctx, spec, timeout)
+		env, err := s.resolveCallEnv(args.Env)
+		if err != nil {
+			return nil, err
+		}
+		return s.runTest(ctx, spec, timeout, env)
 	case "heal_test":
+		if len(s.allowedOrigins) > 0 {
+			return nil, toolError{"heal_test uses the ordinary Playwright path and is unavailable with --allow-origin"}
+		}
 		var args struct {
-			Spec             string `json:"spec"`
-			Apply            bool   `json:"apply"`
-			ReviewTrace      bool   `json:"review_trace"`
-			CheckCompetition bool   `json:"check_competition"`
-			MaxProposals     *int   `json:"max_proposals"`
-			RunTimeout       *int   `json:"run_timeout"`
+			Env              json.RawMessage `json:"env"`
+			Spec             string          `json:"spec"`
+			Apply            bool            `json:"apply"`
+			ReviewTrace      bool            `json:"review_trace"`
+			CheckCompetition bool            `json:"check_competition"`
+			MaxProposals     *int            `json:"max_proposals"`
+			RunTimeout       *int            `json:"run_timeout"`
 		}
 		if err := decodeArguments(name, raw, &args); err != nil {
 			return nil, err
@@ -635,15 +709,21 @@ func (s *mcpServer) runTool(ctx context.Context, name string, raw json.RawMessag
 			}
 			proposals = *args.MaxProposals
 		}
-		return s.healTest(ctx, spec, args.Apply, proposals, timeout, args.ReviewTrace, args.CheckCompetition)
+		env, err := s.resolveCallEnv(args.Env)
+		if err != nil {
+			return nil, err
+		}
+		return s.healTest(ctx, spec, args.Apply, proposals, timeout, args.ReviewTrace, args.CheckCompetition, env)
 	case "confirm_finding":
 		var args struct {
-			Spec       string `json:"spec"`
-			Unfixed    string `json:"unfixed"`
-			Fixed      string `json:"fixed"`
-			FindingID  string `json:"finding_id"`
-			Finding    string `json:"finding"`
-			RunTimeout *int   `json:"run_timeout"`
+			Spec       string          `json:"spec"`
+			Unfixed    json.RawMessage `json:"unfixed"`
+			Fixed      json.RawMessage `json:"fixed"`
+			UnfixedEnv json.RawMessage `json:"unfixed_env"`
+			FixedEnv   json.RawMessage `json:"fixed_env"`
+			FindingID  string          `json:"finding_id"`
+			Finding    string          `json:"finding"`
+			RunTimeout *int            `json:"run_timeout"`
 		}
 		if err := decodeArguments(name, raw, &args); err != nil {
 			return nil, err
@@ -652,17 +732,42 @@ func (s *mcpServer) runTool(ctx context.Context, name string, raw json.RawMessag
 		if err != nil {
 			return nil, err
 		}
-		spec, err := s.contained(args.Spec, false)
+		options := confirmOptions{
+			finding: args.Finding, findingID: args.FindingID, workers: 1, timeout: timeout,
+			maxOutputBytes: 4 << 20, receiptDir: s.receiptDir,
+		}
+		envMode := args.UnfixedEnv != nil || args.FixedEnv != nil
+		if err := validateConfirmMode(args.Unfixed != nil, args.UnfixedEnv != nil, args.FixedEnv != nil, args.Unfixed != nil || args.Fixed != nil); err != nil {
+			return nil, toolError{err.Error()}
+		}
+		if envMode {
+			unfixed, err := s.resolveCallEnv(args.UnfixedEnv)
+			if err != nil {
+				return nil, err
+			}
+			fixed, err := s.resolveCallEnv(args.FixedEnv)
+			if err != nil {
+				return nil, err
+			}
+			options.environments = &confirmEnvironments{unfixed: unfixed, fixed: fixed}
+		} else {
+			env, err := s.resolveCallEnv(nil)
+			if err != nil {
+				return nil, err
+			}
+			options.passEnv, options.passEnvValues = env.Names, env.Values
+			if json.Unmarshal(args.Unfixed, &options.unfixed) != nil || options.unfixed == "" {
+				return nil, toolError{"unfixed is required and must be a non-empty revision"}
+			}
+			if args.Fixed != nil && json.Unmarshal(args.Fixed, &options.fixed) != nil {
+				return nil, toolError{"fixed must be a revision string"}
+			}
+		}
+		options.spec, err = s.contained(args.Spec, false)
 		if err != nil {
 			return nil, err
 		}
-		if args.Unfixed == "" {
-			return nil, toolError{"unfixed is required"}
-		}
-		return s.confirmFinding(ctx, confirmOptions{
-			spec: spec, unfixed: args.Unfixed, fixed: args.Fixed, finding: args.Finding, findingID: args.FindingID,
-			workers: 1, timeout: timeout, maxOutputBytes: 4 << 20, passEnv: s.passEnv, receiptDir: s.receiptDir,
-		})
+		return s.confirmFinding(ctx, options)
 	case "scan_url", "inspect_page", "inspect_screen", "generate_playwright_repro":
 		return s.browserTool(ctx, name, raw)
 	default:
@@ -724,15 +829,16 @@ func (s *mcpServer) contained(raw string, allowDir bool) (string, error) {
 }
 
 type mcpRunResult struct {
-	Version       int    `json:"version"`
-	Spec          string `json:"spec"`
-	Status        string `json:"status"`
-	RunID         string `json:"runId"`
-	ExecutedTests int    `json:"executedTests"`
-	FailureCount  int    `json:"failureCount"`
-	SkippedTests  int    `json:"skippedTests"`
-	Reason        string `json:"reason,omitempty"`
-	Failure       string `json:"failure,omitempty"`
+	BrowserOrigins []runner.BrowserOrigins `json:"browserOrigins,omitempty"`
+	Version        int                     `json:"version"`
+	Spec           string                  `json:"spec"`
+	Status         string                  `json:"status"`
+	RunID          string                  `json:"runId"`
+	ExecutedTests  int                     `json:"executedTests"`
+	FailureCount   int                     `json:"failureCount"`
+	SkippedTests   int                     `json:"skippedTests"`
+	Reason         string                  `json:"reason,omitempty"`
+	Failure        string                  `json:"failure,omitempty"`
 	// Failures names each failed test with its failing line, error start and
 	// attachments; FailureContext is the first failure's Playwright
 	// error-context.md (error, ARIA snapshot of the page, marked source).
@@ -740,13 +846,17 @@ type mcpRunResult struct {
 	FailureContext string               `json:"failureContext,omitempty"`
 	Receipt        string               `json:"receipt,omitempty"`
 	// PassEnv describes the listed names in the worker environment.
-	PassEnv *runner.PassedEnvironment `json:"passEnv,omitempty"`
+	PassEnv  *runner.PassedEnvironment `json:"passEnv,omitempty"`
+	Approval *runner.ExecutionApproval `json:"approval,omitempty"`
 }
 
 const mcpMaxFailureContext = 8 << 10
 
-func (s *mcpServer) runTest(ctx context.Context, spec string, timeout time.Duration) (any, error) {
+func (s *mcpServer) runTest(ctx context.Context, spec string, timeout time.Duration, env mcpCallEnv) (any, error) {
 	adapters := []runner.Adapter{playwright.New()}
+	if len(s.allowedOrigins) > 0 {
+		adapters = []runner.Adapter{playwrightsdk.New().WithOrigins(s.allowedOrigins)}
+	}
 	plan, err := runner.BuildPlan([]string{spec}, runner.PlanOptions{MaxJobs: 1, MaxParallel: 1, MaxAttempts: 1, MaxOutputBytes: 4 << 20, Adapters: adapters})
 	if err != nil {
 		return nil, toolError{"plan: " + err.Error()}
@@ -754,12 +864,18 @@ func (s *mcpServer) runTest(ctx context.Context, spec string, timeout time.Durat
 	if len(plan.Jobs) != 1 {
 		return nil, toolError{"not a Playwright spec this runner can execute: " + spec}
 	}
-	summary, err := runner.Execute(ctx, plan, runner.ExecuteOptions{Workers: 1, Timeout: timeout, MaxAttempts: 1, MaxOutputBytes: 4 << 20, PassEnv: s.passEnv, ReceiptDir: s.receiptDir, Adapters: adapters})
+	options := runner.ExecuteOptions{Workers: 1, Timeout: timeout, MaxAttempts: 1, MaxOutputBytes: 4 << 20, PassEnv: env.Names, PassEnvValues: env.Values, ReceiptDir: s.receiptDir, Adapters: adapters}
+	approved, err := s.approveExecution(ctx, "run_test", spec, "", nil, []approvalExecution{{Job: plan.Jobs[0], Timeout: options.Timeout, PassEnv: options.PassEnv, PassEnvValues: options.PassEnvValues, BrowserOrigins: s.allowedOrigins}}, nil)
+	if err != nil {
+		return nil, err
+	}
+	approved.attach(&options, 0)
+	summary, err := runner.Execute(ctx, plan, options)
 	var setup runner.SetupError
 	if errors.As(err, &setup) {
 		return nil, toolError{setup.Error()}
 	}
-	result := mcpRunResult{Version: MCPToolResultVersion, Spec: spec, RunID: summary.RunID, PassEnv: summary.PassEnv}
+	result := mcpRunResult{Version: MCPToolResultVersion, Spec: spec, RunID: summary.RunID, PassEnv: summary.PassEnv, Approval: approved.record}
 	switch runExitCode(summary, err != nil) {
 	case exitPassed:
 		result.Status = "passed"
@@ -771,6 +887,7 @@ func (s *mcpServer) runTest(ctx context.Context, spec string, timeout time.Durat
 	if len(summary.Receipts) > 0 {
 		receipt := summary.Receipts[len(summary.Receipts)-1]
 		result.ExecutedTests, result.FailureCount, result.SkippedTests = receipt.ExecutedTests, receipt.FailureCount, receipt.SkippedTests
+		result.BrowserOrigins = receipt.BrowserOrigins
 		result.Reason, result.Receipt = bounded(receipt.Error), receipt.ReceiptPath
 		if receipt.Status != runner.StatusPassed && receipt.Evidence.StdoutPath != "" {
 			if raw, readErr := os.ReadFile(receipt.Evidence.StdoutPath); readErr == nil {
@@ -793,10 +910,11 @@ type mcpHealResult struct {
 	Note  string `json:"note,omitempty"`
 	Error string `json:"error,omitempty"`
 	// PassEnv describes the listed names from the original run.
-	PassEnv *runner.PassedEnvironment `json:"passEnv,omitempty"`
+	PassEnv  *runner.PassedEnvironment `json:"passEnv,omitempty"`
+	Approval *runner.ExecutionApproval `json:"approval,omitempty"`
 }
 
-func (s *mcpServer) healTest(ctx context.Context, spec string, apply bool, proposals int, timeout time.Duration, reviewTrace, checkCompetition bool) (any, error) {
+func (s *mcpServer) healTest(ctx context.Context, spec string, apply bool, proposals int, timeout time.Duration, reviewTrace, checkCompetition bool, env mcpCallEnv) (any, error) {
 	select {
 	case s.healSlot <- struct{}{}:
 		defer func() { <-s.healSlot }()
@@ -817,11 +935,47 @@ func (s *mcpServer) healTest(ctx context.Context, spec string, apply bool, propo
 	}
 	// apply=true requests an automatic write when the session permits it.
 	var passEnv *runner.PassedEnvironment
-	session, err := healSpec(ctx, healOptions{Spec: spec, Provider: s.provider, Model: s.model, MaxProposals: proposals, RunTimeout: timeout, ReceiptDir: s.healReceipt, PassEnv: s.passEnv, passEnvReport: &passEnv, Apply: apply, ReviewTrace: reviewTrace, CheckCompetition: checkCompetition})
+	options := healOptions{Spec: spec, Provider: s.provider, Model: s.model, MaxProposals: proposals, RunTimeout: timeout, ReceiptDir: s.healReceipt, PassEnv: env.Names, PassEnvValues: env.Values, passEnvReport: &passEnv, Apply: apply, ReviewTrace: reviewTrace, CheckCompetition: checkCompetition}
+	var approval *runner.ExecutionApproval
+	var approvalErr error
+	healCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	options.approve = func(ctx context.Context, job runner.Job, label, expectedSHA string, execution *runner.ExecuteOptions) error {
+		effects := "May run isolated selector-repair candidates and save a verified repair as <spec>.healed."
+		if apply {
+			effects = "May run isolated selector-repair candidates and write a verified repair to the original spec."
+		}
+		details := []any{label, apply, proposals, reviewTrace, checkCompetition, tier2.Describe(s.provider), s.model}
+		approved, err := s.approveExecution(ctx, "heal_test", spec, effects, details, []approvalExecution{{Job: job, Timeout: execution.Timeout, PassEnv: execution.PassEnv, PassEnvValues: execution.PassEnvValues, ExpectedSpecSHA256: expectedSHA}}, nil)
+		if err != nil {
+			approvalErr = err
+			cancel()
+			return err
+		}
+		if label == "original" {
+			approval = approved.record
+		}
+		approved.attach(execution, 0)
+		if guard := execution.BeforeLaunch; guard != nil {
+			execution.BeforeLaunch = func(ctx context.Context, job runner.Job, values map[string]string) error {
+				if err := guard(ctx, job, values); err != nil {
+					approvalErr = err
+					cancel()
+					return err
+				}
+				return nil
+			}
+		}
+		return nil
+	}
+	session, err := healSpec(healCtx, options)
+	if approvalErr != nil && approval == nil {
+		return nil, approvalErr
+	}
 	if err != nil && session.State == "" {
 		return nil, toolError{"healing did not start: " + bounded(err.Error())}
 	}
-	result := mcpHealResult{Version: MCPToolResultVersion, Spec: spec, Session: session, PassEnv: passEnv}
+	result := mcpHealResult{Version: MCPToolResultVersion, Spec: spec, Session: session, PassEnv: passEnv, Approval: approval}
 	result.Original.Failure = bounded(session.Original.Failure)
 	result.Tier1, result.Verified = boundedRun(session.Tier1), boundedRun(session.Verified)
 	candidatePath := session.SavedPath
@@ -835,6 +989,10 @@ func (s *mcpServer) healTest(ctx context.Context, spec string, apply bool, propo
 	}
 	if session.State == "needs_human" {
 		result.Note = "possible real bug: an assertion failed, and healing does not rewrite assertions to force a pass"
+	}
+	if approvalErr != nil {
+		result.Error = approvalErr.Error()
+		return nil, failedResult{result}
 	}
 	if err != nil {
 		// The session's evidence stays in the result; nothing was saved or
@@ -878,17 +1036,29 @@ func (s *mcpServer) assessTest(ctx context.Context, path, requirements string, s
 }
 
 func (s *mcpServer) confirmFinding(ctx context.Context, options confirmOptions) (any, error) {
+	s.mu.Lock()
+	capable := s.approval.elicitation
+	s.mu.Unlock()
+	if s.approval.mechanism() == approvalElicit && !capable {
+		return nil, toolError{"execution approval requires an MCP client with form elicitation"}
+	}
 	var passEnv *runner.PassedEnvironment
 	options.passEnvReport = &passEnv
+	options.allowedOrigins = s.allowedOrigins
+	s.setConfirmApproval(&options)
 	report, saved, err := confirmFinding(ctx, options, io.Discard)
 	var setup confirm.SetupError
 	if errors.As(err, &setup) {
 		return nil, toolError{bounded(setup.Message)}
 	}
+	var refused toolError
+	if errors.As(err, &refused) {
+		return nil, refused
+	}
 	if err != nil {
 		return nil, toolError{"confirmation failed: " + bounded(err.Error())}
 	}
-	result := map[string]any{"version": MCPToolResultVersion, "report": report}
+	result := map[string]any{"version": MCPToolResultVersion, "report": report, "approval": report.Approval}
 	if passEnv != nil {
 		result["passEnv"] = passEnv
 	}

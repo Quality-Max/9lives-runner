@@ -19,6 +19,7 @@ import (
 
 type Adapter struct {
 	skipPins       map[string]bool
+	origins        []string
 	failureDetails bool
 }
 
@@ -115,10 +116,15 @@ func (adapter Adapter) Plan(path, input string, index int) (runner.Job, error) {
 	if config != "" {
 		command = append(command, "--config="+config)
 	}
+	origins := adapter.origins
+	if origins == nil {
+		origins = []string{}
+	}
+	originPolicy, _ := json.Marshal(origins)
 	return runner.Job{
 		ID: fmt.Sprintf("job-%03d", index), Input: input, Spec: path,
 		WorkDir: project, Adapter: adapter.Name(), DependsOn: []string{},
-		Command: command, Env: map[string]string{"NINELIVES_ENGINE_PROTOCOL": Version},
+		Command: command, Env: map[string]string{"NINELIVES_ENGINE_PROTOCOL": Version, "NINELIVES_BROWSER_ORIGINS": string(originPolicy)},
 	}, nil
 }
 
@@ -148,7 +154,13 @@ func (Adapter) Validate([]byte) (runner.Validation, error) {
 func (Adapter) EvidenceEnv() string { return "NINELIVES_ENGINE_EVENTS" }
 
 func (adapter Adapter) ValidateAttempt(raw []byte, identity runner.AttemptIdentity) (runner.Validation, error) {
-	return validate(raw, identity, adapter.skipPins)
+	return validate(raw, identity, adapter.skipPins, adapter.origins)
+}
+
+// WithOrigins sets the canonical origins authorized by the caller.
+func (adapter Adapter) WithOrigins(origins []string) Adapter {
+	adapter.origins = origins
+	return adapter
 }
 
 // WithSkipPins declares tests that may be skipped without making the attempt

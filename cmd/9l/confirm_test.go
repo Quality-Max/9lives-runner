@@ -24,6 +24,7 @@ type fakeConfirmWorker struct {
 	// assertion step failed), "action" (only an action failed) or
 	// "goal-stopped" (the test passed but its goal step failed).
 	outcome  func(app string) string
+	runEnv   func(runner.Job) runner.ProcessOutput
 	workDirs []string
 	commands [][]string
 }
@@ -40,8 +41,23 @@ func shopOutcome(app string) string {
 func (worker *fakeConfirmWorker) Run(_ context.Context, job runner.Job, _ int) runner.ProcessOutput {
 	worker.workDirs = append(worker.workDirs, job.WorkDir)
 	worker.commands = append(worker.commands, job.Command)
-	app, _ := os.ReadFile(filepath.Join(job.WorkDir, "app", "shop.ts"))
-	result := worker.outcome(string(app))
+	result := ""
+	if worker.outcome != nil {
+		app, _ := os.ReadFile(filepath.Join(job.WorkDir, "app", "shop.ts"))
+		result = worker.outcome(string(app))
+	}
+	var extra runner.ProcessOutput
+	if worker.runEnv != nil {
+		extra = worker.runEnv(job)
+		if extra.ExitCode != 0 {
+			result = "assertion"
+		} else {
+			result = "passed"
+		}
+		if !extra.Executed {
+			return extra
+		}
+	}
 	identity := fmt.Sprintf(`"version":"9l.engine/1","runId":"%s","jobId":"%s","attemptId":"%s"`, job.Env["NINELIVES_RUN_ID"], job.Env["NINELIVES_JOB_ID"], job.Env["NINELIVES_ATTEMPT_ID"])
 	category, step, status, outcome, end := "assertion", "passed", "passed", "expected", "passed"
 	if result == "goal-stopped" {
@@ -70,7 +86,7 @@ func (worker *fakeConfirmWorker) Run(_ context.Context, job runner.Job, _ int) r
 	if result != "passed" {
 		exit = 1
 	}
-	return runner.ProcessOutput{Executed: true, ExitCode: exit}
+	return runner.ProcessOutput{Executed: true, ExitCode: exit, Stderr: extra.Stderr}
 }
 
 // confirmRepository is a Playwright project in Git with a buggy commit and a

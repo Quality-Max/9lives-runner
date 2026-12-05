@@ -201,6 +201,51 @@ func TestCheckoutIsolatesARevisionAndCleansUpWithoutTouchingDependencies(t *test
 	}
 }
 
+func TestConfirmationPreparationDoesNotRunGitFilters(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("filter sentinels use POSIX shell commands")
+	}
+	root, _, _ := repository(t)
+	ctx := context.Background()
+	run := func(args ...string) {
+		t.Helper()
+		if _, err := git(ctx, root, args...); err != nil {
+			t.Fatal("git fixture command failed", err)
+		}
+	}
+	writeFile(t, filepath.Join(root, ".gitattributes"), "app/shop.ts filter=fixture\npackage.json filter=process-fixture\n")
+	run("add", ".gitattributes")
+	run("-c", "user.name=9lives", "-c", "user.email=9lives@example.invalid", "-c", "commit.gpgsign=false", "commit", "-m", "attributes")
+	marker := filepath.Join(t.TempDir(), "filter-ran")
+	command := "touch '" + marker + "'; cat"
+	run("config", "filter.fixture.clean", command)
+	run("config", "filter.fixture.smudge", command)
+	run("config", "filter.fixture.required", "true")
+	run("config", "filter.process-fixture.process", "touch '"+marker+"'; exit 1")
+	run("config", "filter.process-fixture.required", "true")
+	writeFile(t, filepath.Join(root, "app", "shop.ts"), "// modified\n")
+	repo, err := Open(ctx, filepath.Join(root, "tests", "existing.spec.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dirty, err := repo.Dirty(ctx)
+	if err != nil || !dirty {
+		t.Fatal("expected the app edit to mark the workspace dirty", err)
+	}
+	head, err := repo.Head(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkout, err := repo.Checkout(ctx, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkout.Close()
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatal("a configured Git filter ran while preparing confirmation")
+	}
+}
+
 func TestCheckoutRefusesALinkedParentDirectoryFromTheRevision(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("committed symbolic links need core.symlinks, which Windows checkouts disable")
