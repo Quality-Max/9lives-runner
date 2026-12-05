@@ -76,8 +76,11 @@ during both runs.
    sides must differ: the same commit twice, or a working tree with no
    changes beyond the spec since `--unfixed`, is a usage error.
 2. **Checkouts.** Each commit is checked out as a detached Git worktree in a
-   private temporary directory, with repository hooks disabled and Git LFS
-   downloads skipped. The working tree is never modified. The reproduction
+   private temporary directory. Confirmation disables repository hooks and
+   checkout filters, skips Git LFS downloads, and checks working-tree status
+   without clean filters or a configured filesystem monitor. Files that rely
+   on checkout filters may differ from a normal checkout. The working tree is
+   never modified. The reproduction
    spec is read from the working tree and written at the same path into each
    checkout, so both sides run identical spec bytes, whether or not the spec
    exists at that revision. Every `node_modules` directory from the

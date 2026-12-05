@@ -142,16 +142,26 @@ func TestMCPExecutionApproval(t *testing.T) {
 }
 
 func TestMCPApprovalRechecksResolvedLaunch(t *testing.T) {
-	root := t.TempDir()
-	spec, executable := filepath.Join(root, "approved.spec.ts"), filepath.Join(root, "worker")
-	for _, file := range []string{spec, executable} {
-		if err := os.WriteFile(file, []byte("// approval fixture\n"), 0600); err != nil {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := filepath.Join(root, "tests")
+	if err := os.Mkdir(tests, 0700); err != nil {
+		t.Fatal(err)
+	}
+	spec, executable := filepath.Join(tests, "approved.spec.ts"), filepath.Join(root, "worker")
+	config, helper := filepath.Join(tests, "playwright.config.ts"), filepath.Join(root, "helper.ts")
+	for file, source := range map[string]string{
+		spec: "import '../helper';\n", config: "import '../helper';\n", helper: "export {};\n", executable: "// worker\n",
+	} {
+		if err := os.WriteFile(file, []byte(source), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
 	ctx := context.Background()
 	server := mcpServer{root: root, approval: mcpApproval{mode: approvalUnattended}}
-	job := runner.Job{Spec: spec, WorkDir: root, Adapter: "playwright-sdk", Command: []string{executable},
+	job := runner.Job{Spec: spec, WorkDir: tests, Adapter: "playwright-sdk", Command: []string{executable, "test", "--config=" + config},
 		Env: map[string]string{"NINELIVES_BROWSER_ORIGINS": `["http://127.0.0.1:1234"]`}}
 	values := map[string]string{"APPROVAL_VARIANT": "approved"}
 	execution := approvalExecution{Job: job, PassEnv: []string{"APPROVAL_VARIANT"}, PassEnvValues: values, Timeout: time.Minute}
@@ -180,6 +190,12 @@ func TestMCPApprovalRechecksResolvedLaunch(t *testing.T) {
 				t.Fatal("wanted approval drift", err)
 			}
 		})
+	}
+	if err := os.WriteFile(helper, []byte("// changed\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := approved.check(ctx, 0, job, values); !errors.Is(err, errApprovalDrift) {
+		t.Fatal("wanted approval drift after editing the workspace helper", err)
 	}
 }
 

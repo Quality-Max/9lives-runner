@@ -217,6 +217,13 @@ func (s *mcpServer) approvalSnapshot(ctx context.Context, execution approvalExec
 		return launch, err
 	}
 	launch.Root = job.WorkDir
+	workspace := s.workspace
+	if workspace == "" {
+		workspace = s.root
+	}
+	if rel, err := filepath.Rel(workspace, launch.Spec.Resolved); workspace != "" && err == nil && filepath.IsLocal(rel) {
+		launch.Root = workspace
+	}
 	for dir := filepath.Dir(launch.Spec.Resolved); ; dir = filepath.Dir(dir) {
 		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
 			launch.Root = dir

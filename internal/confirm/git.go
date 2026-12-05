@@ -39,7 +39,7 @@ func git(ctx context.Context, root string, args ...string) ([]byte, error) {
 	stdout.limit, stderr.limit = maxGitOutput, 4096
 	command.Stdout, command.Stderr = &stdout, &stderr
 	// A checkout must not download Git LFS content.
-	command.Env = append(os.Environ(), "GIT_LFS_SKIP_SMUDGE=1", "GIT_TERMINAL_PROMPT=0")
+	command.Env = append(os.Environ(), "GIT_LFS_SKIP_SMUDGE=1", "GIT_TERMINAL_PROMPT=0", "GIT_NO_LAZY_FETCH=1")
 	if err := command.Run(); err != nil {
 		return nil, err
 	}
@@ -47,6 +47,32 @@ func git(ctx context.Context, root string, args ...string) ([]byte, error) {
 		return nil, errors.New("git output exceeded its limit")
 	}
 	return stdout.Bytes(), nil
+}
+
+// gitWithoutFilters prevents worktree preparation and status checks from
+// executing configured programs before MCP approval.
+func gitWithoutFilters(ctx context.Context, root string, args ...string) ([]byte, error) {
+	keys, err := git(ctx, root, "config", "--null", "--name-only", "--get-regexp", `^filter\..*\.(clean|smudge|process|required)$`)
+	var exit *exec.ExitError
+	if err != nil && !(errors.As(err, &exit) && exit.ExitCode() == 1) {
+		return nil, err
+	}
+	options := []string{"-c", "core.fsmonitor=false"}
+	for _, key := range strings.Split(string(keys), "\x00") {
+		if key == "" {
+			continue
+		}
+		// Git splits -c at the first equals sign, even within a subsection.
+		if strings.Contains(key, "=") {
+			return nil, errors.New("Git filter name cannot be safely overridden")
+		}
+		value := ""
+		if strings.HasSuffix(key, ".required") {
+			value = "false"
+		}
+		options = append(options, "-c", key+"="+value)
+	}
+	return git(ctx, root, append(options, args...)...)
 }
 
 type limitedBuffer struct {
@@ -144,7 +170,7 @@ func (repo Repository) ExecutionRevision(ctx context.Context) (string, string, e
 // Dirty reports whether the working tree has changes other than the
 // reproduction spec, including untracked files.
 func (repo Repository) Dirty(ctx context.Context) (bool, error) {
-	raw, err := git(ctx, repo.Root, "status", "--porcelain=v1", "-z", "--untracked-files=all")
+	raw, err := gitWithoutFilters(ctx, repo.Root, "status", "--porcelain=v1", "-z", "--untracked-files=all")
 	if err != nil {
 		return false, errors.New("git status failed")
 	}
@@ -246,7 +272,7 @@ func (repo Repository) Checkout(ctx context.Context, commit string) (*Checkout, 
 		checkout.Close()
 		return nil, errors.New("checkout directory could not be created")
 	}
-	if _, err := git(ctx, repo.Root, "-c", "core.hooksPath="+hooks, "worktree", "add", "--detach", "--quiet", checkout.tree, commit); err != nil {
+	if _, err := gitWithoutFilters(ctx, repo.Root, "-c", "core.hooksPath="+hooks, "worktree", "add", "--detach", "--quiet", checkout.tree, commit); err != nil {
 		checkout.Close()
 		return nil, errors.New("git worktree add failed")
 	}
