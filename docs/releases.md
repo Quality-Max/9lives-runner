@@ -161,9 +161,7 @@ Every change listed should be in the changelog's Unreleased section.
 - `CHANGELOG.md`: rename `## Unreleased` to `## <version> — YYYY-MM-DD` and
   open it with a short summary that names any contract change and whether the
   CLI and SDK must be updated together. Released sections stay as tagged.
-- For a beta, the install example under [Beta releases](#beta-releases).
-  Update [the compatibility page](compatibility.md), and the short table in
-  the README, when a qualified pairing changes.
+- Follow the [release-day README checklist](#release-day-readme-checklist).
 - Run `npm test` (it fails when the declared versions differ),
   `go test ./cmd/9l` and `go build -o /tmp/9l ./cmd/9l && /tmp/9l --version`.
 
@@ -265,6 +263,27 @@ and a deliberately broken copy of the spec must fail.
 
 **7. Report** the tag and commit, the release run ID (with any rerun and its
 reason), and each step 6 check as passed, failed or not run.
+
+### Release-day README checklist
+
+- [ ] **Every stable release.** In [README Compatibility](../README.md#compatibility),
+  bump the version in the CLI/SDK and `@playwright/test` rows. Keep
+  [the full compatibility matrix](compatibility.md) in sync.
+- [ ] **Every beta release.** Update the install example under
+  [Beta releases](#beta-releases) and keep the README version rows on stable.
+- [ ] **When qualification changes.** Update the Playwright range, browser,
+  Node, or platform rows when the stable release's qualification changes.
+  Label any beta-only results in the full matrix.
+- [ ] **When a user workflow changes.** Check the install, `confirm`, and MCP
+  examples against the shipped commands and defaults. Update affected examples
+  and link to the detailed guide.
+- [ ] **When claims or demos change.** Recheck the false-green example if
+  Playwright changes its after-hook behavior. Refresh recordings and evidence
+  figures when new results support the change. Check links and images you edit.
+- [ ] **After publishing.** Use step 6 to check that GitHub Latest and npm
+  `latest` point to the new stable release or keep pointing to the existing
+  stable release after a beta. The installer follows GitHub Latest, and the
+  README npm badge reads the registry.
 
 ## Qualify the SDK
 
