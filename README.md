@@ -91,6 +91,11 @@ inspection and reproduction tools over MCP stdio. See the
 [MCP server](docs/mcp.md) and [agent setup](docs/agent-setup.md) for Codex,
 Claude and the optional [QA skill](skills/9lives-qa/SKILL.md).
 
+For clients that support MCP form elicitation, start the server with
+`9l mcp --execution-approval=elicit` to require approval before `run_test`,
+`heal_test`, or `confirm_finding` launches a worker. See
+[MCP execution approval](docs/mcp.md#execution-approval).
+
 Prompts that hold the agent to evidence:
 
 ```text
