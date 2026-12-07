@@ -240,6 +240,14 @@ and the exit code. What a consumer can rely on:
 
 The mapping is in [cli.md](cli.md).
 
+## Run page
+
+`9l run --view <file>` and `9l result <run-id> --view <file>` write an HTML
+page of one run for a person to read. It is not a contract: its markup and
+wording can change in any release, and a host must not parse it. It follows
+the JUnit report's rules for the path and the exit code, and it never shows
+a result that is not complete as passed. See [cli.md](cli.md).
+
 ## Schemas and versioning
 
 JSON Schemas (draft 2020-12) are generated from the Go output types and

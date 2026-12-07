@@ -112,10 +112,11 @@ Usage:
           [--pin-skip "<file> › <title>"]...  # with --sdk, accept a declared skip
           [--headed]  # show the browser, one job at a time unless --workers is set
           [--junit FILE]  # also write a JUnit XML report; an incomplete run is reported as errors
+          [--view FILE]  # also write one self-contained HTML page of the run: outcome, timeline, jobs, tests, failures
           [--verify CHECKS.json]  # experimental, one spec: after the test process stops, 9l itself probes the declared
                                   # HTTP GET/HEAD postconditions; a contradicted check fails the run (docs/verify.md)
   9l status <run-id> [--receipt-dir DIR]
-  9l result <run-id> [--format text|json] [--receipt-dir DIR] [--junit FILE]
+  9l result <run-id> [--format text|json] [--receipt-dir DIR] [--junit FILE] [--view FILE]
   9l cancel <run-id> [--receipt-dir DIR]
   9l gc [--dry-run] [--receipt-dir DIR]
   9l heal <spec> [--provider NAME|none] [--model NAME] [--jev [--jev-images off|synthetic]] [--yes] [--run-timeout D] [--pass-env NAME]... [--format json|text]
@@ -800,6 +801,7 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 	goalOutputPrice := fs.Int64("goal-output-micros-per-million", 0, "explicit conservative output price, millionths of USD per million tokens")
 	receiptDir := fs.String("receipt-dir", defaultReceipts, "directory for evidence receipts")
 	junitPath := fs.String("junit", "", "also write a JUnit XML report of the run to this file, for CI dashboards; an incomplete run is reported as errors, never as passed tests")
+	viewPath := fs.String("view", "", "also write one self-contained HTML page of the run to this file: outcome, timeline, jobs, tests and failures from the saved receipts; it has no script and loads nothing")
 	verifyPath := fs.String("verify", "", "experimental: after the test process tree has stopped, probe the HTTP postconditions declared in this checks file from the 9l process; needs one exact spec, and a contradicted check fails the run")
 	var passEnv envNames
 	fs.Var(&passEnv, "pass-env", "forward this environment variable to test processes (repeatable or comma-separated)")
@@ -829,7 +831,7 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 		"-attempts": true, "--attempts": true, "-retries": true, "--retries": true,
 		"-wait-for": true, "--wait-for": true, "-wait-timeout": true, "--wait-timeout": true,
 		"-max-output-bytes": true, "--max-output-bytes": true,
-		"-receipt-dir": true, "--receipt-dir": true, "-junit": true, "--junit": true, "-verify": true, "--verify": true,
+		"-receipt-dir": true, "--receipt-dir": true, "-junit": true, "--junit": true, "-view": true, "--view": true, "-verify": true, "--verify": true,
 		"-goal-provider": true, "--goal-provider": true, "-goal-model": true, "--goal-model": true, "-goal-script": true, "--goal-script": true,
 		"-goal-max-actions": true, "--goal-max-actions": true, "-goal-max-decisions": true, "--goal-max-decisions": true, "-goal-max-tokens": true, "--goal-max-tokens": true, "-goal-timeout-ms": true, "--goal-timeout-ms": true,
 		"-goal-max-cost-micros": true, "--goal-max-cost-micros": true, "-goal-input-micros-per-million": true, "--goal-input-micros-per-million": true, "-goal-output-micros-per-million": true, "--goal-output-micros-per-million": true,
@@ -893,6 +895,9 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 	case *repeat > 1 && (flagWasSet(fs, "junit") || flagWasSet(fs, "verify")):
 		fmt.Fprintln(errOut, "9l: --junit and --verify describe one run; they cannot be combined with --repeat")
 		return exitUsage
+	case *repeat > 1 && flagWasSet(fs, "view"):
+		fmt.Fprintln(errOut, "9l: --view draws one run; it cannot be combined with --repeat")
+		return exitUsage
 	case *isolationCheck && (*dryRun || *repeat != 1 || *events != "" || flagWasSet(fs, "verify") || *agentRecord != "" || *goalProvider != "" || *goalScript != ""):
 		fmt.Fprintln(errOut, "9l: --isolation-check cannot be combined with --dry-run, --repeat, --events, --verify, --agent-provenance, or goal execution")
 		return exitUsage
@@ -906,6 +911,15 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 			return exitUsage
 		}
 		report = checked
+	}
+	var page *viewReport
+	if flagWasSet(fs, "view") {
+		checked, err := newViewReport(*viewPath)
+		if err != nil {
+			fmt.Fprintln(errOut, "9l:", err)
+			return exitUsage
+		}
+		page = checked
 	}
 	// The checks file is read once, here, before any process starts: this
 	// content and its digest are what the attempt is held to.
@@ -1125,6 +1139,12 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 			return exitUsage
 		}
 	}
+	if page != nil {
+		if err := page.prepare(); err != nil {
+			fmt.Fprintln(errOut, "9l:", err)
+			return exitUsage
+		}
+	}
 
 	// Live output goes to stderr, so --format json keeps stdout parseable.
 	var liveOutput io.Writer
@@ -1238,7 +1258,7 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 	}
 	// Written on every outcome of a run that started, so CI shows a
 	// canceled or timed-out run instead of a missing report.
-	return report.finish(result, runExitCode(result, executionFailed), errOut)
+	return page.finish(result, *receiptDir, report.finish(result, runExitCode(result, executionFailed), errOut), errOut)
 }
 
 // verifierOption keeps a nil *verifier from becoming a non-nil interface.
@@ -1336,10 +1356,12 @@ func stateCommand(command string, args []string, out, errOut io.Writer) int {
 	format := fs.String("format", "json", "text or json")
 	receiptDir := fs.String("receipt-dir", defaultReceipts, "directory containing run state")
 	valueFlags := map[string]bool{"-format": true, "--format": true, "-receipt-dir": true, "--receipt-dir": true}
-	junitPath := new(string)
+	junitPath, viewPath := new(string), new(string)
 	if command == "result" {
 		junitPath = fs.String("junit", "", "also write a JUnit XML report of the saved result to this file")
+		viewPath = fs.String("view", "", "also write one self-contained HTML page of the saved run to this file")
 		valueFlags["-junit"], valueFlags["--junit"] = true, true
+		valueFlags["-view"], valueFlags["--view"] = true, true
 	}
 	normalized := flagsFirst(args, valueFlags)
 	if err := fs.Parse(normalized); err != nil {
@@ -1390,6 +1412,18 @@ func stateCommand(command string, args []string, out, errOut io.Writer) int {
 		}
 		report = checked
 	}
+	var page *viewReport
+	if flagWasSet(fs, "view") {
+		checked, err := newViewReport(*viewPath)
+		if err == nil {
+			err = checked.prepare()
+		}
+		if err != nil {
+			fmt.Fprintln(errOut, "9l:", err)
+			return exitUsage
+		}
+		page = checked
+	}
 	result, err := runner.LoadResult(*receiptDir, runID)
 	if err != nil {
 		fmt.Fprintf(errOut, "9l: result: %v\n", err)
@@ -1400,7 +1434,7 @@ func stateCommand(command string, args []string, out, errOut io.Writer) int {
 	} else {
 		printResult(out, result)
 	}
-	return report.finish(result, 0, errOut)
+	return page.finish(result, *receiptDir, report.finish(result, 0, errOut), errOut)
 }
 
 func printPlan(w io.Writer, plan runner.Plan, format string) int {
@@ -1447,58 +1481,7 @@ func printResult(w io.Writer, result runner.RunSummary) {
 				clearable = clearable || !attachment.Retained
 			}
 		}
-		// Without per-test details (an engine run without --failure-details)
-		// the summary still says which tests failed and how.
-		if receipt.FailureSummary != nil && len(receipt.Failures) == 0 {
-			printFailureSummary(w, *receipt.FailureSummary)
-		}
-		for _, summary := range receipt.BrowserOrigins {
-			fmt.Fprintf(w, "           browser origins for %s (retry %d)", summary.TestID, summary.Retry)
-			if summary.Truncated {
-				fmt.Fprint(w, " [truncated]")
-			}
-			if summary.Blocked {
-				fmt.Fprint(w, " [blocked]")
-			}
-			fmt.Fprintln(w)
-			for _, entry := range summary.Origins {
-				fmt.Fprintf(w, "             %s  observed=%d blocked=%d\n", entry.Origin, entry.Count, entry.Blocked)
-			}
-		}
-		printAnnotations(w, receipt.Annotations, receipt.AnnotationsTruncated)
-		if receipt.PartialTests > 0 {
-			fmt.Fprintf(w, "           %d test(s) passed with an authored 9l-partial annotation\n", receipt.PartialTests)
-		}
-		printVerifications(w, receipt)
-		if receipt.FlakyTests > 0 {
-			fmt.Fprintf(w, "           %d test(s) passed only on a Playwright retry inside this attempt\n", receipt.FlakyTests)
-		}
-		// Only when the failures are known: an engine run without
-		// --failure-details lists none, so nothing can be said about them.
-		// The count is of the files the receipt references; inline bodies and
-		// files outside the project are never referenced, so it says
-		// "referenced", not "produced".
-		if receipt.KeepAttachments && len(receipt.Failures) > 0 && receipt.FailureAttachments == 0 {
-			fmt.Fprintln(w, "           --keep-attachments: the listed failures referenced no attachment files")
-		}
-		if receipt.PassedWithoutAssertions > 0 {
-			fmt.Fprintf(w, "           %d passed test(s) reported no assertion step; a green test that asserts nothing proves nothing\n", receipt.PassedWithoutAssertions)
-		}
-		if receipt.RuntimeExpectedFailures > 0 {
-			fmt.Fprintf(w, "           %d failed test(s) count as expected only because test.fail() ran during the test; Playwright reports them green\n", receipt.RuntimeExpectedFailures)
-		}
-		if receipt.SkippedAfterAssertions > 0 {
-			fmt.Fprintf(w, "           %d skipped test(s) had already reported a passed assertion step; the body ran before the skip\n", receipt.SkippedAfterAssertions)
-		}
-		for _, setup := range receipt.TargetSetup {
-			fmt.Fprintf(w, "           %s\n", setupSummary(setup))
-		}
-		for _, diagnostic := range receipt.TargetDiagnostics {
-			fmt.Fprintf(w, "           %s\n", diagnosticSummary(diagnostic))
-		}
-		if len(receipt.Failures) == runner.MaxReportedFailures && receipt.FailureCount > len(receipt.Failures) {
-			fmt.Fprintf(w, "           … %d more failed test(s) in the structured report\n", receipt.FailureCount-len(receipt.Failures))
-		}
+		printReceiptNotes(w, receipt)
 	}
 	for _, skip := range result.Skipped {
 		fmt.Fprintf(w, "  SKIP     %s — %s\n", receiptReason(skip.Input), receiptReason(skip.Reason))
@@ -1507,6 +1490,71 @@ func printResult(w io.Writer, result runner.RunSummary) {
 		fmt.Fprintln(w, "  Attachments are Playwright's own files; the project's next run may delete them. --keep-attachments copies them into the receipt.")
 	}
 	printJevUsage(w, result.JevUsage)
+	if sentence := outcomeSentence(result); sentence != "" {
+		fmt.Fprintln(w, "  "+sentence)
+	}
+}
+
+// printReceiptNotes prints what the result says about one attempt beyond its
+// status, error and listed failures. The run page shows the same lines.
+func printReceiptNotes(w io.Writer, receipt runner.Receipt) {
+	// Without per-test details (an engine run without --failure-details)
+	// the summary still says which tests failed and how.
+	if receipt.FailureSummary != nil && len(receipt.Failures) == 0 {
+		printFailureSummary(w, *receipt.FailureSummary)
+	}
+	for _, summary := range receipt.BrowserOrigins {
+		fmt.Fprintf(w, "           browser origins for %s (retry %d)", summary.TestID, summary.Retry)
+		if summary.Truncated {
+			fmt.Fprint(w, " [truncated]")
+		}
+		if summary.Blocked {
+			fmt.Fprint(w, " [blocked]")
+		}
+		fmt.Fprintln(w)
+		for _, entry := range summary.Origins {
+			fmt.Fprintf(w, "             %s  observed=%d blocked=%d\n", entry.Origin, entry.Count, entry.Blocked)
+		}
+	}
+	printAnnotations(w, receipt.Annotations, receipt.AnnotationsTruncated)
+	if receipt.PartialTests > 0 {
+		fmt.Fprintf(w, "           %d test(s) passed with an authored 9l-partial annotation\n", receipt.PartialTests)
+	}
+	printVerifications(w, receipt)
+	if receipt.FlakyTests > 0 {
+		fmt.Fprintf(w, "           %d test(s) passed only on a Playwright retry inside this attempt\n", receipt.FlakyTests)
+	}
+	// Only when the failures are known: an engine run without
+	// --failure-details lists none, so nothing can be said about them.
+	// The count is of the files the receipt references; inline bodies and
+	// files outside the project are never referenced, so it says
+	// "referenced", not "produced".
+	if receipt.KeepAttachments && len(receipt.Failures) > 0 && receipt.FailureAttachments == 0 {
+		fmt.Fprintln(w, "           --keep-attachments: the listed failures referenced no attachment files")
+	}
+	if receipt.PassedWithoutAssertions > 0 {
+		fmt.Fprintf(w, "           %d passed test(s) reported no assertion step; a green test that asserts nothing proves nothing\n", receipt.PassedWithoutAssertions)
+	}
+	if receipt.RuntimeExpectedFailures > 0 {
+		fmt.Fprintf(w, "           %d failed test(s) count as expected only because test.fail() ran during the test; Playwright reports them green\n", receipt.RuntimeExpectedFailures)
+	}
+	if receipt.SkippedAfterAssertions > 0 {
+		fmt.Fprintf(w, "           %d skipped test(s) had already reported a passed assertion step; the body ran before the skip\n", receipt.SkippedAfterAssertions)
+	}
+	for _, setup := range receipt.TargetSetup {
+		fmt.Fprintf(w, "           %s\n", setupSummary(setup))
+	}
+	for _, diagnostic := range receipt.TargetDiagnostics {
+		fmt.Fprintf(w, "           %s\n", diagnosticSummary(diagnostic))
+	}
+	if len(receipt.Failures) == runner.MaxReportedFailures && receipt.FailureCount > len(receipt.Failures) {
+		fmt.Fprintf(w, "           … %d more failed test(s) in the structured report\n", receipt.FailureCount-len(receipt.Failures))
+	}
+}
+
+// outcomeSentence is the closing line of a result that is not a pass, and
+// empty for a pass.
+func outcomeSentence(result runner.RunSummary) string {
 	failedTests, contradicted := false, false
 	for _, receipt := range result.Receipts {
 		failedTests = failedTests || receipt.FailureCount > 0
@@ -1514,14 +1562,15 @@ func printResult(w io.Writer, result runner.RunSummary) {
 	}
 	switch {
 	case result.Outcome == runner.OutcomeFailed && contradicted && !failedTests:
-		fmt.Fprintln(w, "  FAILED: every planned job ran and an independent check contradicted the result")
+		return "FAILED: every planned job ran and an independent check contradicted the result"
 	case result.Outcome == runner.OutcomeFailed:
-		fmt.Fprintln(w, "  FAILED: every planned job ran and at least one test failed")
+		return "FAILED: every planned job ran and at least one test failed"
 	case !result.Complete && result.SkippedInputs > 0 && result.Passed == result.PlannedJobs && len(result.Receipts) == result.PlannedJobs:
-		fmt.Fprintf(w, "  INCOMPLETE: %d input(s) were skipped and not run; a skipped input is never a pass\n", result.SkippedInputs)
+		return fmt.Sprintf("INCOMPLETE: %d input(s) were skipped and not run; a skipped input is never a pass", result.SkippedInputs)
 	case !result.Complete:
-		fmt.Fprintln(w, "  INCOMPLETE: one or more planned jobs did not finish successfully")
+		return "INCOMPLETE: one or more planned jobs did not finish successfully"
 	}
+	return ""
 }
 
 // printPassEnv prints how the runner handled the listed names.

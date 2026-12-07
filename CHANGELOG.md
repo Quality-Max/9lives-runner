@@ -4,6 +4,19 @@ From 0.2.0 the CLI and `@9l/playwright` share one version and are released
 together by one `v<version>` tag. Earlier entries keep their separate CLI and
 SDK versions.
 
+## Unreleased
+
+### Added
+
+- `9l run --view FILE` and `9l result <run-id> --view FILE` write one
+  self-contained HTML page of a run: the outcome, a timeline with one bar
+  per attempt, every planned job with its tests, failed tests and notes, the
+  skipped inputs and the progress events. A planned job without a receipt
+  is shown as not run and an incomplete result is never drawn as passed.
+  The page has no script and loads nothing; its text is redacted again and
+  escaped, and the file is written with mode 0600. It is a view of the
+  saved files, not evidence and not a contract.
+
 ## 0.8.5 — 2026-12-05
 
 9lives adds MCP execution approval, browser origin controls and confirmation

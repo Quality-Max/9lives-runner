@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>9lives run {{.RunID}}</title>
+<style>
+:root {
+  --bg: #f6f5f1; --panel: #ffffff; --ink: #1c1b18; --muted: #6a675f; --line: #dedbd2; --track: #ebe8e0;
+  --passed: #1f7a4d; --failed: #b3261e; --warn: #9a5b00; --idle: #6a675f; --info: #2f5d9b;
+  --passed-bg: #e3f2ea; --failed-bg: #fbe6e4; --warn-bg: #fbefd9; --idle-bg: #eceae4; --info-bg: #e4ecf7;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #151513; --panel: #1e1e1b; --ink: #ecebe6; --muted: #a09c92; --line: #34332e; --track: #2a2925;
+    --passed: #6fd3a0; --failed: #ff8a80; --warn: #f0b860; --idle: #a09c92; --info: #8fb6ee;
+    --passed-bg: #1d3528; --failed-bg: #40201d; --warn-bg: #3a2c12; --idle-bg: #2a2925; --info-bg: #1d2b40;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 var(--sans); }
+main { max-width: 1080px; margin: 0 auto; padding: 28px 16px 56px; }
+h1 { font-size: 22px; margin: 0; font-family: var(--mono); font-weight: 600; overflow-wrap: anywhere; }
+h2 { font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 34px 0 10px; font-weight: 600; }
+h3 { font-size: 14px; margin: 18px 0 6px; }
+p { margin: 6px 0; }
+code, .mono { font-family: var(--mono); font-size: 13px; overflow-wrap: anywhere; }
+.eyebrow { font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.muted { color: var(--muted); }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+.pill { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap;
+  color: var(--idle); background: var(--idle-bg); }
+.s-passed { color: var(--passed); background: var(--passed-bg); }
+.s-failed, .s-error { color: var(--failed); background: var(--failed-bg); }
+.s-partial, .s-timed_out, .s-canceled, .s-flaky, .s-incomplete, .s-notrun { color: var(--warn); background: var(--warn-bg); }
+.s-skipped, .s-unknown { color: var(--idle); background: var(--idle-bg); }
+.verdict { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
+.verdict .pill { font-size: 14px; padding: 3px 14px; }
+.facts { display: flex; flex-wrap: wrap; gap: 6px 26px; margin: 12px 0 0; padding: 0; }
+.facts div { min-width: 0; }
+.facts dt { font-size: 12px; color: var(--muted); }
+.facts dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.counts { display: grid; grid-template-columns: repeat(auto-fit, minmax(118px, 1fr)); gap: 10px; margin-top: 18px; }
+.count { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.count b { display: block; font-size: 24px; line-height: 1.15; font-variant-numeric: tabular-nums; background: none; }
+.count span { font-size: 12px; color: var(--muted); }
+.lane { display: grid; grid-template-columns: minmax(120px, 30%) 1fr 76px; gap: 12px; align-items: center; padding: 5px 0; }
+.lane + .lane { border-top: 1px solid var(--line); }
+.lane .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lane .took { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; }
+.track { background: var(--track); border-radius: 4px; height: 14px; overflow: hidden; }
+.bar { height: 14px; border-radius: 4px; background: var(--idle); }
+.bar.s-passed { background: var(--passed); }
+.bar.s-failed, .bar.s-error { background: var(--failed); }
+.bar.s-partial, .bar.s-timed_out, .bar.s-canceled, .bar.s-flaky { background: var(--warn); }
+.axis { display: grid; grid-template-columns: minmax(120px, 30%) 1fr 76px; gap: 12px; font-size: 12px; color: var(--muted); margin-top: 6px; }
+.axis div { display: flex; justify-content: space-between; }
+details.job { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; margin-top: 10px; }
+details.job > summary { cursor: pointer; padding: 11px 16px; display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; }
+details.job > summary .spec { font-family: var(--mono); font-size: 13px; overflow-wrap: anywhere; }
+details.job > .body { padding: 2px 16px 16px; border-top: 1px solid var(--line); }
+.attempt + .attempt { border-top: 1px dashed var(--line); margin-top: 16px; }
+.error { border-left: 3px solid var(--failed); padding: 4px 10px; margin: 10px 0; overflow-wrap: anywhere; }
+.failure { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 8px 0; }
+.failure .title { font-weight: 600; overflow-wrap: anywhere; }
+pre { margin: 8px 0 0; padding: 10px 12px; background: var(--bg); border-radius: 6px; font: 12.5px/1.45 var(--mono);
+  white-space: pre-wrap; overflow-wrap: anywhere; max-height: 320px; overflow: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+th, td { text-align: left; padding: 5px 10px 5px 0; border-bottom: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
+th { font-size: 12px; color: var(--muted); font-weight: 600; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.scroll { overflow-x: auto; }
+ul.notes { margin: 6px 0 0; padding-left: 18px; }
+ul.notes li { font-family: var(--mono); font-size: 12.5px; overflow-wrap: anywhere; margin: 2px 0; }
+details.more > summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-top: 10px; }
+footer { margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+@media (max-width: 640px) { .lane, .axis { grid-template-columns: 1fr; gap: 3px; } .lane .took { text-align: left; } .axis div:first-child, .axis div:last-child { display: none; } }
+@media print { body { background: #fff; } details.job { break-inside: avoid; } pre { max-height: none; } }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div class="eyebrow">9lives run</div>
+  <h1>{{.RunID}}</h1>
+  <div class="verdict">
+    <span class="pill {{.OutcomeClass}}">{{.Outcome}}</span>
+    {{if .Sentence}}<span>{{.Sentence}}</span>{{end}}
+  </div>
+  <dl class="facts">
+    {{if .Started}}<div><dt>Started</dt><dd>{{.Started}}</dd></div>{{end}}
+    {{if .Finished}}<div><dt>Finished</dt><dd>{{.Finished}}</dd></div>{{end}}
+    <div><dt>Duration</dt><dd>{{.Duration}}</dd></div>
+    {{range .Limits}}<div><dt>Limit: {{.Name}}</dt><dd>{{.Value}}</dd></div>{{end}}
+  </dl>
+  <div class="counts">
+    {{range .Counts}}<div class="count"><b>{{.Value}}</b><span>{{.Label}}</span></div>{{end}}
+  </div>
+  {{if .PlanMissing}}<p class="error">The saved plan could not be read. The jobs below are the attempts that left a receipt; a planned job that never ran cannot be listed.</p>{{end}}
+</header>
+
+<section>
+  <h2>Timeline</h2>
+  <div class="panel">
+    {{if .Lanes}}
+      {{range .Lanes}}
+      <div class="lane">
+        <div class="name mono" title="{{.Label}}">{{.Label}}</div>
+        <div class="track">{{if .HasBar}}<div class="bar {{.Class}}" style="{{.Bar}}"></div>{{end}}</div>
+        <div class="took">{{if .Duration}}{{.Duration}}{{else}}{{.Status}}{{end}}</div>
+      </div>
+      {{end}}
+      {{if .TimelineEnd}}<div class="axis"><span></span><div><span>{{.TimelineStart}}</span><span>{{.TimelineEnd}}</span></div><span></span></div>{{end}}
+    {{else}}
+      <p class="muted">No attempt was recorded for this run.</p>
+    {{end}}
+  </div>
+</section>
+
+<section>
+  <h2>Jobs</h2>
+  {{if not .Jobs}}<p class="muted">The run has no job to show.</p>{{end}}
+  {{range .Jobs}}
+  <details class="job"{{if .Open}} open{{end}}>
+    <summary>
+      <span class="pill {{.Class}}">{{.Status}}</span>
+      <span class="spec">{{if .Spec}}{{.Spec}}{{else}}{{.ID}}{{end}}</span>
+      {{if .Target}}<span class="muted">target {{.Target}}</span>{{end}}
+      {{if .Selection}}<span class="muted">{{.Selection}}</span>{{end}}
+      <span class="muted">{{.ID}}{{if .Adapter}} · {{.Adapter}}{{end}}</span>
+    </summary>
+    <div class="body">
+      {{if .NotRun}}<p>This job was planned and has no receipt: it did not run, so it has no result. A job that did not run is never a pass.</p>{{end}}
+      {{$several := gt (len .Attempts) 1}}
+      {{range .Attempts}}
+      <div class="attempt">
+        {{if $several}}<h3>Attempt {{.Number}} <span class="pill {{.Class}}">{{.Status}}</span></h3>{{end}}
+        <dl class="facts">
+          {{range .Facts}}<div><dt>{{.Name}}</dt><dd>{{.Value}}</dd></div>{{end}}
+        </dl>
+        {{if .Error}}<p class="error">{{.Error}}</p>{{end}}
+
+        {{if .Failures}}
+        <h3>Failed tests</h3>
+        {{range .Failures}}
+        <div class="failure">
+          <div class="title">{{.Title}}</div>
+          <div class="muted mono">{{.Location}}{{if .Kind}} · {{.Kind}}{{end}}</div>
+          {{if .Message}}<pre>{{.Message}}</pre>{{end}}
+          {{range .Attachments}}<div class="muted mono">attachment {{.Name}}: {{.Value}}</div>{{end}}
+        </div>
+        {{end}}
+        {{end}}
+
+        {{if .Notes}}
+        <h3>What the result says about this attempt</h3>
+        <ul class="notes">{{range .Notes}}<li>{{.}}</li>{{end}}</ul>
+        {{if .NotesOmitted}}<p class="muted">{{.NotesOmitted}} more line(s) are in the text result.</p>{{end}}
+        {{end}}
+
+        {{if .Goals}}
+        <h3>Goals</h3>
+        <div class="scroll"><table>
+          <tr><th>Goal</th><th>Status</th><th>Provider</th><th class="num">Decisions</th><th class="num">Duration</th></tr>
+          {{range .Goals}}<tr><td class="mono">{{.ID}}</td><td><span class="pill {{.Class}}">{{.Status}}</span></td><td>{{.Provider}}</td><td class="num">{{.Decisions}}</td><td class="num">{{.Duration}}</td></tr>{{end}}
+        </table></div>
+        {{end}}
+
+        {{if .Tests}}
+        <details class="more"{{if .Open}} open{{end}}>
+          <summary>Tests ({{len .Tests}}{{if .TestsOmitted}} of {{.TestsTotal}}{{end}})</summary>
+          <div class="scroll"><table>
+            <tr><th>Test</th><th>Outcome</th><th>Failure class</th><th class="num">Duration</th></tr>
+            {{range .Tests}}<tr><td>{{.Name}}</td><td><span class="pill {{.Class}}">{{.Status}}</span></td><td>{{.Kind}}</td><td class="num">{{.Duration}}</td></tr>{{end}}
+          </table></div>
+          {{if .TestsOmitted}}<p class="muted">{{.TestsOmitted}} more test(s) are in the receipt and not shown here.</p>{{end}}
+          {{if .TestsTruncated}}<p class="muted">The receipt itself lists fewer tests than ran.</p>{{end}}
+        </details>
+        {{end}}
+
+        {{if .Evidence}}
+        <details class="more">
+          <summary>Saved files</summary>
+          <dl class="facts">{{range .Evidence}}<div><dt>{{.Name}}</dt><dd class="mono">{{.Value}}</dd></div>{{end}}</dl>
+        </details>
+        {{end}}
+      </div>
+      {{end}}
+    </div>
+  </details>
+  {{end}}
+  {{if .JobsOmitted}}<p class="muted">{{.JobsOmitted}} more job(s) are in the result and not shown here.</p>{{end}}
+</section>
+
+{{if .Skipped}}
+<section>
+  <h2>Inputs that were skipped</h2>
+  <div class="panel scroll">
+    <p>A skipped input was not run. It is never a pass.</p>
+    <table>
+      <tr><th>Input</th><th>Reason</th></tr>
+      {{range .Skipped}}<tr><td class="mono">{{.Input}}</td><td>{{.Reason}}</td></tr>{{end}}
+    </table>
+  </div>
+</section>
+{{end}}
+
+{{if .PassEnv}}
+<section>
+  <h2>Environment names passed with --pass-env</h2>
+  <div class="panel">
+    <p class="muted">Names only. Values are never saved.</p>
+    <dl class="facts">{{range .PassEnv}}<div><dt>{{.Name}}</dt><dd class="mono">{{.Value}}</dd></div>{{end}}</dl>
+  </div>
+</section>
+{{end}}
+
+<section>
+  <h2>Progress events</h2>
+  <div class="panel">
+    {{if .EventsMissing}}
+      <p class="muted">The run's saved events could not be read.</p>
+    {{else if not .Events}}
+      <p class="muted">The run recorded no progress event.</p>
+    {{else}}
+    <details class="more">
+      <summary>{{len .Events}} event(s), in the order the runner wrote them</summary>
+      <div class="scroll"><table>
+        <tr><th class="num">#</th><th class="num">At</th><th>Event</th><th>Job</th><th>Attempt</th><th>Detail</th></tr>
+        {{range .Events}}<tr><td class="num">{{.Sequence}}</td><td class="num">{{.Offset}}</td><td class="mono">{{.Type}}</td><td class="mono">{{.Job}}</td><td class="mono">{{.Attempt}}</td><td>{{.Detail}}</td></tr>{{end}}
+      </table></div>
+      {{if .EventsOmitted}}<p class="muted">{{.EventsOmitted}} more event(s) are in events.jsonl and not shown here.</p>{{end}}
+    </details>
+    {{end}}
+  </div>
+</section>
+
+<footer>
+  <p>This page is a view of the run's saved files, drawn by <code>9l{{if .CLIVersion}} {{.CLIVersion}}{{end}}</code>. It is not evidence: the receipts are. Text is redacted and shortened on the way in, and the page loads nothing from anywhere.</p>
+  <p>For the complete machine-readable result: <code>{{.ResultCommand}}</code></p>
+  {{if .ReceiptDir}}<p>Receipt directory: <code>{{.ReceiptDir}}</code></p>{{end}}
+</footer>
+</main>
+</body>
+</html>

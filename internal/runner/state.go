@@ -227,6 +227,35 @@ func lastSignOfLife(directory string, lastEvent *ProgressEvent) time.Time {
 	return latest
 }
 
+// LoadPlan reads a run's saved plan.
+func LoadPlan(root, runID string) (Plan, error) {
+	if err := validateRunID(runID); err != nil {
+		return Plan{}, err
+	}
+	var plan Plan
+	if err := readJSON(filepath.Join(root, runID, "plan.json"), &plan); err != nil {
+		if os.IsNotExist(err) {
+			return Plan{}, ErrRunNotFound
+		}
+		return Plan{}, err
+	}
+	return plan, nil
+}
+
+// LoadEvents reads a run's saved progress events in the order they were
+// written. A run without the file has none; a line that is not an event is
+// an error, never a shorter list.
+func LoadEvents(root, runID string) ([]ProgressEvent, error) {
+	if err := validateRunID(runID); err != nil {
+		return nil, err
+	}
+	events, err := readEvents(filepath.Join(root, runID, "events.jsonl"))
+	if os.IsNotExist(err) {
+		return []ProgressEvent{}, nil
+	}
+	return events, err
+}
+
 func LoadResult(root, runID string) (RunSummary, error) {
 	if err := validateRunID(runID); err != nil {
 		return RunSummary{}, err
