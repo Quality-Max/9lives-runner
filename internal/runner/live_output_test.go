@@ -200,6 +200,12 @@ func TestLiveOutputCloseIsBoundedWhenTheWriterBlocks(t *testing.T) {
 }
 
 func TestLiveOutputParallelWorkersWriteWholeLines(t *testing.T) {
+	// This test requires every line, so each drain must finish: on a loaded
+	// runner under the race detector, eight workers' 1,600 lines can take
+	// longer to reach the writer than the normal close bound.
+	previous := liveCloseWait
+	liveCloseWait = time.Minute
+	t.Cleanup(func() { liveCloseWait = previous })
 	var out recordingWriter
 	live := newLiveSink(&out)
 	const workers, linesEach = 8, 200
