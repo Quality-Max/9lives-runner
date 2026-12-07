@@ -169,11 +169,20 @@ func LoadStatus(root, runID string) (RunStatus, error) {
 		return RunStatus{}, err
 	}
 	directory := filepath.Join(root, runID)
-	status, _, err := loadStatus(directory, runID, readJSON, readEvents, false)
+	status, _, err := loadStatus(directory, runID, readJSON, readEvents, statusCLI)
 	return status, err
 }
 
-func loadStatus(directory, runID string, readJSONFile func(string, any) error, readEventFile func(string) ([]ProgressEvent, error), dashboard bool) (RunStatus, []ProgressEvent, error) {
+type statusLoadMode int
+
+const (
+	statusCLI statusLoadMode = iota
+	statusDashboardDetail
+	statusDashboardIndex
+)
+
+func loadStatus(directory, runID string, readJSONFile func(string, any) error, readEventFile func(string) ([]ProgressEvent, error), mode statusLoadMode) (RunStatus, []ProgressEvent, error) {
+	dashboard := mode != statusCLI
 	var plan Plan
 	if err := readJSONFile(filepath.Join(directory, "plan.json"), &plan); err != nil {
 		if os.IsNotExist(err) {
@@ -201,6 +210,9 @@ func loadStatus(directory, runID string, readJSONFile func(string, any) error, r
 	}
 	if dashboard && !dashboardIdentityMatches(status) {
 		return RunStatus{}, nil, errDashboardState
+	}
+	if mode == statusDashboardIndex && status.Result != nil {
+		return status, nil, nil
 	}
 	if status.Result != nil && status.State != "interrupted" {
 		dropMalformedTestLists(status.Result)

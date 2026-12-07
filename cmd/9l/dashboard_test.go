@@ -134,12 +134,33 @@ func TestDashboardWithholdsUnsafeRunState(t *testing.T) {
 		stale.StartedAt = start.Add(-time.Hour)
 		truncated := passed
 		truncated.TestsTruncated = true
+		goalFailed := passed
+		goalFailed.GoalFailed = true
+		partial := passed
+		partial.PartialTests = 1
+		nonzeroExit := passed
+		nonzeroExit.ExitCode = 1
+		truncatedStdout := passed
+		truncatedStdout.Evidence.StdoutTruncated = true
 		t.Cleanup(func() { _ = os.Remove(path) })
-		for _, receipt := range []runner.Receipt{foreign, stale, truncated} {
-			writeDashboardJSON(t, path, runner.RunSummary{Version: runner.RunSummaryVersion, RunID: plan.RunID,
-				StartedAt: start, FinishedAt: finish, PlannedJobs: 1, Complete: true, Outcome: runner.OutcomePassed,
-				Passed: 1, Receipts: []runner.Receipt{receipt}})
-			dashboardPage(t, handler, detail, http.StatusNotFound)
+		for _, test := range []struct {
+			name    string
+			receipt runner.Receipt
+		}{
+			{"foreign", foreign}, {"stale", stale}, {"truncated test list", truncated}, {"failed goal", goalFailed},
+			{"partial tests", partial}, {"nonzero exit", nonzeroExit}, {"truncated stdout", truncatedStdout},
+		} {
+			t.Run(test.name, func(t *testing.T) {
+				writeDashboardJSON(t, path, runner.RunSummary{Version: runner.RunSummaryVersion, RunID: plan.RunID,
+					StartedAt: start, FinishedAt: finish, PlannedJobs: 1, Complete: true, Outcome: runner.OutcomePassed,
+					Passed: 1, Receipts: []runner.Receipt{test.receipt}})
+				dashboardPage(t, handler, detail, http.StatusNotFound)
+				body := dashboardPage(t, handler, "", http.StatusOK)
+				dashboardContains(t, body, "1 entry")
+				if strings.Contains(body, ">PASSED<") {
+					t.Fatal("index showed a contradictory receipt as passed")
+				}
+			})
 		}
 	})
 	t.Run("a foreign progress event", func(t *testing.T) {

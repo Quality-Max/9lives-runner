@@ -619,7 +619,9 @@ two seconds. Use **Pause auto-refresh** to inspect a snapshot. When a
 final result is available, the detail page shows its timeline, jobs, test
 outcomes and notes. Interrupted runs are called out separately. The index
 considers the 200 most recently modified run directories and identifies
-unreadable entries. The dashboard reads plans and event logs up to 8 MiB
+unreadable entries. It reuses compact results for finalized runs while
+their plan and result files are unchanged. The index skips finalized
+runs' event histories. The dashboard reads plans and event logs up to 8 MiB
 each and results up to 32 MiB.
 
 The dashboard is read-only and binds to `127.0.0.1`. Its URL grants access

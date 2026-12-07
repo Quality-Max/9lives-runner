@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 const (
@@ -19,31 +20,95 @@ var errDashboardState = errors.New("invalid or oversized dashboard state")
 // LoadDashboardRun reads one snapshot without opening logs, attachments or
 // any path recorded in the run. Events are nil if the stream is unreadable.
 func LoadDashboardRun(receiptDir, runID string) (RunStatus, []ProgressEvent, error) {
-	if err := validateRunID(runID); err != nil {
-		return RunStatus{}, nil, err
-	}
-	root, err := os.OpenRoot(receiptDir)
-	if err != nil {
-		return RunStatus{}, nil, err
-	}
-	defer root.Close()
-	info, err := root.Lstat(runID)
-	if err != nil {
-		return RunStatus{}, nil, err
-	}
-	if !info.IsDir() {
-		return RunStatus{}, nil, ErrRunNotFound
-	}
-	dir, err := root.OpenRoot(runID)
+	dir, err := openDashboardRun(receiptDir, runID)
 	if err != nil {
 		return RunStatus{}, nil, err
 	}
 	defer dir.Close()
-	opened, err := dir.Stat(".")
-	if err != nil || !os.SameFile(info, opened) {
-		return RunStatus{}, nil, ErrRunNotFound
+	return readDashboardRun(dir, filepath.Join(receiptDir, runID), runID, statusDashboardDetail)
+}
+
+// DashboardIndexRun holds a compact row and the file identity of its verified
+// terminal snapshot. Live rows are always loaded again to check liveness.
+type DashboardIndexRun struct {
+	RunID, State string
+	PlannedJobs  int
+	CreatedAt    time.Time
+	Result       *RunSummary
+	planFile     os.FileInfo
+	resultFile   os.FileInfo
+}
+
+// LoadDashboardIndexRun reuses a finalized row only while its plan and result
+// are the same regular files. The runner replaces these files atomically.
+func LoadDashboardIndexRun(receiptDir, runID string, previous DashboardIndexRun) (DashboardIndexRun, error) {
+	dir, err := openDashboardRun(receiptDir, runID)
+	if err != nil {
+		return DashboardIndexRun{}, err
+	}
+	defer dir.Close()
+	plan, _ := dir.Lstat("plan.json")
+	result, _ := dir.Lstat("result.json")
+	if previous.RunID == runID && sameDashboardFile(previous.planFile, plan) && sameDashboardFile(previous.resultFile, result) {
+		return previous, nil
 	}
 
+	status, _, err := readDashboardRun(dir, filepath.Join(receiptDir, runID), runID, statusDashboardIndex)
+	if err != nil {
+		return DashboardIndexRun{}, err
+	}
+	row := DashboardIndexRun{RunID: status.RunID, State: status.State, PlannedJobs: len(status.Plan.Jobs), CreatedAt: status.Plan.CreatedAt}
+	if saved := status.Result; saved != nil {
+		row.Result = &RunSummary{
+			Outcome: saved.Outcome, Complete: saved.Complete, StartedAt: saved.StartedAt, DurationMS: saved.DurationMS,
+			Passed: saved.Passed, Failed: saved.Failed, Partial: saved.Partial, Canceled: saved.Canceled,
+			TimedOut: saved.TimedOut, Errors: saved.Errors, SkippedInputs: saved.SkippedInputs,
+		}
+		// If either file changed during the read, resolve it again on the
+		// next request instead of caching the snapshot under a new identity.
+		currentPlan, _ := dir.Lstat("plan.json")
+		currentResult, _ := dir.Lstat("result.json")
+		if status.State != "interrupted" && sameDashboardFile(plan, currentPlan) && sameDashboardFile(result, currentResult) {
+			row.planFile, row.resultFile = currentPlan, currentResult
+		}
+	}
+	return row, nil
+}
+
+func sameDashboardFile(a, b os.FileInfo) bool {
+	return a != nil && b != nil && a.Mode().IsRegular() && a.Mode() == b.Mode() &&
+		a.Size() == b.Size() && a.ModTime().Equal(b.ModTime()) && os.SameFile(a, b)
+}
+
+func openDashboardRun(receiptDir, runID string) (*os.Root, error) {
+	if err := validateRunID(runID); err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(receiptDir)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	info, err := root.Lstat(runID)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, ErrRunNotFound
+	}
+	dir, err := root.OpenRoot(runID)
+	if err != nil {
+		return nil, err
+	}
+	opened, err := dir.Stat(".")
+	if err != nil || !os.SameFile(info, opened) {
+		dir.Close()
+		return nil, ErrRunNotFound
+	}
+	return dir, nil
+}
+
+func readDashboardRun(dir *os.Root, directory, runID string, mode statusLoadMode) (RunStatus, []ProgressEvent, error) {
 	readJSON := func(path string, target any) error {
 		name := filepath.Base(path)
 		limit := int64(dashboardStateLimit)
@@ -72,7 +137,7 @@ func LoadDashboardRun(receiptDir, runID string) (RunStatus, []ProgressEvent, err
 		}
 		return events, nil
 	}
-	return loadStatus(filepath.Join(receiptDir, runID), runID, readJSON, readEvents, true)
+	return loadStatus(directory, runID, readJSON, readEvents, mode)
 }
 
 func readDashboardFile(dir *os.Root, name string, limit int64) ([]byte, error) {
@@ -128,13 +193,27 @@ func dashboardIdentityMatches(status RunStatus) bool {
 		}
 		delete(jobs, receipt.JobID)
 		attempts[receipt.AttemptID] = true
-		if receipt.Status == StatusPassed && (!receipt.Executed || !receipt.Validated || receipt.ExecutedTests <= 0 ||
-			receipt.FailureCount != 0 || !receipt.ValidTests() || !verificationsHold(receipt) ||
+		if receipt.Status == StatusPassed && (!dashboardPassingReceipt(receipt) ||
 			receipt.Spec != spec || receipt.StartedAt.Before(result.StartedAt) || receipt.FinishedAt.Before(receipt.StartedAt) ||
 			receipt.FinishedAt.After(result.FinishedAt)) {
 			return false
 		}
 	}
 	return result.Outcome != OutcomePassed || (result.Complete && len(jobs) == 0 &&
-		result.Passed == len(plan.Jobs) && classifyRun(*result, false) == OutcomePassed)
+		result.Passed == len(plan.Jobs) && result.Partial == 0 && result.Failed == 0 && result.Canceled == 0 &&
+		result.TimedOut == 0 && result.Errors == 0 && classifyRun(*result, false) == OutcomePassed)
+}
+
+func dashboardPassingReceipt(receipt Receipt) bool {
+	if !receipt.Executed || !receipt.Validated || receipt.ExitCode != 0 || receipt.ExecutedTests <= 0 ||
+		receipt.FailureCount != 0 || receipt.PartialTests != 0 || receipt.GoalFailed || receipt.Evidence.StdoutTruncated ||
+		!receipt.ValidTests() || !verificationsHold(receipt) {
+		return false
+	}
+	for _, goal := range receipt.Goals {
+		if goal.Status != "completed" {
+			return false
+		}
+	}
+	return true
 }

@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -117,6 +118,7 @@ func newDashboardHandler(receiptDir, token string, port int) http.Handler {
 	hosts := map[string]bool{"127.0.0.1:" + strconv.Itoa(port): true, "localhost:" + strconv.Itoa(port): true}
 	prefix := "/" + token + "/"
 	renderSlots := make(chan struct{}, 2)
+	index := dashboardRunIndex{receiptDir: receiptDir}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		header := w.Header()
 		header.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
@@ -150,7 +152,7 @@ func newDashboardHandler(receiptDir, token string, port int) http.Handler {
 		var err error
 		switch rest := r.URL.Path[len(prefix):]; {
 		case rest == "":
-			content, err = dashboardIndex(receiptDir, autoRefresh)
+			content, err = index.render(autoRefresh)
 		case strings.HasPrefix(rest, "run/") && !strings.Contains(rest[len("run/"):], "/"):
 			content, err = dashboardRun(receiptDir, rest[len("run/"):], autoRefresh)
 		default:
@@ -169,15 +171,23 @@ func newDashboardHandler(receiptDir, token string, port int) http.Handler {
 	})
 }
 
-// dashboardIndex lists the runs of the receipt directory, newest first. The
+type dashboardRunIndex struct {
+	receiptDir string
+	mu         sync.Mutex
+	previous   map[string]runner.DashboardIndexRun
+}
+
+// render lists the runs of the receipt directory, newest first. The
 // directory is untrusted: only real directories whose names are run IDs with
 // a readable plan are listed, and the rest are counted.
-func dashboardIndex(receiptDir string, autoRefresh bool) ([]byte, error) {
-	page := view.Index{ReceiptDir: shownPath(receiptDir), CLIVersion: version}
+func (index *dashboardRunIndex) render(autoRefresh bool) ([]byte, error) {
+	index.mu.Lock()
+	defer index.mu.Unlock()
+	page := view.Index{ReceiptDir: shownPath(index.receiptDir), CLIVersion: version}
 	if autoRefresh {
 		page.Refresh = dashboardIndexRefresh
 	}
-	entries, err := os.ReadDir(receiptDir)
+	entries, err := os.ReadDir(index.receiptDir)
 	if err != nil && !os.IsNotExist(err) {
 		return nil, err
 	}
@@ -203,20 +213,18 @@ func dashboardIndex(receiptDir string, autoRefresh bool) ([]byte, error) {
 	if len(candidates) > dashboardMaxRuns {
 		page.Omitted, candidates = len(candidates)-dashboardMaxRuns, candidates[:dashboardMaxRuns]
 	}
+	next := make(map[string]runner.DashboardIndexRun, len(candidates))
 	for _, item := range candidates {
-		status, _, err := runner.LoadDashboardRun(receiptDir, item.name)
+		row, err := runner.LoadDashboardIndexRun(index.receiptDir, item.name, index.previous[item.name])
 		if err != nil {
 			page.Unreadable++
 			continue
 		}
-		run := view.IndexRun{RunID: status.RunID, State: status.State, PlannedJobs: len(status.Plan.Jobs), CreatedAt: status.Plan.CreatedAt}
-		if status.Result != nil {
-			result := *status.Result
-			result.Receipts, result.Skipped = nil, nil
-			run.Result = &result
-		}
-		page.Runs = append(page.Runs, run)
+		next[item.name] = row
+		page.Runs = append(page.Runs, view.IndexRun{RunID: row.RunID, State: row.State,
+			PlannedJobs: row.PlannedJobs, CreatedAt: row.CreatedAt, Result: row.Result})
 	}
+	index.previous = next
 	sort.SliceStable(page.Runs, func(a, b int) bool { return page.Runs[a].CreatedAt.After(page.Runs[b].CreatedAt) })
 	return view.RenderIndex(page)
 }
