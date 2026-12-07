@@ -5,9 +5,8 @@
 //
 // The page is a pure function of its input. It holds only what the run's
 // saved files hold, redacted again and bounded on the way out, and it is a
-// view, not evidence: the receipts stay the record. It carries no script, no
-// link and no reference to another resource, and its content security policy
-// forbids all three, so opening it reads nothing but the file itself. A run
+// view, not evidence: the receipts stay the record. The exported file is
+// self-contained. The dashboard adds links within its loopback server. A run
 // that is not complete is never drawn as passed, and a planned job without a
 // receipt is shown as not run.
 package view
@@ -56,12 +55,35 @@ type Input struct {
 	// ReceiptDir and CLIVersion are shown in the footer; either may be empty.
 	ReceiptDir string
 	CLIVersion string
+	// The remaining fields are for a page served by the dashboard and stay
+	// empty for a file. For a live run the page shows its state, and a
+	// planned job without a receipt takes its state from the events. Index
+	// is the relative link back to the list of runs, and Refresh the
+	// seconds after which the browser reloads the page.
+	State   string
+	Index   string
+	Refresh int
 }
+
+// States of a run that has no result yet.
+const (
+	StateRunning   = "running"
+	StateCanceling = "canceling"
+)
 
 //go:embed page.html
 var pageSource string
 
-var page = template.Must(template.New("page").Parse(pageSource))
+//go:embed index.html
+var indexSource string
+
+//go:embed style.html
+var styleSource string
+
+var (
+	page  = template.Must(template.Must(template.New("page").Parse(pageSource)).Parse(styleSource))
+	index = template.Must(template.Must(template.New("index").Parse(indexSource)).Parse(styleSource))
+)
 
 type pageData struct {
 	RunID, Outcome, OutcomeClass, Sentence string
@@ -80,6 +102,9 @@ type pageData struct {
 	EventsOmitted                          int
 	ReceiptDir, CLIVersion                 string
 	ResultCommand                          string
+	Index                                  string
+	Refresh                                int
+	Live                                   bool
 }
 
 type count struct {
@@ -100,6 +125,7 @@ type job struct {
 	ID, Spec, Adapter, Selection, Target string
 	Status, Class                        string
 	Open, NotRun                         bool
+	Pending                              string
 	Attempts                             []attempt
 }
 
@@ -154,18 +180,49 @@ func Render(in Input) ([]byte, error) {
 		CLIVersion:    clean(in.CLIVersion, 64),
 	}
 	data.Outcome, data.OutcomeClass = outcome(summary)
+	live := in.State == StateRunning || in.State == StateCanceling
+	data.Live = live
+	if live {
+		// A run without a result has no outcome to show.
+		data.Outcome, data.OutcomeClass = strings.ToUpper(in.State), "s-running"
+		data.Sentence = "Live progress from the runner. Results appear after the run finishes."
+		data.Duration = ""
+	} else if in.State == "interrupted" {
+		data.Outcome, data.OutcomeClass = "INTERRUPTED", "s-incomplete"
+	}
+	data.Index, data.Refresh = in.Index, min(max(in.Refresh, 0), 3600)
+	seenJobs := jobProgress(in.Events)
 	data.ResultCommand = "9l result " + data.RunID + " --format json"
 	if data.ReceiptDir != "" {
 		data.ResultCommand += " --receipt-dir " + data.ReceiptDir
 	}
-	// Planned, passed and failed are always shown; the others only when
-	// they happened.
-	data.Counts = []count{{"planned jobs", summary.PlannedJobs}, {"passed", summary.Passed}, {"failed", summary.Failed}}
-	for _, extra := range []count{{"partial", summary.Partial}, {"timed out", summary.TimedOut}, {"canceled", summary.Canceled},
-		{"errors", summary.Errors}, {"inputs skipped", summary.SkippedInputs}} {
-		if extra.Value > 0 {
-			data.Counts = append(data.Counts, extra)
+	data.Counts = []count{{"planned jobs", summary.PlannedJobs}}
+	if live {
+		if !in.EventsMissing {
+			running, ended := 0, 0
+			if in.Plan != nil {
+				for _, planned := range in.Plan.Jobs {
+					switch progress := seenJobs[planned.ID]; {
+					case progress.finished:
+						ended++
+					case progress.started:
+						running++
+					}
+				}
+			}
+			data.Counts = append(data.Counts, count{"running", running}, count{"attempt ended", ended})
 		}
+	} else {
+		data.Counts = append(data.Counts, count{"passed", summary.Passed}, count{"failed", summary.Failed})
+		for _, extra := range []count{{"partial", summary.Partial}, {"timed out", summary.TimedOut}, {"canceled", summary.Canceled},
+			{"errors", summary.Errors}} {
+			if extra.Value > 0 {
+				data.Counts = append(data.Counts, extra)
+			}
+		}
+	}
+	if summary.SkippedInputs > 0 {
+		data.Counts = append(data.Counts, count{"inputs skipped", summary.SkippedInputs})
 	}
 	if in.Plan != nil {
 		limits := in.Plan.Limits
@@ -210,8 +267,26 @@ func Render(in Input) ([]byte, error) {
 			entry.Spec, entry.Adapter = clean(receipts[0].Spec, maxTextRunes), clean(receipts[0].Adapter, 64)
 			entry.Target = clean(receipts[0].Target, maxTextRunes)
 		}
-		if len(receipts) == 0 {
-			entry.NotRun, entry.Status, entry.Class, entry.Open = true, "not run", "s-notrun", true
+		if len(receipts) == 0 && live {
+			// The run is still going: the events say how far this job is.
+			entry.Status, entry.Class, entry.Pending = "waiting", "s-waiting", "This job has not started."
+			switch seen := seenJobs[id]; {
+			case in.EventsMissing:
+				entry.Status, entry.Class, entry.Pending = "unknown", "s-unknown", "The progress events are unavailable."
+			case seen.finished:
+				entry.Status, entry.Class = "attempt ended", "s-waiting"
+				entry.Pending = "The result appears when the run finishes."
+			case seen.started:
+				entry.Status, entry.Class, entry.Pending = "running", "s-running", "This job is running."
+			}
+			data.Lanes = append(data.Lanes, lane{Label: label(entry), Status: entry.Status, Class: entry.Class})
+		} else if len(receipts) == 0 {
+			entry.Status, entry.Class, entry.Open = "not run", "s-notrun", true
+			if seen := seenJobs[id]; in.State == "interrupted" && (seen.started || seen.finished || in.EventsMissing) {
+				entry.Status, entry.Pending = "unconfirmed", "No result was saved for this job."
+			} else {
+				entry.NotRun = true
+			}
 			data.Lanes = append(data.Lanes, lane{Label: label(entry), Status: entry.Status, Class: entry.Class})
 		}
 		for index, receipt := range receipts {
@@ -264,8 +339,8 @@ func Render(in Input) ([]byte, error) {
 		}
 		drawn := event{Sequence: item.Sequence, Type: clean(item.Type, 64), Job: clean(item.JobID, maxTextRunes),
 			Attempt: clean(item.AttemptID, maxTextRunes), Detail: clean(item.Detail, maxTextRunes)}
-		if !begin.IsZero() && !item.Timestamp.IsZero() {
-			drawn.Offset = "+" + duration(max(0, item.Timestamp.Sub(begin).Milliseconds()))
+		if !summary.StartedAt.IsZero() && !item.Timestamp.IsZero() {
+			drawn.Offset = "+" + duration(max(0, item.Timestamp.Sub(summary.StartedAt).Milliseconds()))
 		}
 		data.Events = append(data.Events, drawn)
 	}
@@ -273,6 +348,100 @@ func Render(in Input) ([]byte, error) {
 	var out bytes.Buffer
 	if err := page.Execute(&out, data); err != nil {
 		return nil, fmt.Errorf("render the run page: %w", err)
+	}
+	return out.Bytes(), nil
+}
+
+// progress is how far one job of an unfinished run is.
+type progress struct {
+	started, finished bool
+}
+
+// jobProgress reads from the events whether each job's attempt started and
+// whether its latest attempt ended.
+func jobProgress(events []runner.ProgressEvent) map[string]progress {
+	seen := map[string]progress{}
+	for _, item := range events {
+		job := seen[item.JobID]
+		switch item.Type {
+		case "attempt_started":
+			job.started, job.finished = true, false
+		case "attempt_finished":
+			job.finished = true
+		default:
+			continue
+		}
+		seen[item.JobID] = job
+	}
+	return seen
+}
+
+// Index is the dashboard's list of runs, newest first.
+type Index struct {
+	Runs []IndexRun
+	// Omitted counts older runs left out, and Unreadable the entries of the
+	// receipt directory that are not readable runs.
+	Omitted, Unreadable    int
+	ReceiptDir, CLIVersion string
+	Refresh                int
+}
+
+// IndexRun is one run of the list. Result is nil for a run without one;
+// State then says why: running, canceling or interrupted.
+type IndexRun struct {
+	RunID, State string
+	PlannedJobs  int
+	CreatedAt    time.Time
+	Result       *runner.RunSummary
+}
+
+type indexData struct {
+	Runs                   []indexRow
+	Omitted, Unreadable    int
+	ReceiptDir, CLIVersion string
+	Refresh                int
+}
+
+type indexRow struct{ RunID, Href, State, Class, Jobs, Started, Duration string }
+
+// RenderIndex draws the list of runs. It follows the run page's rules: text
+// is cleaned and bounded, and a run is shown as passed only when its result
+// is a complete pass.
+func RenderIndex(in Index) ([]byte, error) {
+	data := indexData{Omitted: in.Omitted, Unreadable: in.Unreadable, ReceiptDir: clean(in.ReceiptDir, maxTextRunes),
+		CLIVersion: clean(in.CLIVersion, 64), Refresh: min(max(in.Refresh, 0), 3600)}
+	for _, item := range in.Runs {
+		row := indexRow{RunID: clean(item.RunID, maxTextRunes), Href: "run/" + item.RunID, Started: stamp(item.CreatedAt),
+			Jobs: strconv.Itoa(item.PlannedJobs) + " planned"}
+		if data.Refresh == 0 {
+			row.Href += "?refresh=off"
+		}
+		switch result := item.Result; {
+		case result != nil:
+			row.State, row.Class = outcome(*result)
+			if item.State == "interrupted" {
+				row.State = "INTERRUPTED"
+			}
+			row.Duration = duration(result.DurationMS)
+			if !result.StartedAt.IsZero() {
+				row.Started = stamp(result.StartedAt)
+			}
+			for _, part := range []count{{"passed", result.Passed}, {"partial", result.Partial}, {"failed", result.Failed}, {"timed out", result.TimedOut},
+				{"canceled", result.Canceled}, {"errors", result.Errors}, {"inputs skipped", result.SkippedInputs}} {
+				if part.Value > 0 {
+					row.Jobs += " · " + strconv.Itoa(part.Value) + " " + part.Label
+				}
+			}
+		case item.State == StateRunning || item.State == StateCanceling:
+			row.State, row.Class = strings.ToUpper(item.State), "s-running"
+		default:
+			row.State, row.Class = "INTERRUPTED", "s-incomplete"
+		}
+		data.Runs = append(data.Runs, row)
+	}
+	var out bytes.Buffer
+	if err := index.Execute(&out, data); err != nil {
+		return nil, fmt.Errorf("render the list of runs: %w", err)
 	}
 	return out.Bytes(), nil
 }

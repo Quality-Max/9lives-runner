@@ -20,6 +20,7 @@ as the same OS user share that user's privileges.
 | Go → provider API or installed provider CLI | Tier 2 and goal providers receive task context. HTTP credentials stay in Go's provider transport. Agent CLIs use their own login and run with a selected environment. The provider endpoint, CLI binary, its login state, and any provider-side retention are part of the trust decision. [Tier 2 providers](native-tier2.md), [Goal CLI providers](goals.md#agent-cli-providers) |
 | Healing and repro → workspace | The input spec and its assertions are integrity assets. Healing can save a verified sibling `.healed` candidate or explicitly apply it to the source. Repro generation writes a template within the workspace. Reviewing code before execution remains the operator's responsibility. [Healing review](healing-review.md), [Repro writer](../internal/repro/repro.go) |
 | Local evidence → shared CI artifacts | Receipts, logs, attachments, scratch and the optional `--junit` and `--view` report files can contain test or account data. The runner controls its own evidence, including SDK protocol output. Playwright and CI control their own artifact collection, access and retention. Treat opt-in artifacts and diagnostic text as sensitive before sharing. [SDK privacy and artifacts](sdk-bridge.md#privacy-and-artifacts) |
+| Local run state → browser dashboard | The optional dashboard serves working and saved run summaries over IPv4 loopback while the command runs. A new random address path grants read access for each session. The process opens no outbound connections and exposes only the index and run detail pages. [Local dashboard](cli.md#local-dashboard) |
 | Release sources and build jobs → GitHub Releases, npm, Go module consumers | GitHub distributes CLI archives, checksums and workflow attestations. npm distributes the SDK through trusted publishing. `go install` builds from a Go module version using the Go toolchain's module trust settings. These paths have distinct verification; the CLI archive attestation applies to the GitHub archive. [Release workflow](../.github/workflows/release.yml), [Install and verification](install.md) |
 
 ## Abuse cases and residual risks
@@ -43,6 +44,17 @@ the limits an operator must account for at that boundary.
 | A candidate changes test intent or writes after failed verification | Tier 1 refuses unsupported edits including assertion edits; the verification gate refuses to save failed candidates. [Tier 1 refusal tests](../internal/healing/healing_test.go#L29), [Healing verification tests](../internal/healing/tier2/verification_regression_test.go#L13) | Passing a candidate run can miss a semantic change or depend on test data. Review the diff and use isolated targets because verification executes the tests. |
 | A killed process leaves sensitive scratch or cleanup deletes unrelated files | Bounded macOS/Linux recovery checks leases, identity, path and symlinks. Eligible incomplete runs get an interrupted record. [Scratch ownership tests](../internal/reclaim/scratch_test.go), [Receipt recovery tests](../internal/runner/recovery_test.go), [closed #47](https://github.com/Quality-Max/9lives-runner/issues/47) | A later eligible sweep is required. Windows, unsafe or untracked paths, Playwright output and retained receipts are outside automatic reclamation. [Interrupted runs](cli.md#interrupted-runs) |
 | Release bytes are corrupted or substituted | The release job attests archives and checksum manifest and verifies published bytes and workflow provenance. Local updater tests enforce checksums, archive structure and binary identity. [Release workflow](../.github/workflows/release.yml#L102), [Updater tests](../internal/selfupdate/update_test.go#L217), [closed #112](https://github.com/Quality-Max/9lives-runner/issues/112) | Checksum-only install and self-update rely on GitHub serving authentic release assets. Provenance verification is a separate consumer step for attested archives. A compromised trusted build can still produce attested bytes. [Verify build provenance](install.md#verify-build-provenance) |
+
+## Local dashboard
+
+The dashboard checks the HTTP host and session path, accepts GET and
+HEAD, and sets no-cache, no-referrer and no-framing policies. It uses
+root-confined, size-limited reads of run state and displays references to
+logs and attachments as text. It checks the identities of the run and its
+receipts, and displays live events as progress. The session URL can remain
+in browser history and terminal scrollback. Anyone who can reach the
+listener and has that URL can see the reports while the dashboard runs.
+[Dashboard tests](../cmd/9l/dashboard_test.go)
 
 ## SDK origin policy and environment confirmation
 

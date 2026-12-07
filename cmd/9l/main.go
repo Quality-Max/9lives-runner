@@ -60,6 +60,8 @@ func run(args []string, out, errOut io.Writer) int {
 		return runCommand(args[0], args[1:], out, errOut)
 	case "gc":
 		return gcCommand(args[1:], out, errOut)
+	case "dashboard":
+		return dashboardCommand(args[1:], out, errOut)
 	case "status", "result", "cancel":
 		return stateCommand(args[0], args[1:], out, errOut)
 	case "diagnose":
@@ -118,6 +120,8 @@ Usage:
   9l status <run-id> [--receipt-dir DIR]
   9l result <run-id> [--format text|json] [--receipt-dir DIR] [--junit FILE] [--view FILE]
   9l cancel <run-id> [--receipt-dir DIR]
+  9l dashboard [--receipt-dir DIR] [--port PORT]
+          # optional read-only web view of the saved runs on 127.0.0.1 until interrupted; it starts and changes nothing
   9l gc [--dry-run] [--receipt-dir DIR]
   9l heal <spec> [--provider NAME|none] [--model NAME] [--jev [--jev-images off|synthetic]] [--yes] [--run-timeout D] [--pass-env NAME]... [--format json|text]
           # verified locator healing: offline Tier 1, then an agent CLI (its own login) or API (heal-native is an alias)

@@ -31,28 +31,49 @@ func newViewReport(raw string) (*viewReport, error) {
 
 func (report *viewReport) prepare() error { return report.file().prepare() }
 
-// write replaces the page. The plan and the progress events come from the
-// run's directory; a page is still written when either cannot be read, and
-// says so. Paths below the working directory are shown relative to it.
+// write replaces the page.
 func (report *viewReport) write(summary runner.RunSummary, receiptDir string) error {
-	shown := func(path string) string {
-		if path == "" {
-			return ""
-		}
-		return filepath.ToSlash(displayPath(path))
+	plan, planErr := runner.LoadPlan(receiptDir, summary.RunID)
+	events, err := runner.LoadEvents(receiptDir, summary.RunID)
+	var savedPlan *runner.Plan
+	if planErr == nil {
+		savedPlan = &plan
 	}
+	input := runViewInput(summary, receiptDir, savedPlan, events, err != nil)
+	content, err := view.Render(input)
+	if err != nil {
+		return err
+	}
+	return report.file().replace(content)
+}
+
+// shownPath is a path as a page shows it: relative to the working directory
+// when it lies below it, with forward slashes.
+func shownPath(path string) string {
+	if path == "" {
+		return ""
+	}
+	return filepath.ToSlash(displayPath(path))
+}
+
+// runViewInput collects what a page of one run is drawn from. The plan and
+// the progress events come from the run's directory; a page is still drawn
+// when either cannot be read, and says so. Paths below the working directory
+// are shown relative to it.
+func runViewInput(summary runner.RunSummary, receiptDir string, plan *runner.Plan, events []runner.ProgressEvent, eventsMissing bool) view.Input {
+	shown := shownPath
 	input := view.Input{Sentence: outcomeSentence(summary), ReceiptDir: shown(receiptDir), CLIVersion: version, Notes: map[string][]string{}}
-	if plan, err := runner.LoadPlan(receiptDir, summary.RunID); err == nil {
+	if plan != nil {
+		copyPlan := *plan
 		jobs := make([]runner.Job, len(plan.Jobs))
 		for index, job := range plan.Jobs {
 			job.Spec = shown(job.Spec)
 			jobs[index] = job
 		}
-		plan.Jobs = jobs
-		input.Plan = &plan
+		copyPlan.Jobs = jobs
+		input.Plan = &copyPlan
 	}
-	events, err := runner.LoadEvents(receiptDir, summary.RunID)
-	input.Events, input.EventsMissing = events, err != nil
+	input.Events, input.EventsMissing = events, eventsMissing
 
 	receipts := make([]runner.Receipt, len(summary.Receipts))
 	for index, receipt := range summary.Receipts {
@@ -80,12 +101,7 @@ func (report *viewReport) write(summary runner.RunSummary, receiptDir string) er
 	}
 	summary.Receipts = receipts
 	input.Summary = summary
-
-	content, err := view.Render(input)
-	if err != nil {
-		return err
-	}
-	return report.file().replace(content)
+	return input
 }
 
 // finish writes the page after a run or a loaded result and returns the
