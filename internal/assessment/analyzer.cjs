@@ -37,8 +37,10 @@ function createAnalyzer(ts) {
   // driver and rejects when the state is not reached, so it is asynchronous.
   const targetControlMatchers = new Set(['toBeVisible', 'toBeHidden', 'toHaveText', 'toHaveState', 'toHaveError']);
   const targetAppMatchers = new Set(['toHaveKeyboard']);
-  // Operators whose right operand runs only for some values of the left.
-  const shortCircuits = new Set([ts.SyntaxKind.AmpersandAmpersandToken, ts.SyntaxKind.BarBarToken, ts.SyntaxKind.QuestionQuestionToken]);
+  // Operators whose right operand runs only for some values of the left,
+  // including the logical assignments `&&=`, `||=` and `??=`.
+  const shortCircuits = new Set([ts.SyntaxKind.AmpersandAmpersandToken, ts.SyntaxKind.BarBarToken, ts.SyntaxKind.QuestionQuestionToken,
+    ts.SyntaxKind.AmpersandAmpersandEqualsToken, ts.SyntaxKind.BarBarEqualsToken, ts.SyntaxKind.QuestionQuestionEqualsToken]);
   // Render the shape of the guard without raw source, comments or literal
   // payloads. Names, expression depth and total output are bounded.
   function describeGuard(node, depth = 0) {
