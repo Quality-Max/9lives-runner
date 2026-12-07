@@ -89,7 +89,7 @@ In the host's MCP inspector, compare the `initialize` response's
 list (`tools/list`). Go runner releases from 0.4.0 expose these seven tools:
 `run_test`, `heal_test`, `assess_test`, `confirm_finding`, `scan_url`,
 `inspect_page`, `generate_playwright_repro`. Releases from 0.7.2 add an eighth,
-`inspect_screen`.
+`inspect_screen`, and releases from 0.8.4 a ninth, `prove_wrong_target`.
 
 If only four appear, the host may still be running a Go release from before
 0.4.0 or displaying cached discovery. Recheck the configured absolute path,

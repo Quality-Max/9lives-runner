@@ -22,6 +22,16 @@ owned timeout/cancel controls. CI requires pinned Python fixtures; report
 missing local checks as skipped. Review the final diff for correctness,
 privacy, cleanup and completeness.
 
+Name the branch for its change before the first push: renaming the head
+branch of an open pull request closes it. A user-visible change adds an entry
+under `## Unreleased` in [CHANGELOG.md](CHANGELOG.md), adding that heading
+above the latest release when it is absent; released sections stay as tagged.
+Pull requests that each add to that section conflict with one another, so
+merge them one at a time and rebase the next on `main` before merging it. A
+merged branch is deleted on merge. A branch with unmerged commits worth
+keeping is moved under the `archive/` prefix on the remote rather than
+deleted.
+
 Describe the concrete before/after behavior and actual validation in your PR.
 Keep private evidence in `.context/`. The `Blocked terms` check fails a PR whose
 branch name, title, description, commit messages or added lines contain a

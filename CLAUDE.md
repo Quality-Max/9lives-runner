@@ -14,10 +14,10 @@ attempt identity, budgets and process-tree cancellation stay in Go. Maintain
 strict versioned boundaries and preserve existing specs.
 
 The current SDK supports `n9l.step` and bounded `n9l.goal` with
-`9l run --sdk`, an explicit HTTP, agent CLI or offline scripted provider, and ordinary
+`9l run --sdk`, an explicit HTTP, agent CLI, Jev or offline scripted provider, and ordinary
 Playwright assertions. Named values stay in browser workers; credentials and
 attempt budgets stay in Go. Model completion never proves a test passed.
-Android execution is experimental and in the 0.6.0 beta releases: the shared
+Android execution is experimental and ships in stable releases since 0.6.0: the shared
 target fixture drives an owned emulator or an attached phone through Appium
 and UiAutomator2, qualified only on the documented emulators and one phone
 (see docs/android-driver.md); `npm run smoke:android` and
@@ -31,6 +31,22 @@ the spec (see docs/verify.md). Broader independent verification, verified
 replay, iOS on hosted CI and real iPhones, broader device qualification and
 production benchmark qualification remain roadmap work. Do not describe proposed capabilities as shipped. Reuse the platform's
 grounding, generation, healing and mobile contracts rather than rebuilding them.
+
+Since 0.8.0 the following also ship, all optional and experimental. Jev
+assistance explains a failed step (`9l diagnose --jev`), proposes a locator
+repair (`9l heal --jev`) and chooses goal actions (`--goal-provider jev`);
+ordinary runs stay provider-free and a diagnosis never changes a receipt
+(see docs/jev.md). Native healing shows each candidate's target evidence and,
+with `--check-competition` on an audited, resettable fixture, withholds a
+repair when two passing candidates select different records (see
+docs/healing-review.md). `9l mcp --execution-approval=elicit` requires client
+consent before an MCP call executes (see docs/mcp.md). The version-pinned
+`@9l/cli` launcher exists as source in `packages/cli` only: it is not
+published to npm, and publishing it needs a maintainer's approval.
+
+For what the latest release is, check `gh release list` and the npm registry;
+do not rely on a version named in this file. `CHANGELOG.md` records what each
+release contains.
 
 Deliver changes with observable execution evidence. Incomplete or unverified
 runs must stay unsuccessful; healing must preserve intent and assertions.
