@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Quality-Max/9lives-runner/internal/runner"
 )
@@ -91,6 +92,138 @@ func TestRunWritesAPageAndAJUnitReport(t *testing.T) {
 	}
 }
 
+func TestViewAndJUnitRejectTheSameDestinationBeforeWriting(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "report.xml")
+	writeTestFile(t, path, "original")
+	for _, args := range [][]string{{"run", "missing.spec.ts"}, {"plan", "missing.spec.ts"}, {"result", "run-missing"}} {
+		t.Run(args[0], func(t *testing.T) {
+			alias := dir + string(os.PathSeparator) + "." + string(os.PathSeparator) + "report.xml"
+			var stdout, stderr bytes.Buffer
+			code := run(append(args, "--junit", path, "--view", alias), &stdout, &stderr)
+			if code != exitUsage || !strings.Contains(stderr.String(), "--junit and --view need different report paths") {
+				t.Fatalf("exit %d: %s", code, stderr.String())
+			}
+			if got := readView(t, path); got != "original" {
+				t.Fatal("the existing report was modified")
+			}
+		})
+	}
+	t.Run("aliased parent before either report exists", func(t *testing.T) {
+		link := filepath.Join(t.TempDir(), "alias")
+		if err := os.Symlink(dir, link); err != nil {
+			t.Skip("creating symlinks is unavailable")
+		}
+		var stdout, stderr bytes.Buffer
+		code := run([]string{"result", "run-missing", "--junit", filepath.Join(dir, "new", "report"),
+			"--view", filepath.Join(link, "new", "report")}, &stdout, &stderr)
+		if code != exitUsage || !strings.Contains(stderr.String(), "--junit and --view need different report paths") {
+			t.Fatalf("exit %d: %s", code, stderr.String())
+		}
+		if _, err := os.Stat(filepath.Join(dir, "new")); !os.IsNotExist(err) {
+			t.Fatal("report preparation ran before the overlap check")
+		}
+	})
+}
+
+func TestViewShowsRetryHistoryWithoutChangingTheFinalResult(t *testing.T) {
+	spec := stubProject(t, junitPassingReport, 0,
+		`if [ ! -f .view-attempt-started ]; then touch .view-attempt-started; rm "$PLAYWRIGHT_JSON_OUTPUT_FILE"; exit 1; fi`)
+	receipts := t.TempDir()
+	page := filepath.Join(t.TempDir(), "run.html")
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"run", spec, "--attempts", "2", "--format", "json", "--receipt-dir", receipts,
+		"--view", page, "--timeout", "30s"}, &stdout, &stderr)
+	if code != exitPassed {
+		t.Fatalf("exit %d: %s", code, stderr.String())
+	}
+	var result runner.RunSummary
+	if err := json.Unmarshal(stdout.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	html := readView(t, page)
+	if len(result.Receipts) != 1 || result.Receipts[0].Attempt != 2 || result.Passed != 1 {
+		t.Fatalf("the run summary must keep only the final attempt: %+v", result.Receipts)
+	}
+	for _, want := range []string{">PASSED<", "Attempt 1", "Attempt 2", "structured report"} {
+		if !strings.Contains(html, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+
+	// With the summary interrupted, show the persisted attempts and the
+	// active job whose attempt never persisted. Keep the verdict incomplete.
+	const secondJob = "job-002"
+	runDir := filepath.Join(receipts, result.RunID)
+	plan, err := runner.LoadPlan(receipts, result.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan.Jobs = append(plan.Jobs, runner.Job{ID: secondJob, Spec: "other.spec.ts"})
+	writeJSON := func(path string, value any) {
+		t.Helper()
+		raw, err := json.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeTestFile(t, path, string(raw))
+	}
+	writeJSON(filepath.Join(runDir, "plan.json"), plan)
+	event := runner.ProgressEvent{Version: runner.ProgressEventVersion, Sequence: 1, RunID: result.RunID,
+		JobID: secondJob, AttemptID: "job-002-attempt-001", Type: "attempt_started", Timestamp: time.Now().UTC()}
+	raw, err := json.Marshal(event)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, filepath.Join(runDir, "events.jsonl"), string(raw)+"\n")
+	result.Receipts, result.Passed, result.Complete, result.Outcome, result.PlannedJobs = nil, 0, false, runner.OutcomeIncomplete, 2
+	report := viewReport{path: page}
+	if err := report.write(result, receipts); err != nil {
+		t.Fatal(err)
+	}
+	html = readView(t, page)
+	if !strings.Contains(html, ">INCOMPLETE<") || strings.Contains(html, ">not run<") ||
+		!strings.Contains(html, ">unconfirmed<") || !strings.Contains(html, "Attempt 2") {
+		t.Fatal("the interrupted page must show saved attempts and unconfirmed jobs")
+	}
+
+	foreign := result
+	foreign.RunID = "run-foreign"
+	bad := filepath.Join(runDir, "job-001", "job-001-attempt-001", "receipt.json")
+	writeJSON(bad, runner.Receipt{RunID: foreign.RunID, Error: "FOREIGN RECEIPT MARKER"})
+	if err := report.write(result, receipts); err != nil {
+		t.Fatal(err)
+	}
+	if html = readView(t, page); strings.Contains(html, "FOREIGN RECEIPT MARKER") ||
+		!strings.Contains(html, "Part of the saved attempt history was missing or invalid.") {
+		t.Fatal("the page did not withhold the foreign receipt")
+	}
+}
+
+func TestViewShortensSkippedInputsAndFailureLocations(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := filepath.Join(dir, "run.html")
+	report := viewReport{path: page}
+	summary := runner.RunSummary{RunID: "run-paths",
+		Skipped: []runner.Skipped{{Input: filepath.Join(cwd, "missing.spec.ts"), Reason: "missing"}},
+		Receipts: []runner.Receipt{{JobID: "job-001", Failures: []runner.TestFailure{{
+			Title: "checks the total", Location: filepath.Join(cwd, "tests", "a.spec.ts") + ":12:3",
+		}}}}}
+	if err := report.write(summary, "receipts"); err != nil {
+		t.Fatal(err)
+	}
+	html := readView(t, page)
+	if strings.Contains(html, filepath.ToSlash(cwd)) || !strings.Contains(html, "tests/a.spec.ts:12:3") ||
+		!strings.Contains(html, ">missing.spec.ts<") {
+		t.Fatal("the report did not display relative paths with the original location suffix")
+	}
+}
+
 // Paths below the working directory are shown relative to it, so the page
 // does not carry the machine's directory layout.
 func TestPageShowsPathsRelativeToTheWorkingDirectory(t *testing.T) {
@@ -165,6 +298,28 @@ func TestViewWriteFailureNeverLowersTheExitCode(t *testing.T) {
 	var none *viewReport
 	if none.finish(runner.RunSummary{}, "", exitPassed, &bytes.Buffer{}) != exitPassed {
 		t.Fatal("a run without --view changed its exit code")
+	}
+}
+
+func TestResultViewRefusesOversizedSavedJSON(t *testing.T) {
+	root, page := t.TempDir(), filepath.Join(t.TempDir(), "run.html")
+	dir := filepath.Join(root, "run-oversized")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	file, err := os.Create(filepath.Join(dir, "result.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resizeErr := file.Truncate(33 << 20)
+	if closeErr := file.Close(); resizeErr != nil || closeErr != nil {
+		t.Fatalf("make oversized fixture: %v %v", resizeErr, closeErr)
+	}
+	writeTestFile(t, page, "original")
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"result", "run-oversized", "--receipt-dir", root, "--view", page}, &stdout, &stderr); code != exitUsage ||
+		!strings.Contains(stderr.String(), "oversized report JSON") || readView(t, page) != "original" {
+		t.Fatalf("oversized report must fail without replacing the existing page: exit %d: %s", code, stderr.String())
 	}
 }
 

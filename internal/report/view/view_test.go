@@ -60,6 +60,19 @@ func render(t *testing.T, in Input) string {
 	return string(out)
 }
 
+func TestPageRejectsNestedCollectionsOverBudget(t *testing.T) {
+	in := mixed()
+	attachments := make([]runner.TestAttachment, 1000)
+	failures := make([]runner.TestFailure, 2000)
+	for index := range failures {
+		failures[index].Attachments = attachments
+	}
+	in.Summary.Receipts[0].Failures = failures
+	if out, err := Render(in); err == nil || len(out) != 0 {
+		t.Fatal("oversized report input must fail before rendering HTML")
+	}
+}
+
 func TestPageShowsTheRun(t *testing.T) {
 	html := render(t, mixed())
 	for _, want := range []string{

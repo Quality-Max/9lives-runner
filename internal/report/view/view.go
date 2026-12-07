@@ -13,7 +13,6 @@
 package view
 
 import (
-	"bytes"
 	_ "embed"
 	"fmt"
 	"html/template"
@@ -40,6 +39,10 @@ const (
 // Input is everything a page is drawn from.
 type Input struct {
 	Summary runner.RunSummary
+	// Attempts augments the final receipts with saved history for display.
+	// A nil slice uses Summary.Receipts. Summary remains the run's verdict.
+	Attempts       []runner.Receipt
+	HistoryMissing bool
 	// Plan is the saved plan, or nil when it could not be read. Without it
 	// the page lists the attempts only and says the plan is missing.
 	Plan *runner.Plan
@@ -68,6 +71,7 @@ type pageData struct {
 	Started, Finished, Duration            string
 	Counts                                 []count
 	PlanMissing                            bool
+	HistoryMissing                         bool
 	Limits                                 []fact
 	Lanes                                  []lane
 	TimelineStart, TimelineEnd             string
@@ -100,6 +104,7 @@ type job struct {
 	ID, Spec, Adapter, Selection, Target string
 	Status, Class                        string
 	Open, NotRun                         bool
+	Unconfirmed                          bool
 	Attempts                             []attempt
 }
 
@@ -141,17 +146,25 @@ type event struct {
 
 // Render draws the page.
 func Render(in Input) ([]byte, error) {
+	if err := CheckBudget(in); err != nil {
+		return nil, err
+	}
 	summary := in.Summary
+	attempts := in.Attempts
+	if attempts == nil {
+		attempts = summary.Receipts
+	}
 	data := pageData{
-		RunID:         clean(summary.RunID, maxTextRunes),
-		Sentence:      sentence(in.Sentence),
-		Duration:      duration(summary.DurationMS),
-		Started:       stamp(summary.StartedAt),
-		Finished:      stamp(summary.FinishedAt),
-		PlanMissing:   in.Plan == nil,
-		EventsMissing: in.EventsMissing,
-		ReceiptDir:    clean(in.ReceiptDir, maxTextRunes),
-		CLIVersion:    clean(in.CLIVersion, 64),
+		RunID:          clean(summary.RunID, maxTextRunes),
+		Sentence:       sentence(in.Sentence),
+		Duration:       duration(summary.DurationMS),
+		Started:        stamp(summary.StartedAt),
+		Finished:       stamp(summary.FinishedAt),
+		PlanMissing:    in.Plan == nil,
+		HistoryMissing: in.HistoryMissing,
+		EventsMissing:  in.EventsMissing,
+		ReceiptDir:     clean(in.ReceiptDir, maxTextRunes),
+		CLIVersion:     clean(in.CLIVersion, 64),
 	}
 	data.Outcome, data.OutcomeClass = outcome(summary)
 	data.ResultCommand = "9l result " + data.RunID + " --format json"
@@ -178,13 +191,13 @@ func Render(in Input) ([]byte, error) {
 		}
 	}
 
-	begin, end := span(summary)
+	begin, end := span(summary, attempts)
 	if !begin.IsZero() {
 		data.TimelineStart, data.TimelineEnd = "0s", duration(end.Sub(begin).Milliseconds())
 	}
 	byJob := map[string][]runner.Receipt{}
 	var order []string
-	for _, receipt := range summary.Receipts {
+	for _, receipt := range attempts {
 		if _, seen := byJob[receipt.JobID]; !seen {
 			order = append(order, receipt.JobID)
 		}
@@ -195,6 +208,16 @@ func Render(in Input) ([]byte, error) {
 		planned = in.Plan.Jobs
 	}
 	listed := map[string]bool{}
+	finalJobs := map[string]bool{}
+	for _, receipt := range summary.Receipts {
+		finalJobs[receipt.JobID] = true
+	}
+	started := map[string]bool{}
+	for _, event := range in.Events {
+		if event.Type == "attempt_started" || event.Type == "attempt_finished" {
+			started[event.JobID] = true
+		}
+	}
 	add := func(planned *runner.Job, id string) {
 		if len(data.Jobs) == maxJobs {
 			data.JobsOmitted++
@@ -212,6 +235,9 @@ func Render(in Input) ([]byte, error) {
 		}
 		if len(receipts) == 0 {
 			entry.NotRun, entry.Status, entry.Class, entry.Open = true, "not run", "s-notrun", true
+			if started[id] || (!summary.Complete && (in.EventsMissing || len(in.Events) == 0)) {
+				entry.NotRun, entry.Status, entry.Unconfirmed = false, "unconfirmed", true
+			}
 			data.Lanes = append(data.Lanes, lane{Label: label(entry), Status: entry.Status, Class: entry.Class})
 		}
 		for index, receipt := range receipts {
@@ -227,6 +253,9 @@ func Render(in Input) ([]byte, error) {
 			}
 			row.Bar, row.HasBar = bar(begin, end, receipt.StartedAt, receipt.FinishedAt)
 			data.Lanes = append(data.Lanes, row)
+		}
+		if len(receipts) > 0 && !finalJobs[id] {
+			entry.Status, entry.Class, entry.Unconfirmed, entry.Open = "unconfirmed", "s-notrun", true, true
 		}
 		data.Jobs = append(data.Jobs, entry)
 	}
@@ -270,7 +299,7 @@ func Render(in Input) ([]byte, error) {
 		data.Events = append(data.Events, drawn)
 	}
 
-	var out bytes.Buffer
+	var out pageBuffer
 	if err := page.Execute(&out, data); err != nil {
 		return nil, fmt.Errorf("render the run page: %w", err)
 	}
@@ -423,9 +452,9 @@ func status(value string) (string, string) {
 
 // span is the time the timeline covers: the run's own start and finish,
 // widened to every attempt, so a bar can never fall outside it.
-func span(summary runner.RunSummary) (time.Time, time.Time) {
+func span(summary runner.RunSummary, attempts []runner.Receipt) (time.Time, time.Time) {
 	begin, end := summary.StartedAt, summary.FinishedAt
-	for _, receipt := range summary.Receipts {
+	for _, receipt := range attempts {
 		if !receipt.StartedAt.IsZero() && (begin.IsZero() || receipt.StartedAt.Before(begin)) {
 			begin = receipt.StartedAt
 		}

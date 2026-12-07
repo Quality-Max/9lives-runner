@@ -921,6 +921,10 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 		}
 		page = checked
 	}
+	if err := checkReportDestinations(report, page); err != nil {
+		fmt.Fprintln(errOut, "9l:", err)
+		return exitUsage
+	}
 	// The checks file is read once, here, before any process starts: this
 	// content and its digest are what the attempt is held to.
 	var postconditions *verifier
@@ -1403,9 +1407,6 @@ func stateCommand(command string, args []string, out, errOut io.Writer) int {
 	var report *junitReport
 	if flagWasSet(fs, "junit") {
 		checked, err := newJUnitReport(*junitPath)
-		if err == nil {
-			err = checked.prepare()
-		}
 		if err != nil {
 			fmt.Fprintln(errOut, "9l:", err)
 			return exitUsage
@@ -1415,16 +1416,33 @@ func stateCommand(command string, args []string, out, errOut io.Writer) int {
 	var page *viewReport
 	if flagWasSet(fs, "view") {
 		checked, err := newViewReport(*viewPath)
-		if err == nil {
-			err = checked.prepare()
-		}
 		if err != nil {
 			fmt.Fprintln(errOut, "9l:", err)
 			return exitUsage
 		}
 		page = checked
 	}
-	result, err := runner.LoadResult(*receiptDir, runID)
+	if err := checkReportDestinations(report, page); err != nil {
+		fmt.Fprintln(errOut, "9l:", err)
+		return exitUsage
+	}
+	if report != nil {
+		if err := report.prepare(); err != nil {
+			fmt.Fprintln(errOut, "9l:", err)
+			return exitUsage
+		}
+	}
+	if page != nil {
+		if err := page.prepare(); err != nil {
+			fmt.Fprintln(errOut, "9l:", err)
+			return exitUsage
+		}
+	}
+	readResult := runner.LoadResult
+	if page != nil {
+		readResult = runner.LoadViewResult
+	}
+	result, err := readResult(*receiptDir, runID)
 	if err != nil {
 		fmt.Fprintf(errOut, "9l: result: %v\n", err)
 		return 2
