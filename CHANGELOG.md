@@ -8,6 +8,9 @@ SDK versions.
 
 ### Added
 
+- Run pages in the dashboard and static HTML export link directly to failed
+  tests, jobs, and attempts. The dashboard index links to failure navigation
+  for runs that did not pass.
 - `9l dashboard` serves an optional read-only index of local runs with live
   progress and receipt-backed detail pages. It binds to loopback and runs
   until interrupted.

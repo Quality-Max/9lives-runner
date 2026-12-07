@@ -33,6 +33,11 @@ code, .mono { font-family: var(--mono); font-size: 13px; overflow-wrap: anywhere
 .s-running { color: var(--info); background: var(--info-bg); }
 a { color: var(--info); }
 nav { margin-bottom: 18px; font-size: 13px; }
+.failure-nav ul { list-style: none; margin: 0; }
+.failure-nav li + li { margin-top: 6px; }
+.failure-nav li { overflow-wrap: anywhere; }
+.fragment { display: inline-block; font-size: 13px; margin-top: 8px; }
+:target { outline: 2px solid var(--info); outline-offset: -2px; scroll-margin-block: 16px; }
 .verdict { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
 .verdict .pill { font-size: 14px; padding: 3px 14px; }
 .facts { display: flex; flex-wrap: wrap; gap: 6px 26px; margin: 12px 0 0; padding: 0; }

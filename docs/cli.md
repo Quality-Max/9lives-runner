@@ -366,9 +366,12 @@
   receipt is shown as not run, and a result that is not complete is never
   drawn as passed. The page is a view of the saved files, not evidence, and
   not a contract: tools should keep reading `--format json`.
-  It is one file with no script, link, image or other reference, and its
-  content security policy forbids them, so opening it loads and runs
-  nothing. All text comes from the saved result, plan and events, is
+  Use **Failure navigation** to jump to failed tests, attempts that need
+  attention, and skipped inputs. The timeline and detail links add URL
+  fragments for individual jobs, attempts, and tests. The static export
+  and dashboard use the same fragments for the same saved run. The static
+  file uses same-document links and loads no scripts or external resources.
+  All text comes from the saved result, plan and events, is
   redacted again, stripped of terminal escapes and control characters,
   shortened and escaped; paths below the working directory are relative to
   it. What a page leaves out (tests beyond 500 per attempt, events beyond
@@ -617,7 +620,9 @@ The index refreshes every five seconds so new runs appear as they start.
 Open a run to see its plan and progress. Live detail pages refresh every
 two seconds. Use **Pause auto-refresh** to inspect a snapshot. When a
 final result is available, the detail page shows its timeline, jobs, test
-outcomes and notes. Interrupted runs are called out separately. The index
+outcomes and notes. Use **View failures** in the index to jump to the
+failure navigation for a run that did not pass. Interrupted runs are
+called out separately. The index
 considers the 200 most recently modified run directories and identifies
 unreadable entries. It reuses compact results for finalized runs while
 their plan and result files are unchanged. The index skips finalized

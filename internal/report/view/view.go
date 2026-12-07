@@ -13,6 +13,7 @@ package view
 
 import (
 	"bytes"
+	"crypto/sha256"
 	_ "embed"
 	"fmt"
 	"html/template"
@@ -27,13 +28,14 @@ import (
 
 // Bounds of what one page shows. Whatever is left out is counted on the page.
 const (
-	maxTextRunes  = 300
-	maxNoteRunes  = 400
-	maxBodyRunes  = 1200
-	maxJobs       = 2000
-	maxTestsShown = 500
-	maxEvents     = 500
-	maxNotes      = 200
+	maxTextRunes    = 300
+	maxNoteRunes    = 400
+	maxBodyRunes    = 1200
+	maxJobs         = 2000
+	maxTestsShown   = 500
+	maxEvents       = 500
+	maxNotes        = 200
+	maxFailureLinks = 200
 )
 
 // Input is everything a page is drawn from.
@@ -105,6 +107,8 @@ type pageData struct {
 	Index                                  string
 	Refresh                                int
 	Live                                   bool
+	FailureLinks                           []failureLink
+	FailureLinksOmitted                    int
 }
 
 type count struct {
@@ -116,6 +120,7 @@ type fact struct{ Name, Value string }
 
 type lane struct {
 	Label, Status, Class string
+	Anchor               string
 	Bar                  template.CSS
 	HasBar               bool
 	Duration             string
@@ -123,6 +128,7 @@ type lane struct {
 
 type job struct {
 	ID, Spec, Adapter, Selection, Target string
+	Anchor                               string
 	Status, Class                        string
 	Open, NotRun                         bool
 	Pending                              string
@@ -130,27 +136,48 @@ type job struct {
 }
 
 type attempt struct {
-	ID, Status, Class string
-	Number            int
-	Facts             []fact
-	Error             string
-	Tests             []test
-	TestsOmitted      int
-	TestsTotal        int
-	TestsTruncated    bool
-	Failures          []failure
-	Goals             []goal
-	Notes             []string
-	NotesOmitted      int
-	Evidence          []fact
-	Open              bool
+	ID, Status, Class, Anchor string
+	Number                    int
+	Facts                     []fact
+	Error                     string
+	Tests                     []test
+	TestsOmitted              int
+	TestsTotal                int
+	TestsTruncated            bool
+	Failures                  []failure
+	Goals                     []goal
+	Notes                     []string
+	NotesOmitted              int
+	Evidence                  []fact
+	Open                      bool
 }
 
-type test struct{ Name, Status, Class, Kind, Duration string }
+type test struct{ Name, Status, Class, Kind, Duration, Anchor string }
 
 type failure struct {
-	Title, Location, Kind, Message string
-	Attachments                    []fact
+	Title, Location, Kind, Message, Anchor string
+	Attachments                            []fact
+}
+
+type failureLink struct {
+	Anchor, Label, Context, Status, Class string
+}
+
+// Keep readable prefixes, while avoiding raw IDs or test titles in URLs.
+// Occurrences disambiguate duplicate identities in saved reports.
+type pageAnchors map[string]int
+
+func (anchors pageAnchors) add(kind string, identity ...string) string {
+	hash := sha256.New()
+	for _, part := range identity {
+		fmt.Fprintf(hash, "%d:%s", len(part), part)
+	}
+	base := fmt.Sprintf("%s-%x", kind, hash.Sum(nil)[:12])
+	anchors[base]++
+	if anchors[base] > 1 {
+		return base + "-" + strconv.Itoa(anchors[base])
+	}
+	return base
 }
 
 type goal struct {
@@ -252,6 +279,14 @@ func Render(in Input) ([]byte, error) {
 		planned = in.Plan.Jobs
 	}
 	listed := map[string]bool{}
+	anchors := pageAnchors{}
+	addFailureLink := func(link failureLink) {
+		if len(data.FailureLinks) == maxFailureLinks {
+			data.FailureLinksOmitted++
+			return
+		}
+		data.FailureLinks = append(data.FailureLinks, link)
+	}
 	add := func(planned *runner.Job, id string) {
 		if len(data.Jobs) == maxJobs {
 			data.JobsOmitted++
@@ -260,6 +295,7 @@ func Render(in Input) ([]byte, error) {
 		receipts := byJob[id]
 		sort.SliceStable(receipts, func(a, b int) bool { return receipts[a].Attempt < receipts[b].Attempt })
 		entry := job{ID: clean(id, maxTextRunes)}
+		entry.Anchor = anchors.add("job", entry.ID)
 		if planned != nil {
 			entry.Spec, entry.Adapter = clean(planned.Spec, maxTextRunes), clean(planned.Adapter, 64)
 			entry.Selection, entry.Target = clean(planned.Selection, maxTextRunes), clean(planned.Target, maxTextRunes)
@@ -279,7 +315,7 @@ func Render(in Input) ([]byte, error) {
 			case seen.started:
 				entry.Status, entry.Class, entry.Pending = "running", "s-running", "This job is running."
 			}
-			data.Lanes = append(data.Lanes, lane{Label: label(entry), Status: entry.Status, Class: entry.Class})
+			data.Lanes = append(data.Lanes, lane{Label: label(entry), Status: entry.Status, Class: entry.Class, Anchor: entry.Anchor})
 		} else if len(receipts) == 0 {
 			entry.Status, entry.Class, entry.Open = "not run", "s-notrun", true
 			if seen := seenJobs[id]; in.State == "interrupted" && (seen.started || seen.finished || in.EventsMissing) {
@@ -287,21 +323,25 @@ func Render(in Input) ([]byte, error) {
 			} else {
 				entry.NotRun = true
 			}
-			data.Lanes = append(data.Lanes, lane{Label: label(entry), Status: entry.Status, Class: entry.Class})
+			data.Lanes = append(data.Lanes, lane{Label: label(entry), Status: entry.Status, Class: entry.Class, Anchor: entry.Anchor})
+			addFailureLink(failureLink{Anchor: entry.Anchor, Label: label(entry), Status: entry.Status, Class: entry.Class})
 		}
 		for index, receipt := range receipts {
-			drawn := drawAttempt(receipt, in.Notes[receipt.AttemptID])
+			drawn := drawAttempt(receipt, in.Notes[receipt.AttemptID], anchors, entry.Anchor)
 			drawn.Open = receipt.Status != runner.StatusPassed
 			entry.Attempts = append(entry.Attempts, drawn)
 			if index == len(receipts)-1 {
 				entry.Status, entry.Class, entry.Open = drawn.Status, drawn.Class, drawn.Open
 			}
-			row := lane{Label: label(entry), Status: drawn.Status, Class: drawn.Class, Duration: duration(receipt.DurationMS)}
+			row := lane{Label: label(entry), Status: drawn.Status, Class: drawn.Class, Anchor: drawn.Anchor, Duration: duration(receipt.DurationMS)}
 			if len(receipts) > 1 {
 				row.Label += " · attempt " + strconv.Itoa(receipt.Attempt)
 			}
 			row.Bar, row.HasBar = bar(begin, end, receipt.StartedAt, receipt.FinishedAt)
 			data.Lanes = append(data.Lanes, row)
+			for _, link := range attemptFailureLinks(drawn, row.Label) {
+				addFailureLink(link)
+			}
 		}
 		data.Jobs = append(data.Jobs, entry)
 	}
@@ -402,7 +442,10 @@ type indexData struct {
 	Refresh                int
 }
 
-type indexRow struct{ RunID, Href, State, Class, Jobs, Started, Duration string }
+type indexRow struct {
+	RunID, Href, State, Class, Jobs, Started, Duration string
+	FailureHref                                        string
+}
 
 // RenderIndex draws the list of runs. It follows the run page's rules: text
 // is cleaned and bounded, and a run is shown as passed only when its result
@@ -437,6 +480,9 @@ func RenderIndex(in Index) ([]byte, error) {
 		default:
 			row.State, row.Class = "INTERRUPTED", "s-incomplete"
 		}
+		if row.Class != "s-passed" && row.Class != "s-running" {
+			row.FailureHref = row.Href + "#failures"
+		}
 		data.Runs = append(data.Runs, row)
 	}
 	var out bytes.Buffer
@@ -446,8 +492,9 @@ func RenderIndex(in Index) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-func drawAttempt(receipt runner.Receipt, notes []string) attempt {
+func drawAttempt(receipt runner.Receipt, notes []string, anchors pageAnchors, jobAnchor string) attempt {
 	drawn := attempt{ID: clean(receipt.AttemptID, maxTextRunes), Number: receipt.Attempt, Error: clean(receipt.Error, maxNoteRunes)}
+	drawn.Anchor = anchors.add("attempt", jobAnchor, drawn.ID, strconv.Itoa(drawn.Number))
 	drawn.Status, drawn.Class = status(string(receipt.Status))
 	yes := map[bool]string{true: "yes", false: "no"}
 	drawn.Facts = []fact{
@@ -491,6 +538,11 @@ func drawAttempt(receipt runner.Receipt, notes []string) attempt {
 			name = "test " + clean(outcome.TestID[:min(12, len(outcome.TestID))], 12)
 		}
 		row := test{Name: name, Kind: kind(outcome.Class)}
+		identity := name
+		if outcome.TestID != "" {
+			identity = clean(outcome.TestID, maxTextRunes)
+		}
+		row.Anchor = anchors.add("test", drawn.Anchor, identity)
 		row.Status, row.Class = status(outcome.Status)
 		if outcome.DurationMS > 0 {
 			row.Duration = duration(outcome.DurationMS)
@@ -502,6 +554,7 @@ func drawAttempt(receipt runner.Receipt, notes []string) attempt {
 	for _, item := range receipt.Failures {
 		shown := failure{Title: clean(item.Title, maxTextRunes), Location: clean(item.Location, maxTextRunes),
 			Kind: kind(item.Class), Message: cleanBlock(item.Message, maxBodyRunes)}
+		shown.Anchor = anchors.add("failure", drawn.Anchor, shown.Title)
 		for _, attachment := range item.Attachments {
 			where := "the test framework's own file"
 			if attachment.Retained {
@@ -531,6 +584,37 @@ func drawAttempt(receipt runner.Receipt, notes []string) attempt {
 		}
 	}
 	return drawn
+}
+
+func attemptFailureLinks(at attempt, context string) []failureLink {
+	var links []failureLink
+	described := map[string]int{}
+	for _, detail := range at.Failures {
+		title := detail.Title
+		if title == "" {
+			title = "Failed test"
+		}
+		links = append(links, failureLink{Anchor: detail.Anchor, Label: title, Context: context, Status: "failed test", Class: "s-failed"})
+		described[detail.Title]++
+	}
+	for _, row := range at.Tests {
+		if row.Class != "s-failed" {
+			continue
+		}
+		if described[row.Name] > 0 {
+			described[row.Name]--
+			continue
+		}
+		title := row.Name
+		if title == "" {
+			title = "Failed test"
+		}
+		links = append(links, failureLink{Anchor: row.Anchor, Label: title, Context: context, Status: "failed test", Class: "s-failed"})
+	}
+	if len(links) == 0 && at.Class != "s-passed" {
+		links = append(links, failureLink{Anchor: at.Anchor, Label: context, Status: at.Status, Class: at.Class})
+	}
+	return links
 }
 
 // sentence is the text result's closing line without its leading outcome
