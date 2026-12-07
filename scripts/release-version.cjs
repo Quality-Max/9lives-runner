@@ -54,12 +54,146 @@ const declarations = [
   {file: 'testdata/sdk/package.json', text: version => `"@9l/playwright": "${version}"`},
 ];
 
+// The documentation that names a release by number, by channel: `latest`
+// mentions name the current stable release, `beta` mentions the current beta.
+// In a mention, {version} stands for the version and * for other text on the
+// same line. Each must be found exactly once in its file, so reworded
+// documentation stops the update instead of keeping an old version. Versions
+// that are history ("since 0.7.0"), the @playwright/test versions and the
+// unpublished @9l/cli launcher's own version are not listed and stay manual.
+const documentation = {
+  latest: [
+    {file: 'README.md', mentions: [
+      '| CLI and `@9l/playwright` | {version}, released together',
+      '| `@playwright/test` | * with {version} |',
+    ]},
+    {file: 'docs/compatibility.md', mentions: [
+      'Install the matching {version} CLI and SDK together',
+      '| `@playwright/test` | * with the {version} release |',
+      '| CLI | {version} on macOS',
+      '| SDK | `@9l/playwright` {version}, released with the CLI',
+    ]},
+    {file: 'docs/install.md', mentions: [
+      '[@9l/playwright {version}](https://www.npmjs.com/package/@9l/playwright)',
+      'npm install --save-dev @9l/playwright@{version} @playwright/test@',
+      'with the {version} CLI and Chromium',
+      'CLI v{version} is published for',
+      'For the published `v{version}`',
+      'gh release download v{version} --repo',
+      'this example uses v{version}:',
+      "$Version = 'v{version}'",
+    ]},
+    {file: 'docs/sdk-bridge.md', mentions: ['npm workspace at version `{version}`']},
+    {file: 'docs/android-driver.md', mentions: ['Install the matching {version} CLI and `@9l/playwright` together']},
+    {file: 'packages/playwright/README.md', mentions: [
+      'npm install --save-dev @9l/playwright@{version} @playwright/test@',
+      'With the {version} CLI',
+      'Install the matching {version} CLI and `@9l/playwright` together',
+    ]},
+    {file: 'docs/releases.md', mentions: [
+      'git tag -s v{version} -m "9lives {version}" origin/main',
+      'git tag -v v{version}',
+      'git push origin v{version}',
+      'The commands above release CLI and SDK {version};',
+    ]},
+  ],
+  beta: [
+    {file: 'docs/releases.md', mentions: [
+      'npm install --save-dev @9l/playwright@{version} @playwright/test@',
+      'For the CLI, download `v{version}` with',
+    ]},
+  ],
+};
+
+const stableVersion = String.raw`(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)`;
+const versionPattern = {
+  // Not the first part of a longer version or of a beta.
+  latest: `${stableVersion}(?![\\w-]|\\.\\d)`,
+  beta: `${stableVersion}-beta(?:\\.(?:0|[1-9]\\d*))?(?![\\w-]|\\.\\d)`,
+};
+
+// A mention as a pattern whose groups are, in order, its versions and its *
+// texts, with the kind of each group.
+function mentionPattern(mention, channel) {
+  const kinds = [];
+  const source = mention.split(/(\{version\}|\*)/).map(part => {
+    if (part === '{version}') { kinds.push('version'); return `(${versionPattern[channel]})`; }
+    if (part === '*') { kinds.push('text'); return '([^\\n]*?)'; }
+    return part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }).join('');
+  return {pattern: new RegExp(source, 'g'), kinds};
+}
+
+// Every documented mention with the versions it names now. A mention that
+// is not found exactly once is an error naming the file and the mention.
+function documentedVersions(root = path.resolve(__dirname, '..'), docs = documentation) {
+  const found = [];
+  for (const channel of ['latest', 'beta']) {
+    for (const {file, mentions} of docs[channel] ?? []) {
+      const source = fs.readFileSync(path.join(root, file), 'utf8');
+      for (const mention of mentions) {
+        const {pattern, kinds} = mentionPattern(mention, channel);
+        const matches = [...source.matchAll(pattern)];
+        if (matches.length !== 1) throw new Error(`${file}: expected the release mention ${mention} exactly once, found ${matches.length}`);
+        found.push({channel, file, mention, versions: matches[0].slice(1).filter((_, i) => kinds[i] === 'version')});
+      }
+    }
+  }
+  return found;
+}
+
+// The files that name the release in `channel`, rewritten to name `version`.
+// Nothing is written here. A mention of a later release than `version` is
+// refused: the documentation would move backwards.
+function documentationEdits(version, {root = path.resolve(__dirname, '..'), docs = documentation} = {}) {
+  const channel = releaseChannel(version);
+  for (const {channel: where, file, mention, versions} of documentedVersions(root, docs)) {
+    const later = where === channel && versions.find(named => compareVersions(named, version) > 0);
+    if (later) throw new Error(`${file}: the release mention ${mention} names ${later}, later than ${version}`);
+  }
+  const edits = [];
+  for (const {file, mentions} of docs[channel] ?? []) {
+    const source = fs.readFileSync(path.join(root, file), 'utf8');
+    let content = source;
+    for (const mention of mentions) {
+      const {pattern, kinds} = mentionPattern(mention, channel);
+      const parts = mention.split(/\{version\}|\*/);
+      content = content.replace(pattern, (...match) => parts.map((part, i) => i === 0 ? part : (kinds[i - 1] === 'version' ? version : match[i]) + part).join(''));
+    }
+    if (content !== source) edits.push({file, content});
+  }
+  return edits;
+}
+
+// The mentions that do not name the release the declarations hold. For a
+// beta, the stable mentions keep the last stable release and must agree.
+function documentationDrift(root = path.resolve(__dirname, '..'), docs = documentation) {
+  const current = releaseVersion(root), channel = releaseChannel(current);
+  const found = documentedVersions(root, docs);
+  const stable = found.filter(entry => entry.channel === 'latest').flatMap(entry => entry.versions);
+  const expected = where => where === channel ? current : where === 'latest' ? stable[0] : undefined;
+  return found.flatMap(({channel: where, file, mention, versions}) => versions
+    .filter(named => expected(where) !== undefined && named !== expected(where))
+    .map(named => `${file}: ${mention} names ${named}, not ${expected(where)}`));
+}
+
+// syncDocumentation brings the mentions of the current release's channel to
+// the version the declarations hold, and reports the files it changed.
+function syncDocumentation({root = path.resolve(__dirname, '..'), docs = documentation} = {}) {
+  const version = releaseVersion(root);
+  const edits = documentationEdits(version, {root, docs});
+  for (const {file, content} of edits) fs.writeFileSync(path.join(root, file), content);
+  return {version, files: edits.map(({file}) => file)};
+}
+
 // setReleaseVersion moves every declaration from the current release version
-// to next, then refreshes the lockfile through npm, so the lockfile is never
-// edited by hand. It refuses a version that is not supported, not later than
-// the current one, or a tree whose declarations already differ. It checks
-// every file before writing any, and checks the result.
-function setReleaseVersion(next, {root = path.resolve(__dirname, '..'), refreshLockfile = defaultRefreshLockfile} = {}) {
+// to next and the documentation that names next's channel to next, then
+// refreshes the lockfile through npm, so the lockfile is never edited by
+// hand. It refuses a version that is not supported, not later than the
+// current one, a tree whose declarations already differ, or documentation
+// whose mentions are missing or repeated. It checks every file before
+// writing any, and checks the result.
+function setReleaseVersion(next, {root = path.resolve(__dirname, '..'), refreshLockfile = defaultRefreshLockfile, docs = documentation} = {}) {
   releaseChannel(next);
   const current = releaseVersion(root);
   if (compareVersions(next, current) <= 0) throw new Error(`${next} is not later than the current version ${current}`);
@@ -70,11 +204,12 @@ function setReleaseVersion(next, {root = path.resolve(__dirname, '..'), refreshL
     if (count !== 1) throw new Error(`${file}: expected the version declaration ${from} exactly once, found ${count}`);
     return {file, content: source.replace(from, text(next))};
   });
-  for (const {file, content} of edits) fs.writeFileSync(path.join(root, file), content);
+  const documented = documentationEdits(next, {root, docs});
+  for (const {file, content} of [...edits, ...documented]) fs.writeFileSync(path.join(root, file), content);
   refreshLockfile(root);
   const result = releaseVersion(root);
   if (result !== next) throw new Error(`release version is ${result} after the update, not ${next}`);
-  return {from: current, to: next, files: [...declarations.map(({file}) => file), 'package-lock.json']};
+  return {from: current, to: next, files: [...declarations.map(({file}) => file), 'package-lock.json'], documentation: documented.map(({file}) => file)};
 }
 
 function defaultRefreshLockfile(root) {
@@ -84,21 +219,28 @@ function defaultRefreshLockfile(root) {
   if (run.status !== 0) throw new Error('npm install --package-lock-only failed; the version declarations were already updated');
 }
 
-module.exports = {semver, declaredVersions, releaseVersion, releaseChannel, compareVersions, setReleaseVersion};
+module.exports = {semver, declaredVersions, releaseVersion, releaseChannel, compareVersions, setReleaseVersion, documentation, documentedVersions, documentationDrift, syncDocumentation};
 
 // node scripts/release-version.cjs          prints the release version
-// node scripts/release-version.cjs --set V  sets every declaration to V
+// node scripts/release-version.cjs --set V  sets every declaration, and the
+//                                           documentation that names the release, to V
+// node scripts/release-version.cjs --docs   brings that documentation to the declared version
 if (require.main === module) {
   const args = process.argv.slice(2);
+  const named = files => files.length ? files.join(', ') : 'no file (already current)';
   try {
     if (args.length === 0) {
       console.log(releaseVersion());
     } else if (args.length === 2 && args[0] === '--set') {
-      const {from, to, files} = setReleaseVersion(args[1]);
+      const {from, to, files, documentation: documented} = setReleaseVersion(args[1]);
       console.log(`Release version ${from} -> ${to} in ${files.join(', ')}.`);
-      console.log('Still by hand: the CHANGELOG.md section and summary, and for a beta the install example in docs/releases.md.');
+      console.log(`Documentation naming the ${releaseChannel(to) === 'beta' ? 'beta' : 'stable'} release: ${named(documented)}.`);
+      console.log('Still by hand: the CHANGELOG.md section and summary, and the rest of the release-day README checklist in docs/releases.md.');
+    } else if (args.length === 1 && args[0] === '--docs') {
+      const {version, files} = syncDocumentation();
+      console.log(`Documentation naming release ${version}: ${named(files)}.`);
     } else {
-      console.error('usage: node scripts/release-version.cjs [--set <version>]');
+      console.error('usage: node scripts/release-version.cjs [--set <version> | --docs]');
       process.exit(2);
     }
   } catch (error) {

@@ -5,7 +5,7 @@ const path = require('node:path');
 const test = require('node:test');
 const crypto = require('node:crypto');
 const {spawnSync} = require('node:child_process');
-const {semver, declaredVersions, releaseVersion, releaseChannel, setReleaseVersion} = require('./release-version.cjs');
+const {semver, declaredVersions, releaseVersion, releaseChannel, compareVersions, setReleaseVersion, documentation, documentedVersions, documentationDrift, syncDocumentation} = require('./release-version.cjs');
 
 const root = path.resolve(__dirname, '..');
 
@@ -149,6 +149,8 @@ function versionTree(version, extra = {}) {
   }
   return copy;
 }
+// These trees hold the declarations only.
+const noDocs = {latest: [], beta: []};
 // Stands in for npm: the lockfile follows the SDK manifest.
 const fakeNpm = calls => root => {
   calls.push(root);
@@ -161,7 +163,7 @@ test('--set moves every declaration, keeps the files otherwise unchanged and ref
   try {
     const calls = [];
     const before = fs.readFileSync(path.join(copy, 'packages/playwright/package.json'), 'utf8');
-    const result = setReleaseVersion('0.7.0', {root: copy, refreshLockfile: fakeNpm(calls)});
+    const result = setReleaseVersion('0.7.0', {root: copy, refreshLockfile: fakeNpm(calls), docs: noDocs});
     assert.deepEqual([result.from, result.to], ['0.7.0-beta.1', '0.7.0']);
     assert.equal(calls.length, 1);
     assert.equal(releaseVersion(copy), '0.7.0');
@@ -176,7 +178,7 @@ test('--set refuses an older, equal or unsupported version, a drifted tree and a
   const refuse = (copy, version, pattern) => {
     const calls = [];
     const snapshot = ['cmd/9l/main.go', 'packages/playwright/package.json', 'testdata/sdk/package.json', 'package-lock.json'].map(file => fs.readFileSync(path.join(copy, file), 'utf8'));
-    assert.throws(() => setReleaseVersion(version, {root: copy, refreshLockfile: fakeNpm(calls)}), pattern);
+    assert.throws(() => setReleaseVersion(version, {root: copy, refreshLockfile: fakeNpm(calls), docs: noDocs}), pattern);
     assert.equal(calls.length, 0, 'npm must not run after a refusal');
     assert.deepEqual(['cmd/9l/main.go', 'packages/playwright/package.json', 'testdata/sdk/package.json', 'package-lock.json'].map(file => fs.readFileSync(path.join(copy, file), 'utf8')), snapshot);
   };
@@ -215,4 +217,142 @@ test('--set from the command line names what it changed and refuses misuse', () 
   const print = spawnSync(process.execPath, [script], {encoding: 'utf8'});
   assert.equal(print.status, 0);
   assert.equal(print.stdout.trim(), releaseVersion());
+});
+
+// The documentation that names the release, in this repository.
+const documentedFiles = [...new Set(['latest', 'beta'].flatMap(channel => documentation[channel].map(({file}) => file)))];
+const declaredFiles = ['cmd/9l/main.go', 'packages/playwright/package.json', 'testdata/sdk/package.json', 'package-lock.json'];
+
+test('the documentation names the release the declarations hold', () => {
+  // After a release preparation, `node scripts/release-version.cjs --docs` fixes this.
+  assert.deepEqual(documentationDrift(), []);
+});
+
+// A copy of this repository's declarations and release documentation.
+function releaseTree() {
+  const copy = fs.mkdtempSync(path.join(os.tmpdir(), 'release-docs-'));
+  for (const file of [...declaredFiles, ...documentedFiles]) {
+    fs.mkdirSync(path.dirname(path.join(copy, file)), {recursive: true});
+    fs.copyFileSync(path.join(root, file), path.join(copy, file));
+  }
+  return copy;
+}
+// The stable release the documentation names, and the next stable release
+// after the declared version. On a beta checkout the two differ from it.
+const stableNamed = copy => documentedVersions(copy).find(entry => entry.channel === 'latest').versions[0];
+const nextStable = current => {
+  const [major, minor, patch] = current.split('-')[0].split('.').map(Number);
+  return releaseChannel(current) === 'beta' ? `${major}.${minor}.${patch}` : `${major}.${minor}.${patch + 1}`;
+};
+const readAll = (copy, files) => Object.fromEntries(files.map(file => [file, fs.readFileSync(path.join(copy, file), 'utf8')]));
+// The lines that differ between two texts with the same number of lines.
+const changedLines = (before, after) => {
+  const a = before.split('\n'), b = after.split('\n');
+  assert.equal(a.length, b.length, 'no line was added or removed');
+  return a.flatMap((line, i) => line === b[i] ? [] : [[line, b[i]]]);
+};
+
+test('--set moves the documentation of the release channel with the declarations, and only its version', () => {
+  const copy = releaseTree();
+  try {
+    const current = releaseVersion(copy), named = stableNamed(copy);
+    const [major, minor] = current.split('.').map(Number);
+    const before = readAll(copy, documentedFiles);
+    const betaBefore = documentedVersions(copy).filter(entry => entry.channel === 'beta');
+
+    // A stable release: every stable mention moves, the beta example stays.
+    const stable = nextStable(current);
+    const result = setReleaseVersion(stable, {root: copy, refreshLockfile: fakeNpm([])});
+    assert.deepEqual([...result.documentation].sort(), documentation.latest.map(({file}) => file).sort());
+    for (const {channel, file, mention, versions} of documentedVersions(copy)) {
+      if (channel === 'latest') assert.deepEqual([...new Set(versions)], [stable], `${file}: ${mention}`);
+    }
+    assert.deepEqual(documentedVersions(copy).filter(entry => entry.channel === 'beta'), betaBefore);
+    assert.deepEqual(documentationDrift(copy), []);
+    const afterStable = readAll(copy, documentedFiles);
+    for (const file of documentedFiles) {
+      // Putting the old version back restores every changed line: nothing else moved.
+      for (const [was, now] of changedLines(before[file], afterStable[file])) assert.equal(now.replaceAll(stable, named), was, file);
+    }
+    const mentions = documentation.latest.reduce((n, {mentions}) => n + mentions.length, 0);
+    assert.equal(documentedFiles.reduce((n, file) => n + changedLines(before[file], afterStable[file]).length, 0), mentions, 'one line per mention');
+
+    // A beta: only the beta example moves; the stable mentions keep the stable release.
+    const beta = `${major}.${minor + 2}.0-beta.1`;
+    const second = setReleaseVersion(beta, {root: copy, refreshLockfile: fakeNpm([])});
+    assert.deepEqual(second.documentation, documentation.beta.map(({file}) => file));
+    for (const {channel, file, mention, versions} of documentedVersions(copy)) {
+      assert.deepEqual([...new Set(versions)], [channel === 'beta' ? beta : stable], `${file}: ${mention}`);
+    }
+    assert.deepEqual(documentationDrift(copy), []);
+  } finally {
+    fs.rmSync(copy, {recursive: true, force: true});
+  }
+});
+
+test('--docs brings drifted documentation to the declared version and reports what it changed', () => {
+  const copy = releaseTree();
+  try {
+    // On a stable checkout the stable mentions follow the declared version;
+    // on a beta checkout the beta example does.
+    const current = releaseVersion(copy), beta = releaseChannel(current) === 'beta';
+    const [file, mention, text] = beta
+      ? ['docs/releases.md', 'For the CLI, download `v{version}` with', version => `For the CLI, download \`v${version}\` with`]
+      : ['docs/install.md', 'gh release download v{version} --repo', version => `gh release download v${version} --repo`];
+    const old = beta ? '0.1.0-beta.1' : '0.1.0';
+    const target = path.join(copy, file);
+    fs.writeFileSync(target, fs.readFileSync(target, 'utf8').replace(text(current), text(old)));
+    assert.deepEqual(documentationDrift(copy), [`${file}: ${mention} names ${old}, not ${current}`]);
+    assert.deepEqual(syncDocumentation({root: copy}), {version: current, files: [file]});
+    assert.deepEqual(documentationDrift(copy), []);
+    assert.deepEqual(syncDocumentation({root: copy}), {version: current, files: []});
+  } finally {
+    fs.rmSync(copy, {recursive: true, force: true});
+  }
+});
+
+test('--set refuses reworded, repeated or later documentation before writing anything', () => {
+  const refuse = (change, pattern) => {
+    const copy = releaseTree();
+    try {
+      change(copy, stableNamed(copy));
+      const snapshot = readAll(copy, [...declaredFiles, ...documentedFiles]);
+      const calls = [];
+      assert.throws(() => setReleaseVersion(nextStable(releaseVersion(copy)), {root: copy, refreshLockfile: fakeNpm(calls)}), pattern);
+      assert.equal(calls.length, 0, 'npm must not run after a refusal');
+      assert.deepEqual(readAll(copy, [...declaredFiles, ...documentedFiles]), snapshot);
+    } finally {
+      fs.rmSync(copy, {recursive: true, force: true});
+    }
+  };
+  const edit = (copy, file, from, to) => {
+    const source = fs.readFileSync(path.join(copy, file), 'utf8');
+    assert.equal(source.split(from).length, 2, `${file} holds ${from} once`);
+    fs.writeFileSync(path.join(copy, file), source.replace(from, to));
+  };
+  // Reworded: the mention is gone, so its version would have stayed behind.
+  refuse((copy, v) => edit(copy, 'docs/sdk-bridge.md', `npm workspace at version \`${v}\``, `the workspace is at \`${v}\``),
+    /docs\/sdk-bridge\.md: expected the release mention npm workspace at version `\{version\}` exactly once, found 0/);
+  // Repeated: not guessed at.
+  refuse((copy, v) => edit(copy, 'docs/install.md', `$Version = 'v${v}'`, `$Version = 'v${v}'\n$Version = 'v${v}'`),
+    /docs\/install\.md: expected the release mention \$Version = 'v\{version\}' exactly once, found 2/);
+  // Later than the release being set: the documentation would move backwards.
+  refuse((copy, v) => edit(copy, 'README.md', `| CLI and \`@9l/playwright\` | ${v}, released`, '| CLI and `@9l/playwright` | 99.0.0, released'),
+    /README\.md: the release mention .* names 99\.0\.0, later than /);
+});
+
+test('a stable mention does not take the first part of a beta or of a longer version, and * stays on its line', () => {
+  const copy = versionTree('0.7.0', {
+    'doc.md': 'install x@0.7.0-beta.1 now\ninstall x@0.7.0 now\ninstall x@0.7.01 now\n| row | a, b with 0.7.0 |\n| other |\n with 0.6.0 |\n',
+  });
+  try {
+    const docs = {latest: [{file: 'doc.md', mentions: ['install x@{version} now', '| row | * with {version} |']}], beta: [{file: 'doc.md', mentions: ['install x@{version} now']}]};
+    assert.deepEqual(documentedVersions(copy, docs).map(({channel, versions}) => [channel, ...versions]), [['latest', '0.7.0'], ['latest', '0.7.0'], ['beta', '0.7.0-beta.1']]);
+    setReleaseVersion('0.7.1', {root: copy, refreshLockfile: fakeNpm([]), docs});
+    assert.equal(fs.readFileSync(path.join(copy, 'doc.md'), 'utf8'),
+      'install x@0.7.0-beta.1 now\ninstall x@0.7.1 now\ninstall x@0.7.01 now\n| row | a, b with 0.7.1 |\n| other |\n with 0.6.0 |\n');
+    assert.equal(compareVersions('0.7.1', releaseVersion(copy)), 0);
+  } finally {
+    fs.rmSync(copy, {recursive: true, force: true});
+  }
 });

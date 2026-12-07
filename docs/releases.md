@@ -17,17 +17,18 @@ Releases use stable `v<major.minor.patch>` tags or beta tags such as
 the version in `cmd/9l/main.go` (`var version`), `packages/playwright/package.json`
 and the `@9l/playwright` dependency of `testdata/sdk/package.json`, regenerate
 `package-lock.json` with `npm install --package-lock-only`, and update the docs
-and changelog. `npm test` fails if those declarations differ. Merge it to
+and changelog. `npm test` fails if those declarations differ, or if the
+documentation that names the release names another version. Merge it to
 `main` and ensure CI passes before tagging the reviewed main commit:
 
 ```sh
 git fetch origin
-git tag -s v0.7.3 -m "9lives 0.7.3" origin/main
-git tag -v v0.7.3
-git push origin v0.7.3
+git tag -s v0.8.5 -m "9lives 0.8.5" origin/main
+git tag -v v0.8.5
+git push origin v0.8.5
 ```
 
-The commands above release CLI and SDK 0.7.3; choose the matching version for
+The commands above release CLI and SDK 0.8.5; choose the matching version for
 a later release. Never move a published tag to different source. The tag
 starts one workflow, `release.yml`, which runs in this order:
 
@@ -160,6 +161,16 @@ cache and name an older version.
   refuses a version that is not later than the current one or a tree whose
   declarations already differ, and checks every file before writing any.
   `node scripts/release-version.cjs` alone prints the current version.
+- The same command moves the documentation that names the release, and
+  prints the files it changed. For a stable release that is the version in
+  the README compatibility rows, `docs/compatibility.md`, `docs/install.md`,
+  `docs/sdk-bridge.md`, `docs/android-driver.md`, the SDK package README and
+  the tag example above. For a beta it is only the install example under
+  [Beta releases](#beta-releases); the other documentation keeps the stable
+  release. Each mention is listed in the script and must be found exactly
+  once: after rewording one, update the list, or the command stops before
+  writing anything. `node scripts/release-version.cjs --docs` alone brings
+  the documentation to the declared version.
 - `CHANGELOG.md`: rename `## Unreleased` to `## <version> — YYYY-MM-DD` and
   open it with a short summary that names any contract change and whether the
   CLI and SDK must be updated together. Released sections stay as tagged.
@@ -292,11 +303,13 @@ reason), and each step 6 check as passed, failed or not run.
 
 ### Release-day README checklist
 
-- [ ] **Every stable release.** In [README Compatibility](../README.md#compatibility),
-  bump the version in the CLI/SDK and `@playwright/test` rows. Keep
-  [the full compatibility matrix](compatibility.md) in sync.
-- [ ] **Every beta release.** Update the install example under
-  [Beta releases](#beta-releases) and keep the README version rows on stable.
+- [ ] **Every stable release.** `release-version.cjs --set` moves the
+  release version in [README Compatibility](../README.md#compatibility) and
+  [the full compatibility matrix](compatibility.md). Check that its output
+  names both files.
+- [ ] **Every beta release.** `release-version.cjs --set` moves the install
+  example under [Beta releases](#beta-releases) and leaves the README version
+  rows on stable. Its `@playwright/test` version is still set by hand.
 - [ ] **When qualification changes.** Update the Playwright range, browser,
   Node, or platform rows when the stable release's qualification changes.
   Label any beta-only results in the full matrix.
