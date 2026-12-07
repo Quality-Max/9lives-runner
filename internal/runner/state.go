@@ -261,11 +261,14 @@ func LoadPlan(root, runID string) (Plan, error) {
 		return Plan{}, err
 	}
 	var plan Plan
-	if err := readJSON(filepath.Join(root, runID, "plan.json"), &plan); err != nil {
+	if err := readViewJSON(filepath.Join(root, runID, "plan.json"), &plan); err != nil {
 		if os.IsNotExist(err) {
 			return Plan{}, ErrRunNotFound
 		}
 		return Plan{}, err
+	}
+	if plan.Version != PlanVersion || plan.RunID != runID {
+		return Plan{}, errors.New("invalid saved plan identity")
 	}
 	return plan, nil
 }
@@ -277,7 +280,7 @@ func LoadEvents(root, runID string) ([]ProgressEvent, error) {
 	if err := validateRunID(runID); err != nil {
 		return nil, err
 	}
-	events, err := readEvents(filepath.Join(root, runID, "events.jsonl"))
+	events, err := readViewEvents(filepath.Join(root, runID, "events.jsonl"), runID)
 	if os.IsNotExist(err) {
 		return []ProgressEvent{}, nil
 	}
@@ -285,11 +288,24 @@ func LoadEvents(root, runID string) ([]ProgressEvent, error) {
 }
 
 func LoadResult(root, runID string) (RunSummary, error) {
+	return loadResult(root, runID, readJSON)
+}
+
+// LoadViewResult bounds saved JSON before reading or expanding it for HTML.
+func LoadViewResult(root, runID string) (RunSummary, error) {
+	result, err := loadResult(root, runID, readViewJSON)
+	if err == nil && result.RunID != runID {
+		return RunSummary{}, errors.New("invalid saved result identity")
+	}
+	return result, err
+}
+
+func loadResult(root, runID string, read func(string, any) error) (RunSummary, error) {
 	if err := validateRunID(runID); err != nil {
 		return RunSummary{}, err
 	}
 	var result RunSummary
-	err := readSavedResult(filepath.Join(root, runID, "result.json"), &result)
+	err := readSavedResultWith(read, filepath.Join(root, runID, "result.json"), &result)
 	if os.IsNotExist(err) {
 		err = loadInterrupted(filepath.Join(root, runID), runID, &result)
 		if errors.Is(err, os.ErrNotExist) {
@@ -298,7 +314,7 @@ func LoadResult(root, runID string) (RunSummary, error) {
 	}
 	if err == nil && result.Version == 0 {
 		var plan Plan
-		if err := readJSON(filepath.Join(root, runID, "plan.json"), &plan); err != nil {
+		if err := read(filepath.Join(root, runID, "plan.json"), &plan); err != nil {
 			return RunSummary{}, err
 		}
 		upgradeResult(&result, plan)
@@ -355,26 +371,70 @@ func upgradeResult(result *RunSummary, plan Plan) {
 	result.Outcome = classifyRun(*result, false)
 }
 
+const maxSavedProgressBytes = 8 << 20
+const maxSavedProgressEvents = 16000
+
 func readEvents(path string) ([]ProgressEvent, error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer file.Close()
-	return decodeEvents(file)
+	return decodeProgressEvents(file, "")
 }
 
-func decodeEvents(reader io.Reader) ([]ProgressEvent, error) {
+func readViewEvents(path, runID string) ([]ProgressEvent, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || info.Size() > maxSavedProgressBytes {
+		return nil, errors.New("invalid or oversized progress stream")
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	if opened, err := file.Stat(); err != nil || !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
+		return nil, errors.New("invalid progress stream file")
+	}
+	limited := &io.LimitedReader{R: file, N: maxSavedProgressBytes + 1}
+	events, err := decodeProgressEvents(limited, runID)
+	if err != nil {
+		return nil, err
+	}
+	if limited.N == 0 {
+		return nil, errors.New("oversized progress stream")
+	}
+	return events, nil
+}
+
+// A run ID opts into validation for the report. Status retains its existing
+// behavior for logs written by earlier CLI versions.
+func decodeProgressEvents(input io.Reader, runID string) ([]ProgressEvent, error) {
 	events := []ProgressEvent{}
-	scanner := bufio.NewScanner(reader)
+	scanner := bufio.NewScanner(input)
 	for scanner.Scan() {
 		var event ProgressEvent
 		if err := json.Unmarshal(scanner.Bytes(), &event); err != nil {
 			return nil, fmt.Errorf("decode event: %w", err)
 		}
+		if runID != "" && (len(events) == maxSavedProgressEvents || event.Version != ProgressEventVersion || event.RunID != runID ||
+			event.Sequence != int64(len(events)+1) || event.Timestamp.IsZero() || !validComponent.MatchString(event.Type)) {
+			return nil, errors.New("invalid or oversized progress stream")
+		}
+		if runID != "" && (event.Type == "attempt_started" || event.Type == "attempt_finished") {
+			if _, valid := savedAttemptNumber(event.JobID, event.AttemptID); !valid {
+				return nil, errors.New("invalid progress attempt identity")
+			}
+		}
 		events = append(events, event)
 	}
-	return events, scanner.Err()
+	if err := scanner.Err(); err != nil {
+		return nil, err
+	}
+	return events, nil
 }
 
 func readJSON(path string, target any) error {

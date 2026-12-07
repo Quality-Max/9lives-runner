@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -202,7 +203,7 @@ func TestLoadPlanAndEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := `{"version":1,"sequence":1,"runId":"run-saved","type":"run_started","timestamp":"2026-12-07T10:00:00Z"}` + "\n" +
-		`{"version":1,"sequence":2,"runId":"run-saved","jobId":"job-001","type":"attempt_started","timestamp":"2026-12-07T10:00:01Z"}` + "\n"
+		`{"version":1,"sequence":2,"runId":"run-saved","jobId":"job-001","attemptId":"job-001-attempt-001","type":"attempt_started","timestamp":"2026-12-07T10:00:01Z"}` + "\n"
 	if err := os.WriteFile(filepath.Join(directory, "events.jsonl"), []byte(lines), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -219,5 +220,18 @@ func TestLoadPlanAndEvents(t *testing.T) {
 	}
 	if events, err := LoadEvents(root, runID); err == nil {
 		t.Fatalf("a malformed line must be an error, got %d events", len(events))
+	}
+	for _, bad := range []string{
+		"null", "{}",
+		strings.Replace(strings.TrimSpace(lines), "run-saved", "run-foreign", 1),
+		strings.Replace(strings.TrimSpace(lines), `"sequence":2`, `"sequence":1`, 1),
+		strings.Replace(strings.TrimSpace(lines), "job-001-attempt-001", "job-002-attempt-001", 1),
+	} {
+		if err := os.WriteFile(filepath.Join(directory, "events.jsonl"), []byte(bad+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if events, err := LoadEvents(root, runID); err == nil || len(events) != 0 {
+			t.Fatal("invalid progress was treated as a saved event")
+		}
 	}
 }

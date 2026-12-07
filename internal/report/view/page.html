@@ -32,6 +32,7 @@
     {{range .Counts}}<div class="count"><b>{{.Value}}</b><span>{{.Label}}</span></div>{{end}}
   </div>
   {{if .PlanMissing}}<p class="error">The saved plan could not be read. The jobs below are the attempts that left a receipt; a planned job that never ran cannot be listed.</p>{{end}}
+  {{if .HistoryMissing}}<p class="error">Part of the saved attempt history was missing or invalid.</p>{{end}}
 </header>
 
 <section>

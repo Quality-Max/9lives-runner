@@ -26,9 +26,10 @@ func TestDashboardShowsLiveProgressAndSavedOutcomes(t *testing.T) {
 	}
 	dashboardContains(t, request(""), "No readable runs", `http-equiv="refresh" content="5"`)
 
-	spec := stubProject(t, junitPassingReport, 0, "")
+	spec := stubProject(t, junitPassingReport, 0,
+		`if [ ! -f .dashboard-attempt-started ]; then touch .dashboard-attempt-started; rm "$PLAYWRIGHT_JSON_OUTPUT_FILE"; exit 1; fi`)
 	var out, errOut bytes.Buffer
-	if code := run([]string{"run", spec, "--receipt-dir", dir, "--format", "json"}, &out, &errOut); code != exitPassed {
+	if code := run([]string{"run", spec, "--attempts", "2", "--receipt-dir", dir, "--format", "json"}, &out, &errOut); code != exitPassed {
 		t.Fatalf("run exit %d: %s", code, errOut.String())
 	}
 	var result runner.RunSummary
@@ -49,7 +50,7 @@ func TestDashboardShowsLiveProgressAndSavedOutcomes(t *testing.T) {
 	}
 	live := request(detail)
 	dashboardContains(t, live, ">RUNNING<", ">attempt ended<", `http-equiv="refresh" content="2"`)
-	if strings.Contains(live, ">PASSED<") || strings.Contains(live, ">adds an item<") {
+	if strings.Contains(live, ">PASSED<") || strings.Contains(live, ">adds an item<") || strings.Contains(live, "<h3>Attempt 1") {
 		t.Fatal("live progress was rendered as a result")
 	}
 	paused := request(detail + "?refresh=off")
@@ -61,7 +62,7 @@ func TestDashboardShowsLiveProgressAndSavedOutcomes(t *testing.T) {
 		t.Fatal(err)
 	}
 	finished := request(detail)
-	dashboardContains(t, finished, ">PASSED<", "adds an item")
+	dashboardContains(t, finished, ">PASSED<", "adds an item", "<h3>Attempt 1", "<h3>Attempt 2", "structured report")
 	if strings.Contains(finished, `http-equiv="refresh"`) {
 		t.Fatal("the finished page reloads")
 	}
