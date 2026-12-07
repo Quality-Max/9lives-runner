@@ -25,7 +25,7 @@ const (
 )
 
 const SuiteVersion = 1
-const suitePolicy = "assessment-source-v22"
+const suitePolicy = "assessment-source-v23"
 
 // suiteFileTimeout is each file's analyzer budget, as for a single spec.
 // fileTimeout bounds one spec's analysis: the spec, its fixture modules and

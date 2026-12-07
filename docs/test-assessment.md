@@ -268,15 +268,17 @@ discovery. Limit findings carry one bounded code and location per reason:
 that can skip an assertion: every `if` and `switch`; a `try` with a `catch`
 clause, or one whose `finally` block holds a `return`, `break`, `continue` or
 `throw` outside nested functions (any of which can discard a failure or leave
-the block early); and a `?:`, `&&`, `||` or `??` whose operand that may be
-skipped, a branch of `?:` or the right side of the others, holds a call, a
-`new`, a tagged template, an `await` or a `yield`, nested functions included,
-since only those can run a recognized assertion, a wait or a helper. A `try`
+the block early); and a `?:`, `&&`, `||`, `??`, `&&=`, `||=` or `??=` whose
+operand that may be skipped, a branch of `?:` or the right side of the
+others, holds a call, a `new`, a tagged template, an `await` or a `yield`,
+nested functions included, since only those can run a recognized assertion,
+a wait or a helper. A `try`
 with only `finally` catches nothing: a failure in it still fails the test
 after the `finally` block runs, so it is no limit. A short circuit between
 reads, comparisons and literals, such as `days.find((d) => d !== a && d > 0)`,
 skips nothing that is analyzed and is no limit either; `cond &&
-expect(x).toBe(1)` and `x ?? await helper()` remain limits. The condition
+expect(x).toBe(1)`, `x ?? await helper()` and `ok ||= await
+expect(status).toHaveText('Saved')` are limits. The condition
 itself and the left side always run and do not count.
 
 `vacuous-path/early-return-skips-assertions` identifies a conditional
@@ -611,7 +613,11 @@ failure, not a finding.
 
 Findings carry locations, requirement/outcome IDs, rationale and suggested
 action. Reports bind source, contract, TypeScript and policy versions; changed
-inputs invalidate prior assessments. Policy `assessment-source-v22` adds
+inputs invalidate prior assessments. Policy `assessment-source-v23` reports
+a `&&=`, `||=` or `??=` whose right side holds a call, `new`, tagged
+template, `await` or `yield` as `conditional-flow`, as it does for `&&`,
+`||` and `??`; helper version 20, report version 3 and suite version 1 are
+unchanged. Policy `assessment-source-v22` adds
 `vacuous-path` findings and source span positions and digests for finding
 fingerprints. Helper version 20 carries `earlyExits` with controlling paths
 and finding origin spans. Report version 3 and suite version 1 are unchanged.

@@ -515,6 +515,42 @@ func TestAssessScreensChecksTestIDsAndNamesTheScreens(t *testing.T) {
 	}
 }
 
+// Issue #357: an assertion on the right of a logical assignment may be
+// skipped, so the test is limited instead of credited as fully analyzed.
+func TestAssessLimitsAnAssertionBehindALogicalAssignment(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		if os.Getenv("NINELIVES_REQUIRE_ASSESSMENT") == "1" {
+			t.Fatal("CI requires Node for assessment qualification")
+		}
+		t.Skip("requires Node")
+	}
+	assess := func(body string) string {
+		t.Helper()
+		spec := filepath.Join(t.TempDir(), "assign.spec.ts")
+		source := "import {test,expect} from '@playwright/test';\n" +
+			"test('a', async ({page}) => {\n" + body + "});\n"
+		if err := os.WriteFile(spec, []byte(source), 0600); err != nil {
+			t.Fatal(err)
+		}
+		var stdout, stderr bytes.Buffer
+		if code := assessCommand([]string{spec, "--limits"}, &stdout, &stderr); code != 0 || stderr.Len() != 0 {
+			t.Fatalf("assessment failed: code=%d stderr=%q", code, stderr.String())
+		}
+		return stdout.String()
+	}
+	limited := assess("  let ok = await page.isVisible('#saved');\n" +
+		"  ok ||= await expect(page.getByRole('status')).toHaveText('Saved');\n")
+	if !strings.Contains(limited, "  analysis-limit/conditional-flow [unsupported] at 4:3: ") {
+		t.Fatalf("a skippable assertion was credited without a limit:\n%s", limited)
+	}
+	credited := assess("  let n = await page.locator('li').count();\n" +
+		"  n ||= 1;\n" +
+		"  await expect(page.getByRole('status')).toHaveText(String(n));\n")
+	if strings.Contains(credited, "conditional-flow") {
+		t.Fatalf("an assignment between reads was reported as a limit:\n%s", credited)
+	}
+}
+
 // Issue #141: a limit reached inside a same-file helper names the test's call
 // in the text report, and flow that cannot skip an assertion is no limit.
 func TestAssessTextNamesTheCallThatReachedAHelperLimit(t *testing.T) {
