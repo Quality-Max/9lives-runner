@@ -4,6 +4,18 @@ From 0.2.0 the CLI and `@9l/playwright` share one version and are released
 together by one `v<version>` tag. Earlier entries keep their separate CLI and
 SDK versions.
 
+## Unreleased
+
+### Fixed
+
+- `9l assess` no longer credits an assertion on the right of `||=`, `&&=` or
+  `??=` as one that always runs. That side runs only for some values of the
+  left, so when it holds a call, `new`, tagged template, `await` or `yield`
+  the test now gets `analysis-limit/conditional-flow`, as it does for `||`,
+  `&&` and `??`. `n ||= 1` and other assignments between reads and literals
+  are no limit. Policy is `assessment-source-v23`; the analyzer helper
+  version stays 20 (#357).
+
 ## 0.8.5 — 2026-12-05
 
 9lives adds MCP execution approval, browser origin controls and confirmation
