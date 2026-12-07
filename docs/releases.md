@@ -142,12 +142,14 @@ does not hold; do not skip ahead.
 ```sh
 git fetch origin --tags
 gh release list --limit 5
-npm view @9l/playwright dist-tags
+curl -fsS https://registry.npmjs.org/-/package/@9l%2fplaywright/dist-tags
 git log --oneline v<previous>..origin/main
 ```
 
 `v<version>` must not exist as a tag, a GitHub release or an npm version.
-Every change listed should be in the changelog's Unreleased section.
+Every change listed should be in the changelog's Unreleased section. The
+`curl` line asks the registry itself: `npm view` can answer from its local
+cache and name an older version.
 
 **2. Prepare the release in one pull request**, branched from `origin/main`:
 
@@ -176,6 +178,21 @@ gh run list --commit <sha> --json name,status,conclusion
 Every run listed must be `completed` and `success`: at least `CI`, and
 `Android` when the change touched its paths. On a push, `Android` runs only
 the fast subset of cases.
+
+**When a run on the merge commit fails**, read the failed job's log before
+acting. Never tag a commit whose `main` run failed.
+
+- A failure already tracked as a hosted-runner flake is infrastructure:
+  #232 for the `CI` workflow's process and timing tests, #276 and #323 for
+  the hosted Android emulator. Record the occurrence on that issue, rerun
+  the failed jobs (`gh run rerun <run-id> --failed`) and wait for the same
+  run to pass.
+- Any other failure is a defect, even in code the release did not change.
+  Fix it in its own pull request, with an entry in the release's changelog
+  section, which is not tagged yet. Wait for `main` to pass on that pull
+  request's merge commit and use it as `<sha>` from here on. 0.7.3 was
+  tagged this way, on the merge commit of the fix that followed its
+  preparation.
 
 Then check the full Android matrix, which runs nightly and repeated:
 
@@ -236,7 +253,7 @@ version npm already holds with identical bytes.
 ```sh
 gh release view v<version> --json isPrerelease,isDraft,assets
 gh api repos/Quality-Max/9lives-runner/releases/latest --jq .tag_name
-npm view @9l/playwright dist-tags
+curl -fsS https://registry.npmjs.org/-/package/@9l%2fplaywright/dist-tags
 gh release download v<version> -R Quality-Max/9lives-runner
 shasum -a 256 -c SHA256SUMS
 for f in 9l-* SHA256SUMS; do
@@ -254,6 +271,15 @@ Use the archive for the host's platform in the last line. Expect:
   stable release marked Latest, with npm `latest` at `<version>`;
 - npm's channel (`beta` or `latest`) at `<version>`;
 - the binary printing `9l <version> (Go runner)`.
+
+The registry can take a few minutes to serve a version after the `npm` job
+succeeded; for 0.7.3 it took about four. Until then the `curl` line shows
+the previous version, and `npm view` and `npm install` can go on answering
+from their local cache after the registry has it, even with
+`--prefer-online`. Wait until the `curl` line shows `<version>` before the
+next step, and repeat an install that could not find the version. A channel
+still at the previous version after the `npm` job succeeded is not yet a
+failed check.
 
 Then install the published SDK into a clean project
 (`npm install --save-dev @9l/playwright@<version> @playwright/test@1.65.1`)
