@@ -35,13 +35,31 @@
   {{if .HistoryMissing}}<p class="error">Part of the saved attempt history was missing or invalid.</p>{{end}}
 </header>
 
+{{$hasNavigation := or .FailureLinks .Skipped (and (not .Live) (ne .Outcome "PASSED"))}}
+{{if $hasNavigation}}
+<nav class="failure-nav" id="failures" aria-labelledby="failures-heading" tabindex="-1">
+  <h2 id="failures-heading">Failure navigation</h2>
+  {{if or .FailureLinks .Skipped}}
+  <ul class="panel">
+    {{range .FailureLinks}}
+    <li><span class="pill {{.Class}}">{{.Status}}</span> <a href="#{{.Anchor}}">{{.Label}}</a>{{if .Context}} <span class="muted">{{.Context}}</span>{{end}}</li>
+    {{end}}
+    {{if .Skipped}}<li><a href="#skipped-inputs">Skipped inputs ({{len .Skipped}})</a></li>{{end}}
+  </ul>
+  {{if .FailureLinksOmitted}}<p class="muted">{{.FailureLinksOmitted}} more entries in the job details below.</p>{{end}}
+  {{else}}
+  <p>No individual failures were recorded. <a href="#progress-events">View progress events</a>.</p>
+  {{end}}
+</nav>
+{{end}}
+
 <section>
   <h2>Timeline</h2>
   <div class="panel">
     {{if .Lanes}}
       {{range .Lanes}}
       <div class="lane">
-        <div class="name mono" title="{{.Label}}">{{.Label}}</div>
+        <div class="name mono" title="{{.Label}}"><a href="#{{.Anchor}}">{{.Label}}</a></div>
         <div class="track">{{if .HasBar}}<div class="bar {{.Class}}" style="{{.Bar}}"></div>{{end}}</div>
         <div class="took">{{if .Duration}}{{.Duration}}{{else}}{{.Status}}{{end}}</div>
       </div>
@@ -57,7 +75,7 @@
   <h2>Jobs</h2>
   {{if not .Jobs}}<p class="muted">The run has no job to show.</p>{{end}}
   {{range .Jobs}}
-  <details class="job"{{if .Open}} open{{end}}>
+  <details class="job" id="{{.Anchor}}"{{if .Open}} open{{end}}>
     <summary>
       <span class="pill {{.Class}}">{{.Status}}</span>
       <span class="spec">{{if .Spec}}{{.Spec}}{{else}}{{.ID}}{{end}}</span>
@@ -66,12 +84,13 @@
       <span class="muted">{{.ID}}{{if .Adapter}} · {{.Adapter}}{{end}}</span>
     </summary>
     <div class="body">
+      <a class="fragment" href="#{{.Anchor}}">Link to job</a>
       {{if .NotRun}}<p>This job was planned and has no receipt: it did not run, so it has no result. A job that did not run is never a pass.</p>{{end}}
       {{if .Pending}}<p>{{.Pending}}</p>{{end}}
-      {{$several := gt (len .Attempts) 1}}
       {{range .Attempts}}
-      <div class="attempt">
-        {{if $several}}<h3>Attempt {{.Number}} <span class="pill {{.Class}}">{{.Status}}</span></h3>{{end}}
+      <div class="attempt" id="{{.Anchor}}" tabindex="-1">
+        <h3><a href="#{{.Anchor}}">Attempt {{.Number}}</a> <span class="pill {{.Class}}">{{.Status}}</span></h3>
+        {{if $hasNavigation}}<a class="fragment" href="#failures">Back to failure navigation</a>{{end}}
         <dl class="facts">
           {{range .Facts}}<div><dt>{{.Name}}</dt><dd>{{.Value}}</dd></div>{{end}}
         </dl>
@@ -80,8 +99,8 @@
         {{if .Failures}}
         <h3>Failed tests</h3>
         {{range .Failures}}
-        <div class="failure">
-          <div class="title">{{.Title}}</div>
+        <div class="failure" id="{{.Anchor}}" tabindex="-1">
+          <div class="title"><a href="#{{.Anchor}}">{{if .Title}}{{.Title}}{{else}}Failed test{{end}}</a></div>
           <div class="muted mono">{{.Location}}{{if .Kind}} · {{.Kind}}{{end}}</div>
           {{if .Message}}<pre>{{.Message}}</pre>{{end}}
           {{range .Attachments}}<div class="muted mono">attachment {{.Name}}: {{.Value}}</div>{{end}}
@@ -108,7 +127,7 @@
           <summary>Tests ({{len .Tests}}{{if .TestsOmitted}} of {{.TestsTotal}}{{end}})</summary>
           <div class="scroll"><table>
             <tr><th>Test</th><th>Outcome</th><th>Failure class</th><th class="num">Duration</th></tr>
-            {{range .Tests}}<tr><td>{{.Name}}</td><td><span class="pill {{.Class}}">{{.Status}}</span></td><td>{{.Kind}}</td><td class="num">{{.Duration}}</td></tr>{{end}}
+            {{range .Tests}}<tr id="{{.Anchor}}" tabindex="-1"><td><a href="#{{.Anchor}}">{{if .Name}}{{.Name}}{{else}}Unnamed test{{end}}</a></td><td><span class="pill {{.Class}}">{{.Status}}</span></td><td>{{.Kind}}</td><td class="num">{{.Duration}}</td></tr>{{end}}
           </table></div>
           {{if .TestsOmitted}}<p class="muted">{{.TestsOmitted}} more test(s) are in the receipt and not shown here.</p>{{end}}
           {{if .TestsTruncated}}<p class="muted">The receipt itself lists fewer tests than ran.</p>{{end}}
@@ -130,7 +149,7 @@
 </section>
 
 {{if .Skipped}}
-<section>
+<section id="skipped-inputs" tabindex="-1">
   <h2>Inputs that were skipped</h2>
   <div class="panel scroll">
     <p>A skipped input was not run. It is never a pass.</p>
@@ -152,7 +171,7 @@
 </section>
 {{end}}
 
-<section>
+<section id="progress-events" tabindex="-1">
   <h2>Progress events</h2>
   <div class="panel">
     {{if .EventsMissing}}

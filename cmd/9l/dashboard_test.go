@@ -50,7 +50,7 @@ func TestDashboardShowsLiveProgressAndSavedOutcomes(t *testing.T) {
 	}
 	live := request(detail)
 	dashboardContains(t, live, ">RUNNING<", ">attempt ended<", `http-equiv="refresh" content="2"`)
-	if strings.Contains(live, ">PASSED<") || strings.Contains(live, ">adds an item<") || strings.Contains(live, "<h3>Attempt 1") {
+	if strings.Contains(live, ">PASSED<") || strings.Contains(live, ">adds an item<") || strings.Contains(live, ">Attempt 1</a>") {
 		t.Fatal("live progress was rendered as a result")
 	}
 	paused := request(detail + "?refresh=off")
@@ -62,7 +62,7 @@ func TestDashboardShowsLiveProgressAndSavedOutcomes(t *testing.T) {
 		t.Fatal(err)
 	}
 	finished := request(detail)
-	dashboardContains(t, finished, ">PASSED<", "adds an item", "<h3>Attempt 1", "<h3>Attempt 2", "structured report")
+	dashboardContains(t, finished, ">PASSED<", "adds an item", ">Attempt 1</a>", ">Attempt 2</a>", "structured report")
 	if strings.Contains(finished, `http-equiv="refresh"`) {
 		t.Fatal("the finished page reloads")
 	}

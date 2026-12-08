@@ -31,7 +31,7 @@
       <tbody>
       {{range .Runs}}<tr>
         <td class="mono"><a href="{{.Href}}">{{.RunID}}</a></td>
-        <td><span class="pill {{.Class}}">{{.State}}</span></td>
+        <td><span class="pill {{.Class}}">{{.State}}</span>{{if .FailureHref}}<br><a href="{{.FailureHref}}" aria-label="View failures for {{.RunID}}">View failures</a>{{end}}</td>
         <td>{{.Jobs}}</td>
         <td>{{.Started}}</td>
         <td class="num">{{.Duration}}</td>

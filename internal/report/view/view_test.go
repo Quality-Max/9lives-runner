@@ -130,17 +130,56 @@ func TestARunThatIsNotCompleteIsNeverDrawnAsPassed(t *testing.T) {
 	}
 }
 
-// The page is one file: no script, no link, no image, no form and no
-// reference to anything else, and its policy forbids them.
+// The static page uses fragment-only links and has no external resources.
 func TestPageLoadsAndRunsNothing(t *testing.T) {
 	html := strings.ToLower(render(t, mixed()))
 	if !strings.Contains(html, `<meta http-equiv="content-security-policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">`) {
 		t.Fatal("the page has no content security policy")
 	}
-	for _, banned := range []string{"<script", "javascript:", " href=", " src=", "<link", "<img", "<iframe", "<object", "<embed", "<form", "<base", "url(", "@import", " onclick", " onerror", " onload", "http://", "https://"} {
+	for _, attribute := range strings.Split(html, " href=")[1:] {
+		if !strings.HasPrefix(attribute, `"#`) {
+			t.Error("the page has a link outside the document")
+		}
+	}
+	for _, banned := range []string{"<script", "javascript:", " src=", "<link", "<img", "<iframe", "<object", "<embed", "<form", "<base", "url(", "@import", " onclick", " onerror", " onload", "http://", "https://"} {
 		if strings.Contains(html, banned) {
 			t.Errorf("the page contains %q", banned)
 		}
+	}
+}
+
+func TestFailureNavigationAndFragments(t *testing.T) {
+	in := mixed()
+	in.Summary.Receipts[1].Tests = append(in.Summary.Receipts[1].Tests,
+		runner.TestOutcome{Title: "also failed", Status: runner.TestFailed},
+		runner.TestOutcome{Title: "also failed", Status: runner.TestFailed})
+	html := render(t, in)
+	ids := map[string]bool{}
+	for _, match := range regexp.MustCompile(` id="([^"]+)"`).FindAllStringSubmatch(html, -1) {
+		if ids[match[1]] {
+			t.Errorf("duplicate fragment target %q", match[1])
+		}
+		ids[match[1]] = true
+	}
+	for _, match := range regexp.MustCompile(` href="#([^"]+)"`).FindAllStringSubmatch(html, -1) {
+		if !ids[match[1]] {
+			t.Errorf("fragment points to missing target %q", match[1])
+		}
+	}
+	nav := strings.SplitN(strings.SplitN(html, `id="failures"`, 2)[1], "</nav>", 2)[0]
+	if strings.Count(nav, ">keeps the quantity</a>") != 1 || strings.Count(nav, ">also failed</a>") != 2 {
+		t.Fatal("failure navigation must link to the diagnostic once and include each other failed test")
+	}
+	deepLink := regexp.MustCompile(`href="(#failure-[^"]+)">keeps the quantity</a>`).FindStringSubmatch(nav)
+	if len(deepLink) != 2 || !strings.Contains(nav, ">timed out</span>") ||
+		!strings.Contains(nav, ">not run</span>") || !strings.Contains(nav, `href="#skipped-inputs"`) {
+		t.Fatal("failure navigation must reach diagnostics, timed-out attempts, missing jobs and skipped inputs")
+	}
+
+	in.Index = "../"
+	in.Summary.Receipts[1].Failures[0].Message = "additional diagnostic text"
+	if !strings.Contains(render(t, in), `href="`+deepLink[1]+`">keeps the quantity</a>`) {
+		t.Fatal("dashboard mode and changing diagnostic text must preserve the exported fragment")
 	}
 }
 
@@ -285,8 +324,7 @@ func TestAttemptsOfOneJob(t *testing.T) {
 	second.Attempt, second.AttemptID = 2, "job-002-attempt-002"
 	in.Summary.Receipts = append([]runner.Receipt{second}, in.Summary.Receipts...)
 	html := render(t, in)
-	first, last := strings.Index(html, "<h3>Attempt 1 "), strings.Index(html, "<h3>Attempt 2 ")
-	if first < 0 || last < first {
+	if !regexp.MustCompile(`(?s)<span class="spec">tests/job-002\.spec\.ts</span>.*?<a href="#attempt-[^"]+">Attempt 1</a>.*?<a href="#attempt-[^"]+">Attempt 2</a>`).MatchString(html) {
 		t.Fatal("attempts must be listed in order")
 	}
 	if !strings.Contains(html, "tests/job-002.spec.ts · attempt 2") || len(barStyle.FindAllString(html, -1)) != 4 {
