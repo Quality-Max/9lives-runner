@@ -10,7 +10,7 @@ the [setup and qualification limits](android-driver.md) below.
 
 | Component | Qualified | Boundary |
 | --- | --- | --- |
-| `@playwright/test` | 1.61.1, 1.62.0, 1.62.1, 1.63.0, 1.64.0, 1.64.1, 1.65.0, 1.65.1 with the 0.8.5 release | The SDK peer range is `>=1.61.1 <2` |
+| `@playwright/test` | 1.61.1, 1.62.0, 1.62.1, 1.63.0, 1.64.0, 1.64.1, 1.65.0, 1.65.1 with the 0.8.5 release | Source checkout CI also exercises 1.65.2. The SDK peer range is `>=1.61.1 <2` |
 | `9l assess` matchers | Playwright 1.61.1 through 1.65.1 | The async matchers are identical across that range. A matcher outside it is reported as an `unknown-matcher` limit, not guessed |
 | Browser | Chromium | Other engines are unqualified |
 | Node | 24 (22 minimum) | |
