@@ -39,6 +39,8 @@ versions.
   version stays 20 (#357, #374).
 - Give the parallel live-output regression test more time to finish draining
   output on slow hosted runners (#373).
+- Stabilize the live-output receipt comparison when Windows records
+  successful process job cleanup in only one of the two runs.
 
 ### Compatibility and documentation
 

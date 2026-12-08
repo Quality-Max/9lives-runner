@@ -25,8 +25,8 @@ func runChannel(t *testing.T, receipts string, live io.Writer) Receipt {
 	return summary.Receipts[0]
 }
 
-// comparableReceipt reads receipt.json and drops what differs between any two
-// runs: timings, and the receipt directory inside paths.
+// comparableReceipt reads receipt.json and normalizes run-specific timings,
+// paths and successful Windows job cleanup.
 func comparableReceipt(t *testing.T, receipt Receipt, receipts string) map[string]any {
 	t.Helper()
 	raw, err := os.ReadFile(receipt.ReceiptPath)
@@ -46,6 +46,13 @@ func comparableReceipt(t *testing.T, receipt Receipt, receipts string) map[strin
 		}
 		delete(fields, key)
 	}
+	// Windows job accounting may still report active processes immediately
+	// after the leader exits. Successful cleanup can differ between two runs.
+	if receipt.Status == StatusPassed && receipt.Validated && receipt.ExitCode == 0 &&
+		receipt.Termination != nil && receipt.Termination.Kind == "cleanup" &&
+		receipt.Termination.Signal == "TerminateJobObject" {
+		delete(fields, "termination")
+	}
 	return fields
 }
 
@@ -59,8 +66,8 @@ func TestLiveOutputShowsWorkerOutputWithoutPersistingIt(t *testing.T) {
 		t.Fatalf("worker stdout did not reach live output: %q", live.text())
 	}
 	for _, receipt := range []Receipt{plain, shown} {
-		if receipt.Status != StatusPassed || !receipt.Validated {
-			t.Fatalf("receipt %s validated=%v: %s", receipt.Status, receipt.Validated, receipt.Error)
+		if receipt.Status != StatusPassed || !receipt.Validated || receipt.ExitCode != 0 {
+			t.Fatalf("receipt %s validated=%v exit=%d: %s", receipt.Status, receipt.Validated, receipt.ExitCode, receipt.Error)
 		}
 	}
 	if a, b := comparableReceipt(t, plain, plainDir), comparableReceipt(t, shown, liveDir); !reflect.DeepEqual(a, b) {
