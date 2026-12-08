@@ -663,6 +663,26 @@ test('a short circuit is conditional flow only when its skippable side can run a
   assert.deepEqual(facts.tests.map(t => t.assertions.length), [1, 1, 1, 0, 0, 1, 0, 0, 1]);
 });
 
+// Issue #357: the right side of a logical assignment runs only for some
+// values of the left, like the right side of `||`, `&&` and `??`.
+test('a logical assignment is conditional flow when its right side can run analyzed code', () => {
+  const facts = analyze(`import {test,expect} from '@playwright/test';
+    test('or, credited', async () => { let n = input; n ||= 1; expect(n).toBe(1); });
+    test('or, limited', async ({page}) => { let ok = seen; ok ||= await expect(page.getByRole('status')).toHaveText('Saved'); });
+    test('and, credited', async () => { let label = input; label &&= other.label; expect(label).toBe('a'); });
+    test('and, limited', async ({page}) => { let ok = seen; ok &&= await expect(page).toHaveURL('/a'); });
+    test('nullish, credited', async () => { let limit = input; limit ??= defaults.limit; expect(limit).toBe(5); });
+    test('nullish, limited', async ({page}) => { let v = cached; v ??= await helper(page); });
+    test('on a property', async ({page}) => { state.done ||= await page.waitForTimeout(100); });
+    test('plain and compound assignment', async ({page}) => { let n = 0; n = await page.locator('li').count(); n += offset(); expect(n).toBe(3); });`);
+  assert.deepEqual(facts.tests.map(t => t.limits.map(l => [l.code, l.line])), [
+    [], [['conditional-flow', 3]], [], [['conditional-flow', 5]], [], [['conditional-flow', 7], ['unresolved-helper', 7]],
+    [['conditional-flow', 8]], [['unresolved-helper', 9]],
+  ]);
+  // A skippable assertion stays recorded; only its limit says it may not run.
+  assert.deepEqual(facts.tests.map(t => t.assertions.length), [1, 1, 1, 1, 1, 0, 0, 1]);
+});
+
 test('a limit inside an inlined helper carries the site of the call in the test', () => {
   const facts = analyze(`import {test,expect} from '@playwright/test';
     function wrapper(page) { return seed(page); }

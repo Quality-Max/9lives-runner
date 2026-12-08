@@ -237,18 +237,22 @@ func dashboardRun(receiptDir, runID string, autoRefresh bool) ([]byte, error) {
 		return nil, err
 	}
 	summary := runner.RunSummary{
-		RunID: status.RunID, StartedAt: status.Plan.CreatedAt,
+		RunID: status.RunID, StartedAt: status.Plan.CreatedAt, Outcome: runner.OutcomeIncomplete,
 		PlannedJobs: len(status.Plan.Jobs), SkippedInputs: len(status.Plan.Skipped), Skipped: status.Plan.Skipped,
 	}
 	if status.Result != nil {
 		summary = *status.Result
 	}
-	input := runViewInput(summary, receiptDir, status.Plan, events, events == nil)
+	live := status.Result == nil && (status.State == view.StateRunning || status.State == view.StateCanceling)
+	input, err := runViewInput(summary, receiptDir, status.Plan, events, !live)
+	if err != nil {
+		return nil, err
+	}
 	input.Index = "../"
 	if !autoRefresh {
 		input.Index += "?refresh=off"
 	}
-	if status.Result == nil && (status.State == view.StateRunning || status.State == view.StateCanceling) {
+	if live {
 		input.State = status.State
 		if autoRefresh {
 			input.Refresh = dashboardRunRefresh

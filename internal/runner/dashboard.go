@@ -122,20 +122,11 @@ func readDashboardRun(dir *os.Root, directory, runID string, mode statusLoadMode
 		return json.Unmarshal(raw, target)
 	}
 	readEvents := func(path string) ([]ProgressEvent, error) {
-		raw, err := readDashboardFile(dir, filepath.Base(path), dashboardStateLimit)
+		raw, err := readDashboardFile(dir, filepath.Base(path), maxSavedProgressBytes)
 		if err != nil {
 			return nil, err
 		}
-		events, err := decodeEvents(bytes.NewReader(raw))
-		if err != nil {
-			return nil, err
-		}
-		for i, event := range events {
-			if event.RunID != runID || event.Version != ProgressEventVersion || event.Sequence != int64(i+1) || event.Timestamp.IsZero() {
-				return nil, errDashboardState
-			}
-		}
-		return events, nil
+		return decodeProgressEvents(bytes.NewReader(raw), runID)
 	}
 	return loadStatus(directory, runID, readJSON, readEvents, mode)
 }

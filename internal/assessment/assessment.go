@@ -29,7 +29,7 @@ import (
 //go:embed analyzer.cjs
 var analyzer string
 
-const Policy = "assessment-source-v22"
+const Policy = "assessment-source-v23"
 
 // helperVersion is the version of the analyzer's facts.
 const helperVersion = 20

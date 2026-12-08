@@ -360,10 +360,12 @@
   run for a person to read, and `9l result <run-id> --view <file>` draws it
   from a stored run, including one that failed, timed out or was
   interrupted. The page shows the outcome, a timeline with one bar per
-  attempt, every planned job with its counts, tests, failed tests and the
+  saved attempt, including earlier retries, every planned job with its
+  counts, tests, failed tests and the
   lines the text result prints below it, the inputs that were skipped, the
   `--pass-env` names and the progress events. A planned job without a
-  receipt is shown as not run, and a result that is not complete is never
+  receipt is shown as unconfirmed if progress records an attempt or
+  progress cannot establish its state. A result that is not complete is never
   drawn as passed. The page is a view of the saved files, not evidence, and
   not a contract: tools should keep reading `--format json`.
   Use **Failure navigation** to jump to failed tests, attempts that need
@@ -382,6 +384,9 @@
   after the run turns exit 0 into 3 and changes no other code. A page draws
   one run, so `--repeat` refuses it. A page is still written when the run's
   `plan.json` or `events.jsonl` cannot be read, and says which is missing.
+  Malformed or foreign events are treated as unreadable. Reports over the
+  input or 16 MiB HTML budget fail with a report error. When using both
+  `--view` and `--junit`, give them different output paths.
 - JUnit report: `9l run <specs> --junit <file>` also writes a JUnit XML
   report of the run, and `9l result <run-id> --junit <file>` rebuilds it
   from a stored run. It is written atomically, readable by a CI uploader

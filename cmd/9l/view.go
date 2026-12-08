@@ -2,8 +2,11 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"io"
+	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/Quality-Max/9lives-runner/internal/report/view"
@@ -31,15 +34,49 @@ func newViewReport(raw string) (*viewReport, error) {
 
 func (report *viewReport) prepare() error { return report.file().prepare() }
 
-// write replaces the page.
-func (report *viewReport) write(summary runner.RunSummary, receiptDir string) error {
-	plan, planErr := runner.LoadPlan(receiptDir, summary.RunID)
-	events, err := runner.LoadEvents(receiptDir, summary.RunID)
-	var savedPlan *runner.Plan
-	if planErr == nil {
-		savedPlan = &plan
+func checkReportDestinations(junit *junitReport, page *viewReport) error {
+	if junit == nil || page == nil {
+		return nil
 	}
-	input := runViewInput(summary, receiptDir, savedPlan, events, err != nil)
+	xmlPath, htmlPath := reportDestination(junit.path), reportDestination(page.path)
+	xmlInfo, xmlErr := os.Stat(xmlPath)
+	htmlInfo, htmlErr := os.Stat(htmlPath)
+	if xmlPath == htmlPath || ((runtime.GOOS == "windows" || runtime.GOOS == "darwin") && strings.EqualFold(xmlPath, htmlPath)) ||
+		(xmlErr == nil && htmlErr == nil && os.SameFile(xmlInfo, htmlInfo)) {
+		return errors.New("--junit and --view need different report paths")
+	}
+	return nil
+}
+
+// Resolve directory aliases even when the report and some parent folders
+// have yet to be created. The final file is replaced, not opened for writing.
+func reportDestination(path string) string {
+	for directory := filepath.Dir(path); ; directory = filepath.Dir(directory) {
+		if resolved, err := filepath.EvalSymlinks(directory); err == nil {
+			relative, err := filepath.Rel(directory, path)
+			if err == nil {
+				return filepath.Join(resolved, relative)
+			}
+		}
+		if filepath.Dir(directory) == directory {
+			return path
+		}
+	}
+}
+
+// write replaces the page. The plan and the progress events come from the
+// run's directory; a page is still written when either cannot be read, and
+// says so. Paths below the working directory are shown relative to it.
+func (report *viewReport) write(summary runner.RunSummary, receiptDir string) error {
+	events, _ := runner.LoadEvents(receiptDir, summary.RunID)
+	var plan *runner.Plan
+	if saved, err := runner.LoadPlan(receiptDir, summary.RunID); err == nil {
+		plan = &saved
+	}
+	input, err := runViewInput(summary, receiptDir, plan, events, true)
+	if err != nil {
+		return err
+	}
 	content, err := view.Render(input)
 	if err != nil {
 		return err
@@ -47,8 +84,6 @@ func (report *viewReport) write(summary runner.RunSummary, receiptDir string) er
 	return report.file().replace(content)
 }
 
-// shownPath is a path as a page shows it: relative to the working directory
-// when it lies below it, with forward slashes.
 func shownPath(path string) string {
 	if path == "" {
 		return ""
@@ -56,27 +91,44 @@ func shownPath(path string) string {
 	return filepath.ToSlash(displayPath(path))
 }
 
-// runViewInput collects what a page of one run is drawn from. The plan and
-// the progress events come from the run's directory; a page is still drawn
-// when either cannot be read, and says so. Paths below the working directory
-// are shown relative to it.
-func runViewInput(summary runner.RunSummary, receiptDir string, plan *runner.Plan, events []runner.ProgressEvent, eventsMissing bool) view.Input {
-	shown := shownPath
-	input := view.Input{Sentence: outcomeSentence(summary), ReceiptDir: shown(receiptDir), CLIVersion: version, Notes: map[string][]string{}}
+// runViewInput prepares readable, bounded data for the export and dashboard.
+// Live views use progress events until the run can show its saved history.
+func runViewInput(summary runner.RunSummary, receiptDir string, plan *runner.Plan, events []runner.ProgressEvent, includeHistory bool) (view.Input, error) {
+	input := view.Input{
+		Summary: summary, Plan: plan, Events: events, EventsMissing: events == nil,
+		ReceiptDir: shownPath(receiptDir), CLIVersion: version, Notes: map[string][]string{},
+	}
+	if err := view.CheckBudget(input); err != nil {
+		return view.Input{}, err
+	}
+	attempts := summary.Receipts
+	if includeHistory && plan != nil {
+		history, missing, err := runner.LoadViewAttempts(receiptDir, summary, *plan, events)
+		if err != nil {
+			return view.Input{}, err
+		}
+		attempts, input.HistoryMissing = history, missing
+		input.Attempts = attempts
+		if err := view.CheckBudget(input); err != nil {
+			return view.Input{}, err
+		}
+	}
 	if plan != nil {
 		copyPlan := *plan
-		jobs := make([]runner.Job, len(plan.Jobs))
-		for index, job := range plan.Jobs {
-			job.Spec = shown(job.Spec)
-			jobs[index] = job
+		copyPlan.Jobs = append([]runner.Job(nil), plan.Jobs...)
+		for index := range copyPlan.Jobs {
+			copyPlan.Jobs[index].Spec = shownPath(copyPlan.Jobs[index].Spec)
 		}
-		copyPlan.Jobs = jobs
 		input.Plan = &copyPlan
 	}
-	input.Events, input.EventsMissing = events, eventsMissing
+	input.Sentence = outcomeSentence(summary)
+	input.Summary.Skipped = append([]runner.Skipped(nil), summary.Skipped...)
+	for index := range input.Summary.Skipped {
+		input.Summary.Skipped[index].Input = shownPath(input.Summary.Skipped[index].Input)
+	}
 
-	receipts := make([]runner.Receipt, len(summary.Receipts))
-	for index, receipt := range summary.Receipts {
+	receipts := make([]runner.Receipt, len(attempts))
+	for index, receipt := range attempts {
 		var notes bytes.Buffer
 		printReceiptNotes(&notes, receipt)
 		for _, line := range strings.Split(notes.String(), "\n") {
@@ -84,13 +136,14 @@ func runViewInput(summary runner.RunSummary, receiptDir string, plan *runner.Pla
 				input.Notes[receipt.AttemptID] = append(input.Notes[receipt.AttemptID], line)
 			}
 		}
-		receipt.Spec, receipt.ReceiptPath = shown(receipt.Spec), shown(receipt.ReceiptPath)
-		receipt.Evidence.StdoutPath, receipt.Evidence.StderrPath = shown(receipt.Evidence.StdoutPath), shown(receipt.Evidence.StderrPath)
+		receipt.Spec, receipt.ReceiptPath = shownPath(receipt.Spec), shownPath(receipt.ReceiptPath)
+		receipt.Evidence.StdoutPath, receipt.Evidence.StderrPath = shownPath(receipt.Evidence.StdoutPath), shownPath(receipt.Evidence.StderrPath)
 		failures := make([]runner.TestFailure, len(receipt.Failures))
 		for at, failure := range receipt.Failures {
+			failure.Location = shownPath(failure.Location)
 			attachments := make([]runner.TestAttachment, len(failure.Attachments))
 			for item, attachment := range failure.Attachments {
-				attachment.Path = shown(attachment.Path)
+				attachment.Path = shownPath(attachment.Path)
 				attachments[item] = attachment
 			}
 			failure.Attachments = attachments
@@ -99,9 +152,8 @@ func runViewInput(summary runner.RunSummary, receiptDir string, plan *runner.Pla
 		receipt.Failures = failures
 		receipts[index] = receipt
 	}
-	summary.Receipts = receipts
-	input.Summary = summary
-	return input
+	input.Attempts = receipts
+	return input, nil
 }
 
 // finish writes the page after a run or a loaded result and returns the
