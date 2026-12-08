@@ -69,6 +69,26 @@ Playwright, browsers and configuration; the optional SDK is
 and `9l update` are in the [install guide](docs/install.md); prerequisites and
 troubleshooting are in the [quickstart](docs/run-existing-project.md).
 
+## Watch runs in the local dashboard
+
+Run `9l dashboard` from your project and open the URL it prints. Start
+`9l run` in another terminal. The dashboard refreshes as jobs run and lets
+you open saved runs to inspect their timelines, attempts, and test outcomes.
+
+![The 9lives dashboard lists a passing checkout run and a failed run with a View failures link.](website/public/dashboard/runs.webp)
+
+- Click **View failures** on a failed run, then select a test to jump to its
+  details. For SDK tests, add `--failure-details` to `9l run --sdk` to collect
+  test titles and assertion messages.
+- The dashboard is read-only and available on your machine while the command
+  runs. It reads `.9lives/receipts` by default. Pass `--receipt-dir` if your
+  runs save receipts somewhere else.
+- Add `--view report.html` to `9l run` for a standalone HTML report, or export
+  an existing run with `9l result <run-id> --view report.html`.
+
+[See the dashboard walkthrough](https://9lives.run/#dashboard) ·
+[Dashboard CLI reference](docs/cli.md#local-dashboard)
+
 ## Check that a test tells broken from fixed (experimental)
 
 ```sh

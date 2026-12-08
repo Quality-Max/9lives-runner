@@ -100,6 +100,11 @@ code { font-family: var(--font-code); font-size: .86em; }
 .start-section { display: grid; grid-template-columns: 1fr 1fr; gap: 32px 64px; }
 .start-section .section-heading { margin: 0; }
 .command-stack { display: grid; gap: 10px; align-content: start; }
+.dashboard-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 32px; }
+.dashboard-grid .command-stack { gap: 16px; }
+.dashboard-grid p, .dashboard-preview figcaption { color: var(--text-secondary); font-size: 13px; }
+.dashboard-preview { display: grid; gap: 10px; margin: 0; }
+.dashboard-preview img { display: block; width: 100%; height: auto; border: 1px solid var(--border-default); border-radius: 8px; }
 .command-card { padding: 15px 18px; background: var(--bg-elevated); border: 1px solid var(--border-default); border-radius: 8px; min-width: 0; }
 .command-label { display: block; font-size: 11px; color: var(--text-secondary); margin-bottom: 10px; }
 .command-card > div { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
@@ -184,7 +189,7 @@ footer details { color: var(--text-secondary); font-size: 11px; margin-bottom: 1
   .workflow-grid { gap: 28px 16px; }
   .workflow-grid h3 { font-size: 18px; }
   .workflow-grid article { padding-right: 12px; }
-  .start-section, .agent-card { grid-template-columns: 1fr; }
+  .start-section, .agent-card, .dashboard-grid { grid-template-columns: minmax(0, 1fr); }
   .agent-card { padding: 22px; }
   .agent-card > div { min-width: 0; }
   .check-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

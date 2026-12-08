@@ -6,6 +6,7 @@ import { ThemeToggle } from './theme-toggle';
 const installCommand = 'curl -fsSL https://9lives.run/install.sh | sh';
 const pathCommand = 'export PATH="$HOME/.local/share/9lives-runner/bin:$PATH"';
 const runCommand = '9l run tests/checkout.spec.ts --timeout 2m --attempts 1 --format json';
+const dashboardCommand = '9l dashboard';
 const scanCommand = '9l scan https://your-app.dev --format markdown';
 const mcpCommand = 'claude mcp add 9lives -- 9l mcp';
 const repository = 'https://github.com/Quality-Max/9lives-runner';
@@ -55,7 +56,7 @@ export default function Home() {
     <a className="launch-banner" href={productHunt}><span>We’re on Product Hunt</span><strong>Meet 9lives. Try it and share your feedback.</strong><span aria-hidden="true">↗</span></a>
     <header className="site-header wrap">
       <div className="brand-lockup"><Brand /><a className="product-logo" href="#main" aria-label="9lives home">9<span>lives</span></a></div>
-      <nav aria-label="Primary navigation"><a href="#framework">Framework</a><a href="#demo">Demo</a><a href="#cloud">Cloud</a><a href="#start">Get started</a><a href={documentation}>Quickstart</a><a href={repository}>GitHub <span aria-hidden="true">↗</span></a></nav>
+      <nav aria-label="Primary navigation"><a href="#framework">Framework</a><a href="#dashboard">Dashboard</a><a href="#demo">Demo</a><a href="#cloud">Cloud</a><a href="#start">Get started</a><a href={documentation}>Quickstart</a><a href={repository}>GitHub <span aria-hidden="true">↗</span></a></nav>
       <ThemeToggle />
     </header>
     <main id="main">
@@ -105,6 +106,27 @@ export default function Home() {
           <article><span className="badge">Web / Playwright</span><h3>Keep the tests you own</h3><p>Run your specs with your Playwright configuration. Add named steps and bounded natural-language goals through the optional TypeScript SDK. Explicit assertions still decide whether the expected behavior happened.</p><a className="text-link" href={documentation}>Run an existing project →</a></article>
           <article><span className="badge">Android / experimental</span><h3>Test native apps with Appium</h3><p>Use Appium and UiAutomator2 for Android actions and assertions, with support for Flutter-style accessibility controls. Start with the documented emulators or phone; broader device support and iOS remain planned.</p><a className="text-link" href={`${repository}/blob/main/docs/android-driver.md`}>Read Android qualification →</a></article>
           <article><span className="badge">Agents / MCP</span><h3>Give your agent execution tools</h3><p>Connect Codex, Claude Code, or another MCP client to run tests, inspect pages, and assess test quality. Review generated specs and supported locator repairs, then inspect the execution receipts.</p><a className="text-link" href={`${repository}/blob/main/docs/agent-setup.md`}>Connect your coding agent →</a></article>
+        </div>
+      </section>
+
+      <section className="section wrap" id="dashboard" aria-labelledby="dashboard-heading">
+        <div className="section-heading">
+          <h2 id="dashboard-heading">Follow your test runs in the local dashboard.</h2>
+          <p>Watch progress as a run executes. Open a saved run to see its timeline, job attempts, and test outcomes.</p>
+        </div>
+        <div className="dashboard-grid">
+          <div className="command-stack">
+            <Command label="From your Playwright project" value={dashboardCommand} />
+            <p>Open the printed URL and start your tests in another terminal. The read-only dashboard refreshes automatically and runs on your machine.</p>
+            <p>Click <strong>View failures</strong>, then select a test to jump to its details. For SDK runs, <code>--failure-details</code> captures test titles and assertion messages.</p>
+            <p>Add <code>--view report.html</code> to <code>9l run</code> to save a standalone report.</p>
+            <a className="text-link" href={`${repository}/blob/main/docs/cli.md#local-dashboard`}>Read the dashboard guide <span aria-hidden="true">→</span></a>
+          </div>
+          <figure className="dashboard-preview">
+            <a href="/dashboard/runs.webp" aria-label="Open the full-size run list screenshot"><Image src="/dashboard/runs.webp" alt="Dashboard with a passing checkout run and a failed run with a View failures link" width={1290} height={755} unoptimized /></a>
+            <a href="/dashboard/assertion.webp" aria-label="Open the full-size assertion screenshot"><Image src="/dashboard/assertion.webp" alt="Failed checkout assertion expected Order confirmed: 1 item and received Order missing" width={1191} height={524} unoptimized /></a>
+            <figcaption>Two recorded checkout runs. The failing test shows the source line and the expected and actual text.</figcaption>
+          </figure>
         </div>
       </section>
 

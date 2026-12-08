@@ -14,7 +14,13 @@ const { resolve } = require('node:path');
       const nodes = ['.skip-link', '.site-header', 'main', 'footer'].map(selector => document.querySelector(selector).cloneNode(true));
       for (const node of nodes) {
         node.querySelectorAll('img[src^="/brand/"]').forEach(img => img.setAttribute('src', img.getAttribute('src').replace('/brand/', 'assets/brand/')));
+        node.querySelectorAll('img[src^="/dashboard/"]').forEach(img => img.setAttribute('src', 'assets' + img.getAttribute('src')));
+        node.querySelectorAll('a[href^="/dashboard/"]').forEach(a => a.setAttribute('href', 'assets' + a.getAttribute('href')));
         node.querySelectorAll('a[href^="/demo.html"]').forEach(a => a.setAttribute('href', a.getAttribute('href').slice(1)));
+        node.querySelectorAll('.hunt-banner').forEach(banner => {
+          banner.setAttribute('href', 'https://9lives.run/hunt.html');
+          banner.querySelector('img').setAttribute('src', 'assets/hunt-preview.png');
+        });
         node.querySelectorAll('a[href="/memes"]').forEach(a => a.setAttribute('href', 'https://9lives.run/memes'));
         node.querySelectorAll('a[href="/"]').forEach(a => a.setAttribute('href', './'));
         node.querySelectorAll('a[href="https://quality-max.github.io/9lives-runner/"]').forEach(a => a.setAttribute('href', 'https://github.com/Quality-Max/9lives-runner/blob/main/docs/README.md'));
@@ -29,6 +35,9 @@ const { resolve } = require('node:path');
     writeFileSync(resolve(out, 'brand-tokens.css'), readFileSync(resolve(root, 'website/app/brand-tokens.css'), 'utf8').replaceAll('/brand/', 'assets/brand/'));
     mkdirSync(resolve(out, 'assets/brand'), { recursive: true });
     for (const name of ['dm-sans-latin.woff2', 'space-grotesk-latin.woff2', 'logo-wordmark-color.svg', 'logo-wordmark-white.svg', 'dmsans-OFL.txt', 'spacegrotesk-OFL.txt']) copyFileSync(resolve(root, 'website/public/brand', name), resolve(out, 'assets/brand', name));
+    mkdirSync(resolve(out, 'assets/dashboard'), { recursive: true });
+    for (const name of ['runs.webp', 'assertion.webp']) copyFileSync(resolve(root, 'website/public/dashboard', name), resolve(out, 'assets/dashboard', name));
+    copyFileSync(resolve(root, 'website/public/hunt/replays/cats-healthy/frame-0.png'), resolve(out, 'assets/hunt-preview.png'));
     copyFileSync(resolve(root, 'website/public/qualitymax-pendant.svg'), resolve(out, 'assets/qualitymax-pendant.svg'));
     console.log('Exported framework-free overview, shared styles, official fonts and wordmarks.');
   } finally { await browser.close(); }
