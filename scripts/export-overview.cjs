@@ -34,7 +34,7 @@ const { resolve } = require('node:path');
     writeFileSync(resolve(out, 'explainer.css'), readFileSync(resolve(root, 'website/app/globals.css'), 'utf8'));
     writeFileSync(resolve(out, 'brand-tokens.css'), readFileSync(resolve(root, 'website/app/brand-tokens.css'), 'utf8').replaceAll('/brand/', 'assets/brand/'));
     mkdirSync(resolve(out, 'assets/brand'), { recursive: true });
-    for (const name of ['dm-sans-latin.woff2', 'space-grotesk-latin.woff2', 'logo-wordmark-color.svg', 'logo-wordmark-white.svg', 'dmsans-OFL.txt', 'spacegrotesk-OFL.txt']) copyFileSync(resolve(root, 'website/public/brand', name), resolve(out, 'assets/brand', name));
+    for (const name of ['dm-sans-latin.woff2', 'space-grotesk-latin.woff2', 'logo-wordmark-color.svg', 'logo-wordmark-white.svg', 'rethera-dark.svg', 'rethera-light.svg', 'dmsans-OFL.txt', 'spacegrotesk-OFL.txt']) copyFileSync(resolve(root, 'website/public/brand', name), resolve(out, 'assets/brand', name));
     mkdirSync(resolve(out, 'assets/dashboard'), { recursive: true });
     for (const name of ['runs.webp', 'assertion.webp']) copyFileSync(resolve(root, 'website/public/dashboard', name), resolve(out, 'assets/dashboard', name));
     copyFileSync(resolve(root, 'website/public/hunt/replays/cats-healthy/frame-0.png'), resolve(out, 'assets/hunt-preview.png'));
