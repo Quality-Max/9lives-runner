@@ -8,6 +8,9 @@ SDK versions.
 
 ### Added
 
+- `9l dashboard` serves an optional read-only index of local runs with live
+  progress and receipt-backed detail pages. It binds to loopback and runs
+  until interrupted.
 - `9l run --view FILE` and `9l result <run-id> --view FILE` write one
   self-contained HTML page of a run: the outcome, a timeline with one bar
   per attempt, every planned job with its tests, failed tests and notes, the

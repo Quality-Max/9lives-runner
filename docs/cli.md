@@ -611,6 +611,29 @@ The runner classifies handled interruptions and persists terminal receipts.
 When a run is killed, startup cleanup or `9l gc` can mark it interrupted and
 reclaim its private scratch.
 
+## Local dashboard
+
+Run `9l dashboard [--receipt-dir DIR] [--port PORT]` and open the URL
+printed in the terminal. The default receipt directory is `.9lives/receipts`.
+Start the dashboard in the same project as your runs, or point it at their
+custom receipt directory. The default port is chosen automatically.
+
+The index refreshes every five seconds so new runs appear as they start.
+Open a run to see its plan and progress. Live detail pages refresh every
+two seconds. Use **Pause auto-refresh** to inspect a snapshot. When a
+final result is available, the detail page shows its timeline, jobs, test
+outcomes and notes. Interrupted runs are called out separately. The index
+considers the 200 most recently modified run directories and identifies
+unreadable entries. It reuses compact results for finalized runs while
+their plan and result files are unchanged. The index skips finalized
+runs' event histories. The dashboard reads plans and event logs up to 8 MiB
+each and results up to 32 MiB.
+
+The dashboard is read-only and binds to `127.0.0.1`. Its URL grants access
+to the reports until you stop the command with Ctrl+C. Keep the URL private.
+Use `--view FILE` for a standalone HTML export or
+`9l result <run-id> --format json` for machine-readable results.
+
 ## Interrupted runs
 
 On macOS and Linux, `run`, `prove`, `assess`, `heal` and `mcp` make a bounded

@@ -169,19 +169,32 @@ func LoadStatus(root, runID string) (RunStatus, error) {
 		return RunStatus{}, err
 	}
 	directory := filepath.Join(root, runID)
+	status, _, err := loadStatus(directory, runID, readJSON, readEvents, statusCLI)
+	return status, err
+}
+
+type statusLoadMode int
+
+const (
+	statusCLI statusLoadMode = iota
+	statusDashboardDetail
+	statusDashboardIndex
+)
+
+func loadStatus(directory, runID string, readJSONFile func(string, any) error, readEventFile func(string) ([]ProgressEvent, error), mode statusLoadMode) (RunStatus, []ProgressEvent, error) {
+	dashboard := mode != statusCLI
 	var plan Plan
-	if err := readJSON(filepath.Join(directory, "plan.json"), &plan); err != nil {
+	if err := readJSONFile(filepath.Join(directory, "plan.json"), &plan); err != nil {
 		if os.IsNotExist(err) {
-			return RunStatus{}, ErrRunNotFound
+			return RunStatus{}, nil, ErrRunNotFound
 		}
-		return RunStatus{}, err
+		return RunStatus{}, nil, err
 	}
 	status := RunStatus{Version: RunStatusVersion, RunID: runID, State: "running", Plan: &plan}
 	var result RunSummary
-	if err := readSavedResult(filepath.Join(directory, "result.json"), &result); err == nil {
+	if err := readSavedResultWith(readJSONFile, filepath.Join(directory, "result.json"), &result); err == nil {
 		upgradeResult(&result, plan)
 		dropMalformedFailureSummaries(&result)
-		dropMalformedTestLists(&result)
 		status.Result = &result
 		if result.Complete {
 			status.State = "completed"
@@ -189,28 +202,43 @@ func LoadStatus(root, runID string) (RunStatus, error) {
 			status.State = "finished"
 		}
 	} else if !os.IsNotExist(err) {
-		return RunStatus{}, err
+		return RunStatus{}, nil, err
 	} else if err := loadInterrupted(directory, runID, &result); err == nil {
 		status.State, status.Result = "interrupted", &result
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return RunStatus{}, err
+		return RunStatus{}, nil, err
 	}
-	events, err := readEvents(filepath.Join(directory, "events.jsonl"))
-	if err != nil && !os.IsNotExist(err) && status.State != "interrupted" {
-		return RunStatus{}, err
+	if dashboard && !dashboardIdentityMatches(status) {
+		return RunStatus{}, nil, errDashboardState
+	}
+	if mode == statusDashboardIndex && status.Result != nil {
+		return status, nil, nil
+	}
+	if status.Result != nil && status.State != "interrupted" {
+		dropMalformedTestLists(status.Result)
+	}
+	events, err := readEventFile(filepath.Join(directory, "events.jsonl"))
+	if err != nil && !os.IsNotExist(err) && status.State != "interrupted" && !dashboard {
+		return RunStatus{}, nil, err
+	}
+	if dashboard && os.IsNotExist(err) {
+		events = []ProgressEvent{}
 	}
 	if len(events) > 0 {
 		status.LastEvent = &events[len(events)-1]
 	}
 	if status.Result == nil {
-		if _, err := os.Stat(filepath.Join(directory, "cancel")); err == nil {
+		_, cancelErr := os.Stat(filepath.Join(directory, "cancel"))
+		if !dashboard && cancelErr == nil {
 			status.State = "canceling"
 		} else if time.Since(lastSignOfLife(directory, status.LastEvent)) > heartbeatStaleAfter && !runLeaseBusy(directory) {
 			// A stale heartbeat is visible even before the next cleanup sweep.
 			status.State = "interrupted"
+		} else if cancelErr == nil {
+			status.State = "canceling"
 		}
 	}
-	return status, nil
+	return status, events, nil
 }
 
 func lastSignOfLife(directory string, lastEvent *ProgressEvent) time.Time {

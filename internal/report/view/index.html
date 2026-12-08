@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{{if .Refresh}}<meta http-equiv="refresh" content="{{.Refresh}}">
+{{end}}<title>9lives runs</title>
+{{template "style"}}
+</head>
+<body>
+<main>
+<header>
+  <h1>9lives dashboard</h1>
+  <dl class="facts">
+    <div><dt>Receipt directory</dt><dd class="mono">{{.ReceiptDir}}</dd></div>
+    <div><dt>Runs shown</dt><dd>{{len .Runs}}</dd></div>
+  </dl>
+</header>
+<section>
+  <h2>Runs</h2>
+  <nav aria-label="Dashboard">
+    {{if .Refresh}}<a href="?refresh=off">Pause auto-refresh</a>
+    {{else}}<a href="?refresh=on">Resume auto-refresh</a>{{end}}
+  </nav>
+  <div class="panel scroll">
+    {{if .Runs}}
+    <table>
+      <thead><tr><th scope="col">Run</th><th scope="col">State</th><th scope="col">Jobs</th><th scope="col">Started</th><th scope="col" class="num">Duration</th></tr></thead>
+      <tbody>
+      {{range .Runs}}<tr>
+        <td class="mono"><a href="{{.Href}}">{{.RunID}}</a></td>
+        <td><span class="pill {{.Class}}">{{.State}}</span></td>
+        <td>{{.Jobs}}</td>
+        <td>{{.Started}}</td>
+        <td class="num">{{.Duration}}</td>
+      </tr>{{end}}
+      </tbody>
+    </table>
+    {{else}}
+    <p class="muted">No readable runs in this receipt directory.</p>
+    {{end}}
+    {{if .Omitted}}<p class="muted">{{.Omitted}} older run(s) are in the receipt directory and not shown here.</p>{{end}}
+    {{if .Unreadable}}<p class="muted">{{.Unreadable}} entry(ies) in the receipt directory are not readable runs and are left out.</p>{{end}}
+  </div>
+</section>
+<footer>
+  <p>Served locally by <code>9l{{if .CLIVersion}} {{.CLIVersion}}{{end}}</code>. Use <code>9l result &lt;run-id&gt; --format json</code> for machine-readable results.</p>
+</footer>
+</main>
+</body>
+</html>

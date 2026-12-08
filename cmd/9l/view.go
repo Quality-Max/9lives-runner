@@ -68,43 +68,63 @@ func reportDestination(path string) string {
 // run's directory; a page is still written when either cannot be read, and
 // says so. Paths below the working directory are shown relative to it.
 func (report *viewReport) write(summary runner.RunSummary, receiptDir string) error {
-	shown := func(path string) string {
-		if path == "" {
-			return ""
-		}
-		return filepath.ToSlash(displayPath(path))
+	events, _ := runner.LoadEvents(receiptDir, summary.RunID)
+	var plan *runner.Plan
+	if saved, err := runner.LoadPlan(receiptDir, summary.RunID); err == nil {
+		plan = &saved
 	}
-	input := view.Input{Summary: summary, ReceiptDir: shown(receiptDir), CLIVersion: version, Notes: map[string][]string{}}
-	events, err := runner.LoadEvents(receiptDir, summary.RunID)
-	input.Events, input.EventsMissing = events, err != nil
-	if plan, err := runner.LoadPlan(receiptDir, summary.RunID); err == nil {
-		input.Plan = &plan
-	}
-	if err := view.CheckBudget(input); err != nil {
+	input, err := runViewInput(summary, receiptDir, plan, events, true)
+	if err != nil {
 		return err
 	}
+	content, err := view.Render(input)
+	if err != nil {
+		return err
+	}
+	return report.file().replace(content)
+}
+
+func shownPath(path string) string {
+	if path == "" {
+		return ""
+	}
+	return filepath.ToSlash(displayPath(path))
+}
+
+// runViewInput prepares readable, bounded data for the export and dashboard.
+// Live views use progress events until the run can show its saved history.
+func runViewInput(summary runner.RunSummary, receiptDir string, plan *runner.Plan, events []runner.ProgressEvent, includeHistory bool) (view.Input, error) {
+	input := view.Input{
+		Summary: summary, Plan: plan, Events: events, EventsMissing: events == nil,
+		ReceiptDir: shownPath(receiptDir), CLIVersion: version, Notes: map[string][]string{},
+	}
+	if err := view.CheckBudget(input); err != nil {
+		return view.Input{}, err
+	}
 	attempts := summary.Receipts
-	if plan := input.Plan; plan != nil {
+	if includeHistory && plan != nil {
 		history, missing, err := runner.LoadViewAttempts(receiptDir, summary, *plan, events)
 		if err != nil {
-			return err
+			return view.Input{}, err
 		}
 		attempts, input.HistoryMissing = history, missing
 		input.Attempts = attempts
 		if err := view.CheckBudget(input); err != nil {
-			return err
+			return view.Input{}, err
 		}
-		jobs := make([]runner.Job, len(plan.Jobs))
-		for index, job := range plan.Jobs {
-			job.Spec = shown(job.Spec)
-			jobs[index] = job
+	}
+	if plan != nil {
+		copyPlan := *plan
+		copyPlan.Jobs = append([]runner.Job(nil), plan.Jobs...)
+		for index := range copyPlan.Jobs {
+			copyPlan.Jobs[index].Spec = shownPath(copyPlan.Jobs[index].Spec)
 		}
-		plan.Jobs = jobs
+		input.Plan = &copyPlan
 	}
 	input.Sentence = outcomeSentence(summary)
 	input.Summary.Skipped = append([]runner.Skipped(nil), summary.Skipped...)
 	for index := range input.Summary.Skipped {
-		input.Summary.Skipped[index].Input = shown(input.Summary.Skipped[index].Input)
+		input.Summary.Skipped[index].Input = shownPath(input.Summary.Skipped[index].Input)
 	}
 
 	receipts := make([]runner.Receipt, len(attempts))
@@ -116,14 +136,14 @@ func (report *viewReport) write(summary runner.RunSummary, receiptDir string) er
 				input.Notes[receipt.AttemptID] = append(input.Notes[receipt.AttemptID], line)
 			}
 		}
-		receipt.Spec, receipt.ReceiptPath = shown(receipt.Spec), shown(receipt.ReceiptPath)
-		receipt.Evidence.StdoutPath, receipt.Evidence.StderrPath = shown(receipt.Evidence.StdoutPath), shown(receipt.Evidence.StderrPath)
+		receipt.Spec, receipt.ReceiptPath = shownPath(receipt.Spec), shownPath(receipt.ReceiptPath)
+		receipt.Evidence.StdoutPath, receipt.Evidence.StderrPath = shownPath(receipt.Evidence.StdoutPath), shownPath(receipt.Evidence.StderrPath)
 		failures := make([]runner.TestFailure, len(receipt.Failures))
 		for at, failure := range receipt.Failures {
-			failure.Location = shown(failure.Location)
+			failure.Location = shownPath(failure.Location)
 			attachments := make([]runner.TestAttachment, len(failure.Attachments))
 			for item, attachment := range failure.Attachments {
-				attachment.Path = shown(attachment.Path)
+				attachment.Path = shownPath(attachment.Path)
 				attachments[item] = attachment
 			}
 			failure.Attachments = attachments
@@ -133,12 +153,7 @@ func (report *viewReport) write(summary runner.RunSummary, receiptDir string) er
 		receipts[index] = receipt
 	}
 	input.Attempts = receipts
-
-	content, err := view.Render(input)
-	if err != nil {
-		return err
-	}
-	return report.file().replace(content)
+	return input, nil
 }
 
 // finish writes the page after a run or a loaded result and returns the
