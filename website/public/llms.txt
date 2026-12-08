@@ -55,6 +55,16 @@ Run from the application's project root. No SDK, model key or account is needed.
 
 `plan` lists jobs and budgets without running assertions. A passing run exits 0 and reports `outcome: "passed"` and `complete: true`. Receipts are saved under `.9lives/receipts/`.
 
+### Inspect runs in the local dashboard
+
+```sh
+9l dashboard
+9l run tests/checkout.spec.ts --view report.html
+9l result <run-id> --view report.html
+```
+
+Open the URL printed by `9l dashboard` and start tests in another terminal. The read-only dashboard shows live progress and saved results from `.9lives/receipts`. Select **View failures** to find the test or attempt that failed. For SDK runs, use `--failure-details` with `--sdk` to collect test titles and assertion messages. Use `--view` for a standalone HTML export.
+
 ### Forward only the settings a test needs
 
 Test processes inherit a fixed minimal environment. Application settings and credentials reach a test only when named:
