@@ -90,6 +90,14 @@ export default function Home() {
       </section>
       <div className="principles wrap"><span>Ordinary Playwright specs</span><span>Explicit assertions</span><span>Bounded local execution</span><span>Attributable receipts</span></div>
 
+      <div className="wrap">
+        <a className="rethera-radar" href="https://tech.rethera.de/">
+          <Image className="brand-dark" src="/brand/rethera-dark.svg" alt="" width={97} height={24} unoptimized />
+          <Image className="brand-light" src="/brand/rethera-light.svg" alt="" width={97} height={24} unoptimized />
+          <span>Rethera lists 9lives runner in the Trial ring of its <span className="rethera-radar-source">Tech Radar</span>.</span>
+        </a>
+      </div>
+
       <section className="section wrap" id="launch" aria-labelledby="launch-heading">
         <div className="section-heading"><p className="eyebrow">Our Product Hunt launch / 10 November 2026</p><h2 id="launch-heading">Why we’re building 9lives.</h2><p>Open-source e2e testing for coding agents. Start with tests you own, inspect what ran, and help shape what comes next.</p></div>
         <div className="status-grid">

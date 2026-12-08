@@ -75,6 +75,8 @@ code { font-family: var(--font-code); font-size: .86em; }
 .evidence-card > .text-link { display: block; padding: 0 22px 22px; }
 .principles { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 20px; padding-block: 24px; border-block: 1px solid var(--border-default); color: var(--text-secondary); font-size: 12px; }
 .principles span::before { content: '✓'; margin-right: 10px; color: var(--text-link); }
+.rethera-radar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; width: fit-content; padding-block: 16px; color: var(--text-secondary); font-size: 13px; }
+.rethera-radar-source { color: var(--text-link); text-decoration: underline; text-underline-offset: 3px; }
 .section { padding-block: 88px; border-bottom: 1px solid var(--border-default); }
 .section-heading { max-width: 680px; margin-bottom: 38px; }
 .section-heading > p:not(.eyebrow) { color: var(--text-secondary); margin-top: 18px; font-size: 15px; }
