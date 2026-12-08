@@ -111,7 +111,8 @@
   member it stopped, with a partial result. Repeats measure single attempts,
   so `--attempts` above 1 is refused, and Playwright runs with `--retries 0`
   unless `--retries` names another count: a retry would hide the failure
-  being counted. `--junit` and `--verify` describe one run and are refused.
+  being counted. `--junit`, `--view` and `--verify` describe one run and are
+  refused.
   `--label "1s pre-tap wait"` names the batch, to compare experiment arms.
   The aggregate (`--format json`, and `repeats/<batchId>.json` in the receipt
   directory; [schema](contracts/run-repeat.schema.json)) gives the pass rate,
@@ -355,6 +356,34 @@
   An attempt that did not validate lists no tests. Go
   validates the list as a closed record against the receipt's counts, and
   `9l result` and `9l status` withhold a saved list that is not one.
+- Run page: `9l run <specs> --view <file>` also writes one HTML page of the
+  run for a person to read, and `9l result <run-id> --view <file>` draws it
+  from a stored run, including one that failed, timed out or was
+  interrupted. The page shows the outcome, a timeline with one bar per
+  saved attempt, including earlier retries, every planned job with its
+  counts, tests, failed tests and the
+  lines the text result prints below it, the inputs that were skipped, the
+  `--pass-env` names and the progress events. A planned job without a
+  receipt is shown as unconfirmed if progress records an attempt or
+  progress cannot establish its state. A result that is not complete is never
+  drawn as passed. The page is a view of the saved files, not evidence, and
+  not a contract: tools should keep reading `--format json`.
+  It is one file with no script, link, image or other reference, and its
+  content security policy forbids them, so opening it loads and runs
+  nothing. All text comes from the saved result, plan and events, is
+  redacted again, stripped of terminal escapes and control characters,
+  shortened and escaped; paths below the working directory are relative to
+  it. What a page leaves out (tests beyond 500 per attempt, events beyond
+  500) is counted on it. The file is written atomically with mode 0600,
+  since it holds test titles and failure messages. Path checks, `9l plan`,
+  `--dry-run` and the exit code follow `--junit`: a path that cannot be used
+  exits 2 before any test process starts, and a page that cannot be written
+  after the run turns exit 0 into 3 and changes no other code. A page draws
+  one run, so `--repeat` refuses it. A page is still written when the run's
+  `plan.json` or `events.jsonl` cannot be read, and says which is missing.
+  Malformed or foreign events are treated as unreadable. Reports over the
+  input or 16 MiB HTML budget fail with a report error. When using both
+  `--view` and `--junit`, give them different output paths.
 - JUnit report: `9l run <specs> --junit <file>` also writes a JUnit XML
   report of the run, and `9l result <run-id> --junit <file>` rebuilds it
   from a stored run. It is written atomically, readable by a CI uploader

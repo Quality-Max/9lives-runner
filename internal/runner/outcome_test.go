@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -170,5 +171,67 @@ func TestLoadResultUpgradesUnversionedResult(t *testing.T) {
 	status, err := LoadStatus(root, runID)
 	if err != nil || status.Result == nil || status.Result.Outcome != OutcomeFailed {
 		t.Fatalf("upgraded status %+v: %v", status, err)
+	}
+}
+
+// LoadPlan and LoadEvents read what a run saved. A run that does not exist
+// has no plan; one without an events file has no events; a line that is not
+// an event is an error and never a shorter list.
+func TestLoadPlanAndEvents(t *testing.T) {
+	root := t.TempDir()
+	runID := "run-saved"
+	directory := filepath.Join(root, runID)
+	if err := os.MkdirAll(directory, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"../run-saved", "saved", ""} {
+		if _, err := LoadPlan(root, id); err == nil {
+			t.Errorf("LoadPlan accepted the run ID %q", id)
+		}
+		if _, err := LoadEvents(root, id); err == nil {
+			t.Errorf("LoadEvents accepted the run ID %q", id)
+		}
+	}
+	if _, err := LoadPlan(root, runID); !errors.Is(err, ErrRunNotFound) {
+		t.Fatalf("a run without a plan: %v", err)
+	}
+	if events, err := LoadEvents(root, runID); err != nil || events == nil || len(events) != 0 {
+		t.Fatalf("a run without an events file has no events: %v %v", events, err)
+	}
+	raw, _ := json.Marshal(Plan{Version: PlanVersion, RunID: runID, Jobs: []Job{{ID: "job-001", Spec: "a.spec.ts"}}})
+	if err := os.WriteFile(filepath.Join(directory, "plan.json"), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lines := `{"version":1,"sequence":1,"runId":"run-saved","type":"run_started","timestamp":"2026-12-07T10:00:00Z"}` + "\n" +
+		`{"version":1,"sequence":2,"runId":"run-saved","jobId":"job-001","attemptId":"job-001-attempt-001","type":"attempt_started","timestamp":"2026-12-07T10:00:01Z"}` + "\n"
+	if err := os.WriteFile(filepath.Join(directory, "events.jsonl"), []byte(lines), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := LoadPlan(root, runID)
+	if err != nil || len(plan.Jobs) != 1 || plan.Jobs[0].Spec != "a.spec.ts" {
+		t.Fatalf("plan %+v: %v", plan, err)
+	}
+	events, err := LoadEvents(root, runID)
+	if err != nil || len(events) != 2 || events[1].Type != "attempt_started" || events[1].JobID != "job-001" {
+		t.Fatalf("events %+v: %v", events, err)
+	}
+	if err := os.WriteFile(filepath.Join(directory, "events.jsonl"), []byte(lines+"{not an event\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if events, err := LoadEvents(root, runID); err == nil {
+		t.Fatalf("a malformed line must be an error, got %d events", len(events))
+	}
+	for _, bad := range []string{
+		"null", "{}",
+		strings.Replace(strings.TrimSpace(lines), "run-saved", "run-foreign", 1),
+		strings.Replace(strings.TrimSpace(lines), `"sequence":2`, `"sequence":1`, 1),
+		strings.Replace(strings.TrimSpace(lines), "job-001-attempt-001", "job-002-attempt-001", 1),
+	} {
+		if err := os.WriteFile(filepath.Join(directory, "events.jsonl"), []byte(bad+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if events, err := LoadEvents(root, runID); err == nil || len(events) != 0 {
+			t.Fatal("invalid progress was treated as a saved event")
+		}
 	}
 }
