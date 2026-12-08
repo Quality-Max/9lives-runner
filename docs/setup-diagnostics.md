@@ -58,7 +58,7 @@ and its admission is only known at run time. Under `--sdk`, `sdk/faults`
 lists the prove fault kinds the SDK applies and any this CLI can request that
 it does not.
 Browser-file checks use Playwright's registry only for qualified versions
-1.61.1, 1.62.0, 1.62.1, 1.63.0, 1.64.0, 1.64.1, 1.65.0 and 1.65.1 in this
+1.61.1, 1.62.0, 1.62.1, 1.63.0, 1.64.0, 1.64.1, 1.65.0, 1.65.1 and 1.65.2 in this
 checkout. An unknown registry cannot report ready.
 
 Doctor does not download anything, make network requests (under `--android`

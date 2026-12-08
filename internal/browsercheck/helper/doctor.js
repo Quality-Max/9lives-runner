@@ -12,7 +12,7 @@ const node_fs_1 = require("node:fs");
 const node_path_1 = __importDefault(require("node:path"));
 const source_text_1 = require("./source-text");
 const recommendedPlaywright = '1.65.1';
-const qualified = new Set(['1.61.1', '1.62.0', '1.62.1', '1.63.0', '1.64.0', '1.64.1', '1.65.0', recommendedPlaywright]);
+const qualified = new Set(['1.61.1', '1.62.0', '1.62.1', '1.63.0', '1.64.0', '1.64.1', '1.65.0', recommendedPlaywright, '1.65.2']);
 const safeVersion = /^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/;
 const safeToken = /^[a-z0-9][a-z0-9./-]{0,63}$/;
 function names(value) {

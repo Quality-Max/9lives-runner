@@ -9,7 +9,7 @@ export type Diagnostic = { name: string; status: 'ok' | 'warning' | 'missing'; m
 // package.json, so the pair is judged without loading either.
 export type Engine = { protocol: string; capabilities: string[]; faults: string[] };
 const recommendedPlaywright = '1.65.1';
-const qualified = new Set(['1.61.1', '1.62.0', '1.62.1', '1.63.0', '1.64.0', '1.64.1', '1.65.0', recommendedPlaywright]);
+const qualified = new Set(['1.61.1', '1.62.0', '1.62.1', '1.63.0', '1.64.0', '1.64.1', '1.65.0', recommendedPlaywright, '1.65.2']);
 const safeVersion = /^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/;
 const safeToken = /^[a-z0-9][a-z0-9./-]{0,63}$/;
 
