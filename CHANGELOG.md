@@ -4,16 +4,21 @@ From 0.2.0 the CLI and `@9l/playwright` share one version and are released
 together by one `v<version>` tag. Earlier entries keep their separate CLI and
 SDK versions.
 
-## Unreleased
+## 0.8.6 — 2026-12-08
+
+9lives adds local HTML run reports and a dashboard, and qualifies Playwright
+1.65.2. Update the CLI and `@9l/playwright` together. The engine protocol
+stays at `9l.engine/1`, and the receipt and run result contracts keep their
+versions.
 
 ### Added
 
 - Run pages in the dashboard and static HTML export link directly to failed
   tests, jobs, and attempts. The dashboard index links to failure navigation
-  for runs that did not pass.
+  for runs that did not pass (#377).
 - `9l dashboard` serves an optional read-only index of local runs with live
   progress and receipt-backed detail pages. It binds to loopback and runs
-  until interrupted.
+  until interrupted (#376).
 - `9l run --view FILE` and `9l result <run-id> --view FILE` write one
   self-contained HTML page of a run: the outcome, a timeline with one bar
   per attempt, every planned job with its tests, failed tests and notes, the
@@ -21,7 +26,7 @@ SDK versions.
   is called out and an incomplete result is never drawn as passed.
   The page has no script and loads nothing; its text is redacted again and
   escaped, and the file is written with mode 0600. It is a view of the
-  saved files, not evidence and not a contract.
+  saved files, not evidence and not a contract (#375).
 
 ### Fixed
 
@@ -31,7 +36,17 @@ SDK versions.
   the test now gets `analysis-limit/conditional-flow`, as it does for `||`,
   `&&` and `??`. `n ||= 1` and other assignments between reads and literals
   are no limit. Policy is `assessment-source-v23`; the analyzer helper
-  version stays 20 (#357).
+  version stays 20 (#357, #374).
+- Give the parallel live-output regression test more time to finish draining
+  output on slow hosted runners (#373).
+
+### Compatibility and documentation
+
+- Qualify Playwright 1.65.2 in CI, including `9l doctor`, Chromium execution,
+  and packed SDK consumption. The workspace and install examples pin 1.65.1
+  (#378).
+- Document MCP execution approval and automate release version updates in the
+  install and compatibility documentation (#369, #370, #371).
 
 ## 0.8.5 — 2026-12-05
 

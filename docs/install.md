@@ -1,6 +1,6 @@
 # Install the CLI and Playwright SDK
 
-The published npm package is [@9l/playwright 0.8.5](https://www.npmjs.com/package/@9l/playwright).
+The published npm package is [@9l/playwright 0.8.6](https://www.npmjs.com/package/@9l/playwright).
 It supplies TypeScript fixtures and the reporter. Install the Go `9l` CLI
 separately; the SDK does not bundle the runner or a browser.
 
@@ -9,13 +9,13 @@ separately; the SDK does not bundle the runner or a browser.
 From your Playwright project, with Node 24 (Node 22 minimum):
 
 ```sh
-npm install --save-dev @9l/playwright@0.8.5 @playwright/test@1.65.1
+npm install --save-dev @9l/playwright@0.8.6 @playwright/test@1.65.1
 npm exec playwright install chromium
 ```
 
 On Linux use `npm exec -- playwright install --with-deps chromium`.
 The SDK accepts `@playwright/test` `>=1.61.1 <2`. Use Playwright 1.61.1
-through 1.65.1 with the 0.8.5 CLI and Chromium. See the [compatibility matrix](compatibility.md)
+through 1.65.2 with the 0.8.6 CLI and Chromium. See the [compatibility matrix](compatibility.md)
 and [SDK contract](sdk-bridge.md) for the source version pairing and limits.
 Preserve the existing project configuration and assertions.
 
@@ -112,7 +112,7 @@ npm exec playwright install chromium
 ## Prebuilt CLI releases
 
 The [GitHub Releases page](https://github.com/Quality-Max/9lives-runner/releases)
-is the download location. CLI v0.8.5 is published for macOS, Linux and
+is the download location. CLI v0.8.6 is published for macOS, Linux and
 Windows; releases before v0.2.0 have no Windows assets. Download a
 specific version and the matching `SHA256SUMS` file. Go is not needed to run
 these executables.
@@ -126,14 +126,14 @@ these executables.
 | Windows, x86-64 | `9l-windows-amd64.zip` |
 | Windows, ARM64 | `9l-windows-arm64.zip` |
 
-For the published `v0.8.5`, using GitHub CLI, this example installs on Apple
+For the published `v0.8.6`, using GitHub CLI, this example installs on Apple
 Silicon. Choose your archive from the table:
 
 ```sh
 mkdir -p /tmp/9l-download
 cd /tmp/9l-download
 BUNDLE=9l-darwin-arm64
-gh release download v0.8.5 --repo Quality-Max/9lives-runner --pattern "$BUNDLE.tar.gz" --pattern SHA256SUMS
+gh release download v0.8.6 --repo Quality-Max/9lives-runner --pattern "$BUNDLE.tar.gz" --pattern SHA256SUMS
 grep -Ex "[0-9a-f]{64}  $BUNDLE\.tar\.gz" SHA256SUMS > selected.sha256
 test "$(grep -c '' selected.sha256)" = 1
 shasum -a 256 -c selected.sha256
@@ -176,10 +176,10 @@ Without `gh`, the checksum steps remain the verification.
 
 Choose the Windows ZIP for your CPU, download it with that release's
 `SHA256SUMS`, then verify and extract it in PowerShell. Windows assets start
-with v0.2.0; this example uses v0.8.5:
+with v0.2.0; this example uses v0.8.6:
 
 ```powershell
-$Version = 'v0.8.5'
+$Version = 'v0.8.6'
 $Bundle = '9l-windows-amd64' # use arm64 for Windows on ARM
 New-Item -ItemType Directory -Force 9l-download | Out-Null
 Set-Location 9l-download
