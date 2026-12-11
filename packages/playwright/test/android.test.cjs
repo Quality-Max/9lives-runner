@@ -1593,7 +1593,7 @@ test('failure capture is opt-in, failed tests only, bounded, and never changes t
 // which the default temporary directory reaches (#389). The engine's short
 // socket directory keeps the path short; without it a long path is refused
 // before boot, and a boot failure keeps its own reason as the cause.
-test('the console socket uses the short socket directory and a boot failure names its cause', async () => {
+test('the console socket uses the short socket directory and a boot failure names its cause', {skip: process.platform === 'win32' && 'owned emulators use a Unix-socket console handshake; Windows hosts are unqualified'}, async () => {
   const cp = require('node:child_process');
   const {EventEmitter} = require('node:events');
   const net = require('node:net');
