@@ -359,3 +359,18 @@ func TestRenderIsAFunctionOfItsInput(t *testing.T) {
 		t.Fatal("two renders of one input differ")
 	}
 }
+
+// A title longer than the page's generic text bound keeps the name the
+// receipt gives it, so tests that differ only near the end stay apart.
+func TestLongTitlesKeepTheReceiptName(t *testing.T) {
+	in := mixed()
+	stem := strings.Repeat("checks the long checkout path ", 13)
+	first, second := stem+"with a coupon", stem+"without a coupon"
+	in.Summary.Receipts[0].Tests = []runner.TestOutcome{{Title: first, Status: runner.TestPassed}, {Title: second, Status: runner.TestFlaky}}
+	html := render(t, in)
+	for _, title := range []string{first, second} {
+		if len(title) <= 300 || !strings.Contains(html, title) {
+			t.Errorf("the page shortened a %d-byte title", len(title))
+		}
+	}
+}

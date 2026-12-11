@@ -13,7 +13,7 @@ import (
 // Evidence redaction is intentionally conservative and best-effort. The runner
 // never claims arbitrary process output is safe to publish.
 var commonSecret = regexp.MustCompile(`(?i)(["']?(?:api[_-]?key|access[_-]?token|auth[_-]?token|token|secret|password)["']?\s*[:=]\s*["']?)([^\s"',}]+)`)
-var URLCredentials = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://[^\s/@:]+:)([^\s@/]+)(@)`)
+var URLCredentials = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://[^\s/@:]*:)([^\s@/]+)(@)`)
 
 // authorizationCredential matches an HTTP authorization value, such as
 // `Authorization: Bearer <token>` or a bare `Bearer <token>` in an error

@@ -561,4 +561,16 @@ func TestTestcaseNamesAreThePlaywrightTitles(t *testing.T) {
 	if failed := doc.Suites[0].Cases[0]; failed.Failure == nil || !strings.Contains(failed.Failure.Body, "toBe(expected)") {
 		t.Fatalf("a legacy receipt's failure no longer joins its test:\n%s", raw)
 	}
+
+	// Near the length bound, redaction that changes a title's length must
+	// not separate a legacy listed title from its failure: the old receipt
+	// redacted the listed title before bounding it.
+	long := "token=" + strings.Repeat("a", 40) + " via http://u:p@h "
+	long += strings.Repeat("x", 510-len(long))
+	boundary := validated(runner.TestOutcome{Title: runner.RedactText(long), Status: runner.TestFailed, Class: runner.FailureAssertion})
+	boundary.Failures = []runner.TestFailure{{Title: long, Message: "Error: boundary failure", Location: "tests/long.spec.ts:7", Class: runner.FailureAssertion, Status: "failed"}}
+	doc, raw = render(t, run(runner.OutcomeFailed, boundary))
+	if failed := doc.Suites[0].Cases[0]; failed.Failure == nil || !strings.Contains(failed.Failure.Body, "boundary failure") || !strings.Contains(failed.Failure.Body, "tests/long.spec.ts:7") {
+		t.Fatalf("a long legacy title lost its failure details:\n%s", raw)
+	}
 }

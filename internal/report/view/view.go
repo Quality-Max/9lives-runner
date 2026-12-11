@@ -756,7 +756,9 @@ func clean(text string, limit int) string {
 // (runner.TestTitle) instead of the redaction for output, so a test has the
 // name Playwright reports, as in the receipt and the JUnit report.
 func cleanTitle(title string) string {
-	return bound(strings.Join(strings.Fields(strings.Map(printable, runner.TestTitle(title))), " "), maxTextRunes)
+	// runner.TestTitle already bounds the title. Another bound here would
+	// shorten it on the page only, and could give two tests one name.
+	return strings.Join(strings.Fields(strings.Map(printable, runner.TestTitle(title))), " ")
 }
 
 // cleanBlock is clean for a message that keeps its line breaks.

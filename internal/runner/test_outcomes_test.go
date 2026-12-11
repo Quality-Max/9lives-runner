@@ -156,6 +156,8 @@ func TestTestTitleKeepsTheAuthorsWords(t *testing.T) {
 		"authorization: Bearer header is required":   "authorization: Bearer header is required",
 		"bearer credentials are checked":             "bearer credentials are checked",
 		"reads postgres://app:s3cr3t@db:5432/orders": "reads postgres://app:[REDACTED]@db:5432/orders",
+		// A URL with a password and no user name is still a credential.
+		"rejects password=redis://:example@cache.test/0": "rejects password=redis://:[REDACTED]@cache.test/0",
 	} {
 		if got := TestTitle(raw); got != want {
 			t.Errorf("TestTitle(%q) = %q, want %q", raw, got, want)

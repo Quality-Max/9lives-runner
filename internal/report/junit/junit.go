@@ -496,9 +496,11 @@ func (details *failureDetails) take(test runner.TestOutcome) (*runner.FailedTest
 // titleKey compares a listed title with a reported failure's title, which
 // are bounded separately: the start of the normalized title identifies both.
 // Both sides are redacted as output is, because receipts written before 0.8.7
-// redacted listed titles that way but not failures' titles.
+// redacted listed titles that way but not failures' titles. The redaction
+// comes before the bound, as it did for those listed titles, so a long title
+// whose redaction changes its length still has one key.
 func titleKey(title string) string {
-	return strings.TrimSuffix(bound(runner.RedactText(runner.TestTitle(title)), runner.MaxTestTitleBytes-16), "…")
+	return strings.TrimSuffix(bound(runner.RedactText(runner.TestTitleLine(title)), runner.MaxTestTitleBytes-16), "…")
 }
 
 // skippedInputs reports each input the plan dropped as an error: a spec that
