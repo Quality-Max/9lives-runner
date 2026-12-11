@@ -359,7 +359,7 @@
   `skipped` or `flaky`: failed, then passed on a Playwright retry inside the
   attempt, which counts as passed), the failure `class` of a failed test,
   and, for a plain Playwright run, the `title` (describe path and name, with
-  the project in brackets; one line, redacted, at most 512 bytes) and
+  the project in brackets; one line, at most 512 bytes) and
   `durationMs` over all of the test's Playwright attempts. With `--sdk` the
   engine stream supplies the SHA-256 `testId`. With `--failure-details`,
   the receipt also records the title and any reported duration for tests
@@ -368,6 +368,16 @@
   An attempt that did not validate lists no tests. Go
   validates the list as a closed record against the receipt's counts, and
   `9l result` and `9l status` withhold a saved list that is not one.
+- Test titles: a test has one name in everything a run writes (the receipt's
+  `tests`, `failures` and `annotations`, the terminal, `--junit` and
+  `--view`), and it is the title Playwright reports, so reports of the same
+  suite can be joined by name. Titles are not redacted like output: they are
+  source text, and words after `token:` or `password=` in a title describe
+  the test. Terminal escapes and control characters are removed, whitespace
+  is collapsed, the title is cut at 512 bytes, and the password of a URL
+  with user information (`scheme://user:password@host`) is replaced with
+  `[REDACTED]`, the one credential a parameterized title is likely to
+  interpolate.
 - Run page: `9l run <specs> --view <file>` also writes one HTML page of the
   run for a person to read, and `9l result <run-id> --view <file>` draws it
   from a stored run, including one that failed, timed out or was
@@ -386,7 +396,7 @@
   and dashboard use the same fragments for the same saved run. The static
   file uses same-document links and loads no scripts or external resources.
   All text comes from the saved result, plan and events, is
-  redacted again, stripped of terminal escapes and control characters,
+  redacted again (test titles follow the title rule above), stripped of terminal escapes and control characters,
   shortened and escaped; paths below the working directory are relative to
   it. What a page leaves out (tests beyond 500 per attempt, events beyond
   500) is counted on it. The file is written atomically with mode 0600,
@@ -444,8 +454,8 @@
   the document contains at least one `<error>`, also when no receipt
   explains why (a run interrupted after its last job, or a planned job
   without a receipt), so a dashboard cannot show an incomplete run green.
-  All text is redacted again and stripped of terminal escapes and of
-  characters XML 1.0 forbids. The report holds what the receipts hold and
+  All text is redacted again (testcase names follow the title rule above)
+  and stripped of terminal escapes and of characters XML 1.0 forbids. The report holds what the receipts hold and
   nothing more; it is not available through `9l mcp`, `prove`, `confirm` or
   `heal`.
 - Honest completeness: execution and report validation are separate;
