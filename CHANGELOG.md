@@ -19,6 +19,14 @@ SDK versions.
 - A run page no longer names an attachment file the project's next run
   deleted or rewrote as if it were still the run's own: it says the
   attachment was not kept and to rerun with `--keep-attachments` (#387).
+- A test keeps the title Playwright reports in the receipt's test list,
+  JUnit and the run page. Titles were redacted like process output, so
+  `no token: 401` became `no token: [REDACTED]` there but not in the
+  receipt's `failures` or the terminal, and the JUnit report could not be
+  joined with Playwright's by name. Every output now uses one rule: control
+  characters removed, one line, at most 512 bytes, and only a URL's
+  password hidden. JUnit still pairs a failure with its test in receipts
+  written by earlier versions (#391).
 
 ## 0.8.6 — 2026-12-08
 

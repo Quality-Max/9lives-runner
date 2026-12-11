@@ -13,7 +13,7 @@ import (
 // Evidence redaction is intentionally conservative and best-effort. The runner
 // never claims arbitrary process output is safe to publish.
 var commonSecret = regexp.MustCompile(`(?i)(["']?(?:api[_-]?key|access[_-]?token|auth[_-]?token|token|secret|password)["']?\s*[:=]\s*["']?)([^\s"',}]+)`)
-var URLCredentials = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://[^\s/@:]+:)([^\s@/]+)(@)`)
+var URLCredentials = regexp.MustCompile(`(?i)([a-z][a-z0-9+.-]*://[^\s/@:]*:)([^\s@/]+)(@)`)
 
 // authorizationCredential matches an HTTP authorization value, such as
 // `Authorization: Bearer <token>` or a bare `Bearer <token>` in an error
@@ -29,6 +29,15 @@ func redact(raw []byte) []byte {
 // RedactText applies evidence redaction to a diagnostic string that leaves the
 // runner, such as a provider CLI's failure output.
 func RedactText(text string) string { return string(redact([]byte(text))) }
+
+// RedactTitle hides the password of a URL with user information in a test
+// title, and nothing else. A title is source text the spec's author chose and
+// the name every report joins on, so the key-value and authorization patterns
+// for process output would rename ordinary titles such as "no token: 401".
+// A URL's password is the credential a parameterized title can interpolate.
+func RedactTitle(title string) string {
+	return URLCredentials.ReplaceAllString(title, "${1}[REDACTED]${3}")
+}
 
 // terminalEscapePattern matches ANSI escape sequences: CSI sequences such as
 // colors and cursor movement, and OSC sequences such as window titles and
