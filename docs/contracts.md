@@ -129,6 +129,11 @@ The cancel hint goes to stderr.
   run repeat 1), absent without `--pass-env` and in results written before
   it, and does not affect `outcome`. A saved record that is not this
   bounded name list is withheld when read back.
+- `projectSettings` (`path`, `sha256`) identifies the committed project
+  settings file whose defaults the run used (see
+  [Project settings](cli.md#project-settings)). It is additive in run result
+  version 2 and run status 2, absent when the project has no such file and
+  in results written before it, and does not affect `outcome`.
 - Results written by CLI 0.1.1 or earlier have no `version`; `9l result`
   fills in version 1 fields from the persisted plan and receipts.
 - Each receipt that did not pass carries `failureSummary`: a `stop` token

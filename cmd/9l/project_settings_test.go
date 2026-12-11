@@ -1,0 +1,176 @@
+package main
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"os"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestProjectSettingsAreAClosedNamesOnlySchema(t *testing.T) {
+	settings, err := parseProjectSettings([]byte(`{"version":1,"passEnv":["API_PORT","API_URL"],"run":{"workers":3,"timeout":"25m"}}`))
+	if err != nil || !settings.Present || !reflect.DeepEqual(settings.PassEnv, []string{"API_PORT", "API_URL"}) || settings.Workers != 3 || settings.Timeout != 25*time.Minute || len(settings.SHA256) != 64 {
+		t.Fatalf("settings %+v: %v", settings, err)
+	}
+	if settings, err := parseProjectSettings([]byte(`{"version":1}`)); err != nil || settings.Workers != 0 || settings.Timeout != 0 || settings.PassEnv != nil {
+		t.Fatalf("an empty file sets nothing: %+v %v", settings, err)
+	}
+	tooMany := `{"version":1,"passEnv":[` + strings.TrimSuffix(strings.Repeat(`"N",`, maxProjectPassEnvNames+1), ",") + `]}`
+	for name, raw := range map[string]string{
+		"unknown member":      `{"version":1,"passenv":["A"]}`,
+		"unknown run member":  `{"version":1,"run":{"retries":2}}`,
+		"a case variant":      `{"version":1,"run":{"Workers":2}}`,
+		"another version":     `{"version":2}`,
+		"no version":          `{"passEnv":["A"]}`,
+		"a value":             `{"version":1,"passEnv":["TOKEN=secret"]}`,
+		"two names in one":    `{"version":1,"passEnv":["A,B"]}`,
+		"an empty name":       `{"version":1,"passEnv":[""]}`,
+		"no workers":          `{"version":1,"run":{"workers":0}}`,
+		"too many workers":    `{"version":1,"run":{"workers":1000}}`,
+		"a timeout of words":  `{"version":1,"run":{"timeout":"soon"}}`,
+		"a negative timeout":  `{"version":1,"run":{"timeout":"-5m"}}`,
+		"a timeout of days":   `{"version":1,"run":{"timeout":"48h"}}`,
+		"a number as timeout": `{"version":1,"run":{"timeout":300}}`,
+		"two values":          `{"version":1} {"version":1}`,
+		"too many names":      tooMany,
+		"not JSON":            `version = 1`,
+	} {
+		if _, err := parseProjectSettings([]byte(raw)); err == nil || !strings.HasPrefix(err.Error(), projectSettingsPath+": ") {
+			t.Errorf("%s: accepted or unnamed: %v", name, err)
+		}
+	}
+	if got := withProjectPassEnv(loadedSettings{PassEnv: []string{"A", "B"}}, []string{"C", "A"}); !reflect.DeepEqual([]string(got), []string{"A", "B", "C"}) {
+		t.Fatalf("merged %v", got)
+	}
+}
+
+func TestProjectSettingsFileMustBeARegularBoundedFile(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if settings, err := loadProjectSettings(); err != nil || settings.Present {
+		t.Fatalf("no file: %+v %v", settings, err)
+	}
+	if err := os.MkdirAll(".9lives", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(projectSettingsPath, append([]byte(`{"version":1}`), bytes.Repeat([]byte(" "), maxProjectSettingsBytes)...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadProjectSettings(); err == nil {
+		t.Fatal("an oversized file was read")
+	}
+	if err := os.Remove(projectSettingsPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(projectSettingsPath, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadProjectSettings(); err == nil {
+		t.Fatal("a directory was read as the file")
+	}
+}
+
+func writeProjectSettings(t *testing.T, raw string) string {
+	t.Helper()
+	if err := os.MkdirAll(".9lives", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(projectSettingsPath, []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte(raw))
+	return hex.EncodeToString(sum[:])
+}
+
+// In a fresh clone, `9l run` with no flags forwards the project's names and
+// uses its parallelism and timeout, and records which file it read (#383).
+func TestRunAppliesTheProjectSettings(t *testing.T) {
+	root := passEnvProject(t)
+	setPassEnvVariables(t)
+	t.Chdir(root)
+	digest := writeProjectSettings(t, `{"version":1,"passEnv":["QUA135_SIDE_PORT","QUA135_SIDE_BASE_URL"],"run":{"workers":3,"timeout":"30s"}}`)
+
+	var out, errOut bytes.Buffer
+	code := run([]string{"run", "side.spec.ts", "--receipt-dir", "receipts", "--format", "json"}, &out, &errOut)
+	var result map[string]any
+	if err := json.Unmarshal(out.Bytes(), &result); err != nil || code != exitPassed {
+		t.Fatalf("code=%d stdout=%s stderr=%s", code, out.String(), errOut.String())
+	}
+	if !reflect.DeepEqual(result["passEnv"], wantPassEnv) {
+		t.Fatalf("the file's names were not forwarded: %v", result["passEnv"])
+	}
+	if want := map[string]any{"path": projectSettingsPath, "sha256": digest}; !reflect.DeepEqual(result["projectSettings"], want) {
+		t.Fatalf("projectSettings %v, want %v", result["projectSettings"], want)
+	}
+	var text, textErr bytes.Buffer
+	if code := run([]string{"result", result["runId"].(string), "--receipt-dir", "receipts", "--format", "text"}, &text, &textErr); code != 0 || !strings.Contains(text.String(), "  project settings: .9lives/config.json\n") {
+		t.Fatalf("text result: %s %s", text.String(), textErr.String())
+	}
+	assertNoPassEnvSecret(t, root, out.String(), errOut.String(), text.String())
+
+	plan := func(args ...string) map[string]any {
+		t.Helper()
+		var out, errOut bytes.Buffer
+		if code := run(append([]string{"plan", "side.spec.ts", "--format", "json"}, args...), &out, &errOut); code != 0 {
+			t.Fatalf("plan %v: code=%d %s", args, code, errOut.String())
+		}
+		var parsed map[string]any
+		if err := json.Unmarshal(out.Bytes(), &parsed); err != nil {
+			t.Fatal(err)
+		}
+		return parsed["limits"].(map[string]any)
+	}
+	if limits := plan(); limits["maxParallel"] != float64(3) {
+		t.Fatalf("the file's workers were not used: %v", limits)
+	}
+	if limits := plan("--workers", "2"); limits["maxParallel"] != float64(2) {
+		t.Fatalf("the flag did not override the file: %v", limits)
+	}
+}
+
+// A file that is not the closed schema stops every command that reads it,
+// so a typo never falls back to defaults unnoticed.
+func TestInvalidProjectSettingsStopTheCommands(t *testing.T) {
+	t.Chdir(t.TempDir())
+	writeProjectSettings(t, `{"version":1,"passEnv":["API_PORT"],"run":{"worker":3}}`)
+	for _, args := range [][]string{
+		{"run", "a.spec.ts"}, {"plan", "a.spec.ts"}, {"diagnose", "a.spec.ts"}, {"heal", "a.spec.ts"},
+		{"prove", "a.spec.ts"}, {"confirm", "a.spec.ts"}, {"mcp"},
+	} {
+		var out, errOut bytes.Buffer
+		if code := run(args, &out, &errOut); code != exitUsage || !strings.Contains(errOut.String(), "9l: .9lives/config.json: not the settings schema") {
+			t.Errorf("%v: code=%d stderr=%q", args, code, errOut.String())
+		}
+	}
+}
+
+func TestDoctorReportsTheEffectiveRunDefaults(t *testing.T) {
+	t.Chdir(t.TempDir())
+	project := doctorProjectSettings()
+	if project.Present || project.Error != "" || project.Workers.Source != "default" || project.Timeout != (doctorSetting{"5m0s", "default"}) {
+		t.Fatalf("without a file: %+v", project)
+	}
+	digest := writeProjectSettings(t, `{"version":1,"passEnv":["API_URL"],"run":{"timeout":"25m"}}`)
+	project = doctorProjectSettings()
+	if !project.Present || project.SHA256 != digest || project.Workers.Source != "default" || project.Timeout != (doctorSetting{"25m0s", "file"}) || !reflect.DeepEqual(project.PassEnv, []string{"API_URL"}) {
+		t.Fatalf("with a file: %+v", project)
+	}
+	var out bytes.Buffer
+	printDoctorProjectSettings(&out, project)
+	if !strings.Contains(out.String(), "Project settings [ok]: .9lives/config.json\n") || !strings.Contains(out.String(), "--timeout 25m0s (file)") || !strings.Contains(out.String(), "--pass-env from the file: API_URL") {
+		t.Fatalf("doctor text:\n%s", out.String())
+	}
+	writeProjectSettings(t, `{"version":1,"passEnv":["A=1"]}`)
+	if project = doctorProjectSettings(); project.Error == "" {
+		t.Fatal("doctor accepted an invalid file")
+	}
+	out.Reset()
+	printDoctorProjectSettings(&out, project)
+	if !strings.Contains(out.String(), "Project settings [fail]") {
+		t.Fatalf("doctor text:\n%s", out.String())
+	}
+}

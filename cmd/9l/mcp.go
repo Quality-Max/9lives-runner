@@ -340,6 +340,10 @@ func mcpCommand(args []string, in io.Reader, out, errOut io.Writer) int {
 		}
 		return exitUsage
 	}
+	// The project's committed names come first; --pass-env adds to them.
+	if _, ok := applyProjectPassEnv(&passEnv, errOut); !ok {
+		return exitUsage
+	}
 	if err := originFlags.validate(); err != nil {
 		fmt.Fprintln(errOut, "9l:", err)
 		return exitUsage

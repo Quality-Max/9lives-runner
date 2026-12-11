@@ -81,6 +81,9 @@ type ExecuteOptions struct {
 	Services       AttemptServiceFactory
 	// TrackJevUsage collects usage across every provider call in this run.
 	TrackJevUsage bool
+	// ProjectSettings names the project file the run's options came from,
+	// recorded in the result; nil when there was none.
+	ProjectSettings *ProjectSettings
 
 	passEnvReport *passEnvReport
 	isolation     *isolationRun
@@ -343,6 +346,7 @@ func Execute(ctx context.Context, plan Plan, opts ExecuteOptions) (RunSummary, e
 	if opts.passEnvReport != nil {
 		summary.PassEnv = opts.passEnvReport.summary()
 	}
+	summary.ProjectSettings = opts.ProjectSettings
 	if provider, ok := opts.Services.(interface{ GoalProviderConfig() GoalProviderConfig }); ok {
 		summary.GoalProviderEgress = summarizeGoalEgress(provider.GoalProviderConfig(), summary.Receipts, summary.JevUsage)
 	}

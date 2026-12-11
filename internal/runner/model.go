@@ -617,6 +617,16 @@ type RunSummary struct {
 	// PassEnv describes how the runner prepared the listed --pass-env names.
 	// Absent if no names were listed or no worker environment was prepared.
 	PassEnv *PassedEnvironment `json:"passEnv,omitempty"`
+	// ProjectSettings identifies the committed project file whose defaults
+	// the run used; absent when the project has none.
+	ProjectSettings *ProjectSettings `json:"projectSettings,omitempty"`
+}
+
+// ProjectSettings identifies a project settings file by its path relative to
+// the working directory and the SHA-256 of its bytes.
+type ProjectSettings struct {
+	Path   string `json:"path"`
+	SHA256 string `json:"sha256"`
 }
 
 // MaxPassEnvNames bounds the names a PassedEnvironment reports; the rest are
