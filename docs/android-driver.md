@@ -413,6 +413,80 @@ all-green matrix. The local index is `.context/android-qualification-summary.jso
 That emulator matrix does not qualify physical devices, iOS, semantic screen
 checks, verified replay or the combined finance demo.
 
+## Which layer failed
+
+When an operation fails, the driver probes the live session and the receipt
+names the layer, as described for the
+[shared contract](targets.md#which-layer-failed). On this driver:
+
+- `server` is Appium's `/status`; `agent` is the UiAutomator2 server's own
+  `/status` on its forwarded loopback port, asked directly. Each has
+  3 seconds.
+- `control` repeats the operation's own lookup, including a declared
+  `controls` alias, within 3 seconds; a lookup that is only slower than
+  that stays `unread`. With the control absent, `twin` looks for an element of
+  the app with the bounds the control had when it was last found in this
+  test and compares its class. The session asks UiAutomator2 to answer each
+  lookup with the match's class and rectangle (`shouldUseCompactResponses:
+  false`, `elementResponseAttributes: rect,attribute/className`), so this
+  costs no request before a failure. Neither leaves the driver. There is no
+  `label` twin on Android: a test ID never matches a text.
+- `snapshot` is one hierarchy request whose body is cancelled unread.
+- `appTree` is read only with `appTree: 'flutter'`.
+
+This is separate from `diagnostics: {gestures: true}` (window counts around
+a gesture) and from the opt-in failure capture: the probe needs no option,
+keeps no screen content and runs on an attached phone as on an emulator.
+
+### A Flutter app's own tree
+
+```ts
+androidTargetDriver({/* ... */ appTree: 'flutter'})
+```
+
+With this option, when a control is absent from the OS tree the driver asks
+the app for its semantics tree and looks for the same identifier
+(`Semantics(identifier: ...)`): present there means the app has the control
+and Android does not carry it (`app-accessibility`); absent there means the
+app does not have it either (`app`).
+
+The driver reads the Dart VM service address from the line the Flutter
+engine logged, taking only the log of the app's own running process
+(`logcat --pid`), so another Flutter app on a phone is never asked;
+forwards that port to a free loopback port on the host (`adb forward`,
+removed again after the read); and calls
+`ext.flutter.debugDumpSemanticsTreeInTraversalOrder`. The dump is searched
+in memory for `identifier: "<id>"` and dropped. This works for **debug and
+profile builds only**: a release build has no VM service, and the token is
+then `unavailable` and the layer `unknown`. A control addressed through a
+`controls` alias (a hint, a text, an accessibility ID) is not named by an
+identifier, so the app's tree is not read for it.
+
+### Qualified
+
+On an Android 15 (API 35) emulator with the synthetic fixture,
+`node scripts/android-smoke.cjs` checks the record of every failing case: a
+wrong text, a wrong state, a refused fill and a control that stayed visible
+are `app` with the control present; a missing control is `unknown`; a
+duplicated identifier is `test`; a sign-in assertion that fails behind the
+system's fingerprint sheet is `unknown`, because the app's status is not in
+the tree the agent reads then; `agent-lost`, which stops the UiAutomator2
+server under a live session, is `automation` with `agent unreachable`; and a
+passed test, a failed open, a cancel and a disconnect leave no record.
+
+The app's own tree is checked by `node scripts/flutter-layer-smoke.cjs
+android`, which is opt-in because it needs a Flutter SDK (3.47.7 here). It
+builds `testdata/flutter/main.dart` for debug and runs it on the same
+emulator: the sign-in passes and leaves no record; a control that neither
+tree has is `app` with `appTree absent`; and `app-accessibility` is reached
+by fault injection, because this app's OS tree is intact: the test replaces
+the OS tree's answer for the password field with "no matches" while the app
+is untouched, and the record is `app-accessibility` with `twin same-type`
+and `appTree present`. Over two runs these probes took 0.2 to 0.8 s.
+
+Not covered: physical phones, a release build's own tree, and an app whose
+OS tree loses a control by itself (only the injected fault above).
+
 ## Failure screenshot and view tree (opt-in)
 
 By default the driver keeps no screen content, hierarchy or text, and

@@ -147,6 +147,13 @@ test('a text read needs its control', async ({app}) => {
   await app.getByTestId('no-such-control').text({timeoutMs: 1000});
 });
 
+// An identifier that matches twice stops its action at once, not at a bound:
+// the target smoke's layer cases fail here, with the driver still open.
+test('a duplicated control stops its action at once', async ({app}) => {
+  await app.open();
+  await app.getByTestId('twice').tap({timeoutMs: 1000});
+});
+
 // A spec can tell that a system window is in front without acting on it.
 test('the foreground window is read, not acted on', async ({app}) => {
   await app.open();

@@ -4,6 +4,45 @@ From 0.2.0 the CLI and `@9l/playwright` share one version and are released
 together by one `v<version>` tag. Earlier entries keep their separate CLI and
 SDK versions.
 
+## Unreleased
+
+### Added
+
+- A failed operation on a native target now says which layer it stopped at.
+  While the session is still up, the iOS and Android drivers ask the
+  automation server and the device agent for their status, look the control
+  up again, look for an element where it last was, and take one tree
+  snapshot. The receipt keeps the answers as closed tokens in `targetLayers`
+  with one classification: `automation`, `app-accessibility`, `test`, `app`
+  or `unknown`. `9l run` and `9l result` print it under the job, and
+  `failureSummary.tests[].layer` names it beside the failed step. The probes
+  only read, share one 8-second bound, never repeat the operation and leave
+  the test's outcome unchanged. On iOS this separates an agent that stopped
+  answering from a control the app does not show: the pinned Appium reports
+  both as `missing_test_id`. See
+  [which layer failed](docs/targets.md#which-layer-failed) (#392).
+- `appTree: 'flutter'` on `iosTargetDriver` and `androidTargetDriver`: when a
+  control is absent from the OS accessibility tree, the driver reads the
+  app's own semantics tree through its Dart VM service and looks for the
+  same identifier, so a control the app has and the OS tree lost is
+  `app-accessibility`, and one neither tree has is `app`. Debug and profile
+  builds only; the tree is searched in memory and not kept. Checked with a
+  debug Flutter build on iOS 18.6 and iOS 27.2 Simulators and an Android 15
+  emulator by the opt-in `scripts/flutter-layer-smoke.cjs` (#392).
+
+### Changed
+
+- The shared target contract is `9l.target/7`, for the new `target_layer`
+  frame. Update the CLI and `@9l/playwright` together: a target run that
+  mixes this version with 0.8.6 or earlier (`9l.target/6`) is rejected when
+  its evidence is validated after the run, so it ends incomplete, never
+  green. Receipt, run result and run status stay version 2 and gain the
+  optional `targetLayers` and `failureSummary.tests[].layer`.
+- iOS and Android sessions ask the device agent to answer each element
+  lookup with the match's type (class) and rectangle
+  (`shouldUseCompactResponses: false`). The drivers use them only to find
+  where a control last was; neither is kept or sent anywhere.
+
 ## 0.8.6 — 2026-12-08
 
 9lives adds local HTML run reports and a dashboard, and qualifies Playwright

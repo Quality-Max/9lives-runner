@@ -169,6 +169,52 @@ test('a target diagnostic attachment becomes one bounded target_diagnostic frame
   }
 });
 
+// Which layer a failed operation stopped at crosses the bridge as one closed
+// record of tokens, from a native target only.
+test('a target layer attachment becomes one bounded target_layer frame', () => {
+  const run = (target, attachments) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), '9l-reporter-'));
+    const events = path.join(dir, 'events.ndjson');
+    const saved = {...process.env};
+    Object.assign(process.env, {
+      NINELIVES_ENGINE_PROTOCOL: '9l.engine/1', NINELIVES_RUN_ID: 'run-1', NINELIVES_JOB_ID: 'job-001',
+      NINELIVES_ATTEMPT_ID: 'job-001-attempt-001', NINELIVES_ENGINE_EVENTS: events, NINELIVES_TARGET: target,
+    });
+    try {
+      const Reporter = require('../dist/reporter.js').default;
+      const reporter = new Reporter();
+      reporter.onTestEnd({id: 'test-1', expectedStatus: 'passed'}, {retry: 0, status: 'failed', attachments});
+      return fs.readFileSync(events, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+    } finally {
+      for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
+      Object.assign(process.env, saved);
+      fs.rmSync(dir, {recursive: true, force: true});
+    }
+  };
+  const record = {operation: 'fill', reason: 'missing_test_id', layer: 'app-accessibility', probeMs: 1420, server: 'alive', agent: 'alive', command: 'none', lookupBefore: 'ok', control: 'absent', twin: 'other-type', snapshot: 'ok', appTree: 'present'};
+  const attachment = (body, contentType = 'application/vnd.9l.target-layer+json') => ({name: '9l.target-layer', contentType, body: Buffer.from(typeof body === 'string' ? body : JSON.stringify(body))});
+  for (const target of ['ios:finance', 'android:finance']) {
+    const frames = run(target, [attachment(record)]);
+    assert.deepEqual(frames.map(f => f.type), ['target_layer', 'test_end'], target);
+    assert.deepEqual(frames[0].layer, record);
+    assert.deepEqual([frames[0].testId, frames[0].retry], [frames[1].testId, 0]);
+  }
+  for (const [name, target, attachments] of [
+    ['a web target', 'web:finance', [attachment(record)]],
+    ['two records', 'ios:finance', [attachment(record), attachment(record)]],
+    ['a layer its evidence does not give', 'ios:finance', [attachment({...record, layer: 'test'})]],
+    ['a sentence for a token', 'ios:finance', [attachment({...record, twin: 'SecureTextField "Passwort"'})]],
+    ['an extra field', 'ios:finance', [attachment({...record, source: '<XCUIElementTypeApplication/>'})]],
+    ['a missing field', 'ios:finance', [attachment({...record, appTree: undefined})]],
+    ['another content type', 'ios:finance', [attachment(record, 'application/json')]],
+    ['not JSON', 'ios:finance', [attachment('layer: app')]],
+    ['over the size bound', 'ios:finance', [attachment(JSON.stringify(record) + ' '.repeat(1024))]],
+    ['a body kept as a file', 'ios:finance', [{name: '9l.target-layer', contentType: 'application/vnd.9l.target-layer+json', path: '/tmp/layer.json'}]],
+  ]) {
+    assert.deepEqual(run(target, attachments).map(f => f.type), ['engine_error'], name);
+  }
+});
+
 // An opted-in failure capture crosses the bridge only as two counted,
 // unretained artifacts of a failed native test; its contents never do.
 test('a failure capture is counted on a failed native test only and its contents stay out of the stream', () => {

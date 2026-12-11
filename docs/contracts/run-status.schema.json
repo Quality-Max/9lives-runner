@@ -349,6 +349,9 @@
         "failedSteps": {
           "type": "integer"
         },
+        "layer": {
+          "type": "string"
+        },
         "operation": {
           "type": "string"
         },
@@ -1076,6 +1079,12 @@
           },
           "type": "array"
         },
+        "targetLayers": {
+          "items": {
+            "$ref": "#/$defs/TargetLayer"
+          },
+          "type": "array"
+        },
         "targetSetup": {
           "items": {
             "$ref": "#/$defs/TargetSetup"
@@ -1366,6 +1375,65 @@
         "elapsedMs",
         "windowsBefore",
         "windowsAfter"
+      ],
+      "type": "object"
+    },
+    "TargetLayer": {
+      "properties": {
+        "agent": {
+          "type": "string"
+        },
+        "appTree": {
+          "type": "string"
+        },
+        "command": {
+          "type": "string"
+        },
+        "control": {
+          "type": "string"
+        },
+        "layer": {
+          "type": "string"
+        },
+        "lookupBefore": {
+          "type": "string"
+        },
+        "operation": {
+          "type": "string"
+        },
+        "probeMs": {
+          "type": "integer"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "server": {
+          "type": "string"
+        },
+        "snapshot": {
+          "type": "string"
+        },
+        "testId": {
+          "type": "string"
+        },
+        "twin": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "testId",
+        "operation",
+        "reason",
+        "layer",
+        "probeMs",
+        "server",
+        "agent",
+        "command",
+        "lookupBefore",
+        "control",
+        "twin",
+        "snapshot",
+        "appTree"
       ],
       "type": "object"
     },

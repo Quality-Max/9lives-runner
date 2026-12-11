@@ -21,5 +21,5 @@ export const test = browserTest.extend<{n9l: NineLives}>({
 });
 export {expect};
 export {protocolVersion} from './protocol';
-export {createTargetTest, TargetApp, webTargetDriver, targetCapabilities, TargetSetupError, validTargetSetup, validTargetDiagnostic, failureCaptureLimits, failureCaptureAttachments} from './targets';
-export type {TargetDriver, TargetHandle, TargetIdentity, TargetContext, TargetState, TargetFixtures, TargetOperationOptions, TargetSetupRecord, SetupClassification, TargetDiagnostic, WindowObservation, TargetPoint, TargetRect, TargetSize, ScrollDirection, TargetFailureCapture} from './targets';
+export {createTargetTest, TargetApp, webTargetDriver, targetCapabilities, TargetSetupError, validTargetSetup, validTargetDiagnostic, failureCaptureLimits, failureCaptureAttachments, validTargetLayer, classifyLayer, failureLayers, layerEvidence} from './targets';
+export type {TargetDriver, TargetHandle, TargetIdentity, TargetContext, TargetState, TargetFixtures, TargetOperationOptions, TargetSetupRecord, SetupClassification, TargetDiagnostic, WindowObservation, TargetLayer, TargetLayerEvidence, FailureLayer, TargetPoint, TargetRect, TargetSize, ScrollDirection, TargetFailureCapture} from './targets';

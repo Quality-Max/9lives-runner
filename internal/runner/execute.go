@@ -669,6 +669,7 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 				receipt.IOSRuntimes = validation.IOSRuntimes
 				receipt.TargetSetup = validation.TargetSetup
 				receipt.TargetDiagnostics = validation.TargetDiagnostics
+				receipt.TargetLayers = validation.TargetLayers
 				receipt.AssertionCoverage = validation.AssertionCoverage
 				receipt.ReportedAssertions = validation.ReportedAssertions
 				receipt.PassedWithoutAssertions = validation.PassedWithoutAssertions

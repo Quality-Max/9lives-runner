@@ -1,0 +1,78 @@
+import 'package:flutter/material.dart';
+
+// A synthetic login for the native layer probe (docs/targets.md): two fields
+// and a button, each with a semantics identifier, and a screen after the
+// login. scripts/build-flutter-fixture.cjs puts this file into a generated
+// project; nothing else of that project is kept in the repository.
+void main() => runApp(const FixtureApp());
+
+class FixtureApp extends StatelessWidget {
+  const FixtureApp({super.key});
+  @override
+  Widget build(BuildContext context) => const MaterialApp(home: LoginPage());
+}
+
+class LoginPage extends StatefulWidget {
+  const LoginPage({super.key});
+  @override
+  State<LoginPage> createState() => _LoginPageState();
+}
+
+class _LoginPageState extends State<LoginPage> {
+  final username = TextEditingController();
+  final password = TextEditingController();
+  String status = 'Signed out';
+
+  void submit() {
+    final ok = username.text == 'ada@example.com' && password.text == 'correct-horse';
+    if (!ok) {
+      setState(() => status = 'Rejected');
+      return;
+    }
+    Navigator.of(context).pushReplacement(MaterialPageRoute(builder: (_) => const HomePage()));
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(children: [
+              Semantics(
+                identifier: 'username',
+                child: TextField(controller: username, decoration: const InputDecoration(hintText: 'Email address')),
+              ),
+              const SizedBox(height: 16),
+              Semantics(
+                identifier: 'password',
+                child: TextField(
+                  controller: password,
+                  obscureText: true,
+                  decoration: const InputDecoration(hintText: 'Secret'),
+                  onSubmitted: (_) => submit(),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Semantics(
+                identifier: 'login',
+                child: ElevatedButton(onPressed: submit, child: const Text('Sign in')),
+              ),
+              const SizedBox(height: 16),
+              Semantics(identifier: 'login.status', child: Text(status)),
+              // An identifier equal to its label: the iOS driver refuses it.
+              Semantics(identifier: 'twin.note', label: 'twin.note', child: const SizedBox(width: 40, height: 20)),
+            ]),
+          ),
+        ),
+      );
+}
+
+class HomePage extends StatelessWidget {
+  const HomePage({super.key});
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: SafeArea(
+          child: Center(child: Semantics(identifier: 'home.title', child: const Text('Welcome'))),
+        ),
+      );
+}

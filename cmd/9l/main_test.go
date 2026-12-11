@@ -560,3 +560,47 @@ func TestPrintResultExplainsObserverClassificationAndDiagnostics(t *testing.T) {
 		t.Fatalf("unexpected minimal summary: %s", got)
 	}
 }
+
+// The layer a driver's probes named is printed under the failed spec in fixed
+// words, with what each probe observed, and beside the failed test.
+func TestPrintResultNamesTheFailedLayer(t *testing.T) {
+	digest := strings.Repeat("a", 64)
+	lost := runner.TargetLayer{TestID: digest, Operation: "fill", Reason: "missing_test_id", Layer: runner.LayerAppAccessibility, ProbeMS: 1420,
+		Server: "alive", Agent: "alive", Command: "none", LookupBefore: "ok", Control: "absent", Twin: "other-type", Snapshot: "ok", AppTree: "present"}
+	var out bytes.Buffer
+	printResult(&out, runner.RunSummary{Outcome: runner.OutcomeFailed, Failed: 1, Complete: true, Receipts: []runner.Receipt{{
+		Status: runner.StatusFailed, Spec: "tests/login.spec.ts", ExecutedTests: 1, FailureCount: 1, TargetLayers: []runner.TargetLayer{lost},
+		FailureSummary: &runner.FailureSummary{Stop: runner.StopTestFailed, FailedTests: 1, Tests: []runner.FailedTestSummary{{TestID: digest, Class: runner.FailureOther, Status: "failed", Step: "action",
+			Operation: "fill", Control: "password", Reason: "missing_test_id", Layer: runner.LayerAppAccessibility, FailedSteps: 1, Attempts: 1}}},
+	}}})
+	for _, want := range []string{
+		"           layer app-accessibility (fill missing_test_id): the app has the control and the OS accessibility tree does not carry it under its identifier; server alive, agent alive, last lookup before the failure ok, control absent, an element of another type where the control was, tree snapshot ok, app's own tree: control present\n",
+		"           ✗ test aaaaaaaaaaaa [other] in fill on password: missing_test_id (layer app-accessibility)\n",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("missing %q in:\n%s", want, out.String())
+		}
+	}
+	for _, c := range []struct {
+		change func(*runner.TargetLayer)
+		want   string
+	}{
+		{func(l *runner.TargetLayer) {
+			l.Agent, l.Control, l.Twin, l.Snapshot, l.AppTree = "unreachable", "unread", "unread", "unread", "unread"
+		}, "layer automation (fill missing_test_id): the device agent did not answer; server alive, agent unreachable, last lookup before the failure ok, control unread, tree snapshot unread"},
+		{func(l *runner.TargetLayer) { l.Twin, l.Snapshot, l.AppTree = "none", "failed", "unread" }, "layer automation (fill missing_test_id): the device agent answers and could not snapshot the app's tree; server alive, agent alive, last lookup before the failure ok, control absent, nothing where the control was, tree snapshot failed"},
+		{func(l *runner.TargetLayer) { l.Twin, l.AppTree = "label", "unread" }, "layer test (fill missing_test_id): the identifier is on screen as a label, not as an identifier; server alive, agent alive, last lookup before the failure ok, control absent, the identifier is on screen as a label, tree snapshot ok"},
+		{func(l *runner.TargetLayer) { l.Twin, l.AppTree = "same-type", "unread" }, "layer unknown (fill missing_test_id): the automation answered and the OS tree does not have the control: the app, its accessibility or what the test expected; the probes do not decide which; server alive, agent alive, last lookup before the failure ok, control absent, an element of the same type where the control was, tree snapshot ok"},
+		{func(l *runner.TargetLayer) { l.Twin, l.AppTree = "none", "absent" }, "layer app (fill missing_test_id): neither the OS tree nor the app's own tree has the control: the app, or what the test expected of it; server alive, agent alive, last lookup before the failure ok, control absent, nothing where the control was, tree snapshot ok, app's own tree: control absent"},
+		{func(l *runner.TargetLayer) {
+			l.Command, l.Control, l.Twin, l.AppTree = "failed", "present", "unread", "unread"
+		}, "layer unknown (fill missing_test_id): the control is there and the command failed: the agent's error or the control's state; server alive, agent alive, the operation ended on a failed command, last lookup before the failure ok, control present, tree snapshot ok"},
+	} {
+		l := lost
+		c.change(&l)
+		l.Layer = runner.ClassifyLayer(l)
+		if got := layerSummary(l); got != c.want {
+			t.Fatalf("unexpected layer summary:\n got %s\nwant %s", got, c.want)
+		}
+	}
+}

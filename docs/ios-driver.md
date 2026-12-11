@@ -297,6 +297,88 @@ node scripts/ios-smoke.cjs biometric biometric-nomatch biometric-unenrolled
 Real iPhones, passcode fallback and the first-use permission alert itself
 are not covered.
 
+## Which layer failed
+
+When an operation fails, the driver probes the live session and the receipt
+names the layer, as described for the
+[shared contract](targets.md#which-layer-failed). On this driver:
+
+- `server` is Appium's `/status`; `agent` is WebDriverAgent's own `/status`
+  on its loopback port, asked directly. Each has 3 seconds.
+- `control` repeats the operation's own lookup, within 3 seconds; a lookup
+  that is only slower than that stays `unread`. With the control absent,
+  `twin` is `label` when the identifier matches an element only as its label
+  (the lookup this driver deliberately refuses, see
+  [supported boundary](#supported-boundary)); otherwise the driver looks for
+  an element with the rectangle the control had when it was last found in
+  this test and compares its type. The session asks WebDriverAgent to answer
+  each lookup with the match's type and rectangle
+  (`shouldUseCompactResponses: false`, `elementResponseAttributes:
+  type,rect`), so this costs no request before a failure. Neither leaves the
+  driver.
+- `snapshot` is one page-source request whose body is cancelled unread.
+- `appTree` is read only with `appTree: 'flutter'`.
+
+The pinned Appium answers a lookup with no matches once WebDriverAgent is
+gone, so an operation after the agent died stops as `missing_test_id`, the
+same as a control the app does not show. The record tells them apart:
+
+```text
+layer automation (tap missing_test_id): the device agent did not answer; server alive, agent unreachable, last lookup before the failure ok, control unread, tree snapshot unread
+```
+
+### A Flutter app's own tree
+
+```ts
+iosTargetDriver({/* ... */ appTree: 'flutter'})
+```
+
+Flutter draws its own widgets and describes them to iOS through a semantics
+tree. With this option, when a control is absent from the OS tree the driver
+asks the app for that tree and looks for the same identifier
+(`Semantics(identifier: ...)`): present there means the app has the control
+and iOS does not carry it (`app-accessibility`); absent there means the app
+does not have it either (`app`).
+
+The driver finds the app's Dart VM service from the line the Flutter engine
+writes to the device log (`xcrun simctl spawn <udid> log show`, filtered to
+the app's own process and that one line), connects to it on loopback and
+calls `ext.flutter.debugDumpSemanticsTreeInTraversalOrder`. The dump is
+searched in memory for `identifier: "<id>"` and dropped; no part of it is
+kept. This works for **debug and profile builds only**: a release build has
+no VM service, and the token is then `unavailable` and the layer `unknown`.
+The option reads `CFBundleExecutable` from the app when it opens and refuses
+a name it cannot put in a log filter. Without the option nothing of this
+runs.
+
+### Qualified
+
+On the Mac described above (Xcode 27.2), on an iOS 18.6 Simulator with the
+UIKit fixture, `node scripts/ios-smoke.cjs` checks the record of every
+failing case: a wrong receipt, a failed Face ID sign-in and a tap refused
+under the keyboard are `app` with the control present; a missing control is
+`unknown`; a duplicated identifier and a label-only decoy are `test`;
+`agent-lost`, which stops WebDriverAgent under a live session, is
+`automation` with `agent unreachable`; and a passed test, a failed open, a
+cancel and an operation timeout leave no record.
+
+The app's own tree is checked by `node scripts/flutter-layer-smoke.cjs ios`,
+which is opt-in because it needs a Flutter SDK (3.47.7 here). It builds
+`testdata/flutter/main.dart` for debug and runs it on an iOS 18.6 and, with
+`NINELIVES_IOS_OS=27.2`, an iOS 27.2 Simulator. On both: the sign-in passes
+and leaves no record; a control that neither tree has is `app` with
+`appTree absent`; an identifier equal to its label is `test`, and the app's
+tree is not read for it; and `app-accessibility` is reached by fault
+injection, because this app's OS tree is intact: the test replaces the OS
+tree's answer for the password field with "no matches" while the app is
+untouched, and the record is `app-accessibility` with `twin same-type` and
+`appTree present`. Over three runs, a probe that read the app's tree took
+0.9 to 1.3 s on iOS 18.6 and 1.8 to 2.7 s on iOS 27.2, most of it the log
+read; one that did not took 0.2 to 0.3 s and 0.5 to 0.7 s.
+
+Not covered: real iPhones, a release build's own tree, and an app whose OS
+tree loses a control by itself (only the injected fault above).
+
 ## Reuse assessment
 
 The platform reference was assessed at commit
@@ -306,6 +388,6 @@ The platform reference was assessed at commit
 `services/flutter_appium_runtime.py`. The useful contracts are finite grounded
 controls, exact unique matches, matching build/platform, and an owned loopback
 Appium session with cancellation and cleanup. This implementation applies those
-contracts to the existing `9l.target/6` fixtures and receipt validator. It does
+contracts to the existing `9l.target/7` fixtures and receipt validator. It does
 not duplicate the hosted mobile DSL, discovery/planning or provider engine, and
 does not require a platform account.

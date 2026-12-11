@@ -7,7 +7,8 @@ import {homedir} from 'node:os';
 import {createServer} from 'node:net';
 import {setTimeout as delay} from 'node:timers/promises';
 import {targetVersion} from './protocol';
-import {TargetSetupError, targetCapabilities, type SetupPhase, controlPattern, type TargetContext, type TargetDriver, type TargetHandle, type BiometricOutcome} from './targets';
+import {TargetSetupError, targetCapabilities, type SetupPhase, controlPattern, type TargetContext, type TargetDriver, type TargetHandle, type BiometricOutcome, type TargetLayerEvidence} from './targets';
+import {vmServiceAddress, flutterHasIdentifier} from './flutter-semantics';
 import {iosVersions, validIOSRuntime, type IOSRuntime} from './ios-runtime';
 export {iosVersions, validIOSRuntime, iosRuntimeType, type IOSRuntime} from './ios-runtime';
 
@@ -35,6 +36,14 @@ export type IOSTargetOptions = {
    * app.biometric(). The simulator is created for the test and deleted
    * after it; no other device is touched. */
   biometrics?: {enrolled: boolean};
+  /** The app's own tree, for the layer probe after a failed operation.
+   * `flutter`: the app is a debug Flutter build; when a control is missing
+   * from the OS accessibility tree, the driver reads the address of the
+   * app's Dart VM service from the owned simulator's log and asks the
+   * framework whether its semantics tree holds the identifier. Read-only,
+   * loopback only, and only the answer is kept. Without it the probe reports
+   * the app's tree as unread. */
+  appTree?: 'flutter';
 };
 const fail = (reason: string) => new Error(`9lives iOS: ${reason}`);
 // Local failure codes that mean the app itself was rejected, not the device.
@@ -48,6 +57,7 @@ const appRejections: Record<string, string> = {
 const appPhases: readonly SetupPhase[] = ['artifact', 'install', 'metadata'];
 const uuid = /^[A-Fa-f0-9]{8}(-[A-Fa-f0-9]{4}){3}-[A-Fa-f0-9]{12}$/;
 const elementKey = 'element-6066-11e4-a52e-4f735466cecf';
+type Rect = {x: number; y: number; width: number; height: number};
 const wdaBundleId = 'com.facebook.WebDriverAgentRunner.xctrunner';
 const wdaRunner = 'Debug-iphonesimulator/WebDriverAgentRunner-Runner.app';
 // Cleanup bounds each command on its own. A shared budget let one slow
@@ -133,7 +143,8 @@ export function iosTargetDriver(options: IOSTargetOptions): TargetDriver {
       !/^com\.apple\.CoreSimulator\.SimDeviceType\.[A-Za-z0-9-]{1,80}$/.test(options.deviceType) ||
       (options.wdaProducts !== undefined && (typeof options.wdaProducts !== 'string' || !isAbsolute(options.wdaProducts) || options.wdaProducts.length > 1024)) ||
       (options.biometrics !== undefined && (typeof options.biometrics !== 'object' || options.biometrics === null ||
-        Object.keys(options.biometrics).join() !== 'enrolled' || typeof options.biometrics.enrolled !== 'boolean'))) throw fail('invalid_options');
+        Object.keys(options.biometrics).join() !== 'enrolled' || typeof options.biometrics.enrolled !== 'boolean')) ||
+      (options.appTree !== undefined && options.appTree !== 'flutter')) throw fail('invalid_options');
   const owner = `9l-ios-${randomUUID()}`, controller = new AbortController();
   const tools = resolve(options.toolsRoot ?? join(homedir(), '.9l/ios-tools'));
   const env: NodeJS.ProcessEnv = {};
@@ -142,6 +153,13 @@ export function iosTargetDriver(options: IOSTargetOptions): TargetDriver {
   let server: ChildProcess | undefined, serverFailed = false;
   let opening: Promise<void> | undefined, closing: Promise<void> | undefined, closed = false;
   let evidence: IOSRuntime | undefined, creationStarted = false;
+  // For the layer probe: the agent's own port, the app's process name, when
+  // the session started, how the last lookup and the last command ended, and
+  // the type and rectangle each control last had. Driver memory only.
+  let wdaPort = 0, executable = '', sessionStartedAt = 0, probing = false;
+  let lookupBefore: TargetLayerEvidence['lookupBefore'] = 'none', commandFailed = false;
+  type Seen = {type: string; rect: Rect};
+  const seen = new Map<string, Seen>();
   const check = (c: TargetContext) => {
     milliseconds(c);
     if (closed || serverFailed || (server && (server.exitCode !== null || server.signalCode !== null))) throw fail('runtime_unavailable');
@@ -170,12 +188,13 @@ export function iosTargetDriver(options: IOSTargetOptions): TargetDriver {
       if (!data || !Object.hasOwn(data, 'value')) throw fail('invalid_response');
       check(c);
       const error = typeof data.value?.error === 'string' ? data.value.error : !response.ok ? 'unknown error' : undefined;
+      if (!probing) commandFailed = false;
       return {value: data.value, ...(error ? {error} : {})};
-    } catch { throw fail('transport_or_driver_failed'); }
+    } catch { if (!probing) commandFailed = true; throw fail('transport_or_driver_failed'); }
   };
   const request = async (path: string, c: TargetContext, method = 'GET', body?: unknown): Promise<any> => {
     const answer = await exchange(path, c, method, body);
-    if (answer.error) throw fail('transport_or_driver_failed');
+    if (answer.error) { if (!probing) commandFailed = true; throw fail('transport_or_driver_failed'); }
     return answer.value;
   };
   const endpoint = (path: string, c: TargetContext, method = 'GET', body?: unknown) => {
@@ -188,7 +207,6 @@ export function iosTargetDriver(options: IOSTargetOptions): TargetDriver {
     if (!Array.isArray(values) || values.length > 8 || values.some(v => typeof v?.[elementKey] !== 'string')) throw fail('invalid_elements');
     return values.map(v => v[elementKey] as string);
   };
-  type Rect = {x: number; y: number; width: number; height: number};
   const rect = async (ref: string, c: TargetContext): Promise<Rect> => {
     const r = await endpoint(`/element/${ref}/rect`, c);
     if (![r?.x, r?.y, r?.width, r?.height].every(n => typeof n === 'number' && Number.isFinite(n))) throw fail('invalid_property');
@@ -250,16 +268,34 @@ export function iosTargetDriver(options: IOSTargetOptions): TargetDriver {
     if (!isAbsolute(installed) || iosInstalledDigest(installed) !== frozen.content) throw fail('installed_build_mismatch');
     check(c);
   };
+  // The session asks WebDriverAgent to answer a lookup with each match's
+  // type and rectangle too, so the layer probe knows where a control last
+  // was without another request. Neither is content, and neither leaves
+  // this driver.
+  const shape = (value: any): Seen | undefined => {
+    const r = value?.rect;
+    return typeof value?.type === 'string' && /^XCUIElementType[A-Za-z]{1,48}$/.test(value.type) &&
+      [r?.x, r?.y, r?.width, r?.height].every(n => Number.isInteger(n) && Math.abs(n) <= 65_535) ? {type: value.type, rect: {x: r.x, y: r.y, width: r.width, height: r.height}} : undefined;
+  };
+  const lookup = async (predicate: string, c: TargetContext): Promise<{ids: string[]; shapes: (Seen | undefined)[]}> => {
+    const values = await endpoint('/elements', c, 'POST', {using: '-ios predicate string', value: predicate});
+    if (!Array.isArray(values) || values.some(v => !v || typeof v[elementKey] !== 'string' || !/^[A-Za-z0-9-]{1,128}$/.test(v[elementKey]))) throw fail('invalid_elements');
+    const ids = values.map(v => v[elementKey] as string);
+    if (new Set(ids).size !== ids.length) throw fail('invalid_elements');
+    return {ids, shapes: values.map(shape)};
+  };
   const find = async (id: string, c: TargetContext): Promise<string[]> => {
     if (!controlPattern.test(id)) throw fail('invalid_control');
     // WDA exposes name = identifier || label, but no raw identifier attribute.
     // Excluding label equality prevents fallback. Identifiers equal to their
     // labels are deliberately unsupported, even if an identifier is present.
-    const values = await endpoint('/elements', c, 'POST', {using: '-ios predicate string', value: `name == "${id}" AND label != "${id}"`});
-    if (!Array.isArray(values) || values.some(v => !v || typeof v[elementKey] !== 'string' || !/^[A-Za-z0-9-]{1,128}$/.test(v[elementKey]))) throw fail('invalid_elements');
-    const ids = values.map(v => v[elementKey] as string);
-    if (new Set(ids).size !== ids.length) throw fail('invalid_elements');
-    return ids.slice(0, 2);
+    let found: Awaited<ReturnType<typeof lookup>>;
+    try { found = await lookup(`name == "${id}" AND label != "${id}"`, c); } catch (error) { if (!probing) lookupBefore = 'failed'; throw error; }
+    if (!probing) {
+      lookupBefore = 'ok';
+      if (found.ids.length === 1 && found.shapes[0]) { seen.delete(id); seen.set(id, found.shapes[0]); if (seen.size > 256) seen.delete(seen.keys().next().value!); }
+    }
+    return found.ids.slice(0, 2);
   };
   const element = async (id: string, c: TargetContext) => {
     const ids = await find(id, c);
@@ -345,6 +381,11 @@ export function iosTargetDriver(options: IOSTargetOptions): TargetDriver {
           const plist = (key: string) => command('/usr/libexec/PlistBuddy', ['-c', `Print :${key}`, join(app, 'Info.plist')], c, env);
           if (await plist('CFBundleIdentifier') !== options.bundleId || await plist('DTPlatformName') !== 'iphonesimulator') throw fail('app_platform_or_bundle_mismatch');
           const version = await plist('CFBundleShortVersionString'), build = await plist('CFBundleVersion');
+          if (options.appTree === 'flutter') {
+            // The app's process name, to find its own lines in the device log.
+            executable = await plist('CFBundleExecutable');
+            if (!/^[A-Za-z0-9_][A-Za-z0-9_. -]{0,63}$/.test(executable)) throw fail('invalid_app');
+          }
           if (options.wdaProducts !== undefined) {
             // Checked and copied before any device exists. xcodebuild writes its
             // logs beside the products, so each driver runs its own copy.
@@ -383,7 +424,8 @@ export function iosTargetDriver(options: IOSTargetOptions): TargetDriver {
           phase = 'install';
           await install(c);
           await prepareBiometrics(c);
-          const appiumPort = await freePort(), wdaPort = await freePort(), mjpegPort = await freePort();
+          const appiumPort = await freePort(), mjpegPort = await freePort();
+          wdaPort = await freePort();
           check(c);
           phase = 'server';
           base = `http://127.0.0.1:${appiumPort}/${owner}`;
@@ -396,6 +438,8 @@ export function iosTargetDriver(options: IOSTargetOptions): TargetDriver {
             await delay(100, undefined, {signal: c.signal});
           }
           phase = 'session';
+          // The session launches the app: its log lines start here.
+          sessionStartedAt = Date.now();
           const value = await request('/session', c, 'POST', {capabilities: {alwaysMatch: {
             platformName: 'iOS', 'appium:automationName': 'XCUITest', 'appium:udid': udid, 'appium:bundleId': options.bundleId,
             'appium:noReset': true, 'appium:fullReset': false, 'appium:skipLogCapture': true, 'appium:showXcodeLog': false,
@@ -411,6 +455,8 @@ export function iosTargetDriver(options: IOSTargetOptions): TargetDriver {
             'appium:wdaLocalPort': wdaPort, 'appium:mjpegServerPort': mjpegPort, 'appium:wdaBindingIP': '127.0.0.1',
             'appium:wdaLaunchTimeout': Math.min(90_000, milliseconds(c)), 'appium:wdaStartupRetries': 1,
             'appium:settings[screenshotQuality]': 2, 'appium:disableAutomaticScreenshots': true,
+            // Each lookup answers with the match's type and rectangle as well.
+            'appium:settings[shouldUseCompactResponses]': false, 'appium:settings[elementResponseAttributes]': 'type,rect',
           }, firstMatch: [{}]}});
           if (!value || typeof value.sessionId !== 'string' || !/^[A-Za-z0-9-]{1,128}$/.test(value.sessionId) ||
               value.capabilities?.udid !== udid || String(value.capabilities?.platformName).toLowerCase() !== 'ios') throw fail('foreign_session');
@@ -515,6 +561,79 @@ export function iosTargetDriver(options: IOSTargetOptions): TargetDriver {
         if (Date.now() + 250 >= c.deadlineMs) throw fail('alert_not_answered');
         await delay(200, undefined, {signal: c.signal});
       }
+    },
+    // Which layer failed: read-only probes after a failed operation, each
+    // bounded and none repeating the operation. The agent is asked directly
+    // on its own port, so its answer does not depend on the server; the
+    // control is looked up as every operation looks it up; a control that is
+    // gone is looked for where it last was and as a label; the tree is
+    // snapshotted once, and its bytes are dropped unread. Evidence is closed
+    // tokens; the app's tree is compared in memory and never kept.
+    async probe(failure, c) {
+      if (!session || closed) return undefined;
+      const result: TargetLayerEvidence = {server: 'unread', agent: 'unread', command: commandFailed ? 'failed' : 'none', lookupBefore,
+        control: failure.control === undefined ? 'none' : 'unread', twin: 'unread', snapshot: 'unread', appTree: 'unread'};
+      const left = () => c.deadlineMs - Date.now();
+      const within = (ms: number): TargetContext => ({signal: c.signal, deadlineMs: Math.min(c.deadlineMs, Date.now() + ms)});
+      const answers = async (url: string) => {
+        try {
+          const response = await fetch(url, {redirect: 'error', signal: AbortSignal.any([c.signal, controller.signal, AbortSignal.timeout(Math.max(1, Math.min(3000, left())))])});
+          await response.body?.cancel();
+          return response.ok;
+        } catch { return false; }
+      };
+      probing = true;
+      try {
+        const serverUp = !(serverFailed || (server && (server.exitCode !== null || server.signalCode !== null)));
+        const [serverAnswers, agentAnswers] = await Promise.all([serverUp ? answers(`${base}/status`) : false, answers(`http://127.0.0.1:${wdaPort}/status`)]);
+        result.server = serverAnswers ? 'alive' : 'unreachable';
+        result.agent = agentAnswers ? 'alive' : 'unreachable';
+        // Everything below goes through both.
+        if (!serverAnswers || !agentAnswers) return result;
+        const id = failure.control;
+        if (id !== undefined && left() > 500) {
+          // A lookup the agent refuses is a failed lookup; one that is only
+          // slower than its share of the bound decides nothing.
+          const share = within(3000);
+          try {
+            const now = (await lookup(`name == "${id}" AND label != "${id}"`, share)).ids.length;
+            result.control = now === 0 ? 'absent' : now === 1 ? 'present' : 'ambiguous';
+          } catch { if (Date.now() + 50 < share.deadlineMs && !c.signal.aborted) result.control = 'failed'; }
+        }
+        if (id !== undefined && result.control === 'absent' && left() > 500) {
+          try {
+            const last = seen.get(id);
+            if ((await lookup(`name == "${id}"`, within(2000))).ids.length > 0) result.twin = 'label';
+            else if (!last) result.twin = 'none';
+            else {
+              const {x, y, width, height} = last.rect;
+              const there = (await lookup(`rect.x == ${x} AND rect.y == ${y} AND rect.width == ${width} AND rect.height == ${height}`, within(2000))).shapes;
+              result.twin = there.length === 0 ? 'none' : there.some(found => found?.type === last.type) ? 'same-type' : 'other-type';
+            }
+          } catch { /* unread */ }
+        }
+        const snapshot = async () => {
+          if (left() < 500) return;
+          try {
+            check(c);
+            const response = await fetch(`${base}/session/${session}/source`, {redirect: 'error', signal: AbortSignal.any([c.signal, controller.signal, AbortSignal.timeout(Math.max(1, left() - 250))])});
+            await response.body?.cancel();
+            result.snapshot = response.ok ? 'ok' : 'failed';
+          } catch { if (left() > 250 && !c.signal.aborted) result.snapshot = 'failed'; }
+        };
+        const appTree = async () => {
+          if (options.appTree !== 'flutter' || id === undefined || result.control !== 'absent' || result.twin === 'label' || left() < 1000) return;
+          result.appTree = 'unavailable';
+          try {
+            const minutes = Math.min(720, Math.ceil((Date.now() - sessionStartedAt) / 60_000) + 1);
+            const address = vmServiceAddress(await simctl(['spawn', udid, 'log', 'show', '--last', `${minutes}m`, '--style', 'compact', '--predicate',
+              `process == "${executable}" AND eventMessage CONTAINS "Dart VM service is listening on"`], within(left() - 500)));
+            if (address) result.appTree = await flutterHasIdentifier(address.port, address.path, id, within(left() - 250));
+          } catch { /* unavailable */ }
+        };
+        await Promise.all([snapshot(), appTree()]);
+        return result;
+      } finally { probing = false; }
     },
     // Present a face or finger at the system prompt. The prompt drops a
     // presentation that arrives while it is still animating in, so wait,

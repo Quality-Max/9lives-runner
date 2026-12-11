@@ -89,7 +89,13 @@ type Receipt struct {
 	// captured when a target operation failed and the test opted in: timing,
 	// requested coordinates, viewport and app window counts before and after.
 	// They describe the failure without claiming its cause.
-	TargetDiagnostics   []TargetDiagnostic    `json:"targetDiagnostics,omitempty"`
+	TargetDiagnostics []TargetDiagnostic `json:"targetDiagnostics,omitempty"`
+	// TargetLayers lists, for failed native target tests, which layer
+	// between the test and its control the failed operation stopped at
+	// (automation, app-accessibility, test, app or unknown), with what the
+	// driver's read-only probes observed right after the failure. Closed
+	// tokens only. It explains a failure and never changes its status.
+	TargetLayers        []TargetLayer         `json:"targetLayers,omitempty"`
 	Target              string                `json:"target,omitempty"`
 	AgentProvenance     *ProvenanceAssessment `json:"agentProvenance,omitempty"`
 	Goals               []GoalReceipt         `json:"goals,omitempty"`
@@ -271,6 +277,98 @@ type TargetDiagnostic struct {
 	WindowsAfter   int    `json:"windowsAfter"`
 	FocusBefore    string `json:"focusBefore,omitempty"`
 	FocusAfter     string `json:"focusAfter,omitempty"`
+}
+
+// TargetLayer is one driver's account of where a failed native target
+// operation stopped; see Receipt.TargetLayers. Layer follows from the
+// evidence by ClassifyLayer, and every evidence field is one of its closed
+// tokens (LayerEvidence); "unread" means the probe was not made.
+type TargetLayer struct {
+	TestID    string `json:"testId"`
+	Operation string `json:"operation"`
+	// Reason is the stop reason the operation failed with.
+	Reason string `json:"reason"`
+	Layer  string `json:"layer"`
+	// ProbeMS is how long the probes took.
+	ProbeMS int `json:"probeMs"`
+	// Server and Agent say whether the tool's own server (Appium) and the
+	// device agent (WebDriverAgent, the UiAutomator2 server) answered their
+	// status calls; the agent is asked directly, not through the server.
+	Server string `json:"server"`
+	Agent  string `json:"agent"`
+	// Command says whether the failed operation ended on a command the
+	// agent answered with an error or did not answer.
+	Command string `json:"command"`
+	// LookupBefore is how the last element lookup before the failure ended.
+	LookupBefore string `json:"lookupBefore"`
+	// Control is the addressed control looked up again by its identifier
+	// after the failure; "none" when the operation addressed no control.
+	Control string `json:"control"`
+	// Twin, for an absent control: an element where it was last seen, of
+	// the same or another type, or one carrying the identifier as its label.
+	Twin string `json:"twin"`
+	// Snapshot is a snapshot of the whole tree taken after the failure.
+	Snapshot string `json:"snapshot"`
+	// AppTree, for an absent control of an app that declares its own tree
+	// (Flutter semantics): whether that tree holds the identifier.
+	AppTree string `json:"appTree"`
+}
+
+// Failure layers; see TargetLayer.
+const (
+	LayerAutomation       = "automation"
+	LayerAppAccessibility = "app-accessibility"
+	LayerTest             = "test"
+	LayerApp              = "app"
+	LayerUnknown          = "unknown"
+)
+
+// FailureLayers is the closed set of layers a TargetLayer may name.
+var FailureLayers = []string{LayerAutomation, LayerAppAccessibility, LayerTest, LayerApp, LayerUnknown}
+
+// LayerEvidence lists the closed tokens of each evidence field of a
+// TargetLayer, keyed by its JSON name.
+var LayerEvidence = map[string][]string{
+	"server":       {"alive", "unreachable", "unread"},
+	"agent":        {"alive", "unreachable", "unread"},
+	"command":      {"failed", "none"},
+	"lookupBefore": {"ok", "failed", "none"},
+	"control":      {"present", "absent", "ambiguous", "failed", "unread", "none"},
+	"twin":         {"same-type", "other-type", "label", "none", "unread"},
+	"snapshot":     {"ok", "failed", "unread"},
+	"appTree":      {"present", "absent", "unavailable", "unread"},
+}
+
+// ClassifyLayer derives the layer from a record's evidence: the same rule
+// the SDK applies, so a record whose layer disagrees with its evidence is
+// invalid. Automation: the server or the agent did not answer, or the tree
+// could not be read. A control that is there leaves the app (or, after a
+// failed command, nothing decided). An absent control is the test's when
+// its identifier is on screen as a label; the app's accessibility when the
+// app's own tree has it; the app's when neither tree has it; and otherwise
+// undecided. An element where the control last was is recorded and decides
+// nothing: the identifier matched there earlier in the same test, and an
+// unrelated element can have the same place.
+func ClassifyLayer(l TargetLayer) string {
+	switch {
+	case l.Server == "unreachable" || l.Agent == "unreachable" || l.Snapshot == "failed" || l.Control == "failed":
+		return LayerAutomation
+	case l.Control == "present" && l.Command == "failed":
+		return LayerUnknown
+	case l.Control == "present":
+		return LayerApp
+	case l.Control == "ambiguous":
+		return LayerTest
+	case l.Control != "absent":
+		return LayerUnknown
+	case l.Twin == "label":
+		return LayerTest
+	case l.AppTree == "present":
+		return LayerAppAccessibility
+	case l.AppTree == "absent":
+		return LayerApp
+	}
+	return LayerUnknown
 }
 
 // SetupRecovery is a recorded, user-declared recovery step; see TargetSetup.
@@ -460,7 +558,7 @@ type FailureSummary struct {
 // FailedTestSummary is one failed test of a FailureSummary.
 type FailedTestSummary struct {
 	// TestID is the engine's SHA-256 test digest, the one targetSetup,
-	// targetDiagnostics and androidRuntimes carry for the same test. A
+	// targetDiagnostics, targetLayers and androidRuntimes carry for the same test. A
 	// plain Playwright report has no such digest; see the receipt's
 	// failures for its titles.
 	TestID string `json:"testId,omitempty"`
@@ -489,6 +587,11 @@ type FailedTestSummary struct {
 	// Setup is the driver's setup classification of the test (blocked,
 	// dirty, mismatch, observer or unknown) when one was not recovered.
 	Setup string `json:"setup,omitempty"`
+	// Layer is the layer the failed native operation stopped at, from the
+	// driver's probes (automation, app-accessibility, test, app or
+	// unknown); the receipt's targetLayers entry for the test has the
+	// evidence. Absent when no probe ran.
+	Layer string `json:"layer,omitempty"`
 	// FailedSteps counts the failed steps of the last completed attempt and
 	// Attempts the test's Playwright attempts in this receipt's attempt.
 	FailedSteps int `json:"failedSteps,omitempty"`

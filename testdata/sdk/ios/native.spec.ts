@@ -118,6 +118,13 @@ test('iOS transfer checks the exact native receipt', async ({app}) => {
     await app.getByTestId('amount').fill('5', {timeoutMs: 20000});
     // Missing IDs, duplicates and a label-only decoy must fail before a tap.
     if (['missing', 'ambiguous', 'label-only'].includes(mode)) await app.getByTestId('send').tap();
+    if (mode === 'agent-lost') {
+      // The device agent is stopped under a live session, from outside the
+      // driver. The next operation cannot find its control; the receipt
+      // must say that the agent, not the app, stopped answering.
+      await command('/usr/bin/xcrun', ['simctl', 'terminate', udid, 'com.facebook.WebDriverAgentRunner.xctrunner'], {timeout: 15000, maxBuffer: 16384});
+      await app.getByTestId('send').tap({timeoutMs: 20000});
+    }
     await app.getByTestId('send').toHaveState('enabled', true);
     await app.getByTestId('send').tap({timeoutMs: mode === 'blocked' ? 10000 : 15000});
     // @9l-outcome visible-native-receipt
@@ -125,8 +132,10 @@ test('iOS transfer checks the exact native receipt', async ({app}) => {
     // @9l-outcome exact-native-transfer
     await app.getByTestId('receipt').toHaveText('Sent $5');
   } catch (error) {
-    const reason = (error as {reason?: unknown}).reason;
-    if (typeof reason === 'string' && /^[a-z_]{1,64}$/.test(reason)) facts.stopReason = reason;
+    const e = error as {reason?: unknown; cause?: {message?: unknown}};
+    if (typeof e.reason === 'string' && /^[a-z_]{1,64}$/.test(e.reason)) facts.stopReason = e.reason;
+    const cause = e.cause?.message;
+    if (typeof cause === 'string' && /^9lives iOS: [a-z_]{1,80}$/.test(cause)) facts.driverReason = cause.slice(12);
     persistProbe();
     throw error;
   } finally {

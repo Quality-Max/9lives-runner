@@ -4,7 +4,7 @@ import type {Reporter, FullConfig, Suite, TestCase, TestError, TestResult, TestS
 import {capabilities, engineEventsPath, engineIdentity, maxEvents, maxFrameBytes, skipPinKey, selectedTarget, targetStepFile, targetVersion} from './protocol';
 import {validIOSRuntime, iosRuntimeType} from './ios-runtime';
 import {validAndroidRuntime, androidRuntimeType} from './android-runtime';
-import {validTargetSetup, targetSetupType, validTargetDiagnostic, targetDiagnosticType, failureCaptureAttachments} from './target-setup';
+import {validTargetSetup, targetSetupType, validTargetDiagnostic, targetDiagnosticType, validTargetLayer, targetLayerType, failureCaptureAttachments} from './target-setup';
 
 import {originAttachment, validOrigin, maxOrigins, maxOriginCount} from './origin-evidence';
 
@@ -125,7 +125,8 @@ export default class EngineReporter implements Reporter {
     // before the test ran (a recovered baseline) and one from a recheck.
     const setups = result.attachments.filter(attachment => attachment.name === '9l.target-setup');
     const stages = setups.map(attachment => { try { return JSON.parse(attachment.body?.toString('utf8') ?? '')?.stage; } catch { return undefined; } });
-    if (result.attachments.filter(attachment => attachment.name === '9l.target-diagnostic').length > 1 || setups.length > 2 || (setups.length === 2 && !(stages[0] === 'open' && stages[1] === 'recheck'))) { this.emit('engine_error'); return; }
+    if (result.attachments.filter(attachment => attachment.name === '9l.target-diagnostic').length > 1 ||
+        result.attachments.filter(attachment => attachment.name === '9l.target-layer').length > 1 || setups.length > 2 || (setups.length === 2 && !(stages[0] === 'open' && stages[1] === 'recheck'))) { this.emit('engine_error'); return; }
     // An opted-in failure capture: on a failed native test only, at most one
     // file of each kind. Its body never enters the stream; like any other
     // attachment it is counted below as retained: false.
@@ -142,6 +143,16 @@ export default class EngineReporter implements Reporter {
         try { diagnostic = JSON.parse(attachment.body.toString('utf8')); } catch { this.emit('engine_error'); return; }
         if (!validTargetDiagnostic(diagnostic)) { this.emit('engine_error'); return; }
         this.emit('target_diagnostic', {testId: this.testId(test), retry: result.retry, diagnostic});
+        continue;
+      }
+      // Which layer a failed operation stopped at: closed tokens from a
+      // native driver's probes, one record per test.
+      if (attachment.name === '9l.target-layer') {
+        if (!this.target || this.target.kind === 'web' || attachment.contentType !== targetLayerType || !attachment.body || attachment.body.length > 1024) { this.emit('engine_error'); return; }
+        let layer: unknown;
+        try { layer = JSON.parse(attachment.body.toString('utf8')); } catch { this.emit('engine_error'); return; }
+        if (!validTargetLayer(layer)) { this.emit('engine_error'); return; }
+        this.emit('target_layer', {testId: this.testId(test), retry: result.retry, layer});
         continue;
       }
       if (attachment.name === '9l.target-setup') {

@@ -1569,6 +1569,9 @@ func printReceiptNotes(w io.Writer, receipt runner.Receipt) {
 	for _, diagnostic := range receipt.TargetDiagnostics {
 		fmt.Fprintf(w, "           %s\n", diagnosticSummary(diagnostic))
 	}
+	for _, layer := range receipt.TargetLayers {
+		fmt.Fprintf(w, "           %s\n", layerSummary(layer))
+	}
 	if len(receipt.Failures) == runner.MaxReportedFailures && receipt.FailureCount > len(receipt.Failures) {
 		fmt.Fprintf(w, "           … %d more failed test(s) in the structured report\n", receipt.FailureCount-len(receipt.Failures))
 	}
@@ -1756,6 +1759,9 @@ func printFailureSummary(w io.Writer, summary runner.FailureSummary) {
 		if test.Setup != "" {
 			line += " (setup " + test.Setup + ")"
 		}
+		if test.Layer != "" {
+			line += " (layer " + test.Layer + ")"
+		}
 		fmt.Fprintf(w, "           ✗ %s\n", receiptReason(line))
 	}
 	if summary.TestsTruncated && len(summary.Tests) > 0 {
@@ -1898,6 +1904,63 @@ func diagnosticSummary(d runner.TargetDiagnostic) string {
 		return fmt.Sprintf("%d (focus %s)", count, focus)
 	}
 	return text + fmt.Sprintf("; app windows at the last mutation %s, after the failure %s", windows(d.WindowsBefore, d.FocusBefore), windows(d.WindowsAfter, d.FocusAfter))
+}
+
+// layerSummary says which layer a failed native operation stopped at and
+// what the driver's probes observed, in fixed words only.
+func layerSummary(l runner.TargetLayer) string {
+	meaning := "the probes do not decide"
+	switch l.Layer {
+	case runner.LayerAutomation:
+		switch {
+		case l.Server == "unreachable":
+			meaning = "the tool's server did not answer"
+		case l.Agent == "unreachable":
+			meaning = "the device agent did not answer"
+		case l.Control == "failed":
+			meaning = "the device agent answers and could not look the control up"
+		default:
+			meaning = "the device agent answers and could not snapshot the app's tree"
+		}
+	case runner.LayerAppAccessibility:
+		meaning = "the app has the control and the OS accessibility tree does not carry it under its identifier"
+	case runner.LayerTest:
+		meaning = "the identifier is not unique on screen"
+		if l.Twin == "label" {
+			meaning = "the identifier is on screen as a label, not as an identifier"
+		}
+	case runner.LayerApp:
+		meaning = "every layer answered and the control is there: what the app showed, or what the test expected of it"
+		if l.Control == "absent" {
+			meaning = "neither the OS tree nor the app's own tree has the control: the app, or what the test expected of it"
+		}
+	case runner.LayerUnknown:
+		switch {
+		case l.Control == "present":
+			meaning = "the control is there and the command failed: the agent's error or the control's state"
+		case l.Control == "absent":
+			meaning = "the automation answered and the OS tree does not have the control: the app, its accessibility or what the test expected; the probes do not decide which"
+		}
+	}
+	observed := []string{"server " + l.Server, "agent " + l.Agent}
+	if l.Command == "failed" {
+		observed = append(observed, "the operation ended on a failed command")
+	}
+	if l.LookupBefore != "none" {
+		observed = append(observed, "last lookup before the failure "+l.LookupBefore)
+	}
+	if l.Control != "none" {
+		observed = append(observed, "control "+l.Control)
+	}
+	if l.Twin != "unread" {
+		observed = append(observed, map[string]string{"same-type": "an element of the same type where the control was", "other-type": "an element of another type where the control was",
+			"label": "the identifier is on screen as a label", "none": "nothing where the control was"}[l.Twin])
+	}
+	observed = append(observed, "tree snapshot "+l.Snapshot)
+	if l.AppTree != "unread" {
+		observed = append(observed, "app's own tree: control "+l.AppTree)
+	}
+	return fmt.Sprintf("layer %s (%s %s): %s; %s", l.Layer, l.Operation, l.Reason, meaning, strings.Join(observed, ", "))
 }
 
 // stringList collects a repeatable string flag.
