@@ -4,6 +4,20 @@ From 0.2.0 the CLI and `@9l/playwright` share one version and are released
 together by one `v<version>` tag. Earlier entries keep their separate CLI and
 SDK versions.
 
+## Unreleased
+
+### Fixed
+
+- An owned Android emulator boots from macOS's default temporary directory.
+  The emulator's console socket path there was 103 bytes, which Node binds
+  but the emulator cannot connect to, so `open()` failed every time with
+  `open_failed_emulator_boot`. The engine now gives an Android worker a
+  short socket directory it owns and removes (under `/tmp` when the
+  temporary path is long), the driver refuses console paths over 102 bytes,
+  and a failed open keeps the driver's specific reason, such as
+  `emulator_exited_before_console` or `scratch_path_too_long`, as the
+  error's cause (#389).
+
 ## 0.8.6 — 2026-12-08
 
 9lives adds local HTML run reports and a dashboard, and qualifies Playwright

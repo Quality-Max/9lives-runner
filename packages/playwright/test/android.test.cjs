@@ -1588,3 +1588,89 @@ test('failure capture is opt-in, failed tests only, bounded, and never changes t
     await fs.rm(dir, {recursive: true, force: true});
   }
 });
+
+// The emulator cannot connect to a 103-byte console socket path on macOS,
+// which the default temporary directory reaches (#389). The engine's short
+// socket directory keeps the path short; without it a long path is refused
+// before boot, and a boot failure keeps its own reason as the cause.
+test('the console socket uses the short socket directory and a boot failure names its cause', async () => {
+  const cp = require('node:child_process');
+  const {EventEmitter} = require('node:events');
+  const net = require('node:net');
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const os = require('node:os');
+  const {createHash} = require('node:crypto');
+  const base = await fs.mkdtemp(path.join(os.tmpdir(), '9l-sock-'));
+  // A scratch directory whose console socket path would be 103 bytes.
+  const dir = path.join(base, 'p'.repeat(103 - base.length - 18));
+  const sockets = await fs.mkdtemp(path.join(os.tmpdir(), '9l-gs-'));
+  const original = {execFile: cp.execFile, spawn: cp.spawn, fetch: global.fetch, scratch: process.env.NINELIVES_TARGET_SCRATCH_DIR, sockets: process.env.NINELIVES_TARGET_SOCKET_DIR};
+  let exitEarly = false;
+  const spawned = [];
+  try {
+    await fs.mkdir(dir);
+    for (const [name, version] of Object.entries({appium: androidVersions.appium, 'appium-uiautomator2-driver': androidVersions.uiautomator2})) {
+      await fs.mkdir(path.join(dir, 'node_modules', name), {recursive: true});
+      await fs.writeFile(path.join(dir, 'node_modules', name, 'package.json'), JSON.stringify({version}));
+    }
+    const apk = path.join(dir, 'app.apk');
+    await fs.writeFile(apk, 'synthetic apk bytes');
+    const apkSHA256 = createHash('sha256').update('synthetic apk bytes').digest('hex');
+    process.env.NINELIVES_TARGET_SCRATCH_DIR = dir;
+    cp.execFile = (file, args, options, callback) => {
+      let result = '';
+      if (/aapt2(\.exe)?$/.test(file)) result = "package: name='dev.ninelives.fixture' versionCode='7'";
+      else if (args.includes('sys.boot_completed')) result = '1';
+      queueMicrotask(() => callback(null, result, ''));
+      return new EventEmitter();
+    };
+    cp.spawn = (file, args) => {
+      spawned.push([path.basename(file).replace(/\.exe$/, ''), ...args]);
+      const child = new EventEmitter(); child.pid = 4321; child.exitCode = null; child.signalCode = null;
+      child.kill = signal => { child.signalCode = signal; queueMicrotask(() => child.emit('exit')); return true; };
+      const report = args.indexOf('-report-console');
+      if (report >= 0 && exitEarly) setImmediate(() => { child.exitCode = 1; child.emit('exit'); });
+      else if (report >= 0) setImmediate(() => { const socket = net.connect(args[report + 1].slice('unix:'.length), () => socket.end('5554')); });
+      return child;
+    };
+    global.fetch = async () => new Response(JSON.stringify({value: {ready: true}}), {status: 200});
+    const {androidTargetDriver} = require('../dist/android');
+    const options = {appId: 'sock', sdkRoot: dir, toolsRoot: dir, avd: '9l_API_35', apk, apkSHA256, appPackage: 'dev.ninelives.fixture', activity: '.MainActivity'};
+    const context = () => ({signal: new AbortController().signal, deadlineMs: Date.now() + 3000});
+    const consoleArg = () => spawned.find(args => args[0] === 'emulator')?.find(arg => arg.startsWith('unix:'))?.slice('unix:'.length);
+
+    // An older engine sets no socket directory: 103 bytes is refused before boot.
+    delete process.env.NINELIVES_TARGET_SOCKET_DIR;
+    let driver = androidTargetDriver(options);
+    await assert.rejects(driver.open(context()), error => error.message === '9lives Android: open_failed_emulator_boot' &&
+      error.cause?.message === '9lives Android: scratch_path_too_long' && error.cause.stack === `Error: ${error.cause.message}`);
+    await driver.close();
+    assert.equal(consoleArg(), undefined, 'no emulator started for a path it cannot reach');
+
+    // With the engine's socket directory the path is short, and the
+    // handshake's private directory is gone once the emulator reported.
+    process.env.NINELIVES_TARGET_SOCKET_DIR = sockets;
+    driver = androidTargetDriver(options);
+    const past = await driver.open(context()).then(() => 'opened', error => error.message);
+    const used = consoleArg();
+    assert(used && used.startsWith(sockets + path.sep) && Buffer.byteLength(used) <= 102, `console socket ${used}`);
+    assert.deepEqual(await fs.readdir(sockets), [], 'the handshake directory was removed after the handshake');
+    assert(past !== '9lives Android: open_failed_emulator_boot', `the boot got past the console handshake: ${past}`);
+    await driver.close();
+
+    // An emulator that exits before reporting its console names that cause.
+    exitEarly = true; spawned.length = 0;
+    driver = androidTargetDriver(options);
+    await assert.rejects(driver.open(context()), error => error.message === '9lives Android: open_failed_emulator_boot' &&
+      error.cause?.message === '9lives Android: emulator_exited_before_console');
+    await driver.close();
+    assert.deepEqual(await fs.readdir(sockets), [], 'a failed handshake leaves nothing behind');
+  } finally {
+    cp.execFile = original.execFile; cp.spawn = original.spawn; global.fetch = original.fetch;
+    if (original.scratch === undefined) delete process.env.NINELIVES_TARGET_SCRATCH_DIR; else process.env.NINELIVES_TARGET_SCRATCH_DIR = original.scratch;
+    if (original.sockets === undefined) delete process.env.NINELIVES_TARGET_SOCKET_DIR; else process.env.NINELIVES_TARGET_SOCKET_DIR = original.sockets;
+    await fs.rm(base, {recursive: true, force: true});
+    await fs.rm(sockets, {recursive: true, force: true});
+  }
+});
