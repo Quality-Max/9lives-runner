@@ -229,7 +229,7 @@ func receiptSuite(receipt runner.Receipt) suite {
 	details := newFailureDetails(receipt)
 	if receipt.ValidTests() && len(receipt.Tests) > 0 {
 		for index, test := range receipt.Tests {
-			each := testcase{Classname: spec, Name: oneLine(test.Title, maxNameBytes)}
+			each := testcase{Classname: spec, Name: testName(test.Title)}
 			if each.Name == "" && test.TestID != "" {
 				each.Name = "test " + test.TestID[:12]
 			} else if each.Name == "" {
@@ -270,7 +270,7 @@ func receiptSuite(receipt runner.Receipt) suite {
 				break
 			}
 			failed--
-			each := testcase{Classname: spec, Name: oneLine(failure.Title, maxNameBytes)}
+			each := testcase{Classname: spec, Name: testName(failure.Title)}
 			if each.Name == "" {
 				each.Name = "failed test " + strconv.Itoa(index+1)
 			}
@@ -495,8 +495,12 @@ func (details *failureDetails) take(test runner.TestOutcome) (*runner.FailedTest
 
 // titleKey compares a listed title with a reported failure's title, which
 // are bounded separately: the start of the normalized title identifies both.
+// Both sides are redacted as output is, because receipts written before 0.8.7
+// redacted listed titles that way but not failures' titles. The redaction
+// comes before the bound, as it did for those listed titles, so a long title
+// whose redaction changes its length still has one key.
 func titleKey(title string) string {
-	return strings.TrimSuffix(bound(runner.TestTitle(title), runner.MaxTestTitleBytes-16), "…")
+	return strings.TrimSuffix(bound(runner.RedactText(runner.TestTitleLine(title)), runner.MaxTestTitleBytes-16), "…")
 }
 
 // skippedInputs reports each input the plan dropped as an error: a spec that
@@ -536,8 +540,13 @@ func seconds(milliseconds int64) string {
 // text prepares free text for the document: without terminal escapes or
 // characters XML 1.0 forbids, redacted and bounded on a rune boundary.
 func text(value string, limit int) string {
+	return bound(runner.RedactText(xmlText(value)), limit)
+}
+
+// xmlText is value without terminal escapes or characters XML 1.0 forbids.
+func xmlText(value string) string {
 	value = strings.ToValidUTF8(runner.StripTerminalEscapes(value), "")
-	value = strings.Map(func(char rune) rune {
+	return strings.Map(func(char rune) rune {
 		switch {
 		case char == '\t' || char == '\n':
 			return char
@@ -548,12 +557,18 @@ func text(value string, limit int) string {
 		}
 		return char
 	}, value)
-	return bound(runner.RedactText(value), limit)
 }
 
 // oneLine is text on a single line, for names and attribute values.
 func oneLine(value string, limit int) string {
 	return bound(strings.Join(strings.Fields(text(value, math.MaxInt)), " "), limit)
+}
+
+// testName is a test's title as a testcase name: the receipt's title rules
+// (runner.TestTitle) rather than the redaction for output, so the name is the
+// one Playwright reports and joins with another report of the same suite.
+func testName(title string) string {
+	return bound(strings.Join(strings.Fields(xmlText(runner.TestTitle(title))), " "), maxNameBytes)
 }
 
 func bound(value string, limit int) string {

@@ -77,8 +77,39 @@ func TestValidateListsEveryTestWithItsOutcome(t *testing.T) {
 	}
 }
 
+// One test has one name in a receipt: the test list and the failures carry
+// the title Playwright reports, words after "token:" included (#391).
+func TestListAndFailuresNameATestAsPlaywrightDoes(t *testing.T) {
+	titles := []string{"no token: 401 on both mounts", "a wrong password: 401", "token=abc is refused", "secret: none configured answers 503", "no token: fails on purpose"}
+	var specs []any
+	for _, title := range titles {
+		specs = append(specs, map[string]any{"title": title, "file": "auth.spec.ts", "line": 3, "tests": []any{map[string]any{
+			"status": "unexpected", "expectedStatus": "passed", "projectName": "api",
+			"results": []any{map[string]any{"status": "failed", "duration": 1, "errors": []any{map[string]any{"message": "Error: expect(received).toBe(expected)"}}}}}}})
+	}
+	raw, err := json.Marshal(map[string]any{"stats": map[string]any{"duration": 1}, "suites": []any{map[string]any{"title": "auth.spec.ts", "suites": []any{
+		map[string]any{"title": "auth API: who may call it", "specs": specs}}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	validation, err := New().Validate(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	failures := New().Failures(raw, t.TempDir())
+	if len(validation.Tests) != len(titles) || len(failures) != len(titles) {
+		t.Fatalf("listed %d tests and %d failures, want %d", len(validation.Tests), len(failures), len(titles))
+	}
+	for index, title := range titles {
+		want := "[api] auth API: who may call it › " + title
+		if validation.Tests[index].Title != want || failures[index].Title != want {
+			t.Errorf("test %d: listed %q, failure %q, want %q", index, validation.Tests[index].Title, failures[index].Title, want)
+		}
+	}
+}
+
 func TestListedTestsAreClosedRecordsWhateverTheSpecNamesThem(t *testing.T) {
-	title := "\x1b[31mred\x1b[0m\nsecond line\ttab \x1b]0;window\x07 password=hunter2secret " + strings.Repeat("é", 2000)
+	title := "\x1b[31mred\x1b[0m\nsecond line\ttab \x1b]0;window\x07 https://u:hunter2secret@example.test " + strings.Repeat("é", 2000)
 	report := map[string]any{"stats": map[string]any{"duration": 1}, "suites": []any{map[string]any{"title": "a.spec.ts", "specs": []any{
 		map[string]any{"title": title, "tests": []any{map[string]any{"status": "expected", "projectName": title, "results": []any{map[string]any{"status": "passed", "duration": 1e300}}}}},
 		map[string]any{"title": "", "tests": []any{map[string]any{"status": "unexpected", "results": []any{map[string]any{"status": "failed", "duration": -5, "errors": []any{map[string]any{"message": title}}}}}}},
