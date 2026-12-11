@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Quality-Max/9lives-runner/internal/report/view"
 	"github.com/Quality-Max/9lives-runner/internal/runner"
@@ -73,7 +76,7 @@ func (report *viewReport) write(summary runner.RunSummary, receiptDir string) er
 	if saved, err := runner.LoadPlan(receiptDir, summary.RunID); err == nil {
 		plan = &saved
 	}
-	input, err := runViewInput(summary, receiptDir, plan, events, true)
+	input, err := runViewInput(summary, receiptDir, plan, events, true, staticAttachmentLink(report.path, receiptDir))
 	if err != nil {
 		return err
 	}
@@ -82,6 +85,103 @@ func (report *viewReport) write(summary runner.RunSummary, receiptDir string) er
 		return err
 	}
 	return report.file().replace(content)
+}
+
+// attachmentLink returns the relative link a run page gives a kept
+// attachment of a failed test, or "" for none.
+type attachmentLink func(receipt runner.Receipt, index int, keptCopy string) string
+
+// staticAttachmentLink links a kept attachment from a page file only when the
+// page is written inside the receipt directory or in a directory that
+// contains the kept copy, so the link is relative and stays below or beside
+// the page. A page written anywhere else names the file as text.
+func staticAttachmentLink(pagePath, receiptDir string) attachmentLink {
+	page, err := filepath.Abs(pagePath)
+	if err != nil {
+		return nil
+	}
+	pageDir := filepath.Dir(reportDestination(page))
+	named, err := filepath.Abs(receiptDir)
+	if err != nil {
+		return nil
+	}
+	receipts := named
+	if resolved, err := filepath.EvalSymlinks(named); err == nil {
+		receipts = resolved
+	}
+	inside := func(parent, child string) bool {
+		relative, err := filepath.Rel(parent, child)
+		return err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) && !filepath.IsAbs(relative)
+	}
+	return func(receipt runner.Receipt, _ int, keptCopy string) string {
+		// The copy is named below the receipt directory as given; compare it
+		// with the page by the directory's resolved path.
+		target, err := filepath.Abs(keptCopy)
+		if err != nil || !inside(named, target) {
+			return ""
+		}
+		below, err := filepath.Rel(named, target)
+		if err != nil {
+			return ""
+		}
+		target = filepath.Join(receipts, below)
+		if !inside(pageDir, target) && !inside(receipts, pageDir) {
+			return ""
+		}
+		relative, err := filepath.Rel(pageDir, target)
+		if err != nil {
+			return ""
+		}
+		parts := strings.Split(filepath.ToSlash(relative), "/")
+		for index, part := range parts {
+			if part != ".." {
+				parts[index] = url.PathEscape(part)
+			}
+		}
+		return strings.Join(parts, "/")
+	}
+}
+
+// dashboardAttachmentLink links a kept attachment to the dashboard route that
+// serves it, relative to the run's page at <token>/run/<run-id>.
+func dashboardAttachmentLink(runID string) attachmentLink {
+	return func(receipt runner.Receipt, index int, _ string) string {
+		return url.PathEscape(runID) + "/attachment/" + url.PathEscape(receipt.AttemptID) + "/" + strconv.Itoa(index)
+	}
+}
+
+// attachmentStates records, for each failed test's attachment, a link to its
+// kept copy when the copy exists, or that the file the receipt names is gone.
+// The framework's own files are absolute paths the project's next run
+// deletes or rewrites at the same path. One that is missing, or was last
+// written after the attempt finished, is no longer this attempt's file.
+func attachmentStates(receipt runner.Receipt, receiptDir string, link attachmentLink, states map[string]view.Attachment) {
+	for index, attachment := range runner.KeptAttachments(receipt) {
+		key := view.AttachmentKey(receipt.AttemptID, index)
+		if attachment.Retained {
+			keptCopy, ok := runner.KeptAttachmentPath(receiptDir, receipt, attachment)
+			if !ok {
+				continue
+			}
+			info, err := os.Lstat(keptCopy)
+			switch {
+			case err != nil && os.IsNotExist(err):
+				states[key] = view.Attachment{Gone: true}
+			case err == nil && info.Mode().IsRegular() && link != nil:
+				if href := link(receipt, index, keptCopy); href != "" {
+					states[key] = view.Attachment{Href: href}
+				}
+			}
+			continue
+		}
+		if filepath.IsAbs(attachment.Path) {
+			info, err := os.Lstat(attachment.Path)
+			replaced := err == nil && !receipt.FinishedAt.IsZero() && info.ModTime().After(receipt.FinishedAt.Add(time.Second))
+			if (err != nil && os.IsNotExist(err)) || replaced {
+				states[key] = view.Attachment{Gone: true}
+			}
+		}
+	}
 }
 
 func shownPath(path string) string {
@@ -93,10 +193,11 @@ func shownPath(path string) string {
 
 // runViewInput prepares readable, bounded data for the export and dashboard.
 // Live views use progress events until the run can show its saved history.
-func runViewInput(summary runner.RunSummary, receiptDir string, plan *runner.Plan, events []runner.ProgressEvent, includeHistory bool) (view.Input, error) {
+func runViewInput(summary runner.RunSummary, receiptDir string, plan *runner.Plan, events []runner.ProgressEvent, includeHistory bool, link attachmentLink) (view.Input, error) {
 	input := view.Input{
 		Summary: summary, Plan: plan, Events: events, EventsMissing: events == nil,
 		ReceiptDir: shownPath(receiptDir), CLIVersion: version, Notes: map[string][]string{},
+		Attachments: map[string]view.Attachment{},
 	}
 	if err := view.CheckBudget(input); err != nil {
 		return view.Input{}, err
@@ -136,6 +237,7 @@ func runViewInput(summary runner.RunSummary, receiptDir string, plan *runner.Pla
 				input.Notes[receipt.AttemptID] = append(input.Notes[receipt.AttemptID], line)
 			}
 		}
+		attachmentStates(receipt, receiptDir, link, input.Attachments)
 		receipt.Spec, receipt.ReceiptPath = shownPath(receipt.Spec), shownPath(receipt.ReceiptPath)
 		receipt.Evidence.StdoutPath, receipt.Evidence.StderrPath = shownPath(receipt.Evidence.StdoutPath), shownPath(receipt.Evidence.StderrPath)
 		failures := make([]runner.TestFailure, len(receipt.Failures))

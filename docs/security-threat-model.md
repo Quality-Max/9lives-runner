@@ -20,7 +20,7 @@ as the same OS user share that user's privileges.
 | Go → provider API or installed provider CLI | Tier 2 and goal providers receive task context. HTTP credentials stay in Go's provider transport. Agent CLIs use their own login and run with a selected environment. The provider endpoint, CLI binary, its login state, and any provider-side retention are part of the trust decision. [Tier 2 providers](native-tier2.md), [Goal CLI providers](goals.md#agent-cli-providers) |
 | Healing and repro → workspace | The input spec and its assertions are integrity assets. Healing can save a verified sibling `.healed` candidate or explicitly apply it to the source. Repro generation writes a template within the workspace. Reviewing code before execution remains the operator's responsibility. [Healing review](healing-review.md), [Repro writer](../internal/repro/repro.go) |
 | Local evidence → shared CI artifacts | Receipts, logs, attachments, scratch and the optional `--junit` and `--view` report files can contain test or account data. The runner controls its own evidence, including SDK protocol output. Playwright and CI control their own artifact collection, access and retention. Treat opt-in artifacts and diagnostic text as sensitive before sharing. [SDK privacy and artifacts](sdk-bridge.md#privacy-and-artifacts) |
-| Local run state → browser dashboard | The optional dashboard serves working and saved run summaries over IPv4 loopback while the command runs. A new random address path grants read access for each session. The process opens no outbound connections and exposes only the index and run detail pages. [Local dashboard](cli.md#local-dashboard) |
+| Local run state → browser dashboard | The optional dashboard serves working and saved run summaries over IPv4 loopback while the command runs. A new random address path grants read access for each session. The process opens no outbound connections and exposes only the index, run detail pages and, as downloads, the attachment copies a receipt lists as kept and whose size and SHA-256 still match the receipt. [Local dashboard](cli.md#local-dashboard) |
 | Release sources and build jobs → GitHub Releases, npm, Go module consumers | GitHub distributes CLI archives, checksums and workflow attestations. npm distributes the SDK through trusted publishing. `go install` builds from a Go module version using the Go toolchain's module trust settings. These paths have distinct verification; the CLI archive attestation applies to the GitHub archive. [Release workflow](../.github/workflows/release.yml), [Install and verification](install.md) |
 
 ## Abuse cases and residual risks
@@ -50,10 +50,19 @@ the limits an operator must account for at that boundary.
 The dashboard checks the HTTP host and session path, accepts GET and
 HEAD, and sets no-cache, no-referrer and no-framing policies. It uses
 root-confined, size-limited reads of run state and displays references to
-logs and attachments as text. It checks the identities of the run and its
-receipts, and displays live events as progress. The session URL can remain
-in browser history and terminal scrollback. Anyone who can reach the
-listener and has that URL can see the reports while the dashboard runs.
+logs as text. It checks the identities of the run and its receipts, and
+displays live events as progress. A failed test's attachment is served
+only when that attempt's receipt lists it as kept: the file name must be
+the one 9l gave the copy in the attempt's own attachments directory, the
+file must be a regular file opened inside the receipt directory, not a
+symlink, and its size and SHA-256 must match the receipt. It is sent as
+`application/octet-stream` with `Content-Disposition: attachment`,
+`nosniff` and a sandboxing content security policy, so the browser
+downloads it and never renders or runs it. Kept attachments can hold page
+content such as traces and screenshots; `--keep-attachments` remains
+opt-in. The session URL can remain in browser history and terminal
+scrollback. Anyone who can reach the listener and has that URL can see the
+reports and download the kept attachments while the dashboard runs.
 [Dashboard tests](../cmd/9l/dashboard_test.go)
 
 ## SDK origin policy and environment confirmation

@@ -4,6 +4,22 @@ From 0.2.0 the CLI and `@9l/playwright` share one version and are released
 together by one `v<version>` tag. Earlier entries keep their separate CLI and
 SDK versions.
 
+## Unreleased
+
+### Added
+
+- Run pages link a failed test's kept attachments. `9l dashboard` serves a
+  copy `--keep-attachments` made as a download below the run's address,
+  only while the receipt lists it and its size and SHA-256 still match.
+  A page from `--view` links it relatively when written inside the receipt
+  directory or a directory containing it (#387).
+
+### Fixed
+
+- A run page no longer names an attachment file the project's next run
+  deleted or rewrote as if it were still the run's own: it says the
+  attachment was not kept and to rerun with `--keep-attachments` (#387).
+
 ## 0.8.6 — 2026-12-08
 
 9lives adds local HTML run reports and a dashboard, and qualifies Playwright
