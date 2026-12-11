@@ -617,6 +617,9 @@ type RunSummary struct {
 	// PassEnv describes how the runner prepared the listed --pass-env names.
 	// Absent if no names were listed or no worker environment was prepared.
 	PassEnv *PassedEnvironment `json:"passEnv,omitempty"`
+	// ParallelTimeouts is present when most failed tests ran out of time
+	// while attempts ran at the same time; it changes no outcome.
+	ParallelTimeouts *ParallelTimeouts `json:"parallelTimeouts,omitempty"`
 }
 
 // MaxPassEnvNames bounds the names a PassedEnvironment reports; the rest are

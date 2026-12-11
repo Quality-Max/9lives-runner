@@ -1512,9 +1512,23 @@ func printResult(w io.Writer, result runner.RunSummary) {
 		fmt.Fprintln(w, "  Attachments are Playwright's own files; the project's next run may delete them. --keep-attachments copies them into the receipt.")
 	}
 	printJevUsage(w, result.JevUsage)
+	if hint := parallelTimeoutsNote(result.ParallelTimeouts); hint != "" {
+		fmt.Fprintln(w, "  "+hint)
+	}
 	if sentence := outcomeSentence(result); sentence != "" {
 		fmt.Fprintln(w, "  "+sentence)
 	}
+}
+
+// parallelTimeoutsNote explains a run whose failed tests mostly ran out of
+// time while jobs ran at once, and is empty otherwise. It changes no verdict.
+func parallelTimeoutsNote(hint *runner.ParallelTimeouts) string {
+	if hint == nil {
+		return ""
+	}
+	return fmt.Sprintf("Load: %d of %d failed test(s) ran out of time while %d jobs ran at once. "+
+		"Rerun the failed specs with --workers 1 or --isolation-check before reading them as product failures.",
+		hint.TimedOut, hint.FailedTests, hint.ParallelJobs)
 }
 
 // printReceiptNotes prints what the result says about one attempt beyond its

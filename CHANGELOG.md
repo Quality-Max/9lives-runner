@@ -4,6 +4,17 @@ From 0.2.0 the CLI and `@9l/playwright` share one version and are released
 together by one `v<version>` tag. Earlier entries keep their separate CLI and
 SDK versions.
 
+## Unreleased
+
+### Added
+
+- A run whose failed tests mostly ran out of time while jobs ran at once
+  says so: the text result adds `Load: N of M failed test(s) ran out of time
+  while K jobs ran at once` with the advice to rerun them with `--workers 1`
+  or `--isolation-check`, and the JSON result carries `parallelTimeouts`.
+  Test, action and navigation timeouts and retrying assertions that ran out
+  count; the verdict and exit code are unchanged (#381).
+
 ## 0.8.6 — 2026-12-08
 
 9lives adds local HTML run reports and a dashboard, and qualifies Playwright

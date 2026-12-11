@@ -592,6 +592,25 @@
       ],
       "type": "object"
     },
+    "ParallelTimeouts": {
+      "properties": {
+        "failedTests": {
+          "type": "integer"
+        },
+        "parallelJobs": {
+          "type": "integer"
+        },
+        "timedOut": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "failedTests",
+        "timedOut",
+        "parallelJobs"
+      ],
+      "type": "object"
+    },
     "PassedEnvironment": {
       "properties": {
         "forwarded": {
@@ -1321,6 +1340,9 @@
         "incomplete"
       ],
       "type": "string"
+    },
+    "parallelTimeouts": {
+      "$ref": "#/$defs/ParallelTimeouts"
     },
     "partial": {
       "type": "integer"

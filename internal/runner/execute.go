@@ -339,6 +339,7 @@ func Execute(ctx context.Context, plan Plan, opts ExecuteOptions) (RunSummary, e
 	summary.FinishedAt = time.Now().UTC()
 	summary.DurationMS = summary.FinishedAt.Sub(started).Milliseconds()
 	summary.Outcome = classifyRun(summary, runErr != nil)
+	summary.ParallelTimeouts = parallelTimeouts(summary.Receipts)
 	summary.JevUsage = usage.Summary()
 	if opts.passEnvReport != nil {
 		summary.PassEnv = opts.passEnvReport.summary()

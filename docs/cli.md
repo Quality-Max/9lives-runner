@@ -258,6 +258,18 @@
   releasing one, the engine removes it and the receipt lists the result as
   `targetCleanup` (`removed`, `absent` or `unconfirmed`). An attempt with an
   unconfirmed entry cannot pass. See [iOS](ios-driver.md).
+- Load hint: `9l run` starts up to `min(CPUs, 8)` jobs at once by default.
+  When at least two attempts overlapped in time and more than half of the
+  run's failed tests ran out of time, the text result adds `Load: N of M
+  failed test(s) ran out of time while K jobs ran at once` with the advice
+  to rerun the failed specs with `--workers 1` or `--isolation-check`, and
+  the JSON result carries `parallelTimeouts` (`failedTests`, `timedOut`,
+  `parallelJobs`). A test counts as having run out of time when it hit the
+  test timeout, an action or navigation timeout, or a retrying assertion's
+  timeout (Playwright's `Timeout: <n>ms` line, or `expect.poll`'s). An
+  assertion that compared a value, and a failed test the receipt does not
+  list, are not counted. `K` is measured from the receipts' start and finish
+  times. The hint changes no verdict or exit code.
 - Failed tests: below each failed job, `9l run` and `9l result` name every
   failed test (up to 20 per job) with its failing line, the first lines of its
   error and the files Playwright attached to it, such as `error-context.md`
