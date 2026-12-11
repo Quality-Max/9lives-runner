@@ -1607,6 +1607,9 @@ test('the console socket uses the short socket directory and a boot failure name
   const sockets = await fs.mkdtemp(path.join(os.tmpdir(), '9l-gs-'));
   const original = {execFile: cp.execFile, spawn: cp.spawn, fetch: global.fetch, scratch: process.env.NINELIVES_TARGET_SCRATCH_DIR, sockets: process.env.NINELIVES_TARGET_SOCKET_DIR};
   let exitEarly = false;
+  // The socket directory's entries when the boot wait starts, right after
+  // the handshake and before any failure cleanup could empty it.
+  let afterHandshake;
   const spawned = [];
   try {
     await fs.mkdir(dir);
@@ -1621,7 +1624,10 @@ test('the console socket uses the short socket directory and a boot failure name
     cp.execFile = (file, args, options, callback) => {
       let result = '';
       if (/aapt2(\.exe)?$/.test(file)) result = "package: name='dev.ninelives.fixture' versionCode='7'";
-      else if (args.includes('sys.boot_completed')) result = '1';
+      else if (args.includes('sys.boot_completed')) {
+        result = '1';
+        if (afterHandshake === undefined && process.env.NINELIVES_TARGET_SOCKET_DIR) afterHandshake = require('node:fs').readdirSync(sockets);
+      }
       queueMicrotask(() => callback(null, result, ''));
       return new EventEmitter();
     };
@@ -1655,7 +1661,7 @@ test('the console socket uses the short socket directory and a boot failure name
     const past = await driver.open(context()).then(() => 'opened', error => error.message);
     const used = consoleArg();
     assert(used && used.startsWith(sockets + path.sep) && Buffer.byteLength(used) <= 102, `console socket ${used}`);
-    assert.deepEqual(await fs.readdir(sockets), [], 'the handshake directory was removed after the handshake');
+    assert.deepEqual(afterHandshake, [], 'the handshake directory was removed right after the handshake');
     assert(past !== '9lives Android: open_failed_emulator_boot', `the boot got past the console handshake: ${past}`);
     await driver.close();
 
