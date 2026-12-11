@@ -11,9 +11,11 @@ import (
 var testStatuses = []string{TestPassed, TestFailed, TestSkipped, TestFlaky}
 
 // TestTitle prepares a test's title for a receipt: without terminal escapes
-// or control characters, on one line, redacted and at most MaxTestTitleBytes,
-// cut on a rune boundary. A spec controls its own titles, so they are
-// evidence to bound, never text to trust.
+// or control characters, on one line, with a URL's password hidden
+// (RedactTitle) and at most MaxTestTitleBytes, cut on a rune boundary. A spec
+// controls its own titles, so they are evidence to bound, never text to
+// trust. Every title a run writes passes through here, so one test has one
+// name in the receipt's tests, failures and annotations and in every report.
 func TestTitle(title string) string {
 	title = strings.ToValidUTF8(StripTerminalEscapes(title), "")
 	title = strings.Map(func(char rune) rune {
@@ -22,7 +24,7 @@ func TestTitle(title string) string {
 		}
 		return char
 	}, title)
-	title = RedactText(strings.Join(strings.Fields(title), " "))
+	title = RedactTitle(strings.Join(strings.Fields(title), " "))
 	if len(title) <= MaxTestTitleBytes {
 		return title
 	}

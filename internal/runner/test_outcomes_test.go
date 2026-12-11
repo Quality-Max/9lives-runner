@@ -99,11 +99,11 @@ func TestReceiptTestListIsBoundedAndKeepsFailures(t *testing.T) {
 
 func TestEngineTestDetailsComeOnlyFromTheReportThatIdentifiesTheTest(t *testing.T) {
 	details := map[string]TestDetails{
-		fmt.Sprintf("%064x", 0): {Title: "cart \x1b[31m› adds\nan item password=hunter2", DurationMS: 125},
+		fmt.Sprintf("%064x", 0): {Title: "cart \x1b[31m› no token:\n401 via https://u:hunter2@example.test", DurationMS: 125},
 		strings.Repeat("f", 64): {Title: "not in this run", DurationMS: 140},
 	}
 	receipt := executeOne(t, "success", listingAdapter{passed: 2, details: details})
-	if receipt.Tests[0].Title != "cart › adds an item password=[REDACTED]" || receipt.Tests[0].DurationMS != 125 ||
+	if receipt.Tests[0].Title != "cart › no token: 401 via https://u:[REDACTED]@example.test" || receipt.Tests[0].DurationMS != 125 ||
 		receipt.Tests[1].Title != "" || receipt.Tests[1].DurationMS != 0 || !receipt.ValidTests() {
 		t.Fatalf("test list: %+v", receipt.Tests)
 	}
@@ -144,10 +144,29 @@ func TestTestOutcomeValidationIsClosed(t *testing.T) {
 	}
 }
 
+// A title is the name every report joins on, so the redaction for process
+// output does not apply to it: words after "token:" or "password=" in a title
+// describe the test. Only a URL's password is hidden.
+func TestTestTitleKeepsTheAuthorsWords(t *testing.T) {
+	for raw, want := range map[string]string{
+		"auth API › no token: 401 on both mounts":    "auth API › no token: 401 on both mounts",
+		"a wrong password: 401":                      "a wrong password: 401",
+		"token=abc is refused":                       "token=abc is refused",
+		"secret: none configured answers 503":        "secret: none configured answers 503",
+		"authorization: Bearer header is required":   "authorization: Bearer header is required",
+		"bearer credentials are checked":             "bearer credentials are checked",
+		"reads postgres://app:s3cr3t@db:5432/orders": "reads postgres://app:[REDACTED]@db:5432/orders",
+	} {
+		if got := TestTitle(raw); got != want {
+			t.Errorf("TestTitle(%q) = %q, want %q", raw, got, want)
+		}
+	}
+}
+
 func TestTestTitleIsAlwaysAValidBoundedTitle(t *testing.T) {
 	for _, raw := range []string{
 		"", "plain", "a\r\n\tb", "\x1b[1mbold\x1b[0m \x1b]8;;http://x\x07link", "bad\xff\xfeutf8", "\x00\x01\x7f\u0085",
-		strings.Repeat("é", 2000), "token=abcdef123456 " + strings.Repeat("x", 600),
+		strings.Repeat("é", 2000), "https://user:abcdef123456@example.test " + strings.Repeat("x", 600),
 	} {
 		title := TestTitle(raw)
 		if err := (TestOutcome{Status: TestPassed, Title: title}).Validate(); err != nil || strings.ContainsFunc(title, unicode.IsControl) || strings.Contains(title, "abcdef123456") {

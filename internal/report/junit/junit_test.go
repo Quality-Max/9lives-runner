@@ -372,12 +372,14 @@ func TestIncompleteRunAlwaysContainsAnError(t *testing.T) {
 
 func TestHostileTextCannotBreakOrLeakIntoTheDocument(t *testing.T) {
 	hostile := "\x1b[31mred\x1b[0m \x1b]0;window title\x07 </testcase><testcase name=\"forged\"> ]]> & \" ' \x00\x01\x0b\ufffe bad\xff\xfeutf8 password=hunter2secret https://user:pa55word@example.test/x"
+	// A title keeps the author's words; only its URL password is hidden.
+	hostileTitle := strings.Replace(hostile, "password=hunter2secret ", "", 1)
 	receipt := validated(
-		runner.TestOutcome{Title: runner.TestTitle(hostile), Status: runner.TestFailed, Class: runner.FailureAssertion},
+		runner.TestOutcome{Title: runner.TestTitle(hostileTitle), Status: runner.TestFailed, Class: runner.FailureAssertion},
 		runner.TestOutcome{Title: "plain", Status: runner.TestPassed},
 	)
 	receipt.Spec = "tests/" + hostile + ".spec.ts"
-	receipt.Failures = []runner.TestFailure{{Title: hostile, Message: hostile + "\nAuthorization: Bearer abcdefgh12345678", Location: hostile, Class: runner.FailureAssertion, Status: "failed"}}
+	receipt.Failures = []runner.TestFailure{{Title: hostileTitle, Message: hostile + "\nAuthorization: Bearer abcdefgh12345678", Location: hostile, Class: runner.FailureAssertion, Status: "failed"}}
 	broken := validated()
 	broken.JobID, broken.Validated, broken.Status, broken.Error = "job-002", false, runner.StatusError, hostile
 	summary := run(runner.OutcomeIncomplete, receipt, broken)
@@ -533,5 +535,30 @@ func TestVerificationRecordsAreNotTrustedFromAStoredResult(t *testing.T) {
 	doc, raw = render(t, run(runner.OutcomePassed, edited))
 	if doc.Failures != 1 {
 		t.Fatalf("a contradicted check under an edited status must still fail:\n%s", raw)
+	}
+}
+
+// A testcase is named as Playwright names the test, so the report joins with
+// another report of the same suite, and its failure is the receipt's (#391).
+// A receipt written before titles kept their words still joins.
+func TestTestcaseNamesAreThePlaywrightTitles(t *testing.T) {
+	title := "[api] auth API: who may call it › no token: fails on purpose"
+	current := validated(
+		runner.TestOutcome{Title: title, Status: runner.TestFailed, Class: runner.FailureAssertion},
+		runner.TestOutcome{Title: "[api] auth API: who may call it › secret: none configured answers 503", Status: runner.TestPassed},
+	)
+	current.Failures = []runner.TestFailure{{Title: title, Message: "Error: expect(received).toBe(expected)", Class: runner.FailureAssertion, Status: "failed"}}
+	doc, raw := render(t, run(runner.OutcomeFailed, current))
+	cases := doc.Suites[0].Cases
+	if cases[0].Name != title || cases[1].Name != "[api] auth API: who may call it › secret: none configured answers 503" ||
+		cases[0].Failure == nil || !strings.Contains(cases[0].Failure.Body, "toBe(expected)") {
+		t.Fatalf("testcases renamed or failure not joined:\n%s", raw)
+	}
+
+	legacy := current
+	legacy.Tests = []runner.TestOutcome{{Title: "[api] auth API: who may call it › no token: [REDACTED] on purpose", Status: runner.TestFailed, Class: runner.FailureAssertion}, current.Tests[1]}
+	doc, raw = render(t, run(runner.OutcomeFailed, legacy))
+	if failed := doc.Suites[0].Cases[0]; failed.Failure == nil || !strings.Contains(failed.Failure.Body, "toBe(expected)") {
+		t.Fatalf("a legacy receipt's failure no longer joins its test:\n%s", raw)
 	}
 }

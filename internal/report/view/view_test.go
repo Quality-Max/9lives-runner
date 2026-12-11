@@ -237,6 +237,20 @@ func TestTextIsRedactedAndCleaned(t *testing.T) {
 	}
 }
 
+// A test keeps the name Playwright reports on the page, in the test list and
+// among the failures (#391); only a URL's password in a title is hidden.
+func TestTitlesKeepTheAuthorsWords(t *testing.T) {
+	in := mixed()
+	title := "auth › no token: fails on purpose via https://u:hunter2secret@example.test"
+	in.Summary.Receipts[1].Tests[0].Title = title
+	in.Summary.Receipts[1].Failures[0].Title = title
+	html := render(t, in)
+	want := "auth › no token: fails on purpose via https://u:[REDACTED]@example.test"
+	if strings.Count(html, want) < 2 || strings.Contains(html, "no token: [REDACTED]") || strings.Contains(html, "hunter2secret") {
+		t.Errorf("the page does not name the test %q in its list and failures", want)
+	}
+}
+
 var barStyle = regexp.MustCompile(`style="margin-left:([0-9.]+)%;width:([0-9.]+)%"`)
 
 // Every bar lies inside the timeline, also when an attempt's times fall

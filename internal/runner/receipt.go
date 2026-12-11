@@ -30,6 +30,15 @@ func redact(raw []byte) []byte {
 // runner, such as a provider CLI's failure output.
 func RedactText(text string) string { return string(redact([]byte(text))) }
 
+// RedactTitle hides the password of a URL with user information in a test
+// title, and nothing else. A title is source text the spec's author chose and
+// the name every report joins on, so the key-value and authorization patterns
+// for process output would rename ordinary titles such as "no token: 401".
+// A URL's password is the credential a parameterized title can interpolate.
+func RedactTitle(title string) string {
+	return URLCredentials.ReplaceAllString(title, "${1}[REDACTED]${3}")
+}
+
 // terminalEscapePattern matches ANSI escape sequences: CSI sequences such as
 // colors and cursor movement, and OSC sequences such as window titles and
 // hyperlinks, which a CSI-only pattern leaves behind. An unterminated OSC
