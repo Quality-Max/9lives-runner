@@ -2,6 +2,7 @@ package playwright
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -109,10 +110,17 @@ func TestValidateRejectsReportsWithoutCompletedTests(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "found no tests in this spec") || !strings.Contains(err.Error(), "testDir") {
 		t.Fatalf("a spec the config does not select must name the config as the likely cause: %v", err)
 	}
+	// The runner can tell that apart from a broken spec (#385).
+	if !errors.As(err, new(runner.NoTestsInSpecError)) {
+		t.Fatalf("a spec the config does not select must be reported as NoTestsInSpecError: %T", err)
+	}
 	// A spec that throws while loading is not blamed on the config.
 	_, err = New().Validate([]byte(`{"config":{},"suites":[],"errors":[{"message":"Error: import boom"},{"message":"Error: No tests found."}],"stats":{"duration":5.8}}`))
 	if err == nil || !strings.Contains(err.Error(), "fails to load: Error: import boom; see") || strings.Contains(err.Error(), "testDir") {
 		t.Fatalf("a load error must be named, without the config hint: %v", err)
+	}
+	if errors.As(err, new(runner.NoTestsInSpecError)) {
+		t.Fatalf("a spec that fails to load must never read as not selected: %v", err)
 	}
 	// Only the first line is kept: without the require stack or source
 	// frames after it, without terminal escapes, redacted and bounded.

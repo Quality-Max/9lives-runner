@@ -235,3 +235,75 @@ func TestLoadPlanAndEvents(t *testing.T) {
 		}
 	}
 }
+
+// A job --changed-since chose whose own run found no test selected in the
+// spec is not selected: it neither fails nor blocks the run, is never
+// retried, and leaves no failure summary. Without --changed-since the same
+// evidence stays an error (#385).
+func TestChangedJobWithoutSelectedTestsIsNotSelected(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		modes      []string
+		changed    bool
+		allowEmpty bool
+		selection  string
+		want       RunOutcome
+		exitWant   ReceiptStatus
+	}{
+		{name: "beside a pass", modes: []string{"success", "no-tests"}, changed: true, want: OutcomePassed, exitWant: StatusNotSelected},
+		{name: "beside a failure", modes: []string{"test-failure", "no-tests"}, changed: true, want: OutcomeFailed, exitWant: StatusNotSelected},
+		{name: "alone", modes: []string{"no-tests"}, changed: true, want: OutcomeIncomplete, exitWant: StatusNotSelected},
+		{name: "alone, allow empty", modes: []string{"no-tests"}, changed: true, allowEmpty: true, want: OutcomeEmpty, exitWant: StatusNotSelected},
+		{name: "explicit spec", modes: []string{"success", "no-tests"}, want: OutcomeIncomplete, exitWant: StatusError},
+		{name: "title filter", modes: []string{"success", "no-tests"}, changed: true, selection: "--grep nothing", want: OutcomeIncomplete, exitWant: StatusError},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			plan := Plan{Version: PlanVersion, RunID: "run-not-selected", Skipped: []Skipped{}, AllowEmpty: test.allowEmpty}
+			for index, mode := range test.modes {
+				job := fakeJob(string(rune('a'+index))+"-"+mode, mode, 0)
+				job.Changed, job.Selection = test.changed, test.selection
+				plan.Jobs = append(plan.Jobs, job)
+			}
+			root := t.TempDir()
+			summary, _ := Execute(context.Background(), plan, ExecuteOptions{Workers: 2, Timeout: 5 * time.Second, MaxAttempts: 3, ReceiptDir: root, Adapters: []Adapter{fakeAdapter{}}})
+			if summary.Outcome != test.want || summary.Complete != (test.want == OutcomePassed) {
+				t.Fatalf("outcome %q complete %v, want %q", summary.Outcome, summary.Complete, test.want)
+			}
+			last := summary.Receipts[len(summary.Receipts)-1]
+			if last.Status != test.exitWant || (test.exitWant == StatusNotSelected && last.Attempt != 1) {
+				t.Fatalf("no-tests receipt %+v", last)
+			}
+			if test.exitWant == StatusNotSelected && (last.FailureSummary != nil || len(summary.NotSelected) != 1 || summary.NotSelected[0].Input != last.Spec ||
+				!strings.Contains(summary.NotSelected[0].Reason, "found no tests") || summary.Errors != 0) {
+				t.Fatalf("not-selected accounting: summary %+v receipt %+v", summary.NotSelected, last)
+			}
+			persisted, err := LoadResult(root, plan.RunID)
+			if err != nil || persisted.Outcome != summary.Outcome || classifyRun(persisted, false) != summary.Outcome {
+				t.Fatalf("persisted result %q: %v", persisted.Outcome, err)
+			}
+		})
+	}
+}
+
+func TestEmptyOutcomeNeedsAllowEmptyAndNothingSkipped(t *testing.T) {
+	deleted := []Skipped{{Input: "gone.spec.ts", Reason: "deleted"}}
+	for _, test := range []struct {
+		name    string
+		summary RunSummary
+		want    RunOutcome
+	}{
+		{"nothing planned", RunSummary{}, OutcomeIncomplete},
+		{"nothing planned, allow empty", RunSummary{AllowEmpty: true}, OutcomeEmpty},
+		{"only deletions, allow empty", RunSummary{AllowEmpty: true, NotSelected: deleted}, OutcomeEmpty},
+		{"skipped input, allow empty", RunSummary{AllowEmpty: true, SkippedInputs: 1}, OutcomeIncomplete},
+		{"missing receipt, allow empty", RunSummary{AllowEmpty: true, PlannedJobs: 1}, OutcomeIncomplete},
+		{"not-selected receipt, allow empty", RunSummary{AllowEmpty: true, PlannedJobs: 1, Receipts: []Receipt{{Status: StatusNotSelected}}}, OutcomeEmpty},
+	} {
+		if got := classifyRun(test.summary, false); got != test.want {
+			t.Errorf("%s: %q, want %q", test.name, got, test.want)
+		}
+		if got := classifyRun(test.summary, true); got != OutcomeIncomplete {
+			t.Errorf("%s interrupted: %q, want incomplete", test.name, got)
+		}
+	}
+}

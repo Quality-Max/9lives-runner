@@ -4,6 +4,27 @@ From 0.2.0 the CLI and `@9l/playwright` share one version and are released
 together by one `v<version>` tag. Earlier entries keep their separate CLI and
 SDK versions.
 
+## Unreleased
+
+### Changed
+
+- `9l run --changed-since` no longer counts a deleted spec as a skipped
+  input: the plan and result list it under `notSelected`, and it does not
+  make the run incomplete. A changed spec in which the Playwright config
+  and its projects select no test, such as one a second config owns, ends
+  with the receipt status `not_selected` instead of `error` when its own
+  report shows no test found and nothing failing to load, so the verdict
+  comes from the specs the config runs. Explicitly named specs, title and
+  line filters that match nothing, and `--sdk` runs keep today's rule
+  (#385).
+
+### Added
+
+- `--allow-empty` for `9l plan` and `9l run` with `--changed-since`: a run
+  that selects no spec ends with the new outcome `empty` and exit 0 instead
+  of incomplete. The text result says `EMPTY`, the run page draws it
+  neutral, and the JSON never says `passed`, because no test ran (#385).
+
 ## 0.8.6 — 2026-12-08
 
 9lives adds local HTML run reports and a dashboard, and qualifies Playwright

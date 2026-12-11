@@ -83,7 +83,8 @@ type skipped struct {
 // Incomplete reports whether a run result proves neither a pass nor a
 // failure, as the run's exit code does.
 func Incomplete(summary runner.RunSummary) bool {
-	return summary.Outcome != runner.OutcomeFailed && !(summary.Outcome == runner.OutcomePassed && summary.Complete)
+	return summary.Outcome != runner.OutcomeFailed && !(summary.Outcome == runner.OutcomePassed && summary.Complete) &&
+		!(summary.Outcome == runner.OutcomeEmpty && summary.AllowEmpty)
 }
 
 // Render builds the JUnit XML document of a run result: one testsuite per
@@ -97,6 +98,16 @@ func Render(summary runner.RunSummary) ([]byte, error) {
 	}
 	if len(summary.Skipped) > 0 || summary.SkippedInputs > 0 {
 		doc.Suites = append(doc.Suites, skippedInputs(summary))
+	}
+	if unrun := notSelectedInputs(summary); len(unrun.Cases) > 0 {
+		doc.Suites = append(doc.Suites, unrun)
+	}
+	if summary.Outcome == runner.OutcomeEmpty && summary.AllowEmpty && len(doc.Suites) == 0 {
+		// Nothing to list, but the document still says why no test ran.
+		doc.Suites = append(doc.Suites, suite{Name: "9l run", Time: seconds(0), Cases: []testcase{{
+			Name: "run outcome", Classname: "9l run",
+			Skipped: &skipped{Message: "--changed-since selected no spec to run (--allow-empty); no test ran"},
+		}}})
 	}
 	for index := range doc.Suites {
 		count(&doc.Suites[index])
@@ -187,6 +198,12 @@ func receiptSuite(receipt runner.Receipt) suite {
 	name := spec
 	if receipt.Target != "" {
 		name += " [" + oneLine(receipt.Target, 128) + "]"
+	}
+	if receipt.Status == runner.StatusNotSelected {
+		// --changed-since chose the spec and its run selected no test in it.
+		return suite{Name: name, Time: seconds(receipt.DurationMS), Properties: cleanProperties([]property{
+			{"runId", receipt.RunID}, {"jobId", receipt.JobID}, {"attemptId", receipt.AttemptID}, {"status", string(receipt.Status)},
+		}), Cases: []testcase{{Name: spec, Classname: spec, Skipped: &skipped{Message: "not selected: " + oneLine(receipt.Error, maxMessageBytes-32)}}}}
 	}
 	stop := stopReason(receipt)
 	result := suite{Name: name, Time: seconds(receipt.DurationMS)}
@@ -514,6 +531,29 @@ func skippedInputs(summary runner.RunSummary) suite {
 	if missing := summary.SkippedInputs - len(summary.Skipped); missing > 0 || len(result.Cases) == 0 {
 		result.Cases = append(result.Cases, testcase{Name: fmt.Sprintf("%d skipped input(s), not listed individually", max(missing, 1)), Classname: "9l skipped inputs",
 			Error: &problem{Type: "skipped_input", Message: "inputs were not run"}})
+	}
+	return result
+}
+
+// notSelectedInputs lists the inputs --changed-since left out before any job
+// ran, such as deleted specs, as skipped testcases. A job that ran and was
+// not selected has its own suite.
+func notSelectedInputs(summary runner.RunSummary) suite {
+	result := suite{Name: "9l not selected", Time: seconds(0)}
+	ran := map[string]bool{}
+	for _, receipt := range summary.Receipts {
+		ran[receipt.Spec] = true
+	}
+	for _, input := range summary.NotSelected {
+		if ran[input.Input] {
+			continue
+		}
+		name := oneLine(input.Input, maxNameBytes)
+		if name == "" {
+			name = "not selected input"
+		}
+		result.Cases = append(result.Cases, testcase{Name: name, Classname: "9l not selected",
+			Skipped: &skipped{Message: "not selected: " + oneLine(input.Reason, maxMessageBytes-32)}})
 	}
 	return result
 }

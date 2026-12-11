@@ -494,7 +494,7 @@ func (Adapter) Validate(raw []byte) (runner.Validation, error) {
 				return runner.Validation{}, fmt.Errorf("%s; see the attempt's structured report", reason)
 			}
 		}
-		return runner.Validation{}, fmt.Errorf("Playwright report contains no completed tests: Playwright found no tests in this spec%s; check that the config includes it (testDir, testMatch, testIgnore), or choose another config or project with --config or --project", configSummary(parsed))
+		return runner.Validation{}, runner.NoTestsInSpecError{Reason: fmt.Sprintf("Playwright report contains no completed tests: Playwright found no tests in this spec%s; check that the config includes it (testDir, testMatch, testIgnore), or choose another config or project with --config or --project", configSummary(parsed))}
 	}
 	if validation.ExecutedTests == 0 {
 		return runner.Validation{}, fmt.Errorf("Playwright report contains no completed tests")

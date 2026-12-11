@@ -535,3 +535,27 @@ func TestVerificationRecordsAreNotTrustedFromAStoredResult(t *testing.T) {
 		t.Fatalf("a contradicted check under an edited status must still fail:\n%s", raw)
 	}
 }
+
+// An empty --changed-since selection is never an error and never reads as
+// tests that passed; without allowEmpty it stays incomplete (#385).
+func TestEmptySelectionIsSkippedNotPassed(t *testing.T) {
+	empty := runner.RunSummary{RunID: "run-empty", Outcome: runner.OutcomeEmpty, AllowEmpty: true,
+		NotSelected: []runner.Skipped{{Input: "tests/gone.spec.ts", Reason: "deleted: the changed spec is absent from the working tree"}}}
+	if Incomplete(empty) {
+		t.Fatal("an allowed empty selection is not incomplete")
+	}
+	for _, summary := range []runner.RunSummary{empty, {RunID: "run-empty", Outcome: runner.OutcomeEmpty, AllowEmpty: true}} {
+		raw, err := Render(summary)
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc := string(raw)
+		if !strings.Contains(doc, `tests="1" failures="0" errors="0" skipped="1"`) || !strings.Contains(doc, "<skipped message=") {
+			t.Fatalf("empty selection JUnit:\n%s", doc)
+		}
+	}
+	empty.AllowEmpty = false
+	if raw, err := Render(empty); err != nil || !Incomplete(empty) || !strings.Contains(string(raw), `type="incomplete"`) {
+		t.Fatalf("empty outcome without allowEmpty must be incomplete: %v\n%s", err, raw)
+	}
+}

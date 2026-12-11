@@ -102,6 +102,7 @@ type pageData struct {
 	Jobs                                   []job
 	JobsOmitted                            int
 	Skipped                                []skipped
+	NotSelected                            []skipped
 	PassEnv                                []fact
 	Events                                 []event
 	EventsMissing                          bool
@@ -263,6 +264,9 @@ func Render(in Input) ([]byte, error) {
 	if summary.SkippedInputs > 0 {
 		data.Counts = append(data.Counts, count{"inputs skipped", summary.SkippedInputs})
 	}
+	if len(summary.NotSelected) > 0 {
+		data.Counts = append(data.Counts, count{"not selected", len(summary.NotSelected)})
+	}
 	if in.Plan != nil {
 		limits := in.Plan.Limits
 		data.Limits = []fact{
@@ -376,6 +380,9 @@ func Render(in Input) ([]byte, error) {
 
 	for _, skip := range summary.Skipped {
 		data.Skipped = append(data.Skipped, skipped{clean(skip.Input, maxTextRunes), clean(skip.Reason, maxTextRunes)})
+	}
+	for _, input := range summary.NotSelected {
+		data.NotSelected = append(data.NotSelected, skipped{clean(input.Input, maxTextRunes), clean(input.Reason, maxTextRunes)})
 	}
 	if env := summary.PassEnv; env != nil {
 		for _, group := range []struct {
@@ -629,7 +636,8 @@ func attemptFailureLinks(at attempt, context string) []failureLink {
 		}
 		links = append(links, failureLink{Anchor: row.Anchor, Label: title, Context: context, Status: "failed test", Class: "s-failed"})
 	}
-	if len(links) == 0 && at.Class != "s-passed" {
+	// A spec --changed-since chose and its run did not select did not fail.
+	if len(links) == 0 && at.Class != "s-passed" && at.Status != "not selected" {
 		links = append(links, failureLink{Anchor: at.Anchor, Label: context, Status: at.Status, Class: at.Class})
 	}
 	return links
@@ -639,7 +647,7 @@ func attemptFailureLinks(at attempt, context string) []failureLink {
 // word, which the page already shows beside it.
 func sentence(line string) string {
 	line = clean(line, maxNoteRunes)
-	for _, word := range []string{"FAILED: ", "INCOMPLETE: "} {
+	for _, word := range []string{"FAILED: ", "INCOMPLETE: ", "EMPTY: "} {
 		line = strings.TrimPrefix(line, word)
 	}
 	return line
@@ -672,6 +680,10 @@ func outcome(summary runner.RunSummary) (string, string) {
 		return "PASSED", "s-passed"
 	case summary.Outcome == runner.OutcomeFailed:
 		return "FAILED", "s-failed"
+	case summary.Outcome == runner.OutcomeEmpty && summary.AllowEmpty:
+		// --changed-since selected nothing and the run asked to exit 0:
+		// drawn neutral, never as a pass.
+		return "EMPTY", "s-skipped"
 	}
 	return "INCOMPLETE", "s-incomplete"
 }
@@ -682,6 +694,7 @@ func status(value string) (string, string) {
 	known := map[string]string{
 		"passed": "s-passed", "partial": "s-partial", "failed": "s-failed", "canceled": "s-canceled",
 		"timed_out": "s-timed_out", "error": "s-error", "skipped": "s-skipped", "flaky": "s-flaky",
+		"not_selected": "s-skipped",
 	}
 	if class, found := known[value]; found {
 		return strings.ReplaceAll(value, "_", " "), class

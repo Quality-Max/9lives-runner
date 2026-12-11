@@ -165,6 +165,15 @@ type Validation struct {
 	Description string
 }
 
+// NoTestsInSpecError reports a structured report in which the test runner
+// found no test in the spec and reported no error loading it: the config,
+// its projects or the test filters select nothing there. The runner treats
+// it as an error, except for a job --changed-since selected without a title
+// or line filter, which becomes not_selected instead.
+type NoTestsInSpecError struct{ Reason string }
+
+func (err NoTestsInSpecError) Error() string { return err.Reason }
+
 // AttemptValidator binds structured worker evidence to the attempt that owns it.
 // Legacy report adapters remain source-compatible with Adapter.
 type AttemptIdentity struct {

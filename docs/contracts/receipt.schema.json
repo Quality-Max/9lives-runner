@@ -1019,7 +1019,8 @@
         "canceled",
         "timed_out",
         "error",
-        "partial"
+        "partial",
+        "not_selected"
       ],
       "type": "string"
     },

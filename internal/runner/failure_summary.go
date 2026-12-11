@@ -103,7 +103,8 @@ func (test FailedTestSummary) Validate() error {
 // report's failures. An entry outside the closed record is dropped, never
 // repaired, and the count keeps saying how many failed.
 func summarizeFailure(receipt Receipt, evidence []FailedTestSummary) *FailureSummary {
-	if receipt.Status == StatusPassed {
+	// A spec the run did not select did not fail.
+	if receipt.Status == StatusPassed || receipt.Status == StatusNotSelected {
 		return nil
 	}
 	summary := &FailureSummary{Stop: failureStop(receipt)}
