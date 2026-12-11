@@ -806,7 +806,7 @@ func (Adapter) Annotations(raw []byte) (annotations []runner.TestAnnotation, tru
 						authored++
 					}
 					candidates = append(candidates, candidate{builtin: builtin, annotation: runner.TestAnnotation{
-						Test:        boundedText(title, 512),
+						Test:        runner.TestTitle(title),
 						Type:        boundedText(annotation.Type, runner.MaxAnnotationTypeBytes),
 						Description: boundedText(annotation.Description, runner.MaxAnnotationDescriptionBytes),
 					}})
@@ -883,8 +883,8 @@ func (Adapter) FailuresWithin(raw []byte, workDir string, roots []string) []runn
 				if test.ProjectName != "" {
 					failure.Title = "[" + test.ProjectName + "] " + failure.Title
 				}
-				// A spec controls its own titles; keep the bound on evidence.
-				failure.Title = boundText(failure.Title, 512)
+				// The same title the test list carries, so the two can be joined.
+				failure.Title = runner.TestTitle(failure.Title)
 				if spec.File != "" && spec.Line > 0 {
 					failure.Location = fmt.Sprintf("%s:%d", filepath.ToSlash(spec.File), spec.Line)
 				}
