@@ -237,6 +237,20 @@ func TestTextIsRedactedAndCleaned(t *testing.T) {
 	}
 }
 
+// A test keeps the name Playwright reports on the page, in the test list and
+// among the failures (#391); only a URL's password in a title is hidden.
+func TestTitlesKeepTheAuthorsWords(t *testing.T) {
+	in := mixed()
+	title := "auth › no token: fails on purpose via https://u:hunter2secret@example.test"
+	in.Summary.Receipts[1].Tests[0].Title = title
+	in.Summary.Receipts[1].Failures[0].Title = title
+	html := render(t, in)
+	want := "auth › no token: fails on purpose via https://u:[REDACTED]@example.test"
+	if strings.Count(html, want) < 2 || strings.Contains(html, "no token: [REDACTED]") || strings.Contains(html, "hunter2secret") {
+		t.Errorf("the page does not name the test %q in its list and failures", want)
+	}
+}
+
 var barStyle = regexp.MustCompile(`style="margin-left:([0-9.]+)%;width:([0-9.]+)%"`)
 
 // Every bar lies inside the timeline, also when an attempt's times fall
@@ -373,5 +387,20 @@ func TestAnEmptySelectionIsNeverDrawnAsPassed(t *testing.T) {
 	in.Summary.AllowEmpty = false
 	if html = render(t, in); !strings.Contains(html, ">INCOMPLETE<") {
 		t.Error("an empty outcome without allowEmpty must be drawn as incomplete")
+	}
+}
+
+// A title longer than the page's generic text bound keeps the name the
+// receipt gives it, so tests that differ only near the end stay apart.
+func TestLongTitlesKeepTheReceiptName(t *testing.T) {
+	in := mixed()
+	stem := strings.Repeat("checks the long checkout path ", 13)
+	first, second := stem+"with a coupon", stem+"without a coupon"
+	in.Summary.Receipts[0].Tests = []runner.TestOutcome{{Title: first, Status: runner.TestPassed}, {Title: second, Status: runner.TestFlaky}}
+	html := render(t, in)
+	for _, title := range []string{first, second} {
+		if len(title) <= 300 || !strings.Contains(html, title) {
+			t.Errorf("the page shortened a %d-byte title", len(title))
+		}
 	}
 }

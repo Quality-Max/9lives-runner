@@ -25,6 +25,17 @@ SDK versions.
   of incomplete. The text result says `EMPTY`, the run page draws it
   neutral, and the JSON never says `passed`, because no test ran (#385).
 
+### Fixed
+
+- A test keeps the title Playwright reports in the receipt's test list,
+  JUnit and the run page. Titles were redacted like process output, so
+  `no token: 401` became `no token: [REDACTED]` there but not in the
+  receipt's `failures` or the terminal, and the JUnit report could not be
+  joined with Playwright's by name. Every output now uses one rule: control
+  characters removed, one line, at most 512 bytes, and only a URL's
+  password hidden. JUnit still pairs a failure with its test in receipts
+  written by earlier versions (#391).
+
 ## 0.8.6 — 2026-12-08
 
 9lives adds local HTML run reports and a dashboard, and qualifies Playwright

@@ -558,7 +558,7 @@ func drawAttempt(receipt runner.Receipt, notes []string, anchors pageAnchors, jo
 			drawn.TestsOmitted = len(receipt.Tests) - maxTestsShown
 			break
 		}
-		name := clean(outcome.Title, maxTextRunes)
+		name := cleanTitle(outcome.Title)
 		if name == "" && outcome.TestID != "" {
 			name = "test " + clean(outcome.TestID[:min(12, len(outcome.TestID))], 12)
 		}
@@ -577,7 +577,7 @@ func drawAttempt(receipt runner.Receipt, notes []string, anchors pageAnchors, jo
 	drawn.TestsTruncated, drawn.TestsTotal = receipt.TestsTruncated, len(receipt.Tests)
 
 	for _, item := range receipt.Failures {
-		shown := failure{Title: clean(item.Title, maxTextRunes), Location: clean(item.Location, maxTextRunes),
+		shown := failure{Title: cleanTitle(item.Title), Location: clean(item.Location, maxTextRunes),
 			Kind: kind(item.Class), Message: cleanBlock(item.Message, maxBodyRunes)}
 		shown.Anchor = anchors.add("failure", drawn.Anchor, shown.Title)
 		for _, attachment := range item.Attachments {
@@ -763,6 +763,15 @@ func duration(ms int64) string {
 func clean(text string, limit int) string {
 	text = runner.RedactText(runner.StripTerminalEscapes(text))
 	return bound(strings.Join(strings.Fields(strings.Map(printable, text)), " "), limit)
+}
+
+// cleanTitle is clean for a test's title: the receipt's title rules
+// (runner.TestTitle) instead of the redaction for output, so a test has the
+// name Playwright reports, as in the receipt and the JUnit report.
+func cleanTitle(title string) string {
+	// runner.TestTitle already bounds the title. Another bound here would
+	// shorten it on the page only, and could give two tests one name.
+	return strings.Join(strings.Fields(strings.Map(printable, runner.TestTitle(title))), " ")
 }
 
 // cleanBlock is clean for a message that keeps its line breaks.
