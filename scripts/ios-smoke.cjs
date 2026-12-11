@@ -190,7 +190,8 @@ try {
     }
     if(mode==='digest'||mode==='unavailable') {
       assert.equal(facts.clickDispatches,0);
-      assert.deepEqual(receipt.targetSetup.map(({testId,...rest})=>rest),[{classification:mode==='digest'?'mismatch':'unknown',reason:mode==='digest'?'build-digest':'device-state-unknown',stage:'open'}]);
+      // The record names the open phase that stopped: the artifact check, or the runtime lookup.
+      assert.deepEqual(receipt.targetSetup.map(({testId,...rest})=>rest),[{classification:mode==='digest'?'mismatch':'unknown',reason:mode==='digest'?'build-digest':'device-state-unknown',stage:'open',phase:mode==='digest'?'artifact':'runtime'}]);
     }
     if(mode==='cancel'||mode==='blocked') {
       assert.equal(facts.started,true,'real native mutation must start');assert.equal(facts.clickDispatches,1);
