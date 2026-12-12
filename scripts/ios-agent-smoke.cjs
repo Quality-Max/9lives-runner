@@ -60,9 +60,9 @@ for (const mode of cases) {
   console.log(`Running iOS ${mode}`);
   const before = inventory();
   const run = command(engine, ['run', spec, '--sdk', '--config', 'testdata/sdk/ios.config.ts', '--target', 'ios:finance',
-    '--agent-provenance', provenance, '--timeout', '10m', '--deadline', '11m', '--attempts', '3',
+    '--agent-provenance', provenance, '--timeout', '13m', '--deadline', '14m', '--attempts', '3',
     '--receipt-dir', path.join(work, mode), '--format', 'json', '--pass-env', 'NINELIVES_DRIVER_DIR,NINELIVES_IOS_CASE,NINELIVES_IOS_OS,DEVELOPER_DIR'],
-    {timeout: 720000, env: {...process.env, NINELIVES_IOS_CASE: mode, NINELIVES_IOS_OS: os}});
+    {timeout: 900000, env: {...process.env, NINELIVES_IOS_CASE: mode, NINELIVES_IOS_OS: os}});
   fs.writeFileSync(path.join(work, mode + '.json'), run.stdout, {mode: 0o600});
   assert(inventory() === before, 'Simulator set or state changed');
   const receipt = checkedReceipt(run, 'ios', mode);

@@ -54,9 +54,9 @@ function injectFault() {
 }
 
 // Allow a slow first Simulator boot without extending any UI operation.
-test.describe.configure({timeout: 540000});
+test.describe.configure({timeout: 720000});
 test('9lives XCTest agent transfers the entered amount', async ({app}) => {
-  await app.open({timeoutMs: 420000});
+  await app.open({timeoutMs: 600000});
   if (fault) await app.reset();
   if (mode === 'healthy') {
     await app.getByTestId('message').toHaveText('Hello');

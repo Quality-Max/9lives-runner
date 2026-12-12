@@ -52,7 +52,8 @@ jobs:
           - platform: ios
             runner: macos-15
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 80
+    # Six fresh Simulators on full runs, up to 15 minutes each including cleanup.
+    timeout-minutes: ${{ matrix.platform == 'ios' && 100 || 80 }}
     env:
       NINELIVES_ANDROID_AVD: QualityMax_API_35
     steps:

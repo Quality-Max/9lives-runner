@@ -111,6 +111,13 @@ test('a seeded defect requires a first-attempt failure in a live session', () =>
   assert.throws(() => check(1, [{...receipt, iosRuntimes: [], targetSetup: [{phase: 'bootstatus', reason: 'device-state-unknown'}]}]),
     /bootstatus \/ device-state-unknown/);
   const stopped = {...receipt, iosRuntimes: [], durationMs: 317000};
+  for (const reason of ['operation_timeout', 'deadline']) {
+    const timedOut = {...stopped, targetSetup: [{phase: 'session', reason: 'device-state-unknown'}],
+      failureSummary: {tests: [{reason}]}};
+    assert.throws(() => check(1, [timedOut]), new RegExp(`session / ${reason}, 317000 ms`));
+  }
+  assert.throws(() => check(1, [{...stopped, targetSetup: [{phase: 'arbitrary text', reason: 'arbitrary text'}]}]),
+    /unknown \/ unknown, 317000 ms/);
   assert.throws(() => check(1, [{...stopped, failureSummary: {tests: [{reason: 'operation_timeout'}]}}]),
     /unknown \/ operation_timeout, 317000 ms/);
   assert.throws(() => check(1, [{...stopped, failureSummary: {tests: [{reason: 'arbitrary text'}]}}]),

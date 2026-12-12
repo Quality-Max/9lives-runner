@@ -2,6 +2,7 @@
 const assert = require('node:assert/strict');
 const {createHash} = require('node:crypto');
 const fs = require('node:fs');
+const {setupPhases, setupReasons} = require('../packages/playwright/dist/target-setup');
 
 function smokeCases(args, defaults, failures) {
   const all = ['healthy', ...Object.keys(failures)];
@@ -84,16 +85,17 @@ function checkedReceipt(run, platform, mode) {
   assert.equal(receipt.agentProvenance.status, 'matched');
   assert.equal(receipt.targetCleanup, undefined, 'worker should remove the device');
   const runtimes = receipt[platform + 'Runtimes'];
-  // The operation timer can fire before the driver reports a setup phase.
-  // Keep the diagnostic bounded even when the receipt has no setup record.
   const setup = receipt.targetSetup?.[0];
   const failure = receipt.failureSummary?.tests?.[0];
   const reason = field(failure?.reason, ['operation_timeout', 'deadline', 'operation_failed', 'assertion_failed',
     'missing_ios_runtime', 'missing_android_runtime', 'ambiguous', 'missing', 'ambiguous_test_id', 'missing_test_id',
     'invalid_property', 'canceled', 'setup_blocked', 'setup_dirty', 'setup_mismatch', 'setup_observer', 'setup_unknown']);
   const ms = count(receipt.durationMs);
+  const phase = field(setup?.phase, setupPhases);
+  const detail = reason === 'operation_timeout' || reason === 'deadline' || !setup
+    ? reason : field(setup.reason, Object.values(setupReasons).flat());
   assert.equal(runtimes?.length, 1,
-    `${mode} did not reach a live session (${setup?.phase ?? 'unknown'} / ${setup?.reason ?? reason}, ${ms} ms)`);
+    `${mode} did not reach a live session (${phase} / ${detail}, ${ms} ms)`);
   assert.equal(runtimes[0].deviceProtocol, '9l.device/1');
   assert.equal(receipt.verifiedAssertions, 0);
   const healthy = mode === 'healthy';

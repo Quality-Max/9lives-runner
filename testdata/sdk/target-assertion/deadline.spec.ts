@@ -18,7 +18,7 @@ const blocked = async (context: TargetContext): Promise<string> => {
   return 'late';
 };
 
-for (const requested of [undefined, 300000, 420000]) {
+for (const requested of [undefined, 300000, 420000, 600000]) {
   test(`iOS open observes timeout ${requested ?? 'default'}`, async () => {
     const started = Date.now();
     let observed = 0;
@@ -27,7 +27,7 @@ for (const requested of [undefined, 300000, 420000]) {
       open: async context => { observed = context.deadlineMs; throw new Error('probe'); },
       reset: async () => {}, close: async () => {}, observeTestId: async () => [],
     };
-    const app = new TargetApp(driver, driver, {deadlineMs: started + 500000});
+    const app = new TargetApp(driver, driver, {deadlineMs: started + 700000});
     try {
       await expect(app.open({timeoutMs: requested})).rejects.toThrow('operation_failed');
       const expected = requested ?? 300000;
@@ -47,13 +47,13 @@ test('iOS startup remains capped by the attempt deadline', async () => {
   };
   const app = new TargetApp(driver, driver, {deadlineMs});
   try {
-    await expect(app.open({timeoutMs: 420000})).rejects.toThrow('operation_failed');
+    await expect(app.open({timeoutMs: 600000})).rejects.toThrow('operation_failed');
     expect(observed).toBe(deadlineMs);
   } finally { await app.close(); }
 });
 
 for (const [kind, operation, timeoutMs] of [
-  ['ios', 'open', 420001], ['ios', 'reset', 180001], ['android', 'open', 180001],
+  ['ios', 'open', 600001], ['ios', 'reset', 180001], ['android', 'open', 180001],
 ] as const) {
   test(`${kind} ${operation} rejects timeout ${timeoutMs} before dispatch`, async () => {
     let dispatches = 0;
@@ -67,6 +67,27 @@ for (const [kind, operation, timeoutMs] of [
       await expect(app[operation]({timeoutMs})).rejects.toThrow('invalid_timeout');
       expect(dispatches).toBe(0);
     } finally { await app.close(); }
+  });
+}
+
+for (const reason of ['operation_timeout', 'deadline']) {
+  test(`iOS open keeps the active phase when ${reason} beats the driver's rejection`, async () => {
+    let closed = 0;
+    const setup = {stage: 'open', classification: 'unknown', reason: 'device-state-unknown', phase: 'bootstatus'} as const;
+    const driver: TargetDriver = {
+      kind: 'ios', appId: 'startup', version: '9l.target/7', capabilities: targetCapabilities,
+      open: async context => { await blocked(context); },
+      setup: () => closed ? undefined : setup,
+      reset: async () => {}, close: async () => { closed++; }, observeTestId: async () => [],
+    };
+    const app = new TargetApp(driver, driver, {deadlineMs: Date.now() + (reason === 'deadline' ? 100 : 3000)});
+    try {
+      await expect(app.open({timeoutMs: reason === 'deadline' ? 1000 : 100})).rejects.toThrow(reason);
+      const records = test.info().attachments.filter(a => a.name === '9l.target-setup');
+      expect(records).toHaveLength(1);
+      expect(JSON.parse(records[0].body!.toString())).toEqual(setup);
+    } finally { await app.close(); }
+    expect(closed).toBe(1);
   });
 }
 

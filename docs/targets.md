@@ -191,7 +191,7 @@ An operation receives an abort signal and absolute deadline. Operations and
 assertions default to 5 seconds and accept up to 60 seconds on the web and
 up to 180 seconds on Android and iOS, always capped by Go's worker deadline.
 iOS `open` defaults to 300 seconds and accepts an explicit timeout up to
-420 seconds for a cold Simulator. iOS `reset` defaults to 60 seconds. Android
+600 seconds for a cold Simulator. iOS `reset` defaults to 60 seconds. Android
 `open` defaults to 180 seconds, and Android `reset`, `terminate` and
 `activate` default to 60 seconds, since an emulator relaunches or clears an
 app in tens of seconds. A timeout outside the accepted range stops the
