@@ -17,6 +17,21 @@
    "layer": "app"
   },
   {
+   "name": "the control is there but the snapshot never answered",
+   "evidence": {
+    "server": "alive",
+    "agent": "alive",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "present",
+    "twin": "unread",
+    "snapshot": "unread",
+    "appTree": "unread",
+    "appProcess": "running"
+   },
+   "layer": "unknown"
+  },
+  {
    "name": "a command failed on a control that is there",
    "evidence": {
     "server": "alive",

@@ -150,9 +150,8 @@ export function classifyLayer(e: TargetLayerEvidence): FailureLayer {
   if (e.appProcess === 'gone' && e.agent === 'alive') return 'app';
   // A main thread that ran the whole time may be what kept the agent waiting.
   if (e.agent === 'unreachable' || e.snapshot === 'failed' || e.control === 'failed') return e.appProcess === 'busy' ? 'unknown' : 'automation';
-  // A command that failed on a control that is there: the agent's error, or
-  // the control's state. The probes cannot tell which.
-  if (e.control === 'present') return e.command === 'failed' ? 'unknown' : 'app';
+  // A successful lookup alone cannot rule out a snapshot or command failure.
+  if (e.control === 'present') return e.snapshot === 'ok' && e.command !== 'failed' ? 'app' : 'unknown';
   if (e.control === 'ambiguous') return 'test';
   if (e.control !== 'absent') return 'unknown';
   // The identifier is on screen as a label: the test's address, not the app.

@@ -352,8 +352,9 @@ var LayerEvidence = map[string][]string{
 // waits for such an app stops answering too; so is one that is gone while
 // the agent answers. Automation: the server or the agent did not answer, or
 // the tree could not be read, unless the app's main thread ran the whole
-// time, which decides nothing. A control that is there leaves the app (or,
-// after a failed command, nothing decided). An absent control is the test's when
+// time, which decides nothing. A present control points to the app only
+// after a successful snapshot and without a failed command.
+// An absent control is the test's when
 // its identifier is on screen as a label; the app's accessibility when the
 // app's own tree has it; the app's when neither tree has it; and otherwise
 // undecided. An element where the control last was is recorded and decides
@@ -372,7 +373,7 @@ func ClassifyLayer(l TargetLayer) string {
 			return LayerUnknown
 		}
 		return LayerAutomation
-	case l.Control == "present" && l.Command == "failed":
+	case l.Control == "present" && (l.Command == "failed" || l.Snapshot != "ok"):
 		return LayerUnknown
 	case l.Control == "present":
 		return LayerApp

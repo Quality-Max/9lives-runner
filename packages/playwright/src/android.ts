@@ -450,6 +450,9 @@ export function androidTargetDriver(options: AndroidTargetOptions): TargetDriver
   // For the layer probe: how the last lookup and the last command ended, and
   // the class and bounds each control last had. Driver memory only.
   let probing = false, commandFailed = false, lookupBefore: TargetLayerEvidence['lookupBefore'] = 'none';
+  // The driver owns a Flutter forward until its bounded removal settles.
+  let treeRead: Promise<void> | undefined;
+  let forwardCleanupFailed = false;
   type Seen = {className: string; bounds: string};
   const seen = new Map<string, Seen>();
   const request = async (path: string, c: TargetContext, method = 'GET', body?: unknown, limit = 64 * 1024): Promise<any> => {
@@ -715,9 +718,11 @@ export function androidTargetDriver(options: AndroidTargetOptions): TargetDriver
   const close = () => closing ??= (async () => {
     closed = true;
     controller.abort();
+    await treeRead;
     await Promise.all([stop(emulator), stop(server)]);
     await opening?.catch(() => {});
     await cleanup();
+    if (forwardCleanupFailed) throw failure('forward_cleanup_failed');
   })();
   return {
     kind: 'android', appId: options.appId, version: targetVersion, capabilities: targetCapabilities,
@@ -1136,12 +1141,15 @@ export function androidTargetDriver(options: AndroidTargetOptions): TargetDriver
       const record: TargetDiagnostic = {operation: f.operation, reason: f.reason, elapsedMs: f.elapsedMs, windowsBefore: lastGesture?.windows ?? -1, windowsAfter: -1,
         ...(point ? {x: point.x, y: point.y, point: true as const} : {}), ...(lastGesture ? {focusBefore: lastGesture.focus} : {})};
       if (closed || !session) return record;
+      // Diagnostic reads must not replace the operation's command outcome.
+      const operationFailed = commandFailed;
       try {
         const after = await readWindows(c);
         if (after) { record.windowsAfter = after.windows; record.focusAfter = after.focus; }
         const r = rect(await endpoint('/window/rect', c));
         if (r.width > 0 && r.height > 0) { record.viewportWidth = r.width; record.viewportHeight = r.height; }
       } catch { /* partial record */ }
+      finally { commandFailed = operationFailed; }
       return record;
     },
     // Which layer failed: read-only probes after a failed operation, each
@@ -1152,7 +1160,7 @@ export function androidTargetDriver(options: AndroidTargetOptions): TargetDriver
     // is dumped once and its bytes are dropped unread. Evidence is closed
     // tokens; the app's tree is compared in memory and never kept.
     async probe(f, c) {
-      if (!session || closed) return undefined;
+      if (!session || closed || probing) return undefined;
       const result: TargetLayerEvidence = {server: 'unread', agent: 'unread', command: commandFailed ? 'failed' : 'none', lookupBefore,
         control: f.control === undefined ? 'none' : 'unread', twin: 'unread', snapshot: 'unread', appTree: 'unread', appProcess: 'unread'};
       const left = () => c.deadlineMs - Date.now();
@@ -1227,15 +1235,24 @@ export function androidTargetDriver(options: AndroidTargetOptions): TargetDriver
             // app on the device, or an earlier run of this one, is never
             // asked for its tree.
             const address = vmServiceAddress(await adbRun(shell(`p=$(pidof -s ${options.appPackage}) && logcat -d --pid="$p" -s flutter 2>/dev/null | grep -F "Dart VM service is listening on" | tail -n 1 | head -c 512`), within(left() - 500)));
-            if (!address) return;
-            forwarded = await adbRun(['forward', 'tcp:0', `tcp:${address.port}`], within(left() - 500));
+            if (!address || closed || c.signal.aborted || left() < 500) return;
+            // Learn the allocated port even if close aborts the probe mid-command.
+            forwarded = await adbRun(['forward', 'tcp:0', `tcp:${address.port}`], {
+              signal: new AbortController().signal, deadlineMs: c.deadlineMs - 500,
+            });
             if (!/^[0-9]{1,5}$/.test(forwarded)) { forwarded = ''; return; }
-            result.appTree = await flutterHasIdentifier(Number(forwarded), address.path, id, within(left() - 500));
+            result.appTree = await flutterHasIdentifier(Number(forwarded), address.path, id, {
+              signal: AbortSignal.any([c.signal, controller.signal]), deadlineMs: c.deadlineMs - 500,
+            });
           } catch { /* unavailable */ } finally {
-            if (forwarded) await adbRun(['forward', '--remove', `tcp:${forwarded}`], {signal: controller.signal, deadlineMs: Date.now() + 5000}).catch(() => {});
+            if (forwarded) await adbRun(['forward', '--remove', `tcp:${forwarded}`], {
+              signal: new AbortController().signal, deadlineMs: Date.now() + 5000,
+            }).catch(() => { forwardCleanupFailed = true; });
           }
         };
-        await Promise.all([snapshot(), appTree(), appState]);
+        if (closed) return;
+        treeRead = appTree();
+        await Promise.all([snapshot(), treeRead, appState]);
         return result;
       } finally { probing = false; }
     },

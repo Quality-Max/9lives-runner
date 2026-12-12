@@ -113,7 +113,7 @@ test('the app tree read asks only for the semantics dump and keeps only the answ
 const {androidVersions} = require('../dist/android-runtime');
 const {iosVersions} = require('../dist/ios-runtime');
 
-test('Android probe: read-only, asks the agent directly, and finds a control that lost its identifier where it was', async () => {
+async function withAndroidProbe(check, gestures = false) {
   const cp = require('node:child_process');
   const {randomUUID} = require('node:crypto');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), '9l-layer-android-'));
@@ -131,6 +131,10 @@ test('Android probe: read-only, asks the agent directly, and finds a control tha
     cp.execFile = (file, args, options, callback) => {
       const command = args.slice(2), script = command[1] === 'sh' ? command[3] : '';
       commands.push(command);
+      if (state.remove && command[0] === 'forward' && command[1] === '--remove') {
+        state.remove(options.signal, callback);
+        return new EventEmitter();
+      }
       let result = '';
       if (command[0] === 'get-state') result = 'device';
       else if (command[0] === 'forward') result = command[1] === '--remove' ? '' : '40123';
@@ -166,6 +170,7 @@ test('Android probe: read-only, asks the agent directly, and finds a control tha
         if (state.lookupFails) return answer({error: 'unknown error', message: 'private'}, 500);
         return answer(Array.from({length: state.matches}, (_, i) => ({[elementKey]: `ref-${i}`, rect: {x: 40, y: 300, width: 600, height: 120}, 'attribute/className': 'android.widget.EditText'})));
       }
+      if (url.pathname.endsWith('/window/rect')) return answer({x: 0, y: 0, width: 800, height: 1280});
       if (url.pathname.endsWith('/click') && state.clickFails) return answer({error: 'unknown error', message: 'private'}, 500);
       return answer(null);
     };
@@ -173,7 +178,7 @@ test('Android probe: read-only, asks the agent directly, and finds a control tha
     const {androidTargetDriver} = require('../dist/android');
     const base = {appId: 'phone', sdkRoot: dir, toolsRoot: dir, deviceSerial: serial, apkSHA256: 'a'.repeat(64), appPackage: 'dev.ninelives.fixture', activity: '.MainActivity'};
     assert.throws(() => androidTargetDriver({...base, appTree: 'react-native'}), /invalid_configuration/);
-    driver = androidTargetDriver({...base, appTree: 'flutter'});
+    driver = androidTargetDriver({...base, appTree: 'flutter', diagnostics: {gestures}});
     assert.equal(await driver.probe({operation: 'tap', reason: 'operation_failed', control: 'amount'}, context()), undefined, 'no session, nothing to probe');
     await driver.open(context());
     const settings = requests.find(r => r.path.endsWith('/session')).body.capabilities.alwaysMatch;
@@ -190,6 +195,19 @@ test('Android probe: read-only, asks the agent directly, and finds a control tha
     const amount = {operation: 'assert-text', reason: 'assertion_failed', control: 'amount'};
     const healthy = {server: 'alive', agent: 'alive', command: 'none', lookupBefore: 'ok', control: 'present', twin: 'unread', snapshot: 'ok', appTree: 'unread', appProcess: 'unread'};
 
+    await check({driver, state, requests, commands, amount, healthy, probe, service, get agentPort() { return agentPort; }});
+  } finally {
+    await driver?.close();
+    cp.execFile = original.execFile; cp.spawn = original.spawn; global.fetch = original.fetch; global.WebSocket = original.socket;
+    if (original.scratch === undefined) delete process.env.NINELIVES_TARGET_SCRATCH_DIR; else process.env.NINELIVES_TARGET_SCRATCH_DIR = original.scratch;
+    if (original.tmpdir === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = original.tmpdir;
+    fs.rmSync(dir, {recursive: true, force: true});
+  }
+}
+
+test('Android probe: read-only, asks the agent directly, and finds a control that lost its identifier where it was', () =>
+  withAndroidProbe(async fixture => {
+    const {driver, state, requests, amount, healthy, probe, service} = fixture;
     // Before any lookup there is none to report.
     let {evidence, asked, ran} = await probe({operation: 'hide-keyboard', reason: 'operation_failed'});
     assert.deepEqual(evidence, {...healthy, lookupBefore: 'none', control: 'none'});
@@ -198,6 +216,7 @@ test('Android probe: read-only, asks the agent directly, and finds a control tha
     assert.deepEqual(evidence, healthy);
     assert.equal(classifyLayer(evidence), 'app');
     // The agent is asked on its own forwarded port, not through the server.
+    const {agentPort} = fixture;
     assert.ok(agentPort > 0 && asked.some(r => r.path === '/status' && r.port === agentPort) && asked.some(r => r.path.endsWith('/status') && r.port !== agentPort));
     assert.deepEqual([...new Set(asked.map(r => `${r.method} ${r.path.split('/').pop()}`))].sort(), ['GET source', 'GET status', 'POST elements'], 'lookups, status and one snapshot only');
     assert.equal(ran.length, 0, 'the device is not touched for a control that is there');
@@ -281,14 +300,7 @@ test('Android probe: read-only, asks the agent directly, and finds a control tha
     assert.equal(requests.filter(r => /\/(click|value|clear|actions|back)$/.test(r.path)).length, 2);
     await driver.close();
     assert.equal(await driver.probe(amount, context()), undefined, 'a closed driver has no session to probe');
-  } finally {
-    await driver?.close();
-    cp.execFile = original.execFile; cp.spawn = original.spawn; global.fetch = original.fetch; global.WebSocket = original.socket;
-    if (original.scratch === undefined) delete process.env.NINELIVES_TARGET_SCRATCH_DIR; else process.env.NINELIVES_TARGET_SCRATCH_DIR = original.scratch;
-    if (original.tmpdir === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = original.tmpdir;
-    fs.rmSync(dir, {recursive: true, force: true});
-  }
-});
+  }));
 
 test('iOS probe: read-only, asks WebDriverAgent directly, and tells a renamed control from one the OS tree lost', async () => {
   const cp = require('node:child_process');
@@ -534,5 +546,65 @@ test('iOS probe: read-only, asks WebDriverAgent directly, and tells a renamed co
     Object.defineProperty(process, 'platform', original.platform);
     if (original.scratch === undefined) delete process.env.NINELIVES_TARGET_SCRATCH_DIR; else process.env.NINELIVES_TARGET_SCRATCH_DIR = original.scratch;
     delete require.cache[require.resolve('../dist/ios')]; fs.rmSync(dir, {recursive: true, force: true});
+  }
+});
+
+test('Android diagnostics preserve a failed command when the control is present', () =>
+  withAndroidProbe(async ({driver, state, amount}) => {
+    const [field] = await driver.observeTestId('amount', context());
+    state.clickFails = true;
+    await assert.rejects(field.tap(context()), /driver_command_failed_unknown_error/);
+    const failed = {...amount, operation: 'tap', reason: 'operation_failed'};
+    const diagnostic = await driver.diagnose({...failed, elapsedMs: 30}, context());
+    assert.equal(diagnostic.viewportWidth, 800);
+    const evidence = await driver.probe(failed, context());
+    assert.equal(evidence.command, 'failed');
+    assert.equal(classifyLayer(evidence), 'unknown');
+  }, true));
+
+test('Android close waits for the Flutter forward to be removed during a read', {timeout: 5000}, () =>
+  withAndroidProbe(async ({driver, state, commands, amount}) => {
+    state.matches = 0;
+    state.logcat = 'The Dart VM service is listening on http://127.0.0.1:38211/';
+    let closing, finished = false, removed = false;
+    const service = vmService({dump: ''});
+    global.WebSocket = class extends service.Socket {
+      send(data) {
+        closing ??= driver.close().then(() => { finished = true; });
+        super.send(data);
+      }
+    };
+    state.remove = (signal, callback) => {
+      setImmediate(() => {
+        removed = !signal.aborted && !finished;
+        callback(null, '');
+      });
+    };
+    await driver.probe(amount, context());
+    await closing;
+    assert.ok(finished, 'driver closed during the VM read');
+    assert.deepEqual(commands.filter(c => c[0] === 'forward' && c[1] === '--remove'), [['forward', '--remove', 'tcp:40123']]);
+    assert.ok(removed, 'removal used an independent signal and finished before close');
+  }));
+
+test('late native probe evidence is rejected even before the abort timer runs', async t => {
+  const {test: base} = require('@playwright/test');
+  const {TargetApp, targetCapabilities} = require('../dist/targets');
+  const {targetVersion} = require('../dist/protocol');
+  const attachments = [];
+  t.mock.method(base, 'step', (_, body) => body());
+  t.mock.method(base, 'info', () => ({attach: async name => attachments.push(name)}));
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  for (const late of [false, true]) {
+    const driver = {version: targetVersion, kind: 'android', appId: 'native', capabilities: targetCapabilities,
+      open: async () => { throw new Error('failed'); }, close: async () => {},
+      probe: async (_, c) => {
+        if (late) now = c.deadlineMs;
+        return cases.classified[0].evidence;
+      }};
+    const app = new TargetApp(driver, driver, {deadlineMs: now + 30000});
+    try { await assert.rejects(app.open(), /operation_failed/); } finally { await app.close(); }
+    assert.deepEqual(attachments, ['9l.target-layer']);
   }
 });

@@ -284,7 +284,8 @@ export class TargetApp {
         new Promise<typeof late>(resolve => signal.addEventListener('abort', () => resolve(late), {once: true})),
       ]);
     } catch { return; }
-    if (evidence === late || this.closing || !validTargetLayerEvidence(evidence)) return;
+    // A settled promise can beat an overdue timer after the event loop stalls.
+    if (evidence === late || signal.aborted || Date.now() >= bound || this.closing || !validTargetLayerEvidence(evidence)) return;
     const record: TargetLayer = {operation, reason, layer: classifyLayer(evidence), probeMs: Math.min(60_000, Math.max(0, Date.now() - started)), ...evidence};
     if (validTargetLayer(record)) await attachLayer(record);
   }
