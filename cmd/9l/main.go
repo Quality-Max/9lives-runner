@@ -1931,11 +1931,20 @@ func layerSummary(l runner.TargetLayer) string {
 		}
 	case runner.LayerApp:
 		meaning = "every layer answered and the control is there: what the app showed, or what the test expected of it"
-		if l.Control == "absent" {
+		switch {
+		case l.AppProcess == "blocked":
+			meaning = "the app's main thread did not run: it stayed in one call while it was watched"
+		case l.AppProcess == "stopped":
+			meaning = "the app's process is suspended"
+		case l.AppProcess == "gone":
+			meaning = "the app has no process: it ended or was ended"
+		case l.Control == "absent":
 			meaning = "neither the OS tree nor the app's own tree has the control: the app, or what the test expected of it"
 		}
 	case runner.LayerUnknown:
 		switch {
+		case l.AppProcess == "busy" && (l.Agent == "unreachable" || l.Snapshot == "failed" || l.Control == "failed"):
+			meaning = "the app's main thread ran the whole time it was watched and the automation did not get its tree: the app's work or the agent"
 		case l.Control == "present":
 			meaning = "the control is there and the command failed: the agent's error or the control's state"
 		case l.Control == "absent":
@@ -1959,6 +1968,9 @@ func layerSummary(l runner.TargetLayer) string {
 	observed = append(observed, "tree snapshot "+l.Snapshot)
 	if l.AppTree != "unread" {
 		observed = append(observed, "app's own tree: control "+l.AppTree)
+	}
+	if l.AppProcess != "unread" {
+		observed = append(observed, "app's process "+l.AppProcess)
 	}
 	return fmt.Sprintf("layer %s (%s %s): %s; %s", l.Layer, l.Operation, l.Reason, meaning, strings.Join(observed, ", "))
 }

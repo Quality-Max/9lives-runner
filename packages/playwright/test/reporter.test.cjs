@@ -191,7 +191,7 @@ test('a target layer attachment becomes one bounded target_layer frame', () => {
       fs.rmSync(dir, {recursive: true, force: true});
     }
   };
-  const record = {operation: 'fill', reason: 'missing_test_id', layer: 'app-accessibility', probeMs: 1420, server: 'alive', agent: 'alive', command: 'none', lookupBefore: 'ok', control: 'absent', twin: 'other-type', snapshot: 'ok', appTree: 'present'};
+  const record = {operation: 'fill', reason: 'missing_test_id', layer: 'app-accessibility', probeMs: 1420, server: 'alive', agent: 'alive', command: 'none', lookupBefore: 'ok', control: 'absent', twin: 'other-type', snapshot: 'ok', appTree: 'present', appProcess: 'running'};
   const attachment = (body, contentType = 'application/vnd.9l.target-layer+json') => ({name: '9l.target-layer', contentType, body: Buffer.from(typeof body === 'string' ? body : JSON.stringify(body))});
   for (const target of ['ios:finance', 'android:finance']) {
     const frames = run(target, [attachment(record)]);

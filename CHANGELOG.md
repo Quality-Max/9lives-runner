@@ -21,6 +21,17 @@ SDK versions.
   answering from a control the app does not show: the pinned Appium reports
   both as `missing_test_id`. See
   [which layer failed](docs/targets.md#which-layer-failed) (#392).
+- The same record now covers an app that stopped running. Such an app takes
+  the device agent's answers with it, so every operation ended as
+  `operation_timeout` and nothing told it from a dead agent. An operation
+  that runs out of its own time is now probed before its driver is released,
+  and the drivers read the app's own process beside the automation
+  (`appProcess`): a suspended process or a main thread that stayed in one
+  call is `app`, also when the agent did not answer; a main thread that
+  worked without a pause is `unknown`. On an iOS Simulator this is the
+  host's `ps` and one second of `sample`; on Android only a suspended or
+  ended process is read. A timed-out operation on a native target is
+  therefore reported up to 8 seconds later than before (#392).
 - `appTree: 'flutter'` on `iosTargetDriver` and `androidTargetDriver`: when a
   control is absent from the OS accessibility tree, the driver reads the
   app's own semantics tree through its Dart VM service and looks for the

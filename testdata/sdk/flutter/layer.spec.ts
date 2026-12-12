@@ -2,6 +2,8 @@ import {createTargetTest} from '@9l/playwright';
 import {iosTargetDriver} from '@9l/playwright/ios';
 import {androidTargetDriver} from '@9l/playwright/android';
 import {readFileSync, writeFileSync} from 'node:fs';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
 import {resolve} from 'node:path';
 
 // A real Flutter app, built for debug, on an owned Simulator or emulator:
@@ -35,13 +37,15 @@ const test = createTargetTest({native: target => {
 
 test('Flutter login and the layer of a control that is not found', async ({app}, testInfo) => {
   const originalFetch = globalThis.fetch;
-  let lost = false;
+  let lost = false, udid = '';
   // os-tree-lost is fault injection: from the moment `lost` is set, the OS
   // tree's answer to a lookup of the password field by its identifier is
   // replaced with "no matches". The app is untouched and still declares the
   // identifier, so only its own tree can say that the control exists. Every
   // other request, including the lookup by position, reaches the device.
   globalThis.fetch = async (input, init) => {
+    // The owned Simulator's identifier, for app-stopped below.
+    if (String(input).endsWith('/session') && init?.method === 'POST') udid = JSON.parse(String(init.body)).capabilities?.alwaysMatch?.['appium:udid'] ?? '';
     const response = await originalFetch(input, init);
     if (!lost || !String(input).endsWith('/elements') || init?.method !== 'POST') return response;
     const lookup = JSON.parse(String(init.body)) as {using?: string; value?: string};
@@ -60,6 +64,24 @@ test('Flutter login and the layer of a control that is not found', async ({app},
     if (mode === 'os-tree-lost') {
       await app.getByTestId('password').toBeVisible(10000);
       lost = true;
+    }
+    // The app stops running under a live session, and the next operation
+    // runs out of its time. app-blocked: the fixture's own button puts its
+    // main thread to sleep a second after the tap. app-stopped: the app's
+    // process is suspended from outside the driver. Either way the agent
+    // that waits for the app answers nothing, and the receipt must still
+    // say that it was the app.
+    if (mode === 'app-blocked') {
+      await app.getByTestId('freeze').tap({timeoutMs: 10000});
+      await new Promise(done => setTimeout(done, 2000));
+      await app.getByTestId('login.status').toBeVisible(10000);
+    }
+    if (mode === 'app-stopped') {
+      const {stdout} = await promisify(execFile)('/usr/bin/xcrun', ['simctl', 'spawn', udid, 'launchctl', 'list'], {timeout: 15000, maxBuffer: 1 << 20});
+      const pid = Number(stdout.split('\n').map(line => line.split('\t')).find(cells => cells[2]?.startsWith(`UIKitApplication:${fixture('ios').bundleId}[`))?.[0]);
+      if (!Number.isSafeInteger(pid) || pid < 2) throw new Error('the fixture has no process');
+      process.kill(pid, 'SIGSTOP');
+      await app.getByTestId('login.status').toBeVisible(10000);
     }
     await app.getByTestId('password').fill('correct-horse', {timeoutMs: mode === 'os-tree-lost' ? 3000 : 20000});
     await app.getByTestId('login').tap();

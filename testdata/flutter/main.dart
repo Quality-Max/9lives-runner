@@ -1,8 +1,11 @@
+import 'dart:async';
+import 'dart:io' show sleep;
+
 import 'package:flutter/material.dart';
 
 // A synthetic login for the native layer probe (docs/targets.md): two fields
-// and a button, each with a semantics identifier, and a screen after the
-// login. scripts/build-flutter-fixture.cjs puts this file into a generated
+// and a button, each with a semantics identifier, a screen after the login,
+// and a button that stops the app's main thread for good. scripts/build-flutter-fixture.cjs puts this file into a generated
 // project; nothing else of that project is kept in the repository.
 void main() => runApp(const FixtureApp());
 
@@ -61,6 +64,15 @@ class _LoginPageState extends State<LoginPage> {
               Semantics(identifier: 'login.status', child: Text(status)),
               // An identifier equal to its label: the iOS driver refuses it.
               Semantics(identifier: 'twin.note', label: 'twin.note', child: const SizedBox(width: 40, height: 20)),
+              // One second after the tap the thread that runs the app's
+              // events sleeps and does not come back: an app that hangs.
+              Semantics(
+                identifier: 'freeze',
+                child: TextButton(
+                  onPressed: () => Timer(const Duration(seconds: 1), () => sleep(const Duration(hours: 1))),
+                  child: const Text('Freeze'),
+                ),
+              ),
             ]),
           ),
         ),

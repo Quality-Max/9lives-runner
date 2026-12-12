@@ -125,6 +125,17 @@ test('iOS transfer checks the exact native receipt', async ({app}) => {
       await command('/usr/bin/xcrun', ['simctl', 'terminate', udid, 'com.facebook.WebDriverAgentRunner.xctrunner'], {timeout: 15000, maxBuffer: 16384});
       await app.getByTestId('send').tap({timeoutMs: 20000});
     }
+    if (mode === 'app-stopped') {
+      // The app's process is suspended under a live session, from outside
+      // the driver: every thread stands where it was, as in an app that
+      // deadlocked. The next operation runs out of its time; the receipt
+      // must say that the app, not the agent that waits for it, stopped.
+      const {stdout} = await command('/usr/bin/xcrun', ['simctl', 'spawn', udid, 'launchctl', 'list'], {timeout: 15000, maxBuffer: 1 << 20});
+      const pid = Number(stdout.split('\n').map(line => line.split('\t')).find(cells => cells[2]?.startsWith(`UIKitApplication:${fixture.bundleId}[`))?.[0]);
+      if (!Number.isSafeInteger(pid) || pid < 2) throw new Error('the fixture has no process');
+      process.kill(pid, 'SIGSTOP');
+      await app.getByTestId('send').tap({timeoutMs: 10000});
+    }
     await app.getByTestId('send').toHaveState('enabled', true);
     await app.getByTestId('send').tap({timeoutMs: mode === 'blocked' ? 10000 : 15000});
     // @9l-outcome visible-native-receipt

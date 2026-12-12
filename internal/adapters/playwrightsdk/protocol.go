@@ -777,7 +777,7 @@ func decodeEvent(raw []byte) (event, error) {
 		// Every field is required and nothing else is allowed: an omitted
 		// token must not read as an empty one.
 		var layer map[string]json.RawMessage
-		keys := []string{"operation", "reason", "layer", "probeMs", "server", "agent", "command", "lookupBefore", "control", "twin", "snapshot", "appTree"}
+		keys := []string{"operation", "reason", "layer", "probeMs", "server", "agent", "command", "lookupBefore", "control", "twin", "snapshot", "appTree", "appProcess"}
 		if json.Unmarshal(value, &layer) != nil || len(layer) != len(keys) {
 			return frame, fmt.Errorf("invalid layer")
 		}
@@ -828,7 +828,7 @@ func validTargetDiagnostic(d runner.TargetDiagnostic) bool {
 // app's own tree is looked for only when the control is absent.
 func validTargetLayer(l runner.TargetLayer) bool {
 	evidence := map[string]string{"server": l.Server, "agent": l.Agent, "command": l.Command, "lookupBefore": l.LookupBefore,
-		"control": l.Control, "twin": l.Twin, "snapshot": l.Snapshot, "appTree": l.AppTree}
+		"control": l.Control, "twin": l.Twin, "snapshot": l.Snapshot, "appTree": l.AppTree, "appProcess": l.AppProcess}
 	for field, value := range evidence {
 		if !oneOf(value, runner.LayerEvidence[field]...) {
 			return false

@@ -11,7 +11,8 @@
     "control": "present",
     "twin": "unread",
     "snapshot": "ok",
-    "appTree": "unread"
+    "appTree": "unread",
+    "appProcess": "running"
    },
    "layer": "app"
   },
@@ -25,7 +26,8 @@
     "control": "present",
     "twin": "unread",
     "snapshot": "ok",
-    "appTree": "unread"
+    "appTree": "unread",
+    "appProcess": "running"
    },
    "layer": "unknown"
   },
@@ -39,7 +41,8 @@
     "control": "unread",
     "twin": "unread",
     "snapshot": "unread",
-    "appTree": "unread"
+    "appTree": "unread",
+    "appProcess": "unread"
    },
    "layer": "automation"
   },
@@ -53,7 +56,8 @@
     "control": "unread",
     "twin": "unread",
     "snapshot": "unread",
-    "appTree": "unread"
+    "appTree": "unread",
+    "appProcess": "running"
    },
    "layer": "automation"
   },
@@ -67,7 +71,8 @@
     "control": "absent",
     "twin": "none",
     "snapshot": "failed",
-    "appTree": "unread"
+    "appTree": "unread",
+    "appProcess": "running"
    },
    "layer": "automation"
   },
@@ -81,7 +86,8 @@
     "control": "present",
     "twin": "unread",
     "snapshot": "failed",
-    "appTree": "unread"
+    "appTree": "unread",
+    "appProcess": "running"
    },
    "layer": "automation"
   },
@@ -95,7 +101,8 @@
     "control": "failed",
     "twin": "unread",
     "snapshot": "ok",
-    "appTree": "unread"
+    "appTree": "unread",
+    "appProcess": "running"
    },
    "layer": "automation"
   },
@@ -109,7 +116,8 @@
     "control": "absent",
     "twin": "none",
     "snapshot": "failed",
-    "appTree": "present"
+    "appTree": "present",
+    "appProcess": "running"
    },
    "layer": "automation"
   },
@@ -123,7 +131,8 @@
     "control": "ambiguous",
     "twin": "unread",
     "snapshot": "ok",
-    "appTree": "unread"
+    "appTree": "unread",
+    "appProcess": "running"
    },
    "layer": "test"
   },
@@ -137,7 +146,8 @@
     "control": "absent",
     "twin": "label",
     "snapshot": "ok",
-    "appTree": "unread"
+    "appTree": "unread",
+    "appProcess": "running"
    },
    "layer": "test"
   },
@@ -151,7 +161,8 @@
     "control": "absent",
     "twin": "label",
     "snapshot": "ok",
-    "appTree": "present"
+    "appTree": "present",
+    "appProcess": "running"
    },
    "layer": "test"
   },
@@ -165,7 +176,8 @@
     "control": "absent",
     "twin": "other-type",
     "snapshot": "ok",
-    "appTree": "unread"
+    "appTree": "unread",
+    "appProcess": "running"
    },
    "layer": "unknown"
   },
@@ -179,7 +191,8 @@
     "control": "absent",
     "twin": "same-type",
     "snapshot": "ok",
-    "appTree": "unread"
+    "appTree": "unread",
+    "appProcess": "running"
    },
    "layer": "unknown"
   },
@@ -193,7 +206,8 @@
     "control": "absent",
     "twin": "none",
     "snapshot": "ok",
-    "appTree": "present"
+    "appTree": "present",
+    "appProcess": "running"
    },
    "layer": "app-accessibility"
   },
@@ -207,7 +221,8 @@
     "control": "absent",
     "twin": "same-type",
     "snapshot": "ok",
-    "appTree": "present"
+    "appTree": "present",
+    "appProcess": "running"
    },
    "layer": "app-accessibility"
   },
@@ -221,7 +236,8 @@
     "control": "absent",
     "twin": "none",
     "snapshot": "ok",
-    "appTree": "absent"
+    "appTree": "absent",
+    "appProcess": "running"
    },
    "layer": "app"
   },
@@ -235,7 +251,8 @@
     "control": "absent",
     "twin": "other-type",
     "snapshot": "ok",
-    "appTree": "absent"
+    "appTree": "absent",
+    "appProcess": "running"
    },
    "layer": "app"
   },
@@ -249,7 +266,8 @@
     "control": "absent",
     "twin": "none",
     "snapshot": "ok",
-    "appTree": "unread"
+    "appTree": "unread",
+    "appProcess": "running"
    },
    "layer": "unknown"
   },
@@ -263,7 +281,8 @@
     "control": "absent",
     "twin": "none",
     "snapshot": "ok",
-    "appTree": "unavailable"
+    "appTree": "unavailable",
+    "appProcess": "running"
    },
    "layer": "unknown"
   },
@@ -277,7 +296,8 @@
     "control": "absent",
     "twin": "unread",
     "snapshot": "ok",
-    "appTree": "unread"
+    "appTree": "unread",
+    "appProcess": "running"
    },
    "layer": "unknown"
   },
@@ -291,7 +311,8 @@
     "control": "none",
     "twin": "unread",
     "snapshot": "ok",
-    "appTree": "unread"
+    "appTree": "unread",
+    "appProcess": "running"
    },
    "layer": "unknown"
   },
@@ -305,7 +326,8 @@
     "control": "unread",
     "twin": "unread",
     "snapshot": "unread",
-    "appTree": "unread"
+    "appTree": "unread",
+    "appProcess": "running"
    },
    "layer": "unknown"
   },
@@ -319,7 +341,143 @@
     "control": "none",
     "twin": "unread",
     "snapshot": "failed",
-    "appTree": "unread"
+    "appTree": "unread",
+    "appProcess": "running"
+   },
+   "layer": "automation"
+  },
+  {
+   "name": "the app's main thread is blocked and the agent, waiting for it, does not answer",
+   "evidence": {
+    "server": "alive",
+    "agent": "unreachable",
+    "command": "failed",
+    "lookupBefore": "ok",
+    "control": "unread",
+    "twin": "unread",
+    "snapshot": "unread",
+    "appTree": "unread",
+    "appProcess": "blocked"
+   },
+   "layer": "app"
+  },
+  {
+   "name": "the app's process is suspended and the agent, waiting for it, does not answer",
+   "evidence": {
+    "server": "alive",
+    "agent": "unreachable",
+    "command": "failed",
+    "lookupBefore": "ok",
+    "control": "unread",
+    "twin": "unread",
+    "snapshot": "unread",
+    "appTree": "unread",
+    "appProcess": "stopped"
+   },
+   "layer": "app"
+  },
+  {
+   "name": "a blocked main thread outranks a failed snapshot",
+   "evidence": {
+    "server": "alive",
+    "agent": "alive",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "unread",
+    "twin": "unread",
+    "snapshot": "failed",
+    "appTree": "unread",
+    "appProcess": "blocked"
+   },
+   "layer": "app"
+  },
+  {
+   "name": "the app has no process and the agent answers",
+   "evidence": {
+    "server": "alive",
+    "agent": "alive",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "absent",
+    "twin": "none",
+    "snapshot": "ok",
+    "appTree": "unavailable",
+    "appProcess": "gone"
+   },
+   "layer": "app"
+  },
+  {
+   "name": "no process and no agent: the device may be gone",
+   "evidence": {
+    "server": "alive",
+    "agent": "unreachable",
+    "command": "failed",
+    "lookupBefore": "ok",
+    "control": "unread",
+    "twin": "unread",
+    "snapshot": "unread",
+    "appTree": "unread",
+    "appProcess": "gone"
+   },
+   "layer": "automation"
+  },
+  {
+   "name": "the agent does not answer while the app's main thread is busy",
+   "evidence": {
+    "server": "alive",
+    "agent": "unreachable",
+    "command": "failed",
+    "lookupBefore": "ok",
+    "control": "unread",
+    "twin": "unread",
+    "snapshot": "unread",
+    "appTree": "unread",
+    "appProcess": "busy"
+   },
+   "layer": "unknown"
+  },
+  {
+   "name": "the snapshot fails while the app's main thread is busy",
+   "evidence": {
+    "server": "alive",
+    "agent": "alive",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "absent",
+    "twin": "none",
+    "snapshot": "failed",
+    "appTree": "unread",
+    "appProcess": "busy"
+   },
+   "layer": "unknown"
+  },
+  {
+   "name": "the agent does not answer and the process was not read",
+   "evidence": {
+    "server": "alive",
+    "agent": "unreachable",
+    "command": "failed",
+    "lookupBefore": "ok",
+    "control": "unread",
+    "twin": "unread",
+    "snapshot": "unread",
+    "appTree": "unread",
+    "appProcess": "unread"
+   },
+   "layer": "automation"
+  },
+  {
+   "name": "a server that stopped answering outranks a blocked app",
+   "evidence": {
+    "server": "unreachable",
+    "agent": "unread",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "unread",
+    "twin": "unread",
+    "snapshot": "unread",
+    "appTree": "unread",
+    "appProcess": "blocked"
    },
    "layer": "automation"
   }
@@ -339,7 +497,8 @@
     "control": "present",
     "twin": "unread",
     "snapshot": "ok",
-    "appTree": "unread"
+    "appTree": "unread",
+    "appProcess": "unread"
    }
   },
   {
@@ -356,7 +515,8 @@
     "control": "present",
     "twin": "unread",
     "snapshot": "ok",
-    "appTree": "unread"
+    "appTree": "unread",
+    "appProcess": "unread"
    }
   },
   {
@@ -373,7 +533,8 @@
     "control": "present",
     "twin": "unread",
     "snapshot": "ok",
-    "appTree": "unread"
+    "appTree": "unread",
+    "appProcess": "unread"
    }
   },
   {
@@ -390,7 +551,8 @@
     "control": "Password field",
     "twin": "unread",
     "snapshot": "ok",
-    "appTree": "unread"
+    "appTree": "unread",
+    "appProcess": "unread"
    }
   },
   {
@@ -407,7 +569,8 @@
     "control": "present",
     "twin": "none",
     "snapshot": "ok",
-    "appTree": "unread"
+    "appTree": "unread",
+    "appProcess": "unread"
    }
   },
   {
@@ -424,7 +587,8 @@
     "control": "present",
     "twin": "unread",
     "snapshot": "ok",
-    "appTree": "present"
+    "appTree": "present",
+    "appProcess": "unread"
    }
   },
   {
@@ -440,7 +604,8 @@
     "lookupBefore": "ok",
     "control": "present",
     "twin": "unread",
-    "appTree": "unread"
+    "appTree": "unread",
+    "appProcess": "unread"
    }
   },
   {
@@ -458,7 +623,8 @@
     "twin": "unread",
     "snapshot": "ok",
     "appTree": "unread",
-    "screen": "private"
+    "screen": "private",
+    "appProcess": "unread"
    }
   },
   {
@@ -475,7 +641,8 @@
     "control": "present",
     "twin": "unread",
     "snapshot": "ok",
-    "appTree": "unread"
+    "appTree": "unread",
+    "appProcess": "unread"
    }
   },
   {
@@ -492,7 +659,8 @@
     "control": "present",
     "twin": "unread",
     "snapshot": "ok",
-    "appTree": "unread"
+    "appTree": "unread",
+    "appProcess": "unread"
    }
   },
   {
@@ -509,7 +677,8 @@
     "control": "present",
     "twin": "unread",
     "snapshot": "ok",
-    "appTree": "unread"
+    "appTree": "unread",
+    "appProcess": "unread"
    }
   },
   {
@@ -526,7 +695,8 @@
     "control": "present",
     "twin": "unread",
     "snapshot": "ok",
-    "appTree": "unread"
+    "appTree": "unread",
+    "appProcess": "unread"
    }
   },
   {
@@ -543,7 +713,8 @@
     "control": "present",
     "twin": "unread",
     "snapshot": "ok",
-    "appTree": "unread"
+    "appTree": "unread",
+    "appProcess": "unread"
    }
   },
   {
@@ -554,6 +725,42 @@
     "layer": "app",
     "probeMs": 420,
     "server": null,
+    "agent": "alive",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "present",
+    "twin": "unread",
+    "snapshot": "ok",
+    "appTree": "unread",
+    "appProcess": "unread"
+   }
+  },
+  {
+   "name": "an unknown app process token",
+   "record": {
+    "operation": "tap",
+    "reason": "operation_failed",
+    "layer": "app",
+    "probeMs": 420,
+    "server": "alive",
+    "agent": "alive",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "present",
+    "twin": "unread",
+    "snapshot": "ok",
+    "appTree": "unread",
+    "appProcess": "hung"
+   }
+  },
+  {
+   "name": "a record without the app process",
+   "record": {
+    "operation": "tap",
+    "reason": "operation_failed",
+    "layer": "app",
+    "probeMs": 420,
+    "server": "alive",
     "agent": "alive",
     "command": "none",
     "lookupBefore": "ok",

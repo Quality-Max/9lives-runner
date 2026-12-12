@@ -95,13 +95,14 @@ export function validTargetDiagnostic(value: unknown): value is TargetDiagnostic
  * changes its outcome. */
 export const targetLayerType = 'application/vnd.9l.target-layer+json';
 /** `automation`: the tool's server or the device agent did not answer, or
- * could not read the app's tree. `app-accessibility`: the tree was read, the
- * control is not in it, and the app's own tree (Flutter semantics) has it.
- * `test`: the control is in the tree under another type or identifier, or
- * the identifier matches more than one. `app`: every layer answered; the
- * control is there, or neither tree has it, so the failure is what the app
- * showed (or what the test expected of it). `unknown`: the probes do not
- * decide. */
+ * could not read the app's tree, while the app's process ran.
+ * `app-accessibility`: the tree was read, the control is not in it, and the
+ * app's own tree (Flutter semantics) has it. `test`: the control is in the
+ * tree under another type or identifier, or the identifier matches more than
+ * one. `app`: the app's process is gone, stopped, or its main thread did not
+ * run; or every layer answered and the control is there, or neither tree has
+ * it, so the failure is what the app showed (or what the test expected of
+ * it). `unknown`: the probes do not decide. */
 export const failureLayers = ['automation', 'app-accessibility', 'test', 'app', 'unknown'] as const;
 export type FailureLayer = typeof failureLayers[number];
 /** What a driver's probes observed. `unread` everywhere means the probe was
@@ -129,13 +130,26 @@ export const layerEvidence = {
    * the same identifier in the app's own tree (Flutter semantics);
    * `unavailable`: declared, but the tree could not be read. */
   appTree: ['present', 'absent', 'unavailable', 'unread'],
+  /** The app's own process, read from outside the app. `running`: its main
+   * thread reached its event loop's wait while it was watched. `blocked`:
+   * the main thread stayed in one call the whole time. `busy`: it ran the
+   * whole time without reaching the wait. `stopped`: the process is
+   * suspended. `gone`: the app has no process. */
+  appProcess: ['running', 'blocked', 'busy', 'stopped', 'gone', 'unread'],
 } as const;
 export type TargetLayerEvidence = {-readonly [K in keyof typeof layerEvidence]: typeof layerEvidence[K][number]};
 export type TargetLayer = {operation: string; reason: string; layer: FailureLayer; probeMs: number} & TargetLayerEvidence;
 
 /** One rule for every driver, repeated by Go when it validates the record. */
 export function classifyLayer(e: TargetLayerEvidence): FailureLayer {
-  if (e.server === 'unreachable' || e.agent === 'unreachable' || e.snapshot === 'failed' || e.control === 'failed') return 'automation';
+  if (e.server === 'unreachable') return 'automation';
+  // An app that does not run its main thread answers nobody: an agent that
+  // waits for the app's tree stops answering too, so the app is read first.
+  if (e.appProcess === 'blocked' || e.appProcess === 'stopped') return 'app';
+  // Without its agent a missing process says nothing: the device may be gone.
+  if (e.appProcess === 'gone' && e.agent === 'alive') return 'app';
+  // A main thread that ran the whole time may be what kept the agent waiting.
+  if (e.agent === 'unreachable' || e.snapshot === 'failed' || e.control === 'failed') return e.appProcess === 'busy' ? 'unknown' : 'automation';
   // A command that failed on a control that is there: the agent's error, or
   // the control's state. The probes cannot tell which.
   if (e.control === 'present') return e.command === 'failed' ? 'unknown' : 'app';

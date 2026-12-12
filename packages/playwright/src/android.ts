@@ -1154,9 +1154,21 @@ export function androidTargetDriver(options: AndroidTargetOptions): TargetDriver
     async probe(f, c) {
       if (!session || closed) return undefined;
       const result: TargetLayerEvidence = {server: 'unread', agent: 'unread', command: commandFailed ? 'failed' : 'none', lookupBefore,
-        control: f.control === undefined ? 'none' : 'unread', twin: 'unread', snapshot: 'unread', appTree: 'unread'};
+        control: f.control === undefined ? 'none' : 'unread', twin: 'unread', snapshot: 'unread', appTree: 'unread', appProcess: 'unread'};
       const left = () => c.deadlineMs - Date.now();
       const within = (ms: number): TargetContext => ({signal: c.signal, deadlineMs: Math.min(c.deadlineMs, Date.now() + ms)});
+      // The app's process, asked of the device beside the other probes and
+      // not through the server or the agent: whether the package has one,
+      // and whether it is suspended. What its main thread does is not read
+      // on Android, so a process that exists and is not suspended stays
+      // `unread`.
+      const appState = (async () => {
+        try {
+          const state = await adbRun(shell(`p=$(pidof -s ${options.appPackage}) || { echo gone; exit 0; }; s=$(cat "/proc/$p/stat" 2>/dev/null) || exit 0; s=\${s##*) }; echo "state \${s%% *}"`), within(Math.min(3000, left() - 500)));
+          if (state === 'gone') result.appProcess = 'gone';
+          else if (state === 'state T' || state === 'state t') result.appProcess = 'stopped';
+        } catch { /* unread */ }
+      })();
       const answers = async (url: string) => {
         try {
           const response = await fetch(url, {redirect: 'error', signal: AbortSignal.any([c.signal, controller.signal, AbortSignal.timeout(Math.max(1, Math.min(3000, left())))])});
@@ -1171,7 +1183,7 @@ export function androidTargetDriver(options: AndroidTargetOptions): TargetDriver
         result.server = serverAnswers ? 'alive' : 'unreachable';
         result.agent = agentAnswers ? 'alive' : 'unreachable';
         // Everything below goes through both.
-        if (!serverAnswers || !agentAnswers) return result;
+        if (!serverAnswers || !agentAnswers) { await appState; return result; }
         const id = f.control;
         if (id !== undefined && left() > 500) {
           // A lookup the agent refuses is a failed lookup; one that is only
@@ -1223,7 +1235,7 @@ export function androidTargetDriver(options: AndroidTargetOptions): TargetDriver
             if (forwarded) await adbRun(['forward', '--remove', `tcp:${forwarded}`], {signal: controller.signal, deadlineMs: Date.now() + 5000}).catch(() => {});
           }
         };
-        await Promise.all([snapshot(), appTree()]);
+        await Promise.all([snapshot(), appTree(), appState]);
         return result;
       } finally { probing = false; }
     },

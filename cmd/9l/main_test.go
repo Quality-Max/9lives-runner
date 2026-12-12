@@ -566,7 +566,7 @@ func TestPrintResultExplainsObserverClassificationAndDiagnostics(t *testing.T) {
 func TestPrintResultNamesTheFailedLayer(t *testing.T) {
 	digest := strings.Repeat("a", 64)
 	lost := runner.TargetLayer{TestID: digest, Operation: "fill", Reason: "missing_test_id", Layer: runner.LayerAppAccessibility, ProbeMS: 1420,
-		Server: "alive", Agent: "alive", Command: "none", LookupBefore: "ok", Control: "absent", Twin: "other-type", Snapshot: "ok", AppTree: "present"}
+		Server: "alive", Agent: "alive", Command: "none", LookupBefore: "ok", Control: "absent", Twin: "other-type", Snapshot: "ok", AppTree: "present", AppProcess: "unread"}
 	var out bytes.Buffer
 	printResult(&out, runner.RunSummary{Outcome: runner.OutcomeFailed, Failed: 1, Complete: true, Receipts: []runner.Receipt{{
 		Status: runner.StatusFailed, Spec: "tests/login.spec.ts", ExecutedTests: 1, FailureCount: 1, TargetLayers: []runner.TargetLayer{lost},
@@ -595,6 +595,17 @@ func TestPrintResultNamesTheFailedLayer(t *testing.T) {
 		{func(l *runner.TargetLayer) {
 			l.Command, l.Control, l.Twin, l.AppTree = "failed", "present", "unread", "unread"
 		}, "layer unknown (fill missing_test_id): the control is there and the command failed: the agent's error or the control's state; server alive, agent alive, the operation ended on a failed command, last lookup before the failure ok, control present, tree snapshot ok"},
+		// An app that does not run is read before the agent that waits for it.
+		{func(l *runner.TargetLayer) {
+			l.Agent, l.Command, l.Control, l.Twin, l.Snapshot, l.AppTree, l.AppProcess = "unreachable", "failed", "unread", "unread", "unread", "unread", "blocked"
+		}, "layer app (fill missing_test_id): the app's main thread did not run: it stayed in one call while it was watched; server alive, agent unreachable, the operation ended on a failed command, last lookup before the failure ok, control unread, tree snapshot unread, app's process blocked"},
+		{func(l *runner.TargetLayer) {
+			l.Agent, l.Command, l.Control, l.Twin, l.Snapshot, l.AppTree, l.AppProcess = "unreachable", "failed", "unread", "unread", "unread", "unread", "stopped"
+		}, "layer app (fill missing_test_id): the app's process is suspended; server alive, agent unreachable, the operation ended on a failed command, last lookup before the failure ok, control unread, tree snapshot unread, app's process stopped"},
+		{func(l *runner.TargetLayer) { l.Twin, l.AppTree, l.AppProcess = "none", "unavailable", "gone" }, "layer app (fill missing_test_id): the app has no process: it ended or was ended; server alive, agent alive, last lookup before the failure ok, control absent, nothing where the control was, tree snapshot ok, app's own tree: control unavailable, app's process gone"},
+		{func(l *runner.TargetLayer) {
+			l.Agent, l.Control, l.Twin, l.Snapshot, l.AppTree, l.AppProcess = "unreachable", "unread", "unread", "unread", "unread", "busy"
+		}, "layer unknown (fill missing_test_id): the app's main thread ran the whole time it was watched and the automation did not get its tree: the app's work or the agent; server alive, agent unreachable, last lookup before the failure ok, control unread, tree snapshot unread, app's process busy"},
 	} {
 		l := lost
 		c.change(&l)

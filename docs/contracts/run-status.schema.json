@@ -1383,6 +1383,9 @@
         "agent": {
           "type": "string"
         },
+        "appProcess": {
+          "type": "string"
+        },
         "appTree": {
           "type": "string"
         },
@@ -1433,7 +1436,8 @@
         "control",
         "twin",
         "snapshot",
-        "appTree"
+        "appTree",
+        "appProcess"
       ],
       "type": "object"
     },

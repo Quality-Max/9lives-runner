@@ -62,7 +62,7 @@ const operationModes = ['operations','diagnostics'];
 // real session classify it. A case not listed must leave no record: a passed
 // test, a failed open, a driver that was closed, and an operation the worker
 // abandoned at a cancel or at its bound.
-const healthyLayers={server:'alive',agent:'alive',command:'none',lookupBefore:'ok',twin:'unread',snapshot:'ok',appTree:'unread'};
+const healthyLayers={server:'alive',agent:'alive',command:'none',lookupBefore:'ok',twin:'unread',snapshot:'ok',appTree:'unread',appProcess:'unread'};
 const layers={
   defect:{operation:'assert-text',reason:'assertion_failed',layer:'app',...healthyLayers,control:'present'},
   'failure-capture':{operation:'assert-text',reason:'assertion_failed',layer:'app',...healthyLayers,control:'present'},
@@ -77,7 +77,7 @@ const layers={
   // the tree the agent reads, and nothing the probe reads says why.
   'biometric-unenrolled':{operation:'assert-text',reason:'assertion_failed',layer:'unknown',...healthyLayers,control:'absent',twin:'none'},
   // agent-lost stops the UiAutomator2 server under a live session.
-  'agent-lost':{operation:'tap',reason:'operation_failed',layer:'automation',server:'alive',agent:'unreachable',command:'failed',lookupBefore:'failed',control:'unread',twin:'unread',snapshot:'unread',appTree:'unread'},
+  'agent-lost':{operation:'tap',reason:'operation_failed',layer:'automation',server:'alive',agent:'unreachable',command:'failed',lookupBefore:'failed',control:'unread',twin:'unread',snapshot:'unread',appTree:'unread',appProcess:'unread'},
 };
 const rejectionReasons = {
   misfill: 'not_editable',

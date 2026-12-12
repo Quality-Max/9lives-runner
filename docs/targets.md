@@ -320,14 +320,17 @@ driver asks while the session is still up and the receipt says which it was:
 
 The probes run once per test, after the first operation that stopped as
 `operation_failed`, `assertion_failed`, `missing_test_id`,
-`ambiguous_test_id` or `invalid_property`. They only read: status calls,
-element lookups and one tree snapshot. The failed operation is never
-repeated, nothing is tapped or typed, and the test's outcome is unchanged.
-All of them share one bound of 8 seconds, capped by the test's deadline; a
-probe that is late, throws or answers with anything but the tokens below
-leaves no record. No probe runs after a passed test, a failed `open`, a
-cancellation, an operation abandoned at its own timeout or at Go's deadline
-(the driver is released then), or on a web target.
+`ambiguous_test_id`, `invalid_property` or `operation_timeout`. They only
+read: status calls, element lookups, one tree snapshot and the state of the
+app's process. The failed operation is never repeated, nothing is tapped or
+typed, and the test's outcome is unchanged. All of them share one bound of
+8 seconds, capped by the test's deadline; a probe that is late, throws or
+answers with anything but the tokens below leaves no record. An operation
+that ran out of its own time is probed before its driver is released, so
+that failure is reported up to 8 seconds later than it used to be. No probe
+runs after a passed test, a failed `open`, a cancellation, an operation
+abandoned at Go's deadline (the driver is released then, unprobed), or on a
+web target.
 
 | Evidence | Tokens | What was asked |
 | --- | --- | --- |
@@ -339,6 +342,7 @@ cancellation, an operation abandoned at its own timeout or at Go's deadline
 | `twin` | `same-type`, `other-type`, `label`, `none`, `unread` | Only with the control absent: an element where the control was last seen in this test, of the same or another type, or an element that carries the identifier as its label. |
 | `snapshot` | `ok`, `failed`, `unread` | One snapshot of the whole tree. Its bytes are dropped unread. |
 | `appTree` | `present`, `absent`, `unavailable`, `unread` | Only with the control absent, for an app that declares its own tree: the same identifier in that tree (Flutter semantics). |
+| `appProcess` | `running`, `blocked`, `busy`, `stopped`, `gone`, `unread` | The app's own process, read beside the automation and not through it. `gone`: it has no process. `stopped`: the process is suspended. Where the driver can watch the main thread for a second: `running` if it waited for events in that time, `blocked` if it stayed in one call, `busy` if it worked throughout and never waited. |
 
 `unread` means the probe was not made: a later probe is skipped when an
 earlier one already decides, or when the bound ran out. The layer follows
@@ -347,11 +351,11 @@ rejects a record whose layer its evidence does not give:
 
 | Layer | When |
 | --- | --- |
-| `automation` | The server or the agent did not answer, the lookup itself failed, or the tree could not be snapshotted. |
-| `app` | Every layer answered and the control is there (the failure is what the app showed, or what the test expected of it); or neither the OS tree nor the app's own tree has the control. |
+| `automation` | The server did not answer; or the agent did not answer, the lookup itself failed or the tree could not be snapshotted, and the app's process was not seen stalled. |
+| `app` | The app's process is suspended or its main thread stayed in one call, whatever the agent answered; the app has no process and the agent answers; every layer answered and the control is there (the failure is what the app showed, or what the test expected of it); or neither the OS tree nor the app's own tree has the control. |
 | `test` | The identifier matches two controls, or is on screen only as a label. |
 | `app-accessibility` | The app's own tree has the control and the OS tree does not carry it under its identifier. |
-| `unknown` | The probes do not decide: a command failed on a control that is there; the control is absent and the app declares no tree of its own, or that tree could not be read; or the bound ran out. |
+| `unknown` | The probes do not decide: a command failed on a control that is there; the control is absent and the app declares no tree of its own, or that tree could not be read; the agent did not get the app's tree while the app's main thread worked without a pause; or the bound ran out. |
 
 An element found where the control last was (`twin`) is recorded and decides
 nothing. The identifier matched there earlier in the same test, so the test's
@@ -359,8 +363,24 @@ address is not simply wrong, and an unrelated element can have the same
 place after a navigation. `unknown` with `agent alive` and `snapshot ok`
 still rules the automation out.
 
+The app's process is read because an agent reads the app's tree through the
+app's main thread: an app that stops running takes the agent's answers with
+it, and the failure then looks like a dead agent. Measured on an iOS 27.2
+Simulator, WebDriverAgent did not answer even its own status call while a
+lookup was pending against a suspended app. So a process seen suspended or
+blocked outranks an agent that did not answer, and a main thread that only
+worked without a pause leaves the layer `unknown`, because slow work in the
+app and a fault in the agent look the same from there:
+
+```text
+           layer app (assert-visible operation_timeout): the app's main thread did not run: it stayed in one call while it was watched; server alive, agent unreachable, the operation ended on a failed command, last lookup before the failure failed, control unread, tree snapshot unread, app's process blocked
+```
+
+A server that does not answer still decides first: its status call does
+not depend on the app, so that is the tool's fault whatever the app does.
+
 The record holds the operation, its stop reason, the layer, the probe time
-and these eight tokens, nothing else: no identifier, type name, rectangle,
+and these nine tokens, nothing else: no identifier, type name, rectangle,
 tree, text or error message crosses the bridge. Element types and rectangles
 are compared inside the driver, and the app's own tree is read into memory,
 searched for one identifier and dropped. Go accepts one record per test,

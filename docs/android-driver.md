@@ -441,6 +441,13 @@ names the layer, as described for the
   `label` twin on Android: a test ID never matches a text.
 - `snapshot` is one hierarchy request whose body is cancelled unread.
 - `appTree` is read only with `appTree: 'flutter'`.
+- `appProcess` is one `adb shell` command, beside the other probes and not
+  through UiAutomator2: `pidof` for the package, then the state field of
+  `/proc/<pid>/stat`. No process is `gone`; state `T` or `t` is `stopped`;
+  anything else is `unread`, because this driver does not watch the app's
+  main thread on Android. So a suspended or ended app is named, and an app
+  whose main thread hangs while its process runs is not: with an agent that
+  does not answer, that case still reads `automation`.
 
 This is separate from `diagnostics: {gestures: true}` (window counts around
 a gesture) and from the opt-in failure capture: the probe needs no option,
@@ -492,8 +499,10 @@ the OS tree's answer for the password field with "no matches" while the app
 is untouched, and the record is `app-accessibility` with `twin same-type`
 and `appTree present`. Over two runs these probes took 0.2 to 0.8 s.
 
-Not covered: physical phones, a release build's own tree, and an app whose
-OS tree loses a control by itself (only the injected fault above).
+Not covered: physical phones, a release build's own tree, an app whose
+OS tree loses a control by itself (only the injected fault above), and a
+suspended or ended app: the `appProcess` read is checked against a synthetic
+transport only and has not been run on a device.
 
 ## Failure screenshot and view tree (opt-in)
 

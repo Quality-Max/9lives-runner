@@ -168,7 +168,7 @@ class TargetStopped extends Error {
 }
 const stopped = (reason: string, cause?: unknown, detail?: string) => new TargetStopped(reason, cause, detail);
 const recheckMs = 5_000;
-const probedReasons = ['operation_failed', 'assertion_failed', 'missing_test_id', 'ambiguous_test_id', 'invalid_property'];
+const probedReasons = ['operation_failed', 'assertion_failed', 'missing_test_id', 'ambiguous_test_id', 'invalid_property', 'operation_timeout'];
 // A closed metadata record; the reporter forwards it as one target_setup frame.
 const attachSetup = (record: TargetSetupRecord) => base.info().attach('9l.target-setup', {body: Buffer.from(JSON.stringify(record)), contentType: targetSetupType});
 const attachDiagnostic = (record: TargetDiagnostic) => base.info().attach('9l.target-diagnostic', {body: Buffer.from(JSON.stringify(record)), contentType: targetDiagnosticType});
@@ -262,9 +262,10 @@ export class TargetApp {
 
   /** Which layer failed: ask a native driver once per test, after the
    * operation that failed and while the driver is still open, for what its
-   * probes observe, and attach the classified record. A released driver (a
-   * deadline or cancellation closed it) has no session left to probe. Never
-   * changes the outcome. */
+   * probes observe, and attach the classified record. A released driver (the
+   * attempt's deadline or a cancellation closed it) has no session left to
+   * probe; an operation that ran out of its own time is probed before its
+   * driver is released. Never changes the outcome. */
   private async probeLayer(operation: string, reason: string, control?: string) {
     // Only a failure the device can explain: a call the fixture refused for
     // its own arguments, or an operation the driver does not have, is the
@@ -373,10 +374,17 @@ export class TargetApp {
       void work.then(() => { settled = true; }, () => { settled = true; });
       // Abort and reject at the deadline: a late result never succeeds. The
       // native close stops native work; web retains its artifact-preservation grace.
+      // A native operation that ran out of its own time, not the attempt's,
+      // keeps its driver for the layer probe: an app that stopped running
+      // ends as a timeout, and only a live driver can say so. The catch
+      // below probes and then releases it.
+      let held = false;
       const expire = () => {
         this.stop(deadlineMs < this.options.deadlineMs ? deadlineReason() : 'deadline', false);
-        if (this.driver.kind === 'android' || this.driver.kind === 'ios') this.release();
-        else setTimeout(() => { if (!settled) this.release(); }, settleMs);
+        if (this.driver.kind === 'android' || this.driver.kind === 'ios') {
+          held = this.reason === 'operation_timeout' && !this.closing && !this.probed && typeof this.driver.probe === 'function';
+          if (!held) this.release();
+        } else setTimeout(() => { if (!settled) this.release(); }, settleMs);
       };
       const timer = setTimeout(expire, Math.max(0, deadlineMs - Date.now()));
       let abort: () => void = () => {};
@@ -402,6 +410,13 @@ export class TargetApp {
         // or a recheck run, or it would release the driver under them.
         clearTimeout(timer);
         if (signal.aborted) {
+          if (held) {
+            held = false;
+            // The aborted call ends a moment after the abort; the driver
+            // must see it end before it is asked how its last command ended.
+            await Promise.race([work.then(() => {}, () => {}), new Promise(resolve => setTimeout(resolve, 250))]);
+            try { await this.probeLayer(operation, this.reason, control); } finally { this.release(); }
+          }
           // The driver may already be released (an Android deadline closes
           // it); the driver answers with what it still knows, or nothing.
           await this.diagnose(operation, this.reason, startedAt, point);

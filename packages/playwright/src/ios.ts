@@ -121,6 +121,31 @@ export function iosAppDigest(directory: string): string { return treeDigests(dir
  * with the frozen copy it came from, never with the declared mode-bound digest.
  * @internal */
 export function iosInstalledDigest(directory: string): string { return treeDigests(directory).content; }
+/** What one second of the host's `sample` says about a process's main
+ * thread. `running`: it reached its run loop's wait, so it takes events.
+ * `blocked`: nearly every sample ends in the same call, outside that wait: a
+ * lock it does not get, a sleep, a thread suspended where it stood. `busy`:
+ * it ran the whole second without reaching the wait. Undefined when the text
+ * holds no main thread or too few samples to say. Only counts and the names
+ * of system calls are read; nothing of the text is kept.
+ * @internal */
+export function iosMainThread(text: string): 'running' | 'blocked' | 'busy' | undefined {
+  const lines = text.split('\n');
+  const start = lines.findIndex(line => /^ {4}\d+ Thread_\S+ +DispatchQueue_1: com\.apple\.main-thread/.test(line));
+  if (start < 0) return undefined;
+  const total = Number(/^ +(\d+)/.exec(lines[start])![1]);
+  if (total < 100) return undefined;
+  // The thread's call tree: one line per frame, deeper frames further right.
+  const frames: {depth: number; count: number; symbol: string}[] = [];
+  for (let i = start + 1; i < lines.length && frames.length < 8192; i++) {
+    const frame = /^( {4}\+[ !:|+]*)(\d+) (.*?)(?: {2}\(in .*| {2}\[0x.*|)$/.exec(lines[i]);
+    if (!frame) break;
+    frames.push({depth: frame[1].length, count: Number(frame[2]), symbol: frame[3]});
+  }
+  if (frames.some(frame => frame.symbol === '__CFRunLoopServiceMachPort')) return 'running';
+  const leaves = frames.filter((frame, i) => i + 1 >= frames.length || frames[i + 1].depth <= frame.depth);
+  return leaves.some(leaf => leaf.count >= 0.95 * total) ? 'blocked' : 'busy';
+}
 function command(file: string, args: string[], c: TargetContext, env: NodeJS.ProcessEnv): Promise<string> {
   return new Promise((yes, no) => execFile(file, args, {signal: c.signal, timeout: milliseconds(c), maxBuffer: 256 * 1024, env},
     (error, stdout) => error ? no(fail('device_command_failed')) : yes(stdout.trim())));
@@ -252,6 +277,40 @@ export function iosTargetDriver(options: IOSTargetOptions): TargetDriver {
       await simctl(['io', udid, 'screenshot', '--type=png', file], c);
       return createHash('sha256').update(await readFile(file)).digest('hex');
     } finally { await rm(file, {force: true}); }
+  };
+  // The app's process, read on the Mac: a Simulator's processes are the
+  // host's. launchd names the app's job by its bundle identifier; `ps` says
+  // whether the process is suspended; one second of `sample` says whether
+  // its main thread takes events. The sample is a file in this driver's
+  // private directory, read once and removed; only the token leaves here.
+  const appProcess = async (c: TargetContext): Promise<TargetLayerEvidence['appProcess']> => {
+    try {
+      const jobs = (await simctl(['spawn', udid, 'launchctl', 'list'], c)).split('\n').map(line => line.split('\t'));
+      if (jobs.length < 2) return 'unread';
+      const job = jobs.find(cells => cells.length === 3 && cells[2].startsWith(`UIKitApplication:${options.bundleId}[`));
+      if (!job || !/^[1-9][0-9]{0,9}$/.test(job[0])) return 'gone';
+      if ((await command('/bin/ps', ['-o', 'stat=', '-p', job[0]], c, env)).startsWith('T')) return 'stopped';
+      const file = join(directory, `sample-${randomUUID()}.txt`);
+      try {
+        await command('/usr/bin/sample', [job[0], '1', '1', '-mayDie', '-file', file], c, env);
+        if (lstatSync(file).size > 16 * 1024 * 1024) return 'unread';
+        return iosMainThread(await readFile(file, 'utf8')) ?? 'unread';
+      } finally { await rm(file, {force: true}); }
+    } catch { return 'unread'; }
+  };
+  // The host's first `sample` of a Simulator runtime resolves that runtime's
+  // symbols and takes longer than the probe's whole bound (11 s measured,
+  // then under 2 s). One sample of the Simulator's own SpringBoard, taken
+  // while the session starts, pays that once: the app is not touched, the
+  // output is removed unread, and a failure only leaves the probe slower.
+  const warmSampler = async () => {
+    const bounded: TargetContext = {signal: controller.signal, deadlineMs: Date.now() + 60_000};
+    const file = join(directory, `sample-${randomUUID()}.txt`);
+    try {
+      const jobs = (await simctl(['spawn', udid, 'launchctl', 'list'], bounded)).split('\n').map(line => line.split('\t'));
+      const springboard = jobs.find(cells => cells.length === 3 && cells[2] === 'com.apple.SpringBoard');
+      if (springboard && /^[1-9][0-9]{0,9}$/.test(springboard[0])) await command('/usr/bin/sample', [springboard[0], '1', '1', '-mayDie', '-file', file], bounded, env);
+    } catch { /* the probe reads what it can within its bound */ } finally { await rm(file, {force: true}).catch(() => {}); }
   };
   const install = async (c: TargetContext) => {
     // Reverify the frozen copy against the declared digest before every
@@ -415,6 +474,7 @@ export function iosTargetDriver(options: IOSTargetOptions): TargetDriver {
           await simctl(['boot', udid], c);
           phase = 'bootstatus';
           await simctl(['bootstatus', udid, '-b'], c);
+          void warmSampler();
           phase = 'architecture';
           // Query only this fixed non-sensitive key. iOS 18 can advertise both
           // slices; record the preferred supported architecture, ARM first.
@@ -572,7 +632,7 @@ export function iosTargetDriver(options: IOSTargetOptions): TargetDriver {
     async probe(failure, c) {
       if (!session || closed) return undefined;
       const result: TargetLayerEvidence = {server: 'unread', agent: 'unread', command: commandFailed ? 'failed' : 'none', lookupBefore,
-        control: failure.control === undefined ? 'none' : 'unread', twin: 'unread', snapshot: 'unread', appTree: 'unread'};
+        control: failure.control === undefined ? 'none' : 'unread', twin: 'unread', snapshot: 'unread', appTree: 'unread', appProcess: 'unread'};
       const left = () => c.deadlineMs - Date.now();
       const within = (ms: number): TargetContext => ({signal: c.signal, deadlineMs: Math.min(c.deadlineMs, Date.now() + ms)});
       const answers = async (url: string) => {
@@ -583,13 +643,16 @@ export function iosTargetDriver(options: IOSTargetOptions): TargetDriver {
         } catch { return false; }
       };
       probing = true;
+      // Beside the other probes, not through the server or the agent: an
+      // agent that waits for an app that stopped running answers nothing.
+      const appState = (async () => { result.appProcess = await appProcess(within(left() - 500)); })();
       try {
         const serverUp = !(serverFailed || (server && (server.exitCode !== null || server.signalCode !== null)));
         const [serverAnswers, agentAnswers] = await Promise.all([serverUp ? answers(`${base}/status`) : false, answers(`http://127.0.0.1:${wdaPort}/status`)]);
         result.server = serverAnswers ? 'alive' : 'unreachable';
         result.agent = agentAnswers ? 'alive' : 'unreachable';
         // Everything below goes through both.
-        if (!serverAnswers || !agentAnswers) return result;
+        if (!serverAnswers || !agentAnswers) { await appState; return result; }
         const id = failure.control;
         if (id !== undefined && left() > 500) {
           // A lookup the agent refuses is a failed lookup; one that is only
@@ -631,7 +694,7 @@ export function iosTargetDriver(options: IOSTargetOptions): TargetDriver {
             if (address) result.appTree = await flutterHasIdentifier(address.port, address.path, id, within(left() - 250));
           } catch { /* unavailable */ }
         };
-        await Promise.all([snapshot(), appTree()]);
+        await Promise.all([snapshot(), appTree(), appState]);
         return result;
       } finally { probing = false; }
     },

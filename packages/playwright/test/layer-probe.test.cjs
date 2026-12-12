@@ -119,7 +119,7 @@ test('Android probe: read-only, asks the agent directly, and finds a control tha
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), '9l-layer-android-'));
   const original = {execFile: cp.execFile, spawn: cp.spawn, fetch: global.fetch, socket: global.WebSocket, scratch: process.env.NINELIVES_TARGET_SCRATCH_DIR, tmpdir: process.env.TMPDIR};
   const serial = `test-${randomUUID()}`, requests = [], commands = [];
-  const state = {matches: 1, agent: true, source: 200, clickFails: false, there: [], logcat: '', lookupFails: false};
+  const state = {matches: 1, agent: true, source: 200, clickFails: false, there: [], logcat: '', lookupFails: false, process: 'state S'};
   const service = vmService({dump: 'SemanticsNode#0\n └─SemanticsNode#2\n     identifier: "amount"'});
   let driver;
   try {
@@ -135,6 +135,7 @@ test('Android probe: read-only, asks the agent directly, and finds a control tha
       if (command[0] === 'get-state') result = 'device';
       else if (command[0] === 'forward') result = command[1] === '--remove' ? '' : '40123';
       else if (script.includes('logcat')) result = state.logcat;
+      else if (script.includes('/proc/$p/stat')) result = state.process;
       else if (command[1] === 'getprop') result = ({'ro.kernel.qemu': '', 'ro.build.version.sdk': '37', 'ro.build.version.release': '17', 'ro.product.cpu.abi': 'arm64-v8a'})[command[2]];
       else if (command[1] === 'pm' && command[2] === 'path') result = 'package:/data/app/test/base.apk';
       else if (script.includes('dumpsys window; dumpsys power')) result = 'showing=false\nmWakefulness=Awake';
@@ -181,10 +182,13 @@ test('Android probe: read-only, asks the agent directly, and finds a control tha
     const probe = async failure => {
       const from = requests.length, fromCommands = commands.length;
       const evidence = await driver.probe(failure, context());
-      return {evidence, asked: requests.slice(from), ran: commands.slice(fromCommands)};
+      // Every probe asks the device once for the app's process; `ran` is the rest.
+      const all = commands.slice(fromCommands), reads = all.filter(command => command[3]?.includes('/proc/$p/stat'));
+      assert.equal(reads.length, 1);
+      return {evidence, asked: requests.slice(from), ran: all.filter(command => !reads.includes(command)), reads};
     };
     const amount = {operation: 'assert-text', reason: 'assertion_failed', control: 'amount'};
-    const healthy = {server: 'alive', agent: 'alive', command: 'none', lookupBefore: 'ok', control: 'present', twin: 'unread', snapshot: 'ok', appTree: 'unread'};
+    const healthy = {server: 'alive', agent: 'alive', command: 'none', lookupBefore: 'ok', control: 'present', twin: 'unread', snapshot: 'ok', appTree: 'unread', appProcess: 'unread'};
 
     // Before any lookup there is none to report.
     let {evidence, asked, ran} = await probe({operation: 'hide-keyboard', reason: 'operation_failed'});
@@ -250,7 +254,28 @@ test('Android probe: read-only, asks the agent directly, and finds a control tha
     assert.deepEqual(evidence, {...healthy, agent: 'unreachable', command: 'failed', lookupBefore: 'failed', control: 'unread', snapshot: 'unread'}, 'the failed lookup is still the last command');
     assert.ok(asked.every(r => r.path.endsWith('/status')));
     assert.equal(classifyLayer(evidence), 'automation');
+    // The app's process is asked of the device, not of the agent: a
+    // suspended app is the app's even while the agent does not answer.
+    state.process = 'state T';
+    let reads;
+    ({evidence, reads} = await probe(amount));
+    assert.equal(evidence.appProcess, 'stopped'); assert.equal(classifyLayer(evidence), 'app');
+    assert.equal(reads[0][3], `'p=$(pidof -s dev.ninelives.fixture) || { echo gone; exit 0; }; s=$(cat "/proc/$p/stat" 2>/dev/null) || exit 0; s=\${s##*) }; echo "state \${s%% *}"'`, 'the package\'s own process, its state letter only');
+    // No process and no agent: the device itself may be gone.
+    state.process = 'gone';
+    ({evidence} = await probe(amount));
+    assert.equal(evidence.appProcess, 'gone'); assert.equal(classifyLayer(evidence), 'automation');
     state.agent = true;
+    // The agent answers and the app has no process: the app ended.
+    ({evidence} = await probe(amount));
+    assert.equal(evidence.appProcess, 'gone'); assert.equal(classifyLayer(evidence), 'app');
+    // What a running process's main thread does is not read on Android, and
+    // an answer that is not a state letter is not read as one.
+    for (const answer of ['state S', 'state R', 'state D', 'state', '', 'private']) {
+      state.process = answer;
+      assert.equal((await probe(amount)).evidence.appProcess, 'unread', answer);
+    }
+    state.process = 'state S';
 
     // Nothing here acted on the app: one tap failed and one tap passed above.
     assert.equal(requests.filter(r => /\/(click|value|clear|actions|back)$/.test(r.path)).length, 2);
@@ -272,7 +297,18 @@ test('iOS probe: read-only, asks WebDriverAgent directly, and tells a renamed co
     platform: Object.getOwnPropertyDescriptor(process, 'platform'), scratch: process.env.NINELIVES_TARGET_SCRATCH_DIR};
   const udid = '12345678-1234-1234-1234-123456789abc', runtimeId = 'com.apple.CoreSimulator.SimRuntime.iOS-18-5', deviceType = 'com.apple.CoreSimulator.SimDeviceType.iPhone-16';
   const requests = [], commands = [];
-  const state = {matches: 1, labelled: 0, there: [], agent: true, server: true, source: 200, lookupFails: false, clickFails: false, log: '', executable: 'Runner'};
+  // One second of `sample`, as the host prints it: a main thread waiting in
+  // its run loop, one that never left a lock, and one that ran throughout.
+  const sampled = (total, tree) => `Analysis of sampling Runner (pid 4242) every 1 millisecond\n\nCall graph:\n    ${total} Thread_101   DispatchQueue_1: com.apple.main-thread  (serial)\n${tree}\n    ${total} Thread_102\n    + ${total} start_wqthread  (in libsystem_pthread.dylib) + 8  [0x1042b5a60]\n\nTotal number in stack (recursive counted multiple, when >=5):\n`;
+  const top = total => `    + ${total} start  (in dyld) + 6652  [0x104345d7c]\n    +   ${total} UIApplicationMain  (in UIKitCore) + 124  [0x1c543f4d4]\n    +     ${total} _CFRunLoopRunSpecificWithOptions  (in CoreFoundation) + 496  [0x1c01df4d4]`;
+  const samples = {
+    running: sampled(800, `${top(800)}\n    +       700 __CFRunLoopRun  (in CoreFoundation) + 1100  [0x1c01e4674]\n    +       ! 700 __CFRunLoopServiceMachPort  (in CoreFoundation) + 156  [0x1c01e54a4]\n    +       !   700 mach_msg2_trap  (in libsystem_kernel.dylib) + 8  [0x104244b5c]\n    +       100 __CFRunLoopRun  (in CoreFoundation) + 1768  [0x1c01e4910]\n    +         100 private::Screen::build()  (in Runner.debug.dylib) + 32  [0x109878be0]`),
+    blocked: sampled(760, `${top(760)}\n    +       760 __CFRunLoopRun  (in CoreFoundation) + 1768  [0x1c01e4910]\n    +         760 private::Keyboard::show()  (in Runner.debug.dylib) + 32  [0x109878be0]\n    +           760 _os_unfair_lock_lock_slow  (in libsystem_platform.dylib) + 176  [0x1042e1b3c]\n    +             760 __ulock_wait2  (in libsystem_kernel.dylib) + 8  [0x10424a9a8]`),
+    busy: sampled(780, `${top(780)}\n    +       780 __CFRunLoopRun  (in CoreFoundation) + 1768  [0x1c01e4910]\n    +         400 private::Screen::layout()  (in Runner.debug.dylib) + 32  [0x109878be0]\n    +         380 private::Screen::paint()  (in Runner.debug.dylib) + 64  [0x109878c00]`),
+  };
+  const jobs = pid => `PID\tStatus\tLabel\n-\t0\tcom.apple.springboard.services\n61\t0\tcom.apple.SpringBoard\n77\t0\tUIKitApplication:dev.ninelives.fixture.widget[a1b2][rb-legacy]\n${pid}\t0\tUIKitApplication:dev.ninelives.fixture[c3d4][rb-legacy]`;
+  const state = {matches: 1, labelled: 0, there: [], agent: true, server: true, source: 200, lookupFails: false, clickFails: false, log: '', executable: 'Runner',
+    jobs: jobs(4242), ps: 'Ss', sample: samples.running};
   const field = {type: 'XCUIElementTypeTextField', rect: {x: 24, y: 310, width: 345, height: 48}};
   const service = vmService({dump: 'SemanticsNode#0\n └─SemanticsNode#5\n     flags: isTextField, isObscured\n     identifier: "password"'});
   let owned, installedApp, driver;
@@ -288,7 +324,11 @@ test('iOS probe: read-only, asks WebDriverAgent directly, and tells a renamed co
     cp.execFile = (file, args, options, callback) => {
       commands.push(args);
       let output = '';
-      if (file.endsWith('PlistBuddy')) output = ({CFBundleIdentifier: 'dev.ninelives.fixture', DTPlatformName: 'iphonesimulator', CFBundleShortVersionString: '1.0', CFBundleVersion: '1', CFBundleExecutable: state.executable})[args[1].slice(7)];
+      const fails = message => { queueMicrotask(() => callback(new Error(message))); return new EventEmitter(); };
+      if (file === '/bin/ps') { if (state.ps === undefined) return fails('no such process'); output = state.ps; }
+      else if (file === '/usr/bin/sample') { if (state.sample === undefined) return fails('sample failed'); fs.writeFileSync(args[args.indexOf('-file') + 1], state.sample); }
+      else if (args[1] === 'spawn' && args[3] === 'launchctl') { if (state.jobs === undefined) return fails('device gone'); output = state.jobs; }
+      else if (file.endsWith('PlistBuddy')) output = ({CFBundleIdentifier: 'dev.ninelives.fixture', DTPlatformName: 'iphonesimulator', CFBundleShortVersionString: '1.0', CFBundleVersion: '1', CFBundleExecutable: state.executable})[args[1].slice(7)];
       else if (file.endsWith('xcodebuild')) output = 'Xcode 16.4\nBuild version synthetic';
       else if (args[1] === 'list' && args[2] === 'runtimes') output = JSON.stringify({runtimes: [{identifier: runtimeId, isAvailable: true, version: '18.5'}]});
       else if (args[1] === 'create') { owned = {name: args[2], udid, deviceTypeIdentifier: deviceType, state: 'Shutdown'}; output = udid; }
@@ -353,15 +393,23 @@ test('iOS probe: read-only, asks WebDriverAgent directly, and tells a renamed co
     const password = {operation: 'fill', reason: 'operation_failed', control: 'password'};
     assert.equal(await driver.probe(password, context()), undefined, 'no session, nothing to probe');
     await driver.open(context());
+    // While the session started, the Simulator's own SpringBoard was sampled
+    // once, so the host has the runtime's symbols before a probe needs them.
+    const warmed = commands.filter(args => args.includes('-mayDie'));
+    assert.deepEqual(warmed.map(args => args.slice(0, 5)), [['61', '1', '1', '-mayDie', '-file']], 'SpringBoard, never the app');
+    for (let i = 0; i < 100 && fs.existsSync(warmed[0][5]); i++) await new Promise(done => setTimeout(done, 10));
+    assert.equal(fs.existsSync(warmed[0][5]), false, 'the warm-up sample is removed unread');
     const settings = requests.find(r => r.path.endsWith('/session')).body.capabilities.alwaysMatch;
     assert.equal(settings['appium:settings[shouldUseCompactResponses]'], false);
     assert.equal(settings['appium:settings[elementResponseAttributes]'], 'type,rect', 'type and rectangle only: no label, no value');
     const probe = async failure => {
       const from = requests.length, fromCommands = commands.length;
       const evidence = await driver.probe(failure, context());
-      return {evidence, asked: requests.slice(from), ran: commands.slice(fromCommands)};
+      // Every probe reads the app's process on the host; `ran` is the rest.
+      const all = commands.slice(fromCommands), reads = all.filter(args => args[3] === 'launchctl' || args[0] === '-o' || args.includes('-mayDie'));
+      return {evidence, asked: requests.slice(from), ran: all.filter(args => !reads.includes(args)), reads};
     };
-    const healthy = {server: 'alive', agent: 'alive', command: 'none', lookupBefore: 'ok', control: 'present', twin: 'unread', snapshot: 'ok', appTree: 'unread'};
+    const healthy = {server: 'alive', agent: 'alive', command: 'none', lookupBefore: 'ok', control: 'present', twin: 'unread', snapshot: 'ok', appTree: 'unread', appProcess: 'running'};
 
     let {evidence, asked, ran} = await probe({operation: 'hide-keyboard', reason: 'operation_failed'});
     assert.deepEqual(evidence, {...healthy, lookupBefore: 'none', control: 'none'});
@@ -424,11 +472,51 @@ test('iOS probe: read-only, asks WebDriverAgent directly, and tells a renamed co
 
     // WebDriverAgent is gone while the server still answers; then the server.
     state.agent = false;
-    ({evidence, asked} = await probe(password));
+    let reads;
+    ({evidence, asked, reads} = await probe(password));
     assert.deepEqual(evidence, {...healthy, agent: 'unreachable', control: 'unread', snapshot: 'unread'});
     assert.ok(asked.every(r => r.path.endsWith('/status')), 'nothing is asked through an agent that does not answer');
     assert.equal(classifyLayer(evidence), 'automation');
-    state.agent = true; state.server = false;
+    // The app's process is read on the host, beside the agent: launchd's job
+    // for this bundle identifier and no longer one, its state, one sample.
+    const sampleFile = reads[2][reads[2].indexOf('-file') + 1];
+    assert.deepEqual(reads, [['simctl', 'spawn', udid, 'launchctl', 'list'], ['-o', 'stat=', '-p', '4242'], ['4242', '1', '1', '-mayDie', '-file', sampleFile]]);
+    assert.equal(fs.existsSync(sampleFile), false, 'the sample is removed once read');
+    // The issue's own case: the app's main thread never left a lock, so
+    // WebDriverAgent, waiting for the app's tree, answers nothing either.
+    state.sample = samples.blocked;
+    ({evidence} = await probe(password));
+    assert.deepEqual(evidence, {...healthy, agent: 'unreachable', control: 'unread', snapshot: 'unread', appProcess: 'blocked'});
+    assert.equal(classifyLayer(evidence), 'app');
+    assert.ok(!JSON.stringify(evidence).includes('private'));
+    // A main thread that ran the whole second decides nothing.
+    state.sample = samples.busy;
+    ({evidence} = await probe(password));
+    assert.equal(evidence.appProcess, 'busy'); assert.equal(classifyLayer(evidence), 'unknown');
+    // A suspended process is not sampled: its threads stand wherever they were.
+    state.ps = 'Ts';
+    ({evidence, reads} = await probe(password));
+    assert.equal(evidence.appProcess, 'stopped'); assert.equal(classifyLayer(evidence), 'app');
+    assert.equal(reads.length, 2);
+    // No job with a process for the app; without the agent the device may be gone.
+    for (const listed of [jobs('-'), 'PID\tStatus\tLabel\n77\t0\tUIKitApplication:dev.ninelives.fixture.widget[a1b2][rb-legacy]']) {
+      state.jobs = listed;
+      ({evidence, reads} = await probe(password));
+      assert.equal(evidence.appProcess, 'gone'); assert.equal(classifyLayer(evidence), 'automation');
+      assert.equal(reads.length, 1, 'no process, nothing to sample');
+    }
+    state.agent = true;
+    ({evidence} = await probe(password));
+    assert.equal(evidence.appProcess, 'gone'); assert.equal(classifyLayer(evidence), 'app');
+    // A read that fails, or a sample that says nothing, stays unread.
+    state.ps = 'Ss';
+    for (const broken of [{jobs: undefined}, {jobs: ''}, {ps: undefined}, {sample: undefined}, {sample: 'private text'}, {sample: sampled(40, top(40))}]) {
+      Object.assign(state, {jobs: jobs(4242), ps: 'Ss', sample: samples.running}, broken);
+      ({evidence} = await probe(password));
+      assert.deepEqual(evidence, {...healthy, appProcess: 'unread'}, JSON.stringify(Object.keys(broken)));
+    }
+    Object.assign(state, {jobs: jobs(4242), ps: 'Ss', sample: samples.running});
+    state.server = false;
     ({evidence} = await probe(password));
     assert.deepEqual([evidence.server, evidence.agent, evidence.control], ['unreachable', 'alive', 'unread']);
     state.server = true;

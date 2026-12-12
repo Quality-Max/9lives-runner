@@ -241,7 +241,7 @@ assert.equal(layered.summary.receipts[0].failureSummary.tests[0].layer, undefine
   assert.equal(receipt.targetLayers.length, 1, 'layer: one record per test');
   const {testId, probeMs, ...tokens} = record;
   assert.deepEqual(tokens, {operation: 'tap', reason: 'ambiguous_test_id', layer: 'test', server: 'alive', agent: 'alive', command: 'none',
-    lookupBefore: 'ok', control: 'ambiguous', twin: 'unread', snapshot: 'ok', appTree: 'unread'});
+    lookupBefore: 'ok', control: 'ambiguous', twin: 'unread', snapshot: 'ok', appTree: 'unread', appProcess: 'running'});
   assert.equal(testId, failed.testId);
   assert(Number.isInteger(probeMs) && probeMs >= 0 && probeMs < 8000, `layer: probe time ${probeMs}`);
   assert.deepEqual([failed.operation, failed.reason, failed.layer], ['tap', 'ambiguous_test_id', 'test'], 'layer: named beside the failure');

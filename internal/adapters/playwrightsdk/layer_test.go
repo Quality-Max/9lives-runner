@@ -72,7 +72,7 @@ func TestLayerFollowsFromItsEvidenceByTheSharedCases(t *testing.T) {
 	for _, c := range cases.Classified {
 		t.Run(c.Name, func(t *testing.T) {
 			e := c.Evidence
-			record := runner.TargetLayer{Server: e["server"], Agent: e["agent"], Command: e["command"], LookupBefore: e["lookupBefore"], Control: e["control"], Twin: e["twin"], Snapshot: e["snapshot"], AppTree: e["appTree"]}
+			record := runner.TargetLayer{Server: e["server"], Agent: e["agent"], Command: e["command"], LookupBefore: e["lookupBefore"], Control: e["control"], Twin: e["twin"], Snapshot: e["snapshot"], AppTree: e["appTree"], AppProcess: e["appProcess"]}
 			if got := runner.ClassifyLayer(record); got != c.Layer {
 				t.Fatalf("classified %q, want %q", got, c.Layer)
 			}
@@ -118,7 +118,7 @@ func TestLayerRecordIsClosed(t *testing.T) {
 			}
 		})
 	}
-	valid := map[string]string{"server": "alive", "agent": "alive", "command": "none", "lookupBefore": "ok", "control": "absent", "twin": "other-type", "snapshot": "ok", "appTree": "present"}
+	valid := map[string]string{"server": "alive", "agent": "alive", "command": "none", "lookupBefore": "ok", "control": "absent", "twin": "other-type", "snapshot": "ok", "appTree": "present", "appProcess": "running"}
 	for name, change := range map[string]func(map[string]any){
 		"an operation the contract does not have": func(l map[string]any) { l["operation"] = "screenshot" },
 		"a bound test id":                         func(l map[string]any) { l["testId"] = testKey },
@@ -138,7 +138,7 @@ func TestLayerRecordIsClosed(t *testing.T) {
 }
 
 func TestLayerBelongsToOneFailedNativeTest(t *testing.T) {
-	evidence := map[string]string{"server": "alive", "agent": "unreachable", "command": "failed", "lookupBefore": "ok", "control": "unread", "twin": "unread", "snapshot": "unread", "appTree": "unread"}
+	evidence := map[string]string{"server": "alive", "agent": "unreachable", "command": "failed", "lookupBefore": "ok", "control": "unread", "twin": "unread", "snapshot": "unread", "appTree": "unread", "appProcess": "running"}
 	frames := func(target string) []map[string]any {
 		return layerFrames(target, "operation_failed", func() map[string]any {
 			l := layerRecord(evidence, runner.LayerAutomation)

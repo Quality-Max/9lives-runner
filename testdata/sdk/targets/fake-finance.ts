@@ -59,7 +59,7 @@ export function fakeFinance(target: TargetIdentity, mode: string): TargetDriver 
       effect(`probe ${failure.operation} ${failure.reason} ${failure.control ?? ''}`);
       if (mode === 'layer-stalled') return new Promise<undefined>(() => {});
       if (mode === 'layer-throws') throw new Error('synthetic probe failure');
-      return {server: 'alive', agent: 'alive', command: 'none', lookupBefore: 'ok', control: 'ambiguous', snapshot: 'ok', appTree: 'unread',
+      return {server: 'alive', agent: 'alive', command: 'none', lookupBefore: 'ok', control: 'ambiguous', snapshot: 'ok', appTree: 'unread', appProcess: 'running',
         twin: mode === 'layer-content' ? 'SecureTextField "synthetic-probe-secret"' as 'unread' : 'unread'};
     }} : {}),
     reset: async () => { amount = ''; status = ''; keyboard = false; }, close: async () => { closed = true; },

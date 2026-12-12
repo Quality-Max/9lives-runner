@@ -312,6 +312,11 @@ type TargetLayer struct {
 	// AppTree, for an absent control of an app that declares its own tree
 	// (Flutter semantics): whether that tree holds the identifier.
 	AppTree string `json:"appTree"`
+	// AppProcess is the app's own process, read from outside the app:
+	// whether its main thread reached its event loop's wait while it was
+	// watched ("running"), stayed in one call ("blocked") or ran the whole
+	// time ("busy"), or the process is suspended ("stopped") or gone.
+	AppProcess string `json:"appProcess"`
 }
 
 // Failure layers; see TargetLayer.
@@ -337,13 +342,18 @@ var LayerEvidence = map[string][]string{
 	"twin":         {"same-type", "other-type", "label", "none", "unread"},
 	"snapshot":     {"ok", "failed", "unread"},
 	"appTree":      {"present", "absent", "unavailable", "unread"},
+	"appProcess":   {"running", "blocked", "busy", "stopped", "gone", "unread"},
 }
 
 // ClassifyLayer derives the layer from a record's evidence: the same rule
 // the SDK applies, so a record whose layer disagrees with its evidence is
-// invalid. Automation: the server or the agent did not answer, or the tree
-// could not be read. A control that is there leaves the app (or, after a
-// failed command, nothing decided). An absent control is the test's when
+// invalid. The app's process is read first: one that is suspended, or
+// whose main thread stayed in one call, is the app's, because an agent that
+// waits for such an app stops answering too; so is one that is gone while
+// the agent answers. Automation: the server or the agent did not answer, or
+// the tree could not be read, unless the app's main thread ran the whole
+// time, which decides nothing. A control that is there leaves the app (or,
+// after a failed command, nothing decided). An absent control is the test's when
 // its identifier is on screen as a label; the app's accessibility when the
 // app's own tree has it; the app's when neither tree has it; and otherwise
 // undecided. An element where the control last was is recorded and decides
@@ -351,7 +361,16 @@ var LayerEvidence = map[string][]string{
 // unrelated element can have the same place.
 func ClassifyLayer(l TargetLayer) string {
 	switch {
-	case l.Server == "unreachable" || l.Agent == "unreachable" || l.Snapshot == "failed" || l.Control == "failed":
+	case l.Server == "unreachable":
+		return LayerAutomation
+	case l.AppProcess == "blocked" || l.AppProcess == "stopped":
+		return LayerApp
+	case l.AppProcess == "gone" && l.Agent == "alive":
+		return LayerApp
+	case l.Agent == "unreachable" || l.Snapshot == "failed" || l.Control == "failed":
+		if l.AppProcess == "busy" {
+			return LayerUnknown
+		}
 		return LayerAutomation
 	case l.Control == "present" && l.Command == "failed":
 		return LayerUnknown

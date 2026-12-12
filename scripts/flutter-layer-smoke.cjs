@@ -9,7 +9,13 @@ const {spawnSync} = require('node:child_process');
 const root = path.resolve(__dirname, '..');
 const platform = process.argv[2];
 assert(['ios', 'android'].includes(platform), 'usage: flutter-layer-smoke.cjs <ios|android> [case...]');
-const answered = {server: 'alive', agent: 'alive', command: 'none', lookupBefore: 'ok', snapshot: 'ok'};
+// The app's process: its main thread is read on a Simulator, and on Android
+// only whether the process is there and not suspended.
+const answered = {server: 'alive', agent: 'alive', command: 'none', lookupBefore: 'ok', snapshot: 'ok', appProcess: platform === 'ios' ? 'running' : 'unread'};
+// An app that stopped running: the operation runs out of its time on a
+// lookup WebDriverAgent never answers, and no probe goes through the agent.
+const stalled = {operation: 'assert-visible', reason: 'operation_timeout', layer: 'app', server: 'alive', agent: 'unreachable', command: 'failed', lookupBefore: 'failed',
+  control: 'unread', twin: 'unread', snapshot: 'unread', appTree: 'unread'};
 const missing = {reason: 'missing_test_id', ...answered, control: 'absent'};
 // What each case must leave in the receipt. `login` passes and leaves nothing.
 const expected = {
@@ -23,6 +29,10 @@ const expected = {
     // An identifier equal to its label is refused by the iOS lookup: the
     // test's address. The app's tree is not read for it.
     label: {operation: 'tap', layer: 'test', ...missing, twin: 'label', appTree: 'unread'},
+    // The fixture's own button puts its main thread to sleep for good.
+    'app-blocked': {...stalled, appProcess: 'blocked'},
+    // The app's process is suspended from outside (see the spec).
+    'app-stopped': {...stalled, appProcess: 'stopped'},
   } : {}),
 };
 const selected = process.argv.slice(3).length ? process.argv.slice(3) : Object.keys(expected);
