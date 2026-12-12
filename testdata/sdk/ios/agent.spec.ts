@@ -1,5 +1,6 @@
 import {createTargetTest} from '@9l/playwright';
 import {nativeIOSTargetDriver} from '@9l/playwright/ios';
+import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {readdirSync, readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
@@ -11,11 +12,31 @@ const os = process.env.NINELIVES_IOS_OS ?? '27.0';
 if (!/^[0-9]{1,3}(\.[0-9]{1,5}){1,2}$/.test(os)) throw new Error('invalid runtime');
 const scratch = resolve(__dirname, '../../../.context');
 const fixture = JSON.parse(readFileSync(resolve(scratch, 'ios-fixture', fault ? 'healthy' : mode, 'build.json'), 'utf8'));
-const test = createTargetTest({native: target => nativeIOSTargetDriver({
-  appId: target.appId, app: fixture.app, appSHA256: fixture.appSHA256, bundleId: fixture.bundleId,
-  runtime: `com.apple.CoreSimulator.SimRuntime.iOS-${os.replaceAll('.', '-')}`,
-  deviceType: 'com.apple.CoreSimulator.SimDeviceType.iPhone-16',
-})});
+let driver: ReturnType<typeof nativeIOSTargetDriver>;
+const test = createTargetTest({native: target => {
+  driver = nativeIOSTargetDriver({
+    appId: target.appId, app: fixture.app, appSHA256: fixture.appSHA256, bundleId: fixture.bundleId,
+    runtime: `com.apple.CoreSimulator.SimRuntime.iOS-${os.replaceAll('.', '-')}`,
+    deviceType: 'com.apple.CoreSimulator.SimDeviceType.iPhone-16',
+  });
+  const close = driver.close;
+  return {...driver, async close() {
+    try { await close(); } catch (error) {
+      const cause = error instanceof Error ? error.cause : undefined;
+      test.info().annotations.push({type: 'ios-cleanup', description: typeof cause === 'string' ? cause : 'unknown'});
+      throw error;
+    }
+  }};
+}});
+
+// Check the reply code directly. A failed target assertion would end the
+// attempt and prevent us from checking that the field was left intact.
+const context = () => ({signal: AbortSignal.timeout(15000), deadlineMs: Date.now() + 15000});
+async function field(id: string) {
+  const handles = await driver.observeTestId(id, context());
+  assert.equal(handles.length, 1);
+  return handles[0];
+}
 
 // Inject the fault from outside the agent. Only the device created for this
 // attempt may be affected, even if other Simulators are running.
@@ -47,7 +68,19 @@ test.describe.configure({timeout: 540000});
 test('9lives XCTest agent transfers the entered amount', async ({app}) => {
   await app.open({timeoutMs: 420000});
   if (fault) await app.reset();
+  if (mode === 'healthy') {
+    await app.getByTestId('message').toHaveText('Hello');
+    const blank = await field('amount'), prefilled = await field('prefilled');
+    await assert.rejects(blank.text(context()), {code: 'unsupported'});
+    await assert.rejects(prefilled.text(context()), {code: 'unsupported'});
+    await assert.rejects(blank.fill('Amount', context()), {code: 'unsupported'});
+  }
   await app.getByTestId('amount').fill('5', {timeoutMs: 20000});
+  if (mode === 'healthy') {
+    const amount = await field('amount');
+    await assert.rejects(amount.fill('', context()), {code: 'unsupported'});
+    await app.getByTestId('amount').toHaveText('5');
+  }
   await app.getByTestId('send').toHaveState('enabled', true, 15000);
   if (fault) injectFault();
   await app.getByTestId('send').tap({timeoutMs: 15000});

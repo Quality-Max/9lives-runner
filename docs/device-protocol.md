@@ -8,6 +8,20 @@ Each uses the device lifecycle of its platform driver. Select a native
 factory explicitly. Existing specs keep their current driver. A failed
 native session ends the test without switching drivers.
 
+## Text operations
+
+Android fill requests input focus, then checks that the original control
+is still focused, unique and editable before setting text once. This can
+trigger focus-loss validation on the previous field. It does not simulate
+individual keystrokes or guarantee that the keyboard opens.
+
+iOS reads text fields and text views through their string value. XCTest
+can report a placeholder as the value of an empty field. When the value
+matches a nonempty hint, the agent returns `unsupported` even if someone
+typed that exact text. Fill rejects clearing a field with a nonempty hint
+or entering the hint itself before sending input. Secure fields cannot be
+read or filled.
+
 ## Install and check drivers
 
 Use the CLI and SDK built from this branch. In the repository root, run
@@ -118,8 +132,9 @@ npm run smoke:android-agent -- ambiguous missing agent-lost app-gone
 The [transfer spec](../testdata/sdk/android/agent.spec.ts) opens and
 resets a local fixture, fills a recipient and amount, checks the initial
 unchecked state, taps Send once, then checks receipt visibility, exact text
-and the final checked state. The default smoke requires all four assertions
-on the healthy app. The two defective builds must fail at the wrong receipt
+and the final checked state. The healthy case also checks that leaving the
+recipient field ran validation, for five target assertions in total.
+The two defective builds must fail at the wrong receipt
 text and missing confirmation respectively. The smoke also checks the
 device inventory after each run and requires one attempt even when three
 are requested.
@@ -149,14 +164,15 @@ The worker starts its own read-only emulator, installs both pinned APKs
 and checks the installed files before launching instrumentation. The
 agent runs in a separate package so it can still answer after the app
 exits. A temporary adb reverse route connects a unique abstract device
-socket to the worker. The worker removes the route after the handshake.
+socket to a per-driver Unix socket in the shared attempt directory. The
+worker removes the route after the handshake.
 Reset clears the app's data and checks input focus after relaunch.
 
 `getByTestId('send')` requires exactly one `<appPackage>:id/send` in the
-active app's accessibility tree. Input uses `ACTION_CLICK` and
-`ACTION_SET_TEXT` on visible, enabled nodes. The agent refreshes the
+active app's accessibility tree. Input uses `ACTION_CLICK`, `ACTION_FOCUS`
+and `ACTION_SET_TEXT` on visible, enabled nodes. The agent refreshes the
 field and checks the resulting value. These semantic actions do not test
-touch hit areas, occlusion, keyboard events or focus transitions. Text
+touch hit areas, occlusion or keyboard events. Text
 labels never authorize input. Only the local Android Views fixture on
 Android 15 (API 35, arm64-v8a) on one Mac has been exercised. Attached
 phones, Flutter semantics, Compose, split APKs and hosted CI are unqualified.
@@ -179,8 +195,10 @@ app and open a session. The SDK still defaults to five minutes for iOS
 `open`. A single device request remains limited to five minutes.
 The [transfer spec](../testdata/sdk/ios/agent.spec.ts) enters an amount,
 checks that Send is enabled, taps once, then checks receipt visibility and
-the exact amount. The default smoke requires three target assertions on the
-healthy app. It also requires a failed text assertion attributed to the app
+the exact amount. The healthy case also checks a text view's contents and
+the preserved field value after a rejected clear, for five target assertions.
+Separate protocol checks require `unsupported` for ambiguous placeholder
+reads and writes. The smoke also requires a failed text assertion attributed to the app
 when the fixture returns the wrong amount. Each run checks the Simulator
 inventory after teardown.
 
@@ -233,7 +251,7 @@ single code.
 | `terminate` | iOS only. No fields. Used during reset before reinstalling the checked app. |
 | `count id` | `0`, `1` or `2` (two or more) matches by exact iOS accessibility identifier or Android resource ID. |
 | `tap id`, `fill id value` | No fields. Recheck uniqueness and platform action preconditions. Fill verifies the resulting value. |
-| `text id` | iOS label or plain field value, or Android node text, up to 4,096 UTF-8 bytes. |
+| `text id` | iOS label, plain text field or text view value, or Android node text, up to 4,096 UTF-8 bytes. |
 | `enabled id`, `visible id`, `keyboard` | `true` or `false`. iOS checks frame intersection. Android uses visibility reported by accessibility. Neither establishes that the control is unobstructed. |
 | `checked id` | Android only. A boolean for a checkable node. Other nodes return `unsupported`. |
 | `label id`, `snapshot` | Diagnostic booleans. A label match never authorizes an action. The tree stays on the device. |
@@ -256,6 +274,10 @@ APK or copied `NineLives.xctest` tree. It does not authenticate the test plan. S
 Only executed assertions count. A failed operation can add read-only probe
 results while the session is live. Server status stays `unread`. A channel
 closed by the worker's own deadline leaves agent health `unread` too.
+After a successful ping, an explicit lookup or snapshot error records
+`failed` for that read. Cancellation and expiry leave the interrupted read
+`unread`. The worker still probes the snapshot after a lookup or label
+error while the connection and time budget allow it.
 
 The first local transfer ran on one arm64 Mac with Xcode 27.1, an iPhone 16
 Simulator and iOS 27.0. This is a UIKit fixture check. Broader compatibility,

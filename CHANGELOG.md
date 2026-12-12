@@ -38,6 +38,14 @@ SDK versions.
   answering from a control the app does not show: the pinned Appium reports
   both as `missing_test_id`. See
   [which layer failed](docs/targets.md#which-layer-failed) (#392).
+- A project can commit its defaults in `.9lives/config.json`: the
+  environment names its specs read (`passEnv`, used by `run`, `plan`,
+  `diagnose`, `heal`, `prove`, `confirm` and `mcp`) and `run`'s workers and
+  per-job timeout. Flags on the command line win and `--pass-env` adds
+  names. The schema is closed and holds names only; an invalid file stops
+  the command with a usage error. A run records the file's path and SHA-256
+  as `projectSettings`, and `9l doctor` prints the effective values and
+  where each came from (#383).
 - The same record now covers an app that stopped running. Such an app takes
   the device agent's answers with it, so every operation ended as
   `operation_timeout` and nothing told it from a dead agent. An operation
@@ -49,6 +57,10 @@ SDK versions.
   host's `ps` and one second of `sample`; on Android only a suspended or
   ended process is read. A timed-out operation on a native target is
   therefore reported up to 8 seconds later than before (#392).
+- `--allow-empty` for `9l plan` and `9l run` with `--changed-since`: a run
+  that selects no spec ends with the new outcome `empty` and exit 0 instead
+  of incomplete. The text result says `EMPTY`, the run page draws it
+  neutral, and the JSON never says `passed`, because no test ran (#385).
 - `appTree: 'flutter'` on `iosTargetDriver` and `androidTargetDriver`: when a
   control is absent from the OS accessibility tree, the driver reads the
   app's own semantics tree through its Dart VM service and looks for the
@@ -57,25 +69,55 @@ SDK versions.
   builds only; the tree is searched in memory and not kept. Checked with a
   debug Flutter build on iOS 18.6 and iOS 27.2 Simulators and an Android 15
   emulator by the opt-in `scripts/flutter-layer-smoke.cjs` (#392).
+- A run whose failed tests mostly ran out of time while jobs ran at once
+  says so: the text result adds `Load: N of M failed test(s) ran out of time
+  while K jobs ran at once` with the advice to rerun them with `--workers 1`
+  or `--isolation-check`, and the JSON result carries `parallelTimeouts`.
+  Test, action and navigation timeouts and retrying assertions that ran out
+  count; the verdict and exit code are unchanged (#381).
 
 ### Changed
 
-- The iOS Simulator driver accepts unpacked apps up to 512 MiB so larger
-  Flutter debug builds can run. Both build digests read files in 1 MiB
-  chunks. Prebuilt WebDriverAgent products keep their 256 MiB limit (#392).
+- `9l run --changed-since` no longer counts a deleted spec as a skipped
+  input: the plan and result list it under `notSelected`, and it does not
+  make the run incomplete. A changed spec in which the Playwright config
+  and its projects select no test, such as one a second config owns, ends
+  with the receipt status `not_selected` instead of `error` when its own
+  report shows no test found and nothing failing to load, so the verdict
+  comes from the specs the config runs. Explicitly named specs, title and
+  line filters that match nothing, and `--sdk` runs keep today's rule
+  (#385).
 - The shared target contract is `9l.target/7`, for the new `target_layer`
   frame. Update the CLI and `@9l/playwright` together: a target run that
   mixes this version with 0.8.6 or earlier (`9l.target/6`) is rejected when
   its evidence is validated after the run, so it ends incomplete, never
   green. Receipt, run result and run status stay version 2 and gain the
   optional `targetLayers` and `failureSummary.tests[].layer`.
+- The iOS Simulator driver accepts unpacked apps up to 512 MiB so larger
+  Flutter debug builds can run. Both build digests read files in 1 MiB
+  chunks. Prebuilt WebDriverAgent products keep their 256 MiB limit (#392).
 - iOS and Android sessions ask the device agent to answer each element
   lookup with the match's type (class) and rectangle
   (`shouldUseCompactResponses: false`). The drivers use them only to find
   where a control last was; neither is kept or sent anywhere.
+- Run pages link a failed test's kept attachments. `9l dashboard` serves a
+  copy `--keep-attachments` made as a download below the run's address,
+  only while the receipt lists it and its size and SHA-256 still match.
+  A page from `--view` links it relatively when written inside the receipt
+  directory or a directory containing it (#387).
+
+### Compatibility
+
+- Playwright 1.66.0 is the workspace default. `9l doctor` recognizes its
+  Chromium builds, and `9l heal` can capture the target of a repaired
+  pointer action. CI still checks Playwright 1.65.1 alongside the other
+  supported versions.
 
 ### Fixed
 
+- A run page no longer names an attachment file the project's next run
+  deleted or rewrote as if it were still the run's own: it says the
+  attachment was not kept and to rerun with `--keep-attachments` (#387).
 - An owned Android emulator boots from macOS's default temporary directory.
   The emulator's console socket path there was 103 bytes, which Node binds
   but the emulator cannot connect to, so `open()` failed every time with

@@ -612,6 +612,9 @@
         "adapter": {
           "type": "string"
         },
+        "changed": {
+          "type": "boolean"
+        },
         "command": {
           "anyOf": [
             {
@@ -653,6 +656,9 @@
         "target": {
           "type": "string"
         },
+        "testFiltered": {
+          "type": "boolean"
+        },
         "workDir": {
           "type": "string"
         }
@@ -692,6 +698,25 @@
         "maxAttempts",
         "maxOutputBytes",
         "deadlineMs"
+      ],
+      "type": "object"
+    },
+    "ParallelTimeouts": {
+      "properties": {
+        "failedTests": {
+          "type": "integer"
+        },
+        "parallelJobs": {
+          "type": "integer"
+        },
+        "timedOut": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "failedTests",
+        "timedOut",
+        "parallelJobs"
       ],
       "type": "object"
     },
@@ -747,6 +772,9 @@
     },
     "Plan": {
       "properties": {
+        "allowEmpty": {
+          "type": "boolean"
+        },
         "createdAt": {
           "format": "date-time",
           "type": "string"
@@ -766,6 +794,12 @@
         },
         "limits": {
           "$ref": "#/$defs/Limits"
+        },
+        "notSelected": {
+          "items": {
+            "$ref": "#/$defs/Skipped"
+          },
+          "type": "array"
         },
         "runId": {
           "type": "string"
@@ -831,6 +865,21 @@
         "runId",
         "type",
         "timestamp"
+      ],
+      "type": "object"
+    },
+    "ProjectSettings": {
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "sha256"
       ],
       "type": "object"
     },
@@ -1069,7 +1118,8 @@
             "canceled",
             "timed_out",
             "error",
-            "partial"
+            "partial",
+            "not_selected"
           ],
           "type": "string"
         },
@@ -1163,6 +1213,9 @@
     },
     "RunSummary": {
       "properties": {
+        "allowEmpty": {
+          "type": "boolean"
+        },
         "canceled": {
           "type": "integer"
         },
@@ -1188,13 +1241,23 @@
         "jevUsage": {
           "$ref": "#/$defs/Summary"
         },
+        "notSelected": {
+          "items": {
+            "$ref": "#/$defs/Skipped"
+          },
+          "type": "array"
+        },
         "outcome": {
           "enum": [
             "passed",
             "failed",
-            "incomplete"
+            "incomplete",
+            "empty"
           ],
           "type": "string"
+        },
+        "parallelTimeouts": {
+          "$ref": "#/$defs/ParallelTimeouts"
         },
         "partial": {
           "type": "integer"
@@ -1207,6 +1270,9 @@
         },
         "plannedJobs": {
           "type": "integer"
+        },
+        "projectSettings": {
+          "$ref": "#/$defs/ProjectSettings"
         },
         "receipts": {
           "anyOf": [
@@ -1556,6 +1622,9 @@
     },
     "TestFailure": {
       "properties": {
+        "assertionTimedOut": {
+          "type": "boolean"
+        },
         "attachments": {
           "items": {
             "$ref": "#/$defs/TestAttachment"

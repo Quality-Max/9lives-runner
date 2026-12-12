@@ -75,6 +75,22 @@ final class Agent: XCTestCase {
         }
     }
 
+    // XCTest can expose exactly the same value for a hint and real input.
+    // Use one snapshot so the type, hint and content refer to the same control.
+    @MainActor private func text(_ element: XCUIElement, _ id: String) throws -> String {
+        guard let item = try? element.snapshot(), item.identifier == id else { throw Failure.changed }
+        let result: String?
+        switch item.elementType {
+        case .secureTextField: throw Failure.unsupported
+        case .textField, .textView:
+            result = item.value as? String
+            if let hint = item.placeholderValue, !hint.isEmpty, result == hint { throw Failure.unsupported }
+        default: result = item.label
+        }
+        guard let value = result, value.utf8.count <= 4096 else { throw Failure.unsupported }
+        return value
+    }
+
     @MainActor private func perform(_ op: String, _ args: [String], _ app: XCUIApplication,
                                     _ device: String, _ bundle: String, _ check: () throws -> Void) throws -> [String] {
         switch (op, args.count) {
@@ -119,6 +135,9 @@ final class Agent: XCTestCase {
             let value = args[1]
             guard element.elementType == .textField, value.utf8.count <= 4096,
                   !value.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else { throw Failure.unsupported }
+            if let hint = element.placeholderValue, !hint.isEmpty, value.isEmpty || value == hint {
+                throw Failure.unsupported
+            }
             guard element.isEnabled, element.isHittable else { throw Failure.notHittable }
             try check()
             element.tap()
@@ -127,16 +146,12 @@ final class Agent: XCTestCase {
             try check()
             if value.isEmpty { element.typeKey(.delete, modifierFlags: []) }
             else { element.typeText(value) }
-            guard let actual = element.value as? String, actual == value else { throw Failure.changed }
+            guard try text(element, id) == value else { throw Failure.changed }
         case "visible":
             let rect = element.frame
             return [String(element.exists && !rect.isEmpty && app.frame.intersects(rect))]
         case "enabled": return [String(element.isEnabled)]
-        case "text":
-            guard element.elementType != .secureTextField else { throw Failure.unsupported }
-            let result = element.elementType == .textField ? element.value as? String : element.label
-            guard let text = result, text.utf8.count <= 4096 else { throw Failure.unsupported }
-            return [text]
+        case "text": return [try text(element, id)]
         default: throw Failure.invalid
         }
         return []

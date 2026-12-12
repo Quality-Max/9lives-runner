@@ -14,7 +14,7 @@ const failures = {
   ambiguous: ['ambiguous_test_id', 'test', 'ambiguous'],
   missing: ['missing_test_id', 'unknown', 'absent'],
   'agent-lost': ['operation_failed', 'automation', 'unread'],
-  'app-gone': ['operation_failed', 'app', 'unread'],
+  'app-gone': ['operation_failed', 'app', 'failed'],
 };
 const cases = smokeCases(process.argv.slice(2), ['healthy', 'defect', 'state-defect'], failures);
 assert(process.env.ANDROID_HOME && process.env.JAVA_HOME, 'set ANDROID_HOME and JAVA_HOME');
@@ -87,12 +87,14 @@ async function main() {
     const raw = fs.readFileSync(receipt.evidence.stdoutPath, 'utf8');
     assert(!['Sent $', 'Ada', 'hierarchy'].some(value => raw.includes(value)), 'app content in evidence');
     const steps = raw.trim().split('\n').map(JSON.parse).filter(f => f.type === 'step_end' && f.operation);
-    const expected = ['open', 'reset', 'fill', 'fill', 'assert-state', 'tap'];
+    const expected = ['open', 'reset', 'fill', 'fill'];
+    if (mode === 'healthy') expected.push('assert-text');
+    expected.push('assert-state', 'tap');
     if (['healthy', 'defect', 'state-defect'].includes(mode)) expected.push('assert-visible', 'assert-text');
     if (mode === 'healthy' || mode === 'state-defect') expected.push('assert-state');
     assert.deepEqual(steps.map(f => f.operation), expected);
     assert(steps.slice(0, -1).every(f => f.status === 'passed'));
-    assert.equal(receipt.targetAssertions, {healthy: 4, defect: 2, 'state-defect': 3}[mode] ?? 1);
+    assert.equal(receipt.targetAssertions, {healthy: 5, defect: 2, 'state-defect': 3}[mode] ?? 1);
     if (mode === 'healthy') {
       assert.equal(steps.at(-1).status, 'passed');
       assert.equal(receipt.targetLayers?.length ?? 0, 0);
@@ -105,7 +107,7 @@ async function main() {
       const [failure] = receipt.failureSummary.tests;
       assert.deepEqual([failure.operation, failure.reason, failure.layer], [layer.operation, layer.reason, layer.layer]);
       assert.equal(layer.agent, mode === 'agent-lost' ? 'unreachable' : 'alive');
-      assert.equal(layer.snapshot, fault ? 'unread' : 'ok');
+      assert.equal(layer.snapshot, mode === 'app-gone' ? 'failed' : fault ? 'unread' : 'ok');
       assert.equal(layer.server, 'unread');
       if (mode === 'app-gone') assert.equal(layer.appProcess, 'gone');
     }

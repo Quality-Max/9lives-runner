@@ -607,6 +607,25 @@
       ],
       "type": "object"
     },
+    "ParallelTimeouts": {
+      "properties": {
+        "failedTests": {
+          "type": "integer"
+        },
+        "parallelJobs": {
+          "type": "integer"
+        },
+        "timedOut": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "failedTests",
+        "timedOut",
+        "parallelJobs"
+      ],
+      "type": "object"
+    },
     "PassedEnvironment": {
       "properties": {
         "forwarded": {
@@ -654,6 +673,21 @@
       "required": [
         "forwarded",
         "unset"
+      ],
+      "type": "object"
+    },
+    "ProjectSettings": {
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "sha256"
       ],
       "type": "object"
     },
@@ -892,7 +926,8 @@
             "canceled",
             "timed_out",
             "error",
-            "partial"
+            "partial",
+            "not_selected"
           ],
           "type": "string"
         },
@@ -1277,6 +1312,9 @@
     },
     "TestFailure": {
       "properties": {
+        "assertionTimedOut": {
+          "type": "boolean"
+        },
         "attachments": {
           "items": {
             "$ref": "#/$defs/TestAttachment"
@@ -1373,6 +1411,9 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Terminal run result. outcome is the normative classification; the run exit code is derived from it.",
   "properties": {
+    "allowEmpty": {
+      "type": "boolean"
+    },
     "canceled": {
       "type": "integer"
     },
@@ -1398,13 +1439,23 @@
     "jevUsage": {
       "$ref": "#/$defs/Summary"
     },
+    "notSelected": {
+      "items": {
+        "$ref": "#/$defs/Skipped"
+      },
+      "type": "array"
+    },
     "outcome": {
       "enum": [
         "passed",
         "failed",
-        "incomplete"
+        "incomplete",
+        "empty"
       ],
       "type": "string"
+    },
+    "parallelTimeouts": {
+      "$ref": "#/$defs/ParallelTimeouts"
     },
     "partial": {
       "type": "integer"
@@ -1417,6 +1468,9 @@
     },
     "plannedJobs": {
       "type": "integer"
+    },
+    "projectSettings": {
+      "$ref": "#/$defs/ProjectSettings"
     },
     "receipts": {
       "anyOf": [

@@ -20,6 +20,7 @@ test('instrumentation transfers the requested amount to the specified recipient'
   await app.reset({timeoutMs: 30000});
   await app.getByTestId('recipient').fill('Ada', {timeoutMs: 15000});
   await app.getByTestId('amount').fill('5', {timeoutMs: 15000});
+  if (mode === 'healthy') await app.getByTestId('receipt').toHaveText('Recipient checked');
   await app.getByTestId('confirmed').toHaveState('checked', false);
   if (fault) {
     const serial = app.deviceSerial();

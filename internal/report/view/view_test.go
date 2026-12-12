@@ -80,7 +80,7 @@ func TestPageShowsTheRun(t *testing.T) {
 		"<span>one or more planned jobs did not finish successfully</span>",
 		"tests/job-001.spec.ts", `<span class="pill s-failed">failed</span>`, `<span class="pill s-timed_out">timed out</span>`,
 		"keeps the quantity", "tests/cart.spec.ts:3 · assertion", "Expected: 3\nReceived: 2", "context deadline exceeded",
-		"attachment trace: test-results/trace.zip (the test framework&#39;s own file)",
+		"attachment trace: test-results/trace.zip (the test framework&#39;s own file; the project&#39;s next run may delete it)",
 		`<span class="pill s-flaky">flaky</span>`, "note shows the total — coverage: tax lines are not checked",
 		"<dt>stopped because</dt><dd>test_failed</dd>", "tests/missing.spec.ts", "no matching files", "A skipped input was not run. It is never a pass.",
 		"2 event(s), in the order the runner wrote them", "attempt_started", "&#43;1.0s",
@@ -283,6 +283,49 @@ func TestBarsStayInsideTheTimeline(t *testing.T) {
 	}
 }
 
+// The page links an attachment only through a relative link the caller
+// found for a kept copy, and says when the file the receipt names is gone.
+// It never links to a scheme, host, absolute path or query (#387).
+func TestAttachmentLinksStayRelative(t *testing.T) {
+	in := mixed()
+	failed := &in.Summary.Receipts[1]
+	failed.Failures[0].Attachments = []runner.TestAttachment{
+		{Name: "trace", Path: ".9lives/receipts/run-a/job-002/job-002-attempt-001/attachments/01-trace.zip", Retained: true},
+		{Name: "screenshot", Path: "test-results/shot.png"},
+		{Name: "video", Path: ".9lives/receipts/run-a/job-002/job-002-attempt-001/attachments/02-video.webm", Retained: true},
+	}
+	for _, hostile := range []string{"https://example.test/x", "//example.test/x", "/etc/passwd", "javascript:alert(1)", "a b", "x?y", "x#y", `..\x`} {
+		in.Attachments = map[string]Attachment{AttachmentKey(failed.AttemptID, 0): {Href: hostile}}
+		html := render(t, in)
+		if strings.Contains(html, "download") {
+			t.Errorf("hostile link %q was kept", hostile)
+		}
+	}
+	in.Attachments = map[string]Attachment{
+		AttachmentKey(failed.AttemptID, 0): {Href: "run-a/job-002/job-002-attempt-001/attachments/01-trace.zip"},
+		AttachmentKey(failed.AttemptID, 1): {Gone: true},
+		AttachmentKey(failed.AttemptID, 2): {Gone: true},
+	}
+	html := render(t, in)
+	for _, want := range []string{
+		`<a href="run-a/job-002/job-002-attempt-001/attachments/01-trace.zip" download>`,
+		"attachment screenshot: not kept; rerun with --keep-attachments",
+		"02-video.webm (kept in the receipt directory; the copy no longer exists)",
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("the page lacks %q", want)
+		}
+	}
+	if strings.Contains(html, "test-results/shot.png") {
+		t.Error("a gone framework file is still named")
+	}
+	for _, attribute := range strings.Split(html, " href=")[1:] {
+		if !strings.HasPrefix(attribute, `"#`) && !strings.HasPrefix(attribute, `"run-a/job-002/`) {
+			t.Errorf("unexpected link %.40s", attribute)
+		}
+	}
+}
+
 // What a page leaves out is counted on it.
 func TestWhatIsLeftOutIsCounted(t *testing.T) {
 	in := mixed()
@@ -357,6 +400,36 @@ func TestRenderIsAFunctionOfItsInput(t *testing.T) {
 	second, _ := Render(mixed())
 	if !bytes.Equal(first, second) {
 		t.Fatal("two renders of one input differ")
+	}
+}
+
+// A --changed-since run that selected nothing is drawn empty and neutral,
+// never passed, and lists what was not selected without a failure link (#385).
+func TestAnEmptySelectionIsNeverDrawnAsPassed(t *testing.T) {
+	start := time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)
+	excluded := runner.Receipt{RunID: "run-empty", JobID: "job-001", AttemptID: "job-001-attempt-001", Attempt: 1, Spec: "other/b.spec.ts",
+		Status: runner.StatusNotSelected, Executed: true, Error: "Playwright found no tests in this spec", StartedAt: start, FinishedAt: start.Add(time.Second)}
+	in := Input{
+		Summary: runner.RunSummary{Version: runner.RunSummaryVersion, Outcome: runner.OutcomeEmpty, AllowEmpty: true, RunID: "run-empty",
+			StartedAt: start, FinishedAt: start.Add(2 * time.Second), PlannedJobs: 1, Receipts: []runner.Receipt{excluded},
+			NotSelected: []runner.Skipped{{Input: "tests/gone.spec.ts", Reason: "deleted: the changed spec is absent from the working tree"},
+				{Input: "other/b.spec.ts", Reason: "Playwright found no tests in this spec"}}},
+		Sentence: "EMPTY: --changed-since selected no spec to run, so no test ran; --allow-empty makes this exit 0, and it is not a pass",
+	}
+	html := render(t, in)
+	for _, want := range []string{`<span class="pill s-skipped">EMPTY</span>`, `id="not-selected"`, "tests/gone.spec.ts", "deleted: the changed spec",
+		"not selected", "--changed-since selected no spec to run"} {
+		if !strings.Contains(html, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	if strings.Contains(html, ">PASSED<") || strings.Contains(html, "EMPTY: --changed") || strings.Contains(html, `id="failures"`) {
+		t.Error("an empty selection was drawn as a pass or a failure")
+	}
+	// Without --allow-empty the same outcome word is not trusted.
+	in.Summary.AllowEmpty = false
+	if html = render(t, in); !strings.Contains(html, ">INCOMPLETE<") {
+		t.Error("an empty outcome without allowEmpty must be drawn as incomplete")
 	}
 }
 

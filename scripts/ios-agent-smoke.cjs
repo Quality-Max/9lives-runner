@@ -8,6 +8,7 @@ const path = require('node:path');
 const {iosAppDigest} = require('../packages/playwright/dist/ios');
 const {requireBranch, provenanceFailure} = require('./smoke-branch.cjs');
 const {smokeCases, installDriver, checkedReceipt} = require('./native-agent-smoke.cjs');
+const CleanupReporter = require('../testdata/sdk/ios/cleanup.cjs');
 
 const root = path.resolve(__dirname, '..');
 const os = process.env.NINELIVES_IOS_OS || '27.0';
@@ -60,11 +61,14 @@ for (const mode of cases) {
   console.log(`Running iOS ${mode}`);
   const before = inventory();
   const run = command(engine, ['run', spec, '--sdk', '--config', 'testdata/sdk/ios.config.ts', '--target', 'ios:finance',
+    '--reporter', './ios/cleanup.cjs', '--show-output',
     '--agent-provenance', provenance, '--timeout', '10m', '--deadline', '11m', '--attempts', '3',
     '--receipt-dir', path.join(work, mode), '--format', 'json', '--pass-env', 'NINELIVES_DRIVER_DIR,NINELIVES_IOS_CASE,NINELIVES_IOS_OS,DEVELOPER_DIR'],
     {timeout: 720000, env: {...process.env, NINELIVES_IOS_CASE: mode, NINELIVES_IOS_OS: os}});
+  const cleanup = CleanupReporter.marker.exec(run.stderr);
   fs.writeFileSync(path.join(work, mode + '.json'), run.stdout, {mode: 0o600});
   assert(inventory() === before, 'Simulator set or state changed');
+  if (cleanup) assert.fail(`iOS cleanup failed: ${cleanup[1]}`);
   const receipt = checkedReceipt(run, 'ios', mode);
   const [runtime] = receipt.iosRuntimes;
   const fault = mode === 'agent-lost' || mode === 'app-stopped';
@@ -84,12 +88,15 @@ for (const mode of cases) {
   const steps = raw.trim().split('\n').map(JSON.parse).filter(f => f.type === 'step_end' && f.operation);
   const expected = ['open'];
   if (fault) expected.push('reset');
-  expected.push('fill', 'assert-state');
+  if (mode === 'healthy') expected.push('assert-text');
+  expected.push('fill');
+  if (mode === 'healthy') expected.push('assert-text');
+  expected.push('assert-state');
   if (fault) expected.push('tap');
   if (mode === 'healthy' || mode === 'defect') expected.push('tap', 'assert-visible', 'assert-text');
   assert.deepEqual(steps.map(f => f.operation), expected);
   assert(steps.slice(0, -1).every(f => f.status === 'passed'));
-  assert.equal(receipt.targetAssertions ?? 0, {healthy: 3, defect: 2}[mode] ?? (fault ? 1 : 0));
+  assert.equal(receipt.targetAssertions ?? 0, {healthy: 5, defect: 2}[mode] ?? (fault ? 1 : 0));
   if (mode === 'healthy') {
     assert.equal(steps.at(-1).status, 'passed');
     assert.equal(receipt.targetLayers?.length ?? 0, 0);

@@ -854,6 +854,9 @@
     },
     "TestFailure": {
       "properties": {
+        "assertionTimedOut": {
+          "type": "boolean"
+        },
         "attachments": {
           "items": {
             "$ref": "#/$defs/TestAttachment"
@@ -1097,7 +1100,8 @@
         "canceled",
         "timed_out",
         "error",
-        "partial"
+        "partial",
+        "not_selected"
       ],
       "type": "string"
     },

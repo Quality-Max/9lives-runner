@@ -132,6 +132,14 @@ func (report *junitReport) write(summary runner.RunSummary) error {
 		receipts[index] = receipt
 	}
 	summary.Receipts = receipts
+	// Not-selected inputs name the same specs, so they use the same form;
+	// a job that ran is then recognized and not listed twice.
+	notSelected := make([]runner.Skipped, len(summary.NotSelected))
+	for index, input := range summary.NotSelected {
+		input.Input = filepath.ToSlash(displayPath(input.Input))
+		notSelected[index] = input
+	}
+	summary.NotSelected = notSelected
 	content, err := junit.Render(summary)
 	if err != nil {
 		return err

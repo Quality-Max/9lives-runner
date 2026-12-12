@@ -240,6 +240,21 @@ test('owned iOS transport checks build/session identity, rejects ambiguous actio
     assert.deepEqual(records(),[]);
     assert.equal(commands.some(args=>args.includes('all')),false);
     assert.equal(fs.existsSync(path.dirname(staged)),false);
+    // A scratch error after successful device cleanup must still fail close.
+    // Never pass paths or tool messages back to the fixture.
+    const promises = require('node:fs/promises'), remove = promises.rm;
+    driver=iosTargetDriver(opts);await driver.open(c());
+    const failedScratch = path.dirname(staged);
+    promises.rm = async (file, options) => {
+      if (file === failedScratch) throw Object.assign(Error('private path'), {code:'EACCES', syscall:'unlink'});
+      return remove(file, options);
+    };
+    try {
+      await assert.rejects(driver.close(), {message:'9lives iOS: cleanup_failed', cause:'scratch-EACCES-unlink'});
+      assert.equal(owned, undefined);
+      assert.deepEqual(records(), []);
+      assert.ok(fs.existsSync(failedScratch));
+    } finally { promises.rm = remove; }
     driver=iosTargetDriver({...opts,appSHA256:'0'.repeat(64)});
     await assert.rejects(driver.open(c()),e=>e.record?.classification==='mismatch'&&e.record.reason==='build-digest'&&e.record.phase==='artifact'&&validTargetSetup(e.record));
     assert.deepEqual(records(),[]);await driver.close();

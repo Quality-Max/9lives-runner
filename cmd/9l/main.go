@@ -12,7 +12,6 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -99,8 +98,9 @@ func usage(w io.Writer) {
 	fmt.Fprint(w, `9l — 9lives Go runner
 
 Usage:
-  9l plan {<spec-or-glob>... | --changed-since REF} [--format text|json] [--max-jobs N]
-  9l run  {<spec-or-glob|spec:LINE>... | --changed-since REF} [--workers N] [--timeout D] [--deadline D] [--pass-env NAME]...
+  9l plan {<spec-or-glob>... | --changed-since REF [--allow-empty]} [--format text|json] [--max-jobs N]
+  9l run  {<spec-or-glob|spec:LINE>... | --changed-since REF [--allow-empty]} [--workers N] [--timeout D] [--deadline D] [--pass-env NAME]...
+          # --allow-empty: a --changed-since run that selects no spec ends "empty" with exit 0, never "passed"
           [--grep RE] [--grep-invert RE]  # Playwright title filters
           [--config FILE] [--project NAME]...  # Playwright config and projects to run with
           [--reporter html,...]  # also run project reporters beside the evidence reporter
@@ -761,9 +761,10 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 	fs.SetOutput(errOut)
 	format := fs.String("format", "text", "text or json")
 	changedSince := fs.String("changed-since", "", "select changed and untracked Playwright specs against the Git merge base with this ref")
+	allowEmpty := fs.Bool("allow-empty", false, "with --changed-since, end a run that selects no spec with the empty outcome and exit 0 instead of incomplete")
 	maxJobs := fs.Int("max-jobs", 0, "maximum jobs to reserve for this run (0 is unlimited)")
-	workers := fs.Int("workers", min(runtime.GOMAXPROCS(0), 8), "maximum concurrent jobs")
-	timeout := fs.Duration("timeout", 5*time.Minute, "per-job timeout")
+	workers := fs.Int("workers", defaultRunWorkers(), "maximum concurrent jobs (default: the project's "+projectSettingsPath+", else min(CPUs, 8))")
+	timeout := fs.Duration("timeout", defaultRunTimeout, "per-job timeout (default: the project's "+projectSettingsPath+", else 5m)")
 	deadline := fs.Duration("deadline", 0, "shared run deadline (0 is unlimited)")
 	maxAttempts := fs.Int("attempts", 1, "maximum attempts per job: 9l's own retry of the whole job; the project's Playwright retries still apply inside each attempt unless --retries overrides them")
 	retries := fs.Int("retries", -1, "Playwright retries per test inside each attempt, replacing the project's setting; 0 with --attempts lets 9l own all retries (default: the project's setting)")
@@ -851,6 +852,19 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 		}
 		return 2
 	}
+	// The project's committed defaults; a flag on the command line wins, and
+	// --pass-env adds to the file's names.
+	projectSettings, ok := applyProjectPassEnv(&passEnv, errOut)
+	if !ok {
+		return exitUsage
+	}
+	given := setFlags(fs)
+	if projectSettings.Workers > 0 && !given["workers"] {
+		*workers = projectSettings.Workers
+	}
+	if projectSettings.Timeout > 0 && !given["timeout"] {
+		*timeout = projectSettings.Timeout
+	}
 	if err := originFlags.validate(); err != nil {
 		fmt.Fprintln(errOut, "9l:", err)
 		return exitUsage
@@ -874,6 +888,12 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 	if fs.NArg() == 0 && *changedSince == "" {
 		fmt.Fprintln(errOut, "9l: at least one spec, glob, or directory is required")
 		return 2
+	}
+	// An empty selection runs nothing to repeat or verify, so exit 0 there
+	// would hide that the requested measurement or check never happened.
+	if *allowEmpty && (*changedSince == "" || *repeat > 1 || flagWasSet(fs, "verify")) {
+		fmt.Fprintln(errOut, "9l: --allow-empty applies only to one --changed-since run without --repeat or --verify")
+		return exitUsage
 	}
 	if *repeat == 0 && command == "plan" {
 		*repeat = 1
@@ -1114,7 +1134,7 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 		playwrightRetries = &zero
 	}
 	build := func(runDeadline time.Duration) (runner.Plan, error) {
-		plan, err := runner.BuildPlan(fs.Args(), runner.PlanOptions{ChangedSince: *changedSince, MaxJobs: *maxJobs, MaxParallel: *workers, MaxAttempts: *maxAttempts, MaxOutputBytes: *maxOutputBytes, Deadline: runDeadline, Adapters: availableAdapters, ExtraArgs: extraArgs, Selection: strings.Join(selection, " "), Reporters: extraReporters, Config: config, Projects: projects, Targets: targets, Retries: playwrightRetries})
+		plan, err := runner.BuildPlan(fs.Args(), runner.PlanOptions{ChangedSince: *changedSince, AllowEmpty: *allowEmpty, MaxJobs: *maxJobs, MaxParallel: *workers, MaxAttempts: *maxAttempts, MaxOutputBytes: *maxOutputBytes, Deadline: runDeadline, Adapters: availableAdapters, ExtraArgs: extraArgs, Selection: strings.Join(selection, " "), Reporters: extraReporters, Config: config, Projects: projects, Targets: targets, Retries: playwrightRetries})
 		if err == nil {
 			visual.apply(&plan)
 		}
@@ -1216,6 +1236,7 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 			BeforeJobs:      beforeJobs,
 			AgentProvenance: agentProvenance,
 			TrackJevUsage:   jevGoals != nil,
+			ProjectSettings: projectSettings.reference(),
 			Verifier:        verifierOption(postconditions),
 			Workers:         *workers, Timeout: *timeout, RunDeadline: runDeadline, MaxAttempts: *maxAttempts, MaxOutputBytes: *maxOutputBytes, PassEnv: passEnv, KeepAttachments: *keepAttachments, LiveOutput: liveOutput, ReceiptDir: *receiptDir, Adapters: availableAdapters, Services: services,
 		}
@@ -1355,6 +1376,9 @@ func runExitCode(result runner.RunSummary, executionFailed bool) int {
 		return exitIncomplete
 	case result.Outcome == runner.OutcomePassed && result.Complete:
 		return exitPassed
+	case result.Outcome == runner.OutcomeEmpty && result.AllowEmpty:
+		// The caller asked for exit 0 when --changed-since selects nothing.
+		return exitPassed
 	case result.Outcome == runner.OutcomeFailed:
 		return exitFailed
 	default:
@@ -1470,7 +1494,11 @@ func printPlan(w io.Writer, plan runner.Plan, format string) int {
 		}
 		return 0
 	}
-	fmt.Fprintf(w, "run %s: %d job(s), %d skipped\n", plan.RunID, len(plan.Jobs), len(plan.Skipped))
+	fmt.Fprintf(w, "run %s: %d job(s), %d skipped", plan.RunID, len(plan.Jobs), len(plan.Skipped))
+	if len(plan.NotSelected) > 0 {
+		fmt.Fprintf(w, ", %d not selected", len(plan.NotSelected))
+	}
+	fmt.Fprintln(w)
 	for _, job := range plan.Jobs {
 		if job.Selection != "" {
 			fmt.Fprintf(w, "  RUN  %s [%s] (%s)\n", job.Spec, job.Adapter, job.Selection)
@@ -1481,6 +1509,12 @@ func printPlan(w io.Writer, plan runner.Plan, format string) int {
 	for _, skip := range plan.Skipped {
 		fmt.Fprintf(w, "  SKIP %s — %s\n", skip.Input, skip.Reason)
 	}
+	for _, input := range plan.NotSelected {
+		fmt.Fprintf(w, "  NOT SELECTED %s — %s\n", input.Input, input.Reason)
+	}
+	if len(plan.Jobs) == 0 && len(plan.Skipped) == 0 && plan.AllowEmpty {
+		fmt.Fprintln(w, "  no spec is selected; with --allow-empty the run ends empty with exit 0")
+	}
 	return 0
 }
 
@@ -1490,7 +1524,13 @@ func printResult(w io.Writer, result runner.RunSummary) {
 	if result.Partial > 0 {
 		fmt.Fprintf(w, ", %d partial", result.Partial)
 	}
+	if len(result.NotSelected) > 0 {
+		fmt.Fprintf(w, ", %d not selected", len(result.NotSelected))
+	}
 	fmt.Fprintf(w, " (%s)\n", time.Duration(result.DurationMS)*time.Millisecond)
+	if result.ProjectSettings != nil {
+		fmt.Fprintf(w, "  project settings: %s\n", result.ProjectSettings.Path)
+	}
 	printPassEnv(w, result.PassEnv)
 	for _, receipt := range result.Receipts {
 		fmt.Fprintf(w, "  %-8s %s", strings.ToUpper(string(receipt.Status)), receipt.Spec)
@@ -1512,13 +1552,37 @@ func printResult(w io.Writer, result runner.RunSummary) {
 	for _, skip := range result.Skipped {
 		fmt.Fprintf(w, "  SKIP     %s — %s\n", receiptReason(skip.Input), receiptReason(skip.Reason))
 	}
+	// A job that ran and was not selected is listed above with its receipt.
+	ran := map[string]bool{}
+	for _, receipt := range result.Receipts {
+		ran[receipt.Spec] = ran[receipt.Spec] || receipt.Status == runner.StatusNotSelected
+	}
+	for _, input := range result.NotSelected {
+		if !ran[input.Input] {
+			fmt.Fprintf(w, "  NOT SELECTED %s — %s\n", receiptReason(input.Input), receiptReason(input.Reason))
+		}
+	}
 	if clearable {
 		fmt.Fprintln(w, "  Attachments are Playwright's own files; the project's next run may delete them. --keep-attachments copies them into the receipt.")
 	}
 	printJevUsage(w, result.JevUsage)
+	if hint := parallelTimeoutsNote(result.ParallelTimeouts); hint != "" {
+		fmt.Fprintln(w, "  "+hint)
+	}
 	if sentence := outcomeSentence(result); sentence != "" {
 		fmt.Fprintln(w, "  "+sentence)
 	}
+}
+
+// parallelTimeoutsNote explains a run whose failed tests mostly ran out of
+// time while jobs ran at once, and is empty otherwise. It changes no verdict.
+func parallelTimeoutsNote(hint *runner.ParallelTimeouts) string {
+	if hint == nil {
+		return ""
+	}
+	return fmt.Sprintf("Load: %d of %d failed test(s) ran out of time while %d jobs ran at once. "+
+		"Rerun the failed specs with --workers 1 or --isolation-check before reading them as product failures.",
+		hint.TimedOut, hint.FailedTests, hint.ParallelJobs)
 }
 
 // printReceiptNotes prints what the result says about one attempt beyond its
@@ -1589,7 +1653,17 @@ func outcomeSentence(result runner.RunSummary) string {
 		failedTests = failedTests || receipt.FailureCount > 0
 		contradicted = contradicted || receipt.VerificationContradicted()
 	}
+	selected := 0
+	for _, receipt := range result.Receipts {
+		if receipt.Status != runner.StatusNotSelected {
+			selected++
+		}
+	}
 	switch {
+	case result.Outcome == runner.OutcomeEmpty:
+		return "EMPTY: --changed-since selected no spec to run, so no test ran; --allow-empty makes this exit 0, and it is not a pass"
+	case result.Outcome == runner.OutcomeIncomplete && result.SkippedInputs == 0 && len(result.Receipts) == result.PlannedJobs && selected == 0:
+		return "INCOMPLETE: no spec was selected to run, so no test ran; with --changed-since, --allow-empty ends such a run with exit 0"
 	case result.Outcome == runner.OutcomeFailed && contradicted && !failedTests:
 		return "FAILED: every planned job ran and an independent check contradicted the result"
 	case result.Outcome == runner.OutcomeFailed:

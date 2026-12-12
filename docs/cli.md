@@ -50,10 +50,25 @@
   origin/main` to select Playwright specs from the Git working tree by
   comparing it with the merge base of the named ref and HEAD. The selection
   includes committed changes, staged and unstaged changes, and untracked
-  specs that Git does not ignore. The plan explains skipped specs, including
-  deletions and specs over `--max-jobs`. An empty selection produces an
-  empty plan and an incomplete run (exit 3). The flag replaces positional
-  specs, directories and globs.
+  specs that Git does not ignore. The plan explains skipped specs, such as
+  specs over `--max-jobs`, which make the run incomplete. A deleted spec is
+  listed as `NOT SELECTED` instead: it has no test left to run and does not
+  make the run incomplete. A changed spec in which the Playwright config and
+  its projects select no test, such as one a second config owns, runs as a
+  job; when its own report shows no test found and no error loading it, the
+  job ends `not_selected` instead of `error`, and the verdict comes from the
+  other specs. `--config` and `--project` still decide what the config is.
+  A title or line filter (`--grep`, `--grep-invert`) that matches nothing in
+  a changed spec still leaves the run incomplete, and a spec named
+  explicitly keeps that rule as well. A run that selects nothing (no spec
+  changed, only deletions, or only specs the config does not select) is
+  incomplete (exit 3) by default. Add `--allow-empty` to end it with outcome
+  `empty` and exit 0 instead: the text result says `EMPTY: --changed-since
+  selected no spec to run`, and the JSON never says `passed`, because no
+  test ran. `--allow-empty` requires `--changed-since` and cannot be
+  combined with `--repeat` or `--verify`. A skipped input still makes the
+  run incomplete with `--allow-empty`. The flag replaces positional specs,
+  directories and globs.
 - Use `9l run --events ndjson` for live progress from a single executing
   run. Each stdout line is one metadata-only event. Read the persisted
   result with `9l result <run-id> --format json` using the run ID from the
@@ -265,6 +280,18 @@
   releasing one, the engine removes it and the receipt lists the result as
   `targetCleanup` (`removed`, `absent` or `unconfirmed`). An attempt with an
   unconfirmed entry cannot pass. See [iOS](ios-driver.md).
+- Load hint: `9l run` starts up to `min(CPUs, 8)` jobs at once by default.
+  When at least two attempts overlapped in time and more than half of the
+  run's failed tests ran out of time, the text result adds `Load: N of M
+  failed test(s) ran out of time while K jobs ran at once` with the advice
+  to rerun the failed specs with `--workers 1` or `--isolation-check`, and
+  the JSON result carries `parallelTimeouts` (`failedTests`, `timedOut`,
+  `parallelJobs`). A test counts as having run out of time when it hit the
+  test timeout, an action or navigation timeout, or a retrying assertion's
+  timeout (Playwright's `Timeout: <n>ms` line, or `expect.poll`'s). An
+  assertion that compared a value, and a failed test the receipt does not
+  list, are not counted. `K` is measured from the receipts' start and finish
+  times. The hint changes no verdict or exit code.
 - Failed tests: below each failed job, `9l run` and `9l result` name every
   failed test (up to 20 per job) with its failing line, the first lines of its
   error and the files Playwright attached to it, such as `error-context.md`
@@ -391,6 +418,15 @@
   fragments for individual jobs, attempts, and tests. The static export
   and dashboard use the same fragments for the same saved run. The static
   file uses same-document links and loads no scripts or external resources.
+  A failed test's attachment that `--keep-attachments` copied is a
+  download link when the page is written inside the receipt directory or
+  in a directory that contains it, such as the project root; the link is
+  relative, so it works while the page stays beside the receipts. A page
+  written anywhere else names the copy as text. When the file a receipt
+  names no longer exists as the page is drawn, the page says so. A
+  framework file the project's next run deleted, or rewrote at the same
+  path after the attempt finished, reads "not kept; rerun with
+  --keep-attachments" instead of a path to a file that is not this run's.
   All text comes from the saved result, plan and events, is
   redacted again (test titles follow the title rule above), stripped of terminal escapes and control characters,
   shortened and escaped; paths below the working directory are relative to
@@ -637,6 +673,56 @@ The runner classifies handled interruptions and persists terminal receipts.
 When a run is killed, startup cleanup or `9l gc` can mark it interrupted and
 reclaim its private scratch.
 
+## Project settings
+
+A project can commit the options every person and agent would otherwise
+have to repeat, in `.9lives/config.json` in the directory 9l runs from:
+
+```json
+{
+  "version": 1,
+  "passEnv": ["API_PORT", "API_URL", "WEB_URL"],
+  "run": { "workers": 3, "timeout": "25m" }
+}
+```
+
+- `passEnv` lists environment variable names, never values, and applies to
+  `run`, `plan`, `diagnose`, `heal`, `prove`, `confirm` and `mcp`. A
+  `--pass-env` flag adds names to the list; it never removes one. The names
+  are forwarded and reported exactly as if they had been given as
+  `--pass-env`, so a listed variable that is not set is named in the result.
+- `run.workers` (1 to 256) and `run.timeout` (a Go duration such as `25m`,
+  at most `24h`) replace `run`'s and `plan`'s built-in defaults
+  (`min(CPUs, 8)` jobs and `5m` per job). `--workers` and `--timeout` on the
+  command line win. `--headed` still runs one job at a time unless
+  `--workers` is given.
+- The schema is closed and data only: an unknown member (member names are
+  case-sensitive), another `version`, a name with `=`, `,` or whitespace,
+  an out-of-range value, a file over 64 KiB or anything but a regular file
+  stops each of those commands with a usage error (exit 2) naming the
+  problem, so a typo never falls back to a default unnoticed. Nothing in the
+  file runs.
+- A run that read the file records `projectSettings` (`path` and the
+  `sha256` of its bytes) in its result, and the text result prints
+  `project settings: .9lives/config.json`. With `9l mcp`, the names the
+  file adds are part of each call's approval digest like any other
+  `--pass-env` name; the server reads the file once, when it starts.
+- `9l doctor` prints the file it found (or that there is none), the
+  effective `--workers` and `--timeout` with where each came from (`file`
+  or `default`), and the file's names, and fails on an invalid file.
+  `9l doctor --format json` adds the same as `projectSettings`.
+
+The default receipt directory is `.9lives/receipts`. To commit the settings
+file while ignoring everything else 9l writes, ignore the directory's
+contents rather than the directory:
+
+```gitignore
+/.9lives/*
+!/.9lives/config.json
+```
+
+A rule that ignores `/.9lives/` itself hides the settings file from Git.
+
 ## Local dashboard
 
 Run `9l dashboard [--receipt-dir DIR] [--port PORT]` and open the URL
@@ -657,8 +743,18 @@ their plan and result files are unchanged. The index skips finalized
 runs' event histories. The dashboard reads plans and event logs up to 8 MiB
 each and results up to 32 MiB.
 
+A failed test's attachment that `--keep-attachments` copied into the
+receipt directory is a link on the run page. The dashboard serves it below
+the run's address as a download (`Content-Disposition: attachment`), only
+when the attempt's receipt lists it as kept and the copy still has the
+recorded size and SHA-256 digest. Nothing else under the receipt
+directory is served. Attachments that were not kept are named as text, or
+as not kept once the project's next run deleted them.
+
 The dashboard is read-only and binds to `127.0.0.1`. Its URL grants access
-to the reports until you stop the command with Ctrl+C. Keep the URL private.
+to the reports, and to the kept attachments, which can hold page content
+such as traces and screenshots, until you stop the command with Ctrl+C.
+Keep the URL private.
 Use `--view FILE` for a standalone HTML export or
 `9l result <run-id> --format json` for machine-readable results.
 

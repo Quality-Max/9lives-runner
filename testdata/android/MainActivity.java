@@ -99,6 +99,13 @@ public class MainActivity extends Activity {
     TextView receipt = new TextView(this);
     receipt.setId(R.id.receipt);
     layout.addView(receipt);
+    if (FixtureMode.VALUE.equals("healthy")) {
+      recipient.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+        @Override public void onFocusChange(View view, boolean hasFocus) {
+          if (!hasFocus && recipient.length() > 0) receipt.setText("Recipient checked");
+        }
+      });
+    }
     Button send = new Button(this);
     send.setText("Send synthetic transfer");
     if (!FixtureMode.VALUE.equals("missing")) send.setId(R.id.send);

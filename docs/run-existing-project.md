@@ -7,8 +7,8 @@ configuration. Neither step needs the SDK, a model key or a QualityMax account.
 ## 1. Check prerequisites
 
 - Use Node 24 (Node 22 minimum) and your project's installed Playwright.
-  Check the [compatibility matrix](compatibility.md) for your CLI pairing. To use
-  Playwright 1.65.0 or 1.65.1 with doctor, build the CLI from this checkout.
+  Check the [compatibility matrix](compatibility.md) for your CLI pairing.
+  For `9l doctor` with Playwright 1.66.0, [build the CLI from this checkout](install.md#cli-and-sdk-from-this-checkout).
 - Install your application's dependencies using its existing lockfile and setup
   instructions. Start its local or approved staging server, or let its existing
   Playwright `webServer` configuration start it.
@@ -89,6 +89,10 @@ A successful one-spec run exits zero and reports `outcome: "passed"`, with a
 validated receipt whose `status` is `passed`. Check `executedTests` against what
 you expected to run. A spec can contain several tests; the ordinary adapter
 records test outcomes, not an inventory of individual assertions.
+
+Options the project always needs, such as the environment names its specs
+read, its parallelism and its per-job timeout, can be committed once in
+`.9lives/config.json`; see [Project settings](cli.md#project-settings).
 
 Receipts are saved under `.9lives/receipts/`. Inspect a saved run using the
 `runId` returned by the command:

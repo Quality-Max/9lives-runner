@@ -9,6 +9,11 @@ const maxBytes = 32_768;
 const failures = ['invalid', 'expired', 'missing', 'ambiguous', 'unsupported', 'notHittable', 'changed'];
 const fail = (code: string) => new Error(`9lives device: ${code}`);
 
+// Only a validated error reply establishes that the agent rejected a read.
+export class DeviceReplyError extends Error {
+  constructor(readonly code: string) { super(`9lives device: ${code}`); }
+}
+
 export type DeviceRequest = ['hello' | 'clock' | 'ping' | 'viewport' | 'terminate' | 'keyboard' | 'snapshot']
   | ['count' | 'label' | 'tap' | 'visible' | 'enabled' | 'checked' | 'text', string] | ['fill', string, string];
 
@@ -98,7 +103,7 @@ export class DeviceChannel {
           if (c.signal.aborted || Date.now() >= c.deadlineMs) return abort();
           if (version !== deviceProtocol || id !== seq || operation !== op) return this.close();
           if (status === 'error' && fields.length === 1 && failures.includes(fields[0])) {
-            finish(); reject(fail(fields[0])); return;
+            finish(); reject(new DeviceReplyError(fields[0])); return;
           }
           if (status !== 'ok' || !validResult(op, fields)) return this.close();
           finish(); resolve(fields);

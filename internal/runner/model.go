@@ -13,7 +13,14 @@ type Plan struct {
 	CreatedAt time.Time `json:"createdAt"`
 	Jobs      []Job     `json:"jobs"`
 	Skipped   []Skipped `json:"skipped"`
-	Limits    Limits    `json:"limits"`
+	// NotSelected lists what --changed-since considered and left out for a
+	// reason that is not a failure to run, such as a deleted spec. Unlike
+	// Skipped, it does not make the run incomplete.
+	NotSelected []Skipped `json:"notSelected,omitempty"`
+	// AllowEmpty makes a --changed-since run that selected nothing end with
+	// the empty outcome instead of incomplete.
+	AllowEmpty bool   `json:"allowEmpty,omitempty"`
+	Limits     Limits `json:"limits"`
 }
 
 type Limits struct {
@@ -35,9 +42,13 @@ type Job struct {
 	Command   []string          `json:"command"`
 	Env       map[string]string `json:"-"`
 	DependsOn []string          `json:"dependsOn"`
-	// Selection describes a test filter narrowing the spec, such as
-	// `line 12` or `--grep login`; empty runs every test in it.
+	// Selection describes config, project, line and title choices for display.
 	Selection string `json:"selection,omitempty"`
+	// TestFiltered distinguishes a line or title filter from config/project
+	// choices. A filter that matches no tests is always an error.
+	TestFiltered bool `json:"testFiltered,omitempty"`
+	// Changed marks a job selected by --changed-since.
+	Changed bool `json:"changed,omitempty"`
 }
 
 type Skipped struct {
@@ -54,6 +65,11 @@ const (
 	StatusCanceled ReceiptStatus = "canceled"
 	StatusTimedOut ReceiptStatus = "timed_out"
 	StatusError    ReceiptStatus = "error"
+	// StatusNotSelected: a job chosen by --changed-since, without a title or
+	// line filter, whose own run showed that the Playwright config and its
+	// projects select no test in the spec. It proves nothing and does not
+	// count against the run (#385).
+	StatusNotSelected ReceiptStatus = "not_selected"
 )
 
 // ExecutionApproval records the mechanism used to authorize local execution.
@@ -418,6 +434,8 @@ const (
 // TestFailure is one failed test in a validated report. At most
 // MaxReportedFailures are kept per attempt.
 type TestFailure struct {
+	// TestID joins an unambiguous diagnostic to engine evidence in memory.
+	TestID string `json:"-"`
 	// Title is the test's describe path and name, prefixed by its project in
 	// brackets when the report names one.
 	Title string `json:"title"`
@@ -428,6 +446,8 @@ type TestFailure struct {
 	// most MaxFailureMessageBytes and redacted. A test that was expected to
 	// fail and passed has no error; its message says so.
 	Message string `json:"message,omitempty"`
+	// AssertionTimedOut preserves a wait marker beyond the message limit.
+	AssertionTimedOut bool `json:"assertionTimedOut,omitempty"`
 	// ExpectedStatus and Status are the framework's expected status for the
 	// test and the status of its last completed attempt. A failure with
 	// expectedStatus "failed" and status "passed" is a test.fail() pin whose
@@ -714,6 +734,10 @@ const (
 	// timeouts, infrastructure errors, missing or invalid evidence). The run
 	// proves neither a pass nor a failure.
 	OutcomeIncomplete RunOutcome = "incomplete"
+	// OutcomeEmpty: with --changed-since and --allow-empty, nothing was
+	// selected to run and nothing failed to run. No test ran, so it is not
+	// a pass; the exit code is 0 because the caller asked for that.
+	OutcomeEmpty RunOutcome = "empty"
 )
 
 type RunSummary struct {
@@ -729,7 +753,13 @@ type RunSummary struct {
 	PlannedJobs   int `json:"plannedJobs"`
 	SkippedInputs int `json:"skippedInputs"`
 	// Skipped explains each skipped input, as in the plan.
-	Skipped            []Skipped           `json:"skipped,omitempty"`
+	Skipped []Skipped `json:"skipped,omitempty"`
+	// NotSelected repeats the plan's not-selected inputs; a job that ran and
+	// was not selected is a receipt with status not_selected.
+	NotSelected []Skipped `json:"notSelected,omitempty"`
+	// AllowEmpty repeats the plan's: a run that selected nothing ends with
+	// the empty outcome instead of incomplete.
+	AllowEmpty         bool                `json:"allowEmpty,omitempty"`
 	Passed             int                 `json:"passed"`
 	Partial            int                 `json:"partial,omitempty"`
 	Failed             int                 `json:"failed"`
@@ -739,9 +769,22 @@ type RunSummary struct {
 	Receipts           []Receipt           `json:"receipts"`
 	JevUsage           *jevcost.Summary    `json:"jevUsage,omitempty"`
 	GoalProviderEgress *GoalProviderEgress `json:"goalProviderEgress,omitempty"`
+	// ParallelTimeouts is present when most failed tests ran out of time
+	// while attempts ran at the same time; it changes no outcome.
+	ParallelTimeouts *ParallelTimeouts `json:"parallelTimeouts,omitempty"`
 	// PassEnv describes how the runner prepared the listed --pass-env names.
 	// Absent if no names were listed or no worker environment was prepared.
 	PassEnv *PassedEnvironment `json:"passEnv,omitempty"`
+	// ProjectSettings identifies the committed project file whose defaults
+	// the run used; absent when the project has none.
+	ProjectSettings *ProjectSettings `json:"projectSettings,omitempty"`
+}
+
+// ProjectSettings identifies a project settings file by its path relative to
+// the working directory and the SHA-256 of its bytes.
+type ProjectSettings struct {
+	Path   string `json:"path"`
+	SHA256 string `json:"sha256"`
 }
 
 // MaxPassEnvNames bounds the names a PassedEnvironment reports; the rest are

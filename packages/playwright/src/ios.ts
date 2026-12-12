@@ -417,10 +417,16 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
   const cleanup = async () => {
     // Closing the transport alone does not stop a native action. Stop our
     // server's process group, then shut down and delete only our simulator.
-    let failed = false;
+    let failure: string | undefined;
+    const record = (stage: string, error: unknown) => {
+      const {code, syscall} = (error ?? {}) as NodeJS.ErrnoException;
+      const reason = ['EACCES', 'EBUSY', 'ENOTEMPTY', 'EPERM', 'ENOENT', 'ENAMETOOLONG', 'EMFILE', 'ENFILE'].find(v => v === code);
+      const operation = ['unlink', 'rmdir', 'scandir', 'lstat', 'kill'].find(v => v === syscall);
+      failure ??= `${stage}-${reason ?? 'unknown'}-${operation ?? 'unknown'}`;
+    };
     if (server?.pid) {
       for (const signal of ['SIGTERM', 'SIGKILL'] as const) {
-        try { process.kill(-server.pid, signal); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ESRCH') failed = true; }
+        try { process.kill(-server.pid, signal); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ESRCH') record(signal, e); }
         if (signal === 'SIGTERM') await delay(250);
       }
     }
@@ -452,13 +458,18 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
         // Absence in a fresh inventory decides success, not a command's exit code.
         if ((await inventory()).length) throw fail('cleanup_failed');
         await rm(ownership);
-      } catch { failed = true; }
+      } catch (error) { record('device', error); }
     } else if (ownership) {
       // Written, but create was never reached: there is nothing to remove.
-      try { await rm(ownership, {force: true}); } catch { failed = true; }
+      try { await rm(ownership, {force: true}); } catch (error) { record('ownership', error); }
     }
-    if (directory) { try { await rm(directory, {recursive: true, force: true}); } catch { failed = true; } }
-    if (failed) throw fail('cleanup_failed');
+    if (directory) {
+      // Xcode can still be finishing writes to derived data. Only retry
+      // transient filesystem failures, never the transfer or device actions.
+      try { await rm(directory, {recursive: true, force: true, maxRetries: 3, retryDelay: 100}); }
+      catch (error) { record('scratch', error); }
+    }
+    if (failure) throw new Error('9lives iOS: cleanup_failed', {cause: failure});
   };
   const driver: TargetDriver = {
     kind: 'ios', appId: options.appId, version: targetVersion, capabilities: targetCapabilities,
