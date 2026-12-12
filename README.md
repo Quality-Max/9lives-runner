@@ -28,7 +28,7 @@ the run and by `9l run --sdk` after it. The recording is reproducible from
 Playwright's exit code reports Playwright's verdict. When an agent wrote the
 test, that verdict can be wrong in ways you will not see:
 
-- **A failing run can report green.** On Playwright 1.61.1 through 1.65.1,
+- **A failing run can report green.** On Playwright 1.61.1 through 1.66.0,
   `test.fail()` in an after hook turns a failed test into an expected
   failure, so the summary says it passed and the process exits 0, and
   `test.skip()` in an after hook reports a test that ran and passed as
@@ -44,8 +44,8 @@ test, that verdict can be wrong in ways you will not see:
 - **Weak passes are labelled.** Receipts count tests that passed only on a
   Playwright retry and, with `--sdk`, tests that passed without reporting an
   assertion step.
-- **Failures are classified** as `assertion`, `timeout`, `action-timeout` or
-  `environment`, so a server that never came up is not read as a broken test.
+- **Failures are classified** as `assertion`, `timeout`, `action-timeout`,
+  `environment`, `unexpected-pass`, `setup` or `other`.
 - **The test itself is reviewed.** `9l assess` flags fixed sleeps, "nothing
   happened" checks after a sleep, unawaited and swallowed assertions and
   conditional skips, and maps assertions to a requirements contract.
@@ -90,6 +90,10 @@ you open saved runs to inspect their timelines, attempts, and test outcomes.
 [Dashboard CLI reference](docs/cli.md#local-dashboard)
 
 ## Check that a test tells broken from fixed (experimental)
+
+The reproduction spec must import `test` from `@9l/playwright`. In this
+example, `HEAD` still has the bug and the working tree contains the
+uncommitted fix.
 
 ```sh
 9l confirm tests/repro/order-count.spec.ts --unfixed HEAD
@@ -162,6 +166,7 @@ shows recorded before/after receipts on one synthetic app.
 | --- | --- |
 | CLI and `@9l/playwright` | 0.8.6, released together; install matching versions |
 | `@playwright/test` | 1.61.1 through 1.65.2 with 0.8.6 |
+| `@playwright/test` 1.66.0 | [Build the CLI and SDK from this checkout](docs/install.md#cli-and-sdk-from-this-checkout) |
 | Browser | Chromium; other engines are unqualified |
 | Node | 24 (22 minimum) |
 | Platforms | macOS, Linux and Windows on amd64 and arm64 |

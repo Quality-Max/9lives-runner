@@ -17,7 +17,7 @@ import (
 )
 
 const Version = "9l.engine/1"
-const TargetVersion = "9l.target/6"
+const TargetVersion = "9l.target/7"
 const maxFrameBytes = 16 * 1024
 const maxEvents = 10000
 const maxProtocolBytes = 4 << 20
@@ -59,6 +59,7 @@ type event struct {
 	Blocked       bool                     `json:"blocked"`
 	Truncated     bool                     `json:"truncated"`
 	Diagnostic    *runner.TargetDiagnostic `json:"diagnostic"`
+	Layer         *runner.TargetLayer      `json:"layer"`
 }
 
 type testState struct {
@@ -84,6 +85,10 @@ type testState struct {
 	setupRecheck     bool
 	setupUnrecovered bool
 	diagnostic       bool
+	// layer is the layer a driver's probes named for the test's failed
+	// operation; at most one record per test. layerOperation and
+	// layerReason are the operation and stop reason it was probed for.
+	layer, layerOperation, layerReason string
 	// reportedAttempt counts the assertion steps the worker reported as passed
 	// in the attempt in progress; reportedFinal and finalStatus keep the last
 	// completed attempt's count and status.
@@ -276,6 +281,13 @@ func validate(raw []byte, identity runner.AttemptIdentity, skipPins map[string]b
 			state.diagnostic = true
 			frame.Diagnostic.TestID = frame.TestID
 			validation.TargetDiagnostics = append(validation.TargetDiagnostics, *frame.Diagnostic)
+		case "target_layer":
+			if !nativeTarget(identity.Target) || summarizing || state == nil || !state.active || frame.Retry != state.retry || state.layer != "" || frame.Layer == nil || !validTargetLayer(*frame.Layer) {
+				return invalid("missing, foreign, repeated or malformed target layer record")
+			}
+			state.layer, state.layerOperation, state.layerReason = frame.Layer.Layer, frame.Layer.Operation, frame.Layer.Reason
+			frame.Layer.TestID = frame.TestID
+			validation.TargetLayers = append(validation.TargetLayers, *frame.Layer)
 		case "step_end":
 			if summarizing || state == nil || !state.active || frame.Retry != state.retry || !stepID.MatchString(frame.StepID) || steps[frame.StepID] {
 				return invalid("foreign, duplicate or late step")
@@ -352,6 +364,8 @@ func validate(raw []byte, identity runner.AttemptIdentity, skipPins map[string]b
 					return invalid("target test passed after an unrecovered setup classification")
 				case frame.Status != "failed" && frame.Status != "timedOut" && state.diagnostic:
 					return invalid("only a failed target test can carry a failure diagnostic")
+				case frame.Status != "failed" && frame.Status != "timedOut" && state.layer != "":
+					return invalid("only a failed target test can carry a failure layer")
 				}
 			}
 			if state.expected != "" && state.expected != frame.ExpectedStatus {
@@ -480,6 +494,9 @@ func validate(raw []byte, identity runner.AttemptIdentity, skipPins map[string]b
 			if len(validation.TargetDiagnostics) != 0 {
 				validation.Description += fmt.Sprintf("; %d opt-in failure diagnostic(s)", len(validation.TargetDiagnostics))
 			}
+			if len(validation.TargetLayers) != 0 {
+				validation.Description += fmt.Sprintf("; %d failed test(s) carry a driver-probed failure layer", len(validation.TargetLayers))
+			}
 			if (frame.Status == "passed") != (validation.FailureCount == 0) {
 				return invalid("inconsistent terminal outcome")
 			}
@@ -492,7 +509,7 @@ func validate(raw []byte, identity runner.AttemptIdentity, skipPins map[string]b
 		return invalid("missing terminal outcome")
 	}
 	if targeted {
-		validation.Description += "; 9l.target/6; required target tests; worker-reported target assertion count only"
+		validation.Description += "; 9l.target/7; required target tests; worker-reported target assertion count only"
 	}
 	return validation, nil
 }
@@ -505,8 +522,20 @@ func failedTest(id string, state *testState) runner.FailedTestSummary {
 		TestID: id, Status: state.finalStatus,
 		Class: runner.EngineFailureClass(state.finalStatus, step.category, step.reason, state.setupClass),
 		Step:  step.category, Operation: step.operation, Control: step.control, Reason: step.reason, Setup: state.setupClass,
+		Layer:       failedLayer(step, state),
 		FailedSteps: min(step.count, runner.MaxFailureSummaryCount), Attempts: len(state.statuses),
 	}
+}
+
+// failedLayer names the probed layer beside the step it was probed for: the
+// probe follows one failed target operation, so a failure attributed to
+// another step, or to that operation for another reason, carries none. The
+// record itself stays in the receipt either way.
+func failedLayer(step failedStep, state *testState) string {
+	if step.operation == "" || step.operation != state.layerOperation || step.reason != state.layerReason {
+		return ""
+	}
+	return state.layer
 }
 
 // Match Playwright test.outcome(): an expected attempt after an unexpected
@@ -535,7 +564,7 @@ func outcome(state *testState) string {
 	return "expected"
 }
 
-// The typed operations of the shared target fixture (9l.target/6). Queries
+// The typed operations of the shared target fixture (9l.target/7). Queries
 // such as bounds, viewport, query-visible, query-text and foreground are actions:
 // executed, never assertions.
 var targetActions = []string{"open", "reset", "tap", "fill", "back", "hide-keyboard", "scroll", "tap-at", "bounds", "viewport", "terminate", "activate", "screen-digest", "query-visible", "query-text", "foreground", "fingerprint", "biometric", "answer-alert"}
@@ -619,6 +648,8 @@ func decodeEvent(raw []byte) (event, error) {
 		fields = append(fields, "testId", "retry", "setup")
 	case "target_diagnostic":
 		fields = append(fields, "testId", "retry", "diagnostic")
+	case "target_layer":
+		fields = append(fields, "testId", "retry", "layer")
 	case "step_end":
 		fields = append(fields, "testId", "retry", "stepId", "category", "status")
 		if frame.Operation != "" {
@@ -742,6 +773,20 @@ func decodeEvent(raw []byte) (event, error) {
 			return frame, fmt.Errorf("invalid diagnostic")
 		}
 	}
+	if value := values["layer"]; value != nil {
+		// Every field is required and nothing else is allowed: an omitted
+		// token must not read as an empty one.
+		var layer map[string]json.RawMessage
+		keys := []string{"operation", "reason", "layer", "probeMs", "server", "agent", "command", "lookupBefore", "control", "twin", "snapshot", "appTree", "appProcess"}
+		if json.Unmarshal(value, &layer) != nil || len(layer) != len(keys) {
+			return frame, fmt.Errorf("invalid layer")
+		}
+		for _, key := range keys {
+			if layer[key] == nil || string(layer[key]) == "null" {
+				return frame, fmt.Errorf("invalid layer")
+			}
+		}
+	}
 	if value := values["artifacts"]; value != nil {
 		var artifacts []map[string]json.RawMessage
 		if json.Unmarshal(value, &artifacts) != nil {
@@ -776,6 +821,22 @@ func validTargetDiagnostic(d runner.TargetDiagnostic) bool {
 		d.ElapsedMS >= 0 && d.ElapsedMS <= 3_600_000 && pixel(d.X) && pixel(d.Y) && (d.Point || (d.X == 0 && d.Y == 0)) &&
 		pixel(d.ViewportWidth) && pixel(d.ViewportHeight) && (d.ViewportWidth == 0) == (d.ViewportHeight == 0) &&
 		d.WindowsBefore >= -1 && d.WindowsBefore <= 1024 && d.WindowsAfter >= -1 && d.WindowsAfter <= 1024 && focus(d.FocusBefore) && focus(d.FocusAfter)
+}
+
+// validTargetLayer accepts only a closed record whose layer follows from its
+// own evidence, for a failed operation of the shared fixture. A twin or the
+// app's own tree is looked for only when the control is absent.
+func validTargetLayer(l runner.TargetLayer) bool {
+	evidence := map[string]string{"server": l.Server, "agent": l.Agent, "command": l.Command, "lookupBefore": l.LookupBefore,
+		"control": l.Control, "twin": l.Twin, "snapshot": l.Snapshot, "appTree": l.AppTree, "appProcess": l.AppProcess}
+	for field, value := range evidence {
+		if !oneOf(value, runner.LayerEvidence[field]...) {
+			return false
+		}
+	}
+	return l.TestID == "" && (oneOf(l.Operation, targetActions...) || oneOf(l.Operation, targetAssertions...)) && stopReason.MatchString(l.Reason) &&
+		l.ProbeMS >= 0 && l.ProbeMS <= 60_000 && l.Layer == runner.ClassifyLayer(l) &&
+		(l.Control == "absent" || (l.Twin == "unread" && l.AppTree == "unread"))
 }
 
 func nativeTarget(target string) bool {

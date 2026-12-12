@@ -122,6 +122,7 @@ type Validation struct {
 	IOSRuntimes       []IOSRuntime
 	TargetSetup       []TargetSetup
 	TargetDiagnostics []TargetDiagnostic
+	TargetLayers      []TargetLayer
 	GoalFailed        bool
 	// NonGoalFailureCount counts unexpected test failures in tests with no
 	// failed goal steps. Legacy adapters may leave this zero; it is consulted

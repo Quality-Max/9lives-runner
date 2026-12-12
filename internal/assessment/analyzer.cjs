@@ -11,7 +11,7 @@ function createAnalyzer(ts) {
   if (ts.version !== '5.9.3' || typeof ts.createSourceFile !== 'function') throw new AnalysisError('parser-unavailable');
   const idPattern = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,79}$/;
   // Playwright 1.61.1's locator, page, API response and function async matchers,
-  // unchanged through 1.65.1. The regression suite checks this against the
+  // unchanged through 1.66.0. The regression suite checks this against the
   // installed public type declarations; CI installs each qualified release.
   const asyncMatchers = new Set([
     'toBeAttached', 'toBeChecked', 'toBeDisabled', 'toBeEditable', 'toBeEmpty',
@@ -32,7 +32,7 @@ function createAnalyzer(ts) {
     'toEqual', 'toHaveLength', 'toHaveProperty', 'toMatch', 'toMatchObject',
     'toStrictEqual', 'toThrow', 'toThrowError', 'toMatchSnapshot',
   ]);
-  // @9l/playwright target assertions (9l.target/6): on a control from
+  // @9l/playwright target assertions (9l.target/7): on a control from
   // app.getByTestId(...), and the app-level keyboard check. Each polls the
   // driver and rejects when the state is not reached, so it is asynchronous.
   const targetControlMatchers = new Set(['toBeVisible', 'toBeHidden', 'toHaveText', 'toHaveState', 'toHaveError']);
@@ -744,7 +744,7 @@ function createAnalyzer(ts) {
     };
     const isModifier = node => isTestCall(node, ['skip', 'fixme']) && modifierShape(node);
     // test.fail()/test.fail(condition, reason) with the same shapes. Only one in
-    // an after hook is reported: Playwright 1.61.1 through 1.65.1 apply it to
+    // an after hook is reported: Playwright 1.61.1 through 1.66.0 apply it to
     // the test that has just run, so a failed body becomes an expected failure
     // and the run can exit 0 (microsoft/playwright#43738). A declaration or a
     // body-level call is the documented expected-failure form.

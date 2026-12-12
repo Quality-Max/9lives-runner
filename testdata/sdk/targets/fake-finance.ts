@@ -24,7 +24,7 @@ export function fakeFinance(target: TargetIdentity, mode: string): TargetDriver 
     return {screenshot: png, viewTree: '<hierarchy><node resource-id="receipt" text="synthetic view tree"/><node text="token=synthetic-capture-secret"/></hierarchy>'};
   };
   return {
-    ...target, version: mode === 'version' ? '9l.target/99' as '9l.target/6' : '9l.target/6',
+    ...target, version: mode === 'version' ? '9l.target/99' as '9l.target/7' : '9l.target/7',
     capabilities: mode === 'capabilities' ? [] : targetCapabilities,
     // Under an `android:` target the SDK requires runtime metadata: a fixed
     // synthetic record, which names no real emulator or build.
@@ -49,6 +49,19 @@ export function fakeFinance(target: TargetIdentity, mode: string): TargetDriver 
     diagnose: async failure => mode === 'stalled-diagnose' ? new Promise<undefined>(() => {}) : mode === 'observer' ? {operation: failure.operation, reason: failure.reason, elapsedMs: failure.elapsedMs, ...(failure.point ? {x: failure.point.x, y: failure.point.y, point: true} : {}),
       viewportWidth: 400, viewportHeight: 800, windowsBefore: 2, windowsAfter: 1, focusBefore: 'app', focusAfter: 'app'} : undefined,
     ...(mode.startsWith('capture') ? {captureFailure: capture} : {}),
+    // The layer probe as a device driver answers it: closed tokens saying the
+    // agent is up and the identifier matches twice. One that never answers,
+    // one that throws, and one that answers with what it saw instead of a
+    // token (layer-content) leave no record. The layer cases look up `twice`,
+    // which stops at once as ambiguous: a control that is merely missing
+    // stops at its bound, where the driver may already be released.
+    ...(mode.startsWith('layer') ? {probe: async failure => {
+      effect(`probe ${failure.operation} ${failure.reason} ${failure.control ?? ''}`);
+      if (mode === 'layer-stalled') return new Promise<undefined>(() => {});
+      if (mode === 'layer-throws') throw new Error('synthetic probe failure');
+      return {server: 'alive', agent: 'alive', command: 'none', lookupBefore: 'ok', control: 'ambiguous', snapshot: 'ok', appTree: 'unread', appProcess: 'running',
+        twin: mode === 'layer-content' ? 'SecureTextField "synthetic-probe-secret"' as 'unread' : 'unread'};
+    }} : {}),
     reset: async () => { amount = ''; status = ''; keyboard = false; }, close: async () => { closed = true; },
     back: async () => { status = keyboard ? status : 'back'; keyboard = false; },
     keyboardShown: async () => keyboard,
@@ -73,7 +86,7 @@ export function fakeFinance(target: TargetIdentity, mode: string): TargetDriver 
     terminate: async () => { running = false; status = ''; },
     activate: async () => { running = true; status = amount ? `draft ${amount}` : ''; },
     observeTestId: async (id: string) => {
-      if (mode === 'ambiguous' || (mode === 'ambiguous-query' && id === 'button')) return [null, null] as unknown as TargetHandle[];
+      if (mode === 'ambiguous' || (mode === 'ambiguous-query' && id === 'button') || (mode.startsWith('layer') && id === 'twice')) return [null, null] as unknown as TargetHandle[];
       if (mode === 'malformed-handle') return [undefined] as unknown as TargetHandle[];
       if (mode === 'missing' || !running || !['amount', 'send', 'receipt', 'status', 'list', 'button', 'email'].includes(id)) return [];
       return [{
