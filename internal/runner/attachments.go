@@ -50,6 +50,10 @@ func retainAttachments(directory string, failures []TestFailure) {
 // an opted-in failure capture: "1" or "0", set by the engine per attempt.
 const FailureCaptureKeptEnv = "NINELIVES_FAILURE_CAPTURE_KEPT"
 
+// TargetSocketDirEnv names a short private directory, owned and removed by
+// the engine, for an Android worker's sockets such as the emulator console's.
+const TargetSocketDirEnv = "NINELIVES_TARGET_SOCKET_DIR"
+
 // The files an Android failure capture leaves in Playwright's output: the
 // SDK's reserved attachment name, its content type, and the name Playwright
 // gives the copy (`attachments/<sanitized name>-<sha1><extension>`).

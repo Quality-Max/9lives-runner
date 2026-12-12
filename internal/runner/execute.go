@@ -539,6 +539,19 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 			job.Env["PLAYWRIGHT_NO_COPY_PROMPT"] = "1"
 			job.Command = append(job.Command, "--output="+filepath.Join(scratch, "playwright-output"))
 		}
+		if strings.HasPrefix(job.Target, "android:") {
+			// The emulator's console socket lives apart from the deep attempt
+			// scratch, in /tmp when the temporary path is too long for it.
+			sockets, err := reclaim.New(ctx, reclaim.NativeSocket)
+			if err != nil {
+				if service != nil {
+					receipt.Goals = service.Close()
+				}
+				return infrastructureError("native socket directory could not be created")
+			}
+			defer sockets.Close()
+			job.Env[TargetSocketDirEnv] = sockets.Path
+		}
 		evidencePath = filepath.Join(directory, "events.ndjson")
 		job.Env[channel.EvidenceEnv()] = evidencePath
 		if diagnostics, ok := channel.(DiagnosticsChannel); ok && diagnostics.DiagnosticsEnv() != "" {

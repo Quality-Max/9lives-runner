@@ -21,6 +21,13 @@ import (
 const (
 	recordName      = "owner"
 	shortSocketTemp = "/tmp"
+	// MaxNativeSocketBytes is the longest socket path the Android emulator
+	// connects to on macOS: it fails at 103 bytes although sockaddr_un holds
+	// 103 and Node binds it (#389). The driver refuses longer paths.
+	MaxNativeSocketBytes = 102
+	// nativeSocketName is the longest name the Android driver creates in a
+	// NativeSocket directory: a private directory and the socket in it.
+	nativeSocketName = "android-000000/c"
 )
 
 var (
@@ -60,7 +67,8 @@ func newScratch(kind Kind, id string) (*Scratch, error) {
 	scope := namespaceName("9l-gc")
 	// AF_UNIX needs an absolute socket path that fits in sockaddr_un. The
 	// ownership envelope adds path components beyond the socket itself.
-	if kind == GoalSocket && len(filepath.Join(temp, scope, "r-0000000000000000", "d", "s")) >= len(unix.RawSockaddrUnix{}.Path) {
+	if kind == GoalSocket && len(filepath.Join(temp, scope, "r-0000000000000000", "d", "s")) >= len(unix.RawSockaddrUnix{}.Path) ||
+		kind == NativeSocket && len(filepath.Join(temp, scope, "r-0000000000000000", "d", nativeSocketName)) > MaxNativeSocketBytes {
 		temp, scope = shortSocketTemp, namespaceName("9l-gs")
 	}
 	root, path, err := namespace(temp, scope, true)

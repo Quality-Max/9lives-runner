@@ -120,6 +120,17 @@ export type AndroidTargetOptions = {
 });
 
 const failure = (reason: string) => new Error(`9lives Android: ${reason}`);
+// AF_UNIX paths on macOS hold 103 bytes, but the emulator cannot connect to
+// a console socket path of 103 bytes; 102 works (#389).
+const maxConsoleSocketBytes = 102;
+/** A driver failure that names its own reason, kept as an open failure's
+ * cause; anything else (another error's text) is never passed on. */
+const ownReason = (error: unknown) => {
+  if (!(error instanceof Error) || !/^9lives Android: [a-z0-9_]{1,80}$/.test(error.message)) return undefined;
+  const cause = new Error(error.message);
+  cause.stack = `Error: ${error.message}`;
+  return cause;
+};
 // One fixed script per call; every interpolated value is validated by the
 // caller's option checks. The device shell runs it; nothing else does.
 const shellArgs = (script: string) => ['shell', 'sh', '-c', `'${script}'`];
@@ -268,7 +279,7 @@ export function androidTargetDriver(options: AndroidTargetOptions): TargetDriver
   for (const key of ['PATH', 'HOME', 'TMPDIR', 'JAVA_HOME', 'SYSTEMROOT', 'ANDROID_AVD_HOME', 'ANDROID_USER_HOME', 'ANDROID_EMULATOR_HOME']) if (process.env[key]) env[key] = process.env[key];
   env.ANDROID_HOME = sdk; env.ANDROID_SDK_ROOT = sdk;
   let emulator: ChildProcess | undefined, server: ChildProcess | undefined;
-  let directory: string | undefined, serial = '', base = '', session = '';
+  let directory: string | undefined, consoleDirectory: string | undefined, serial = '', base = '', session = '';
   let closing: Promise<void> | undefined, opening: Promise<void> | undefined, closed = false, evidence: AndroidRuntime | undefined;
   const controller = new AbortController();
   const owner = randomUUID();
@@ -698,6 +709,7 @@ export function androidTargetDriver(options: AndroidTargetOptions): TargetDriver
       mockStorePresent = undefined;
       await rm(lease, {recursive: true}); lease = undefined;
     }
+    if (consoleDirectory) await rm(consoleDirectory, {recursive: true, force: true});
     if (directory) await rm(directory, {recursive: true, force: true});
   };
   const close = () => closing ??= (async () => {
@@ -810,9 +822,13 @@ export function androidTargetDriver(options: AndroidTargetOptions): TargetDriver
             await writeFile(join(lease, 'recovery.json'), JSON.stringify({policies: Object.fromEntries(policies), mockPermission, mockStorePresent, mockBackup}), {mode: 0o600});
           } else {
             stage = 'emulator_boot';
-            // AF_UNIX paths on macOS are limited to 104 bytes, including NUL.
-            const consoleSocket = join(directory, 'c');
-            if (Buffer.byteLength(consoleSocket) > 103) throw failure('scratch_path_too_long');
+            // The engine gives a short private directory for the console
+            // socket, in /tmp when the temporary path is long; a worker
+            // started by an older engine uses its scratch directory.
+            const sockets = process.env.NINELIVES_TARGET_SOCKET_DIR;
+            if (sockets) consoleDirectory = await mkdtemp(join(sockets, 'android-'));
+            const consoleSocket = join(consoleDirectory ?? directory, 'c');
+            if (Buffer.byteLength(consoleSocket) > maxConsoleSocketBytes) throw failure('scratch_path_too_long');
             const port = await reportedConsole(consoleSocket, c, () => {
               // A declared biometric snapshot is loaded and never saved, so
               // every test still starts from the same state.
@@ -820,6 +836,8 @@ export function androidTargetDriver(options: AndroidTargetOptions): TargetDriver
               emulator.on('error', () => {});
               return emulator;
             });
+            // The handshake is over and its socket closed.
+            if (consoleDirectory) { await rm(consoleDirectory, {recursive: true, force: true}); consoleDirectory = undefined; }
             serial = `emulator-${port}`;
             for (;;) {
               check(c);
@@ -960,7 +978,12 @@ export function androidTargetDriver(options: AndroidTargetOptions): TargetDriver
         } catch (error) {
           closed = true; await cleanup();
           if (error instanceof TargetSetupError) throw error;
-          throw failure(`open_failed_${stage}`);
+          // The stage stays the reason; the driver's own, more specific
+          // reason (emulator_exited_before_console...) becomes its cause.
+          const reason = failure(`open_failed_${stage}`);
+          const cause = ownReason(error);
+          if (cause && cause.message !== reason.message) reason.cause = cause;
+          throw reason;
         }
       })();
       return opening;

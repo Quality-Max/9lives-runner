@@ -43,6 +43,26 @@ SDK versions.
   (`shouldUseCompactResponses: false`). The drivers use them only to find
   where a control last was; neither is kept or sent anywhere.
 
+### Fixed
+
+- An owned Android emulator boots from macOS's default temporary directory.
+  The emulator's console socket path there was 103 bytes, which Node binds
+  but the emulator cannot connect to, so `open()` failed every time with
+  `open_failed_emulator_boot`. The engine now gives an Android worker a
+  short socket directory it owns and removes (under `/tmp` when the
+  temporary path is long), the driver refuses console paths over 102 bytes,
+  and a failed open keeps the driver's specific reason, such as
+  `emulator_exited_before_console` or `scratch_path_too_long`, as the
+  error's cause (#389).
+- A test keeps the title Playwright reports in the receipt's test list,
+  JUnit and the run page. Titles were redacted like process output, so
+  `no token: 401` became `no token: [REDACTED]` there but not in the
+  receipt's `failures` or the terminal, and the JUnit report could not be
+  joined with Playwright's by name. Every output now uses one rule: control
+  characters removed, one line, at most 512 bytes, and only a URL's
+  password hidden. JUnit still pairs a failure with its test in receipts
+  written by earlier versions (#391).
+
 ## 0.8.6 — 2026-12-08
 
 9lives adds local HTML run reports and a dashboard, and qualifies Playwright

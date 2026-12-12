@@ -332,7 +332,15 @@ filtered `dumpsys window` lines as the baseline (an unreadable dump fails as
 `emulator-<port>` serial, or the configured phone serial, while the session
 is open. The adapter never attaches to an existing emulator. Its private console
 handshake identifies its own emulator child, and a private HTTP base path
-identifies its Appium server. Before installing the declared APK on its owned
+identifies its Appium server. The handshake socket lives in a short directory
+the engine owns and removes, under `/tmp` when the temporary directory is
+long: the emulator cannot connect to a console socket path longer than 102
+bytes, which macOS's default temporary directory would otherwise reach. A path
+that is still too long stops the open with the cause `scratch_path_too_long`.
+A failed open names its stage (`open_failed_emulator_boot`) and, as the
+error's cause, the driver's own more specific reason when it has one, such
+as `emulator_exited_before_console` or `console_handshake_failed`; other
+error text is not passed on. Before installing the declared APK on its owned
 emulator, the driver compares the APK's minimum SDK and native code (read
 with `aapt2 dump badging`) with the emulator's API level and ABI list: an
 APK the device cannot run stops the test as `setup mismatch` (`build-sdk`,
