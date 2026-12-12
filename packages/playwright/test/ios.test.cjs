@@ -42,11 +42,11 @@ test('iOS accepts a Flutter-sized app and limits aggregate app bytes', () => {
     const app = path.join(dir, 'app'), mib = 1024 * 1024;
     const data = Buffer.alloc(mib + 3, 42);
     fs.writeFileSync(path.join(dir, 'Info.plist'), 'x');
-    fs.writeFileSync(app, data);
-    fs.chmodSync(app, 0o755);
-    // Both digests must match the existing format across a chunk boundary.
+    // Keep this chunk-boundary fixture portable. The Unix test below
+    // exercises executable bits, which Windows chmod cannot set.
+    fs.writeFileSync(app, data, {mode: 0o644});
     assert.equal(iosAppDigest(dir), createHash('sha256')
-      .update('["Info.plist",0,1]\nx["app",73,1048579]\n').update(data).digest('hex'));
+      .update('["Info.plist",0,1]\nx["app",0,1048579]\n').update(data).digest('hex'));
     assert.equal(iosInstalledDigest(dir), createHash('sha256')
       .update('["Info.plist",1]\nx["app",1048579]\n').update(data).digest('hex'));
     fs.truncateSync(app, 283 * mib);
