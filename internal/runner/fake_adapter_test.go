@@ -525,12 +525,17 @@ func TestServiceStartFailureIsInfrastructureError(t *testing.T) {
 
 // Native artifacts must disappear even when the worker exits before SDK teardown.
 type nativeScratchExecutor struct {
-	scratch string
-	t       *testing.T
+	scratch, sockets string
+	t                *testing.T
 }
 
 func (e *nativeScratchExecutor) Run(_ context.Context, job Job, _ int) ProcessOutput {
 	e.scratch = job.Env["NINELIVES_TARGET_SCRATCH_DIR"]
+	// Only an Android worker gets a socket directory, for the emulator console.
+	e.sockets = job.Env[TargetSocketDirEnv]
+	if info, err := os.Stat(e.sockets); (job.Target == "android:finance") != (err == nil && info.IsDir()) {
+		e.t.Fatalf("%s: socket directory %q: %v", job.Target, e.sockets, err)
+	}
 	if e.scratch == "" || job.Env["PLAYWRIGHT_NO_COPY_PROMPT"] != "1" {
 		e.t.Fatal("native attempt did not receive private artifact output")
 	}
@@ -562,6 +567,9 @@ func TestNativeScratchRemovedAfterWorkerFailure(t *testing.T) {
 			}
 			if _, err := os.Stat(executor.scratch); !os.IsNotExist(err) {
 				t.Fatal("worker artifacts survived attempt cleanup")
+			}
+			if _, err := os.Stat(executor.sockets); executor.sockets != "" && !os.IsNotExist(err) {
+				t.Fatal("the socket directory survived attempt cleanup")
 			}
 		})
 	}

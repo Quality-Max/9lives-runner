@@ -656,8 +656,10 @@ cleanup pass at startup. `9l gc` runs the same cleanup on demand. Preview
 eligible paths and terminal records with `9l gc --dry-run`. Use
 `--receipt-dir DIR` for a custom receipt directory, including a healing root
 with stage directories. Scratch is scoped to the current user and system
-temporary directory. Goal sockets can also use a private namespace in
-`/tmp` when the configured temporary path exceeds the socket path limit.
+temporary directory. Goal sockets, and the Android emulator's console
+socket, can also use a private namespace in `/tmp` when the configured
+temporary path would make the socket path too long (102 bytes for the
+emulator's console, which cannot connect to a longer path on macOS).
 Cleanup checks both locations. Each allocation records its identity before
 creating its payload and refreshes its activity timestamp while holding an
 OS lease.

@@ -227,3 +227,35 @@ func TestSweepGoalSocketForLongTempPath(t *testing.T) {
 		}
 	}
 }
+
+// The Android emulator cannot connect to a 103-byte console socket path,
+// which macOS's default temporary directory reaches through the attempt
+// scratch (#389). A native socket directory keeps the driver's longest path
+// within the emulator's limit, from /tmp when the temporary path is long.
+func TestNativeSocketScratchFitsTheEmulatorConsole(t *testing.T) {
+	for _, extra := range []int{0, 20, 40, 60, 110} {
+		temp := t.TempDir()
+		if extra > 0 {
+			temp = filepath.Join(temp, strings.Repeat("d", extra))
+			if err := os.Mkdir(temp, 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Setenv("TMPDIR", temp)
+		scratch, err := New(WithRunID(context.Background(), "run-test"), NativeSocket)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if longest := filepath.Join(scratch.Path, nativeSocketName); len(longest) > MaxNativeSocketBytes {
+			t.Errorf("temp of %d bytes: console path %s is %d bytes", len(temp), longest, len(longest))
+		}
+		short := filepath.Dir(filepath.Dir(scratch.Path)) == filepath.Join(shortSocketTemp, namespaceName("9l-gs"))
+		if fits := len(filepath.Join(temp, namespaceName("9l-gc"), "r-0000000000000000", "d", nativeSocketName)) <= MaxNativeSocketBytes; short == fits {
+			t.Errorf("temp of %d bytes: short namespace %v", len(temp), short)
+		}
+		scratch.Close()
+		if _, err := os.Stat(scratch.Path); !os.IsNotExist(err) {
+			t.Errorf("socket scratch %s survived Close: %v", scratch.Path, err)
+		}
+	}
+}
