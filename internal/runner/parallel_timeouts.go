@@ -2,8 +2,7 @@ package runner
 
 import (
 	"regexp"
-	"slices"
-	"time"
+	"sync"
 )
 
 // ParallelTimeouts reports a run in which most failed tests ran out of time
@@ -18,8 +17,7 @@ type ParallelTimeouts struct {
 	// TimedOut counts those that ran out of time: a test timeout, an action
 	// or navigation timeout, or a retrying assertion that ran out.
 	TimedOut int `json:"timedOut"`
-	// ParallelJobs is the most attempts that ran at the same time, measured
-	// from the receipts' start and finish times.
+	// ParallelJobs is the peak number of concurrent attempts, including retries.
 	ParallelJobs int `json:"parallelJobs"`
 }
 
@@ -29,76 +27,80 @@ type ParallelTimeouts struct {
 // An assertion without one of them compared a value and is not counted.
 var waitedAssertion = regexp.MustCompile(`(?m)^(?:Timeout: [0-9]+ms|- Timeout [0-9]+ms exceeded while waiting on the predicate)$`)
 
-// ranOutOfTime reports whether a failed test's evidence says it waited until
-// a timeout: its class, or an assertion's own timeout line.
-func ranOutOfTime(class, message string) bool {
-	switch class {
-	case FailureTimeout, FailureActionTimeout:
-		return true
-	case FailureAssertion:
-		return waitedAssertion.MatchString(message)
-	}
-	return false
-}
+// AssertionTimedOut checks a cleaned assertion message before it is clipped.
+func AssertionTimedOut(message string) bool { return waitedAssertion.MatchString(message) }
 
-// timedOutTests counts the failed tests of one receipt that ran out of time.
-// It reads the report's failures when there are any, and otherwise the
-// engine's failure summary. A failed test with no entry in either is not
-// counted, so a truncated list can only make the count smaller.
+// Join by digest, never by order. A spec merged across projects has no
+// unambiguous ID. For unmatched evidence use the larger count and only
+// add assertion waits to engine timeouts when backed by separate assertions.
 func timedOutTests(receipt Receipt) int {
-	count := 0
-	if len(receipt.Failures) > 0 {
-		for _, failure := range receipt.Failures {
-			if !failure.UnexpectedPass() && ranOutOfTime(failure.Class, failure.Message) {
-				count++
-			}
-		}
-		return count
-	}
+	byID := make(map[string]string)
+	var engine, assertions, diagnostic, waits, matched int
 	if receipt.FailureSummary != nil {
 		for _, test := range receipt.FailureSummary.Tests {
-			if ranOutOfTime(test.Class, "") {
-				count++
+			if test.TestID != "" {
+				byID[test.TestID] = test.Class
+			}
+			switch test.Class {
+			case FailureTimeout, FailureActionTimeout:
+				engine++
+			case FailureAssertion:
+				assertions++
 			}
 		}
 	}
-	return count
-}
-
-// mostParallel is the largest number of receipts whose attempts overlapped
-// in time. A receipt without both times is left out.
-func mostParallel(receipts []Receipt) int {
-	type edge struct {
-		at    time.Time
-		delta int
-	}
-	var edges []edge
-	for _, receipt := range receipts {
-		if receipt.StartedAt.IsZero() || receipt.FinishedAt.IsZero() || !receipt.FinishedAt.After(receipt.StartedAt) {
+	for _, failure := range receipt.Failures {
+		if failure.UnexpectedPass() {
 			continue
 		}
-		edges = append(edges, edge{receipt.StartedAt, 1}, edge{receipt.FinishedAt, -1})
-	}
-	// An attempt that finished at the instant another started did not overlap
-	// it: ends sort before starts at the same time.
-	slices.SortFunc(edges, func(a, b edge) int {
-		if c := a.at.Compare(b.at); c != 0 {
-			return c
+		waited := failure.Class == FailureAssertion && (failure.AssertionTimedOut || AssertionTimedOut(failure.Message))
+		timeout := failure.Class == FailureTimeout || failure.Class == FailureActionTimeout
+		if class, ok := byID[failure.TestID]; ok {
+			delete(byID, failure.TestID)
+			switch class {
+			case FailureTimeout, FailureActionTimeout:
+				engine--
+				timeout = true
+			case FailureAssertion:
+				assertions--
+			}
+			if timeout || waited {
+				matched++
+			}
+		} else if waited {
+			waits++
+		} else if timeout {
+			diagnostic++
 		}
-		return a.delta - b.delta
-	})
-	running, most := 0, 0
-	for _, e := range edges {
-		running += e.delta
-		most = max(most, running)
 	}
-	return most
+	unmatched := max(diagnostic+waits, engine+min(assertions, waits))
+	return min(receipt.FailureCount, matched+unmatched)
+}
+
+// Measure attempts as they run. Only the final receipt of each job survives
+// a retry, and only that receipt contributes failures to the hint.
+type attemptConcurrency struct {
+	mu           sync.Mutex
+	active, peak int
+}
+
+func (c *attemptConcurrency) start() {
+	c.mu.Lock()
+	c.active++
+	c.peak = max(c.peak, c.active)
+	c.mu.Unlock()
+}
+
+func (c *attemptConcurrency) finish() {
+	c.mu.Lock()
+	c.active--
+	c.mu.Unlock()
 }
 
 // parallelTimeouts returns the hint for a run whose failed tests mostly ran
 // out of time while at least two attempts overlapped, and nil otherwise.
-func parallelTimeouts(receipts []Receipt) *ParallelTimeouts {
-	hint := ParallelTimeouts{ParallelJobs: mostParallel(receipts)}
+func parallelTimeouts(receipts []Receipt, peak int) *ParallelTimeouts {
+	hint := ParallelTimeouts{ParallelJobs: peak}
 	if hint.ParallelJobs < 2 {
 		return nil
 	}
@@ -107,7 +109,7 @@ func parallelTimeouts(receipts []Receipt) *ParallelTimeouts {
 			continue
 		}
 		hint.FailedTests += receipt.FailureCount
-		hint.TimedOut += min(timedOutTests(receipt), receipt.FailureCount)
+		hint.TimedOut += timedOutTests(receipt)
 	}
 	if hint.FailedTests == 0 || hint.TimedOut*2 <= hint.FailedTests {
 		return nil

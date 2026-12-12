@@ -776,6 +776,9 @@
     },
     "TestFailure": {
       "properties": {
+        "assertionTimedOut": {
+          "type": "boolean"
+        },
         "attachments": {
           "items": {
             "$ref": "#/$defs/TestAttachment"
