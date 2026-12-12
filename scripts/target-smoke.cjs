@@ -224,6 +224,44 @@ for (const receipt of missingText.summary.receipts) {
   assert.equal(receipt.failureSummary.tests[0].operation, 'query-text', `${receipt.target}: the failed step is the text read`);
   assert.equal(receipt.failureSummary.tests[0].reason, 'missing_test_id', `${receipt.target}: an absent control is missing, not empty text`);
 }
+// Which layer failed: after the failed tap the driver's probe is asked once,
+// for that operation and control, and its closed tokens reach the receipt
+// with the one classification they give. A web target has no such record;
+// a probe that never answers, throws, or answers with what it saw instead of
+// a token leaves the failure as it was, without one. The cases fail on an
+// identifier that matches twice, which stops at once: a missing control
+// stops at its bound, where a late answer releases the driver unprobed.
+const duplicated = 'a duplicated control stops';
+const layered = invoke('layer', {targets: ['web:finance', 'android-fake:finance'], grep: duplicated, file: operations, extra: ['--failure-details']});
+assert.notEqual(layered.code, 0);
+assert.equal(layered.summary.receipts[0].targetLayers, undefined, 'layer: no record on a web target');
+assert.equal(layered.summary.receipts[0].failureSummary.tests[0].layer, undefined);
+{
+  const receipt = layered.summary.receipts[1], [record] = receipt.targetLayers, [failed] = receipt.failureSummary.tests;
+  assert.equal(receipt.targetLayers.length, 1, 'layer: one record per test');
+  const {testId, probeMs, ...tokens} = record;
+  assert.deepEqual(tokens, {operation: 'tap', reason: 'ambiguous_test_id', layer: 'test', server: 'alive', agent: 'alive', command: 'none',
+    lookupBefore: 'ok', control: 'ambiguous', twin: 'unread', snapshot: 'ok', appTree: 'unread', appProcess: 'running'});
+  assert.equal(testId, failed.testId);
+  assert(Number.isInteger(probeMs) && probeMs >= 0 && probeMs < 8000, `layer: probe time ${probeMs}`);
+  assert.deepEqual([failed.operation, failed.reason, failed.layer], ['tap', 'ambiguous_test_id', 'test'], 'layer: named beside the failure');
+  assert.deepEqual(layered.mutations.filter(line => line.startsWith('probe')), ['probe tap ambiguous_test_id twice'], 'layer: asked once, with the control');
+  assert.equal(receipt.status, 'failed'); assert.equal(receipt.attempt, 1);
+  assert(receipt.validation.includes('1 failed test(s) carry a driver-probed failure layer'), receipt.validation);
+}
+for (const mode of ['layer-stalled', 'layer-throws', 'layer-content']) {
+  const result = invoke(mode, {targets: ['android-fake:finance'], grep: duplicated, file: operations, extra: ['--failure-details']});
+  const receipt = result.summary.receipts[0];
+  assert.equal(receipt.status, 'failed', `${mode}: a worker-side failure, not the engine deadline`);
+  assert.equal(receipt.validated, true, `${mode}: the evidence is still valid`);
+  assert.equal(receipt.failureSummary.tests[0].reason, 'ambiguous_test_id', mode);
+  assert.equal(receipt.targetLayers, undefined, `${mode}: no record`);
+  assert.equal(receipt.failureSummary.tests[0].layer, undefined, mode);
+  assert.equal(result.mutations.filter(line => line.startsWith('probe')).length, 1, `${mode}: asked once`);
+  assert(!fs.readFileSync(path.join(work, `${mode}.json`), 'utf8').includes('synthetic-probe-secret'), `${mode}: nothing the probe saw reaches the result`);
+}
+// A passing test and a failure the spec caused by its own arguments are not probed.
+assert.equal(invoke('layer-healthy', {targets: ['android-fake:finance']}).summary.receipts[0].targetLayers, undefined);
 const ambiguousQuery = invoke('ambiguous-query', {targets: ['android-fake:finance'], grep: 'queries', file: operations, extra: ['--failure-details']});
 assert.notEqual(ambiguousQuery.code, 0);
 assert(ambiguousQuery.summary.receipts[0].failures[0].message.includes('9lives target stopped: ambiguous_test_id'), 'ambiguous-query: a query never picks a match');
@@ -451,5 +489,5 @@ assert.deepEqual(driftReceipt.agentProvenance.dependencyChanges, [{path: 'target
 assert(!fs.existsSync(driftEffects), 'helper drift: the worker never started');
 cases.push({mode: 'helper-drift', file: path.basename(spec), outcome: driftSummary.outcome, statuses: [driftReceipt.status], attempts: [driftReceipt.attempt]});
 fs.writeFileSync(path.join(work, 'results.json'), JSON.stringify({version: 1, cases, ordinaryPlaywright: 'passed'}, null, 2));
-console.log('Target contract: web + fake native passed; exact-result defect, ambiguous/missing locators, incompatible drivers, caught failures, forged steps, unpinned skips and pending cancellation/timeout/deadline rejected; locked-device and lock-during-assertion classified as setup, recovered dirty baseline passed with its record; an opted-in failure capture taken only when kept (--failure-details --keep-attachments on an android target), only its two files retained from the native output (view tree redacted, trace not), skipped when stalled or oversized; distinct metadata-only failure summaries retained without --failure-details; pinned skip, re-rendered web control and plain listing passed; a helper edited after the creation snapshot refused before execution with the helper named; one attempt each.');
+console.log('Target contract: web + fake native passed; exact-result defect, ambiguous/missing locators, incompatible drivers, caught failures, forged steps, unpinned skips and pending cancellation/timeout/deadline rejected; locked-device and lock-during-assertion classified as setup, recovered dirty baseline passed with its record; an opted-in failure capture taken only when kept (--failure-details --keep-attachments on an android target), only its two files retained from the native output (view tree redacted, trace not), skipped when stalled or oversized; a failed native operation carried its probed layer once, as closed tokens, and none when the probe stalled, threw or answered with content; distinct metadata-only failure summaries retained without --failure-details; pinned skip, re-rendered web control and plain listing passed; a helper edited after the creation snapshot refused before execution with the helper named; one attempt each.');
 console.log(`Bounded receipts: ${path.relative(root, work)}`);

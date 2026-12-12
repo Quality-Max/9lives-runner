@@ -283,6 +283,49 @@ func TestBarsStayInsideTheTimeline(t *testing.T) {
 	}
 }
 
+// The page links an attachment only through a relative link the caller
+// found for a kept copy, and says when the file the receipt names is gone.
+// It never links to a scheme, host, absolute path or query (#387).
+func TestAttachmentLinksStayRelative(t *testing.T) {
+	in := mixed()
+	failed := &in.Summary.Receipts[1]
+	failed.Failures[0].Attachments = []runner.TestAttachment{
+		{Name: "trace", Path: ".9lives/receipts/run-a/job-002/job-002-attempt-001/attachments/01-trace.zip", Retained: true},
+		{Name: "screenshot", Path: "test-results/shot.png"},
+		{Name: "video", Path: ".9lives/receipts/run-a/job-002/job-002-attempt-001/attachments/02-video.webm", Retained: true},
+	}
+	for _, hostile := range []string{"https://example.test/x", "//example.test/x", "/etc/passwd", "javascript:alert(1)", "a b", "x?y", "x#y", `..\x`} {
+		in.Attachments = map[string]Attachment{AttachmentKey(failed.AttemptID, 0): {Href: hostile}}
+		html := render(t, in)
+		if strings.Contains(html, "download") {
+			t.Errorf("hostile link %q was kept", hostile)
+		}
+	}
+	in.Attachments = map[string]Attachment{
+		AttachmentKey(failed.AttemptID, 0): {Href: "run-a/job-002/job-002-attempt-001/attachments/01-trace.zip"},
+		AttachmentKey(failed.AttemptID, 1): {Gone: true},
+		AttachmentKey(failed.AttemptID, 2): {Gone: true},
+	}
+	html := render(t, in)
+	for _, want := range []string{
+		`<a href="run-a/job-002/job-002-attempt-001/attachments/01-trace.zip" download>`,
+		"attachment screenshot: not kept; rerun with --keep-attachments",
+		"02-video.webm (kept in the receipt directory; the copy no longer exists)",
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("the page lacks %q", want)
+		}
+	}
+	if strings.Contains(html, "test-results/shot.png") {
+		t.Error("a gone framework file is still named")
+	}
+	for _, attribute := range strings.Split(html, " href=")[1:] {
+		if !strings.HasPrefix(attribute, `"#`) && !strings.HasPrefix(attribute, `"run-a/job-002/`) {
+			t.Errorf("unexpected link %.40s", attribute)
+		}
+	}
+}
+
 // What a page leaves out is counted on it.
 func TestWhatIsLeftOutIsCounted(t *testing.T) {
 	in := mixed()
@@ -357,49 +400,6 @@ func TestRenderIsAFunctionOfItsInput(t *testing.T) {
 	second, _ := Render(mixed())
 	if !bytes.Equal(first, second) {
 		t.Fatal("two renders of one input differ")
-	}
-}
-
-// The page links an attachment only through a relative link the caller
-// found for a kept copy, and says when the file the receipt names is gone.
-// It never links to a scheme, host, absolute path or query (#387).
-func TestAttachmentLinksStayRelative(t *testing.T) {
-	in := mixed()
-	failed := &in.Summary.Receipts[1]
-	failed.Failures[0].Attachments = []runner.TestAttachment{
-		{Name: "trace", Path: ".9lives/receipts/run-a/job-002/job-002-attempt-001/attachments/01-trace.zip", Retained: true},
-		{Name: "screenshot", Path: "test-results/shot.png"},
-		{Name: "video", Path: ".9lives/receipts/run-a/job-002/job-002-attempt-001/attachments/02-video.webm", Retained: true},
-	}
-	for _, hostile := range []string{"https://example.test/x", "//example.test/x", "/etc/passwd", "javascript:alert(1)", "a b", "x?y", "x#y", `..\x`} {
-		in.Attachments = map[string]Attachment{AttachmentKey(failed.AttemptID, 0): {Href: hostile}}
-		html := render(t, in)
-		if strings.Contains(html, "download") {
-			t.Errorf("hostile link %q was kept", hostile)
-		}
-	}
-	in.Attachments = map[string]Attachment{
-		AttachmentKey(failed.AttemptID, 0): {Href: "run-a/job-002/job-002-attempt-001/attachments/01-trace.zip"},
-		AttachmentKey(failed.AttemptID, 1): {Gone: true},
-		AttachmentKey(failed.AttemptID, 2): {Gone: true},
-	}
-	html := render(t, in)
-	for _, want := range []string{
-		`<a href="run-a/job-002/job-002-attempt-001/attachments/01-trace.zip" download>`,
-		"attachment screenshot: not kept; rerun with --keep-attachments",
-		"02-video.webm (kept in the receipt directory; the copy no longer exists)",
-	} {
-		if !strings.Contains(html, want) {
-			t.Errorf("the page lacks %q", want)
-		}
-	}
-	if strings.Contains(html, "test-results/shot.png") {
-		t.Error("a gone framework file is still named")
-	}
-	for _, attribute := range strings.Split(html, " href=")[1:] {
-		if !strings.HasPrefix(attribute, `"#`) && !strings.HasPrefix(attribute, `"run-a/job-002/`) {
-			t.Errorf("unexpected link %.40s", attribute)
-		}
 	}
 }
 

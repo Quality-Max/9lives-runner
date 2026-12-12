@@ -2,7 +2,7 @@
 
 `@9l/playwright` is the chosen package name. This repository builds it as an
 npm workspace at version `0.8.6`, the same version as the CLI; releases use npm trusted publishing. The
-source CI matrix uses Node 24 with `@playwright/test` 1.61.1 through 1.65.2 and Chromium.
+source CI matrix uses Node 24 with `@playwright/test` 1.61.1 through 1.66.0 and Chromium.
 Node 22 is the declared minimum. The SDK peer range is `>=1.61.1 <2`.
 See the [compatibility matrix](compatibility.md) for the released CLI pairing.
 
@@ -79,7 +79,7 @@ Playwright's modifiers can change a test's expected status after its body
 has run. Qualifying them for 9l found two upstream defects, reported as
 [microsoft/playwright#43676](https://github.com/microsoft/playwright/issues/43676)
 and [microsoft/playwright#43738](https://github.com/microsoft/playwright/issues/43738):
-on 1.61.1 through 1.65.1, `test.skip()` in an `afterEach` hook reports a test
+on 1.61.1 through 1.66.0, `test.skip()` in an `afterEach` hook reports a test
 whose body ran and passed as skipped (`afterAll`: only the group's last test),
 and `test.fail()` in an after hook or fixture teardown turns a failed test into
 an expected failure, so the summary says it passed and the process exits 0.
@@ -223,11 +223,13 @@ process and uses no part of this protocol. Live provider accuracy, verified
 replay and broader independent verification have separate milestones.
 
 The opt-in [shared target contract](targets.md) extends this stream with
-`9l.target/6`, a target identity digest, a declared test list, typed
+`9l.target/7`, a target identity digest, a declared test list, typed
 deterministic operation outcomes and, from a native driver, at most one
 `target_setup` classification per attempt (`blocked`, `dirty`, `mismatch` or
 `unknown`, a closed reason, the stage and a recorded recovery), kept in the
-receipt as `targetSetup`. Ordinary SDK jobs retain the original handshake.
+receipt as `targetSetup`, and at most one `target_layer` record per failed
+test (the layer a failed operation stopped at and eight evidence tokens),
+kept as `targetLayers`. Ordinary SDK jobs retain the original handshake.
 
 The experimental owned Simulator path adds a closed `ios_runtime` frame containing
 only the fields described in [iOS setup](ios-driver.md). It is accepted only for

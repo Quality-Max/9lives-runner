@@ -31,7 +31,7 @@ func TestNativeHealingTargetChromium(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("package.json", `{"devDependencies":{"@playwright/test":"1.65.1"}}`)
+	write("package.json", `{"devDependencies":{"@playwright/test":"1.66.0"}}`)
 	const rowA = `<tr id="record-a"><th scope="row">Alpha</th><td><button id="edit-a"><span>Edit</span></button></td></tr>`
 	const rowB = `<tr id="record-b"><th scope="row">Beta</th><td><button id="edit-b" data-9l-mask><span>Edit</span></button></td></tr>`
 	var previous healing.TargetReview
