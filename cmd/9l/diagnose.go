@@ -64,6 +64,10 @@ func diagnoseCommand(args []string, out, errOut io.Writer) int {
 		}
 		return 2
 	}
+	// The project's committed names come first; --pass-env adds to them.
+	if _, ok := applyProjectPassEnv(&passEnv, errOut); !ok {
+		return exitUsage
+	}
 	jevOptions := false
 	fs.Visit(func(f *flag.Flag) { jevOptions = jevOptions || f.Name == "jev-model" || f.Name == "jev-images" })
 	if fs.NArg() != 1 || runTimeout <= 0 || (*format != "text" && *format != "json") || (jevOptions && !*useJev) || (*images != "off" && *images != "synthetic") {

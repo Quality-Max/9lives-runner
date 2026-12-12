@@ -90,6 +90,10 @@ validated receipt whose `status` is `passed`. Check `executedTests` against what
 you expected to run. A spec can contain several tests; the ordinary adapter
 records test outcomes, not an inventory of individual assertions.
 
+Options the project always needs, such as the environment names its specs
+read, its parallelism and its per-job timeout, can be committed once in
+`.9lives/config.json`; see [Project settings](cli.md#project-settings).
+
 Receipts are saved under `.9lives/receipts/`. Inspect a saved run using the
 `runId` returned by the command:
 

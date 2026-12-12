@@ -21,6 +21,14 @@ SDK versions.
   answering from a control the app does not show: the pinned Appium reports
   both as `missing_test_id`. See
   [which layer failed](docs/targets.md#which-layer-failed) (#392).
+- A project can commit its defaults in `.9lives/config.json`: the
+  environment names its specs read (`passEnv`, used by `run`, `plan`,
+  `diagnose`, `heal`, `prove`, `confirm` and `mcp`) and `run`'s workers and
+  per-job timeout. Flags on the command line win and `--pass-env` adds
+  names. The schema is closed and holds names only; an invalid file stops
+  the command with a usage error. A run records the file's path and SHA-256
+  as `projectSettings`, and `9l doctor` prints the effective values and
+  where each came from (#383).
 - The same record now covers an app that stopped running. Such an app takes
   the device agent's answers with it, so every operation ended as
   `operation_timeout` and nothing told it from a dead agent. An operation

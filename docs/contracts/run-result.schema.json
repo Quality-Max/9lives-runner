@@ -645,6 +645,21 @@
       ],
       "type": "object"
     },
+    "ProjectSettings": {
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "sha256"
+      ],
+      "type": "object"
+    },
     "ProvenanceAssessment": {
       "properties": {
         "after": {
@@ -1405,6 +1420,9 @@
     },
     "plannedJobs": {
       "type": "integer"
+    },
+    "projectSettings": {
+      "$ref": "#/$defs/ProjectSettings"
     },
     "receipts": {
       "anyOf": [

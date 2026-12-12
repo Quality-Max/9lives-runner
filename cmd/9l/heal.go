@@ -243,6 +243,10 @@ func healCommand(args []string, out, errOut io.Writer) int {
 		}
 		return 2
 	}
+	// The project's committed names come first; --pass-env adds to them.
+	if _, ok := applyProjectPassEnv(&passEnv, errOut); !ok {
+		return exitUsage
+	}
 	if *format != "json" && *format != "text" {
 		fmt.Fprintln(errOut, "9l: --format must be text or json")
 		return 2
