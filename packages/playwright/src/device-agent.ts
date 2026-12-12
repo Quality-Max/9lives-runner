@@ -7,6 +7,21 @@ import {controlPattern, type TargetContext, type TargetDriver, type TargetHandle
 type ProcessProbe = (c: TargetContext) => Promise<TargetLayerEvidence['appProcess']>;
 const fail = (code: string) => new Error(`9lives device: ${code}`);
 
+// A host process sampler can take longer to exit than its command timeout.
+// Cancel it within its share and keep any independent agent observations.
+async function processState(probe: ProcessProbe, c: TargetContext): Promise<TargetLayerEvidence['appProcess']> {
+  const ms = c.deadlineMs - Date.now();
+  if (ms <= 0 || c.signal.aborted) return 'unread';
+  const signal = AbortSignal.any([c.signal, AbortSignal.timeout(ms)]);
+  try {
+    const state = await Promise.race([
+      probe({...c, signal}),
+      new Promise<'unread'>(resolve => signal.addEventListener('abort', () => resolve('unread'), {once: true})),
+    ]);
+    return signal.aborted || Date.now() >= c.deadlineMs ? 'unread' : state;
+  } catch { return 'unread'; }
+}
+
 // Only the first peer can identify this attempt and app. Never reconnect
 // after a failure, even if a command may not have reached the device.
 export async function connectDeviceAgent(socket: string, identity: string, app: string,
@@ -76,7 +91,7 @@ export function deviceAgentActions(current: () => DeviceChannel, appProcess: Pro
         snapshot: 'unread', appTree: 'unread', appProcess: 'unread'};
       const within = (ms: number) => ({signal: c.signal, deadlineMs: Math.min(c.deadlineMs - 250, Date.now() + ms)});
       const channel = current();
-      const state = appProcess(within(7500));
+      const state = processState(appProcess, within(7500));
       // A deadline closes the stream to stop a pending input. That result
       // does not independently show that the agent was unreachable.
       if (!channel.canceled && c.deadlineMs - Date.now() > 250) {

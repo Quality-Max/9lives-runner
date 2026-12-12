@@ -383,7 +383,10 @@ export class TargetApp {
       const expire = () => {
         this.stop(deadlineMs < this.options.deadlineMs ? deadlineReason() : 'deadline', false);
         if (this.driver.kind === 'android' || this.driver.kind === 'ios') {
-          held = this.reason === 'operation_timeout' && !this.closing && !this.probed && typeof this.driver.probe === 'function';
+          // A completed mismatch followed by a stalled read reaches the
+          // same timer with assertion_failed. Probe it before teardown too.
+          held = (this.reason === 'operation_timeout' || this.reason === 'assertion_failed') &&
+            !this.closing && !this.probed && typeof this.driver.probe === 'function';
           if (!held) this.release();
         } else setTimeout(() => { if (!settled) this.release(); }, settleMs);
       };
@@ -488,14 +491,15 @@ export class TargetApp {
         if (strict || error instanceof TargetStopped || context.signal.aborted) throw error;
         last = error;
       }
-      // Stop while the next observation, half again as slow as the slowest
-      // so far, would still finish in time. A last read that overran the
-      // bound would end the operation by its deadline, which on Android
-      // releases the driver before diagnostics or the recheck can read
-      // the device; native read times vary on a loaded host.
+      // An interrupted device request closes the stream. After an actual
+      // mismatch, allow for jitter even when all prior native reads were
+      // fast. Keep short assertions polling and leave strict queries alone.
       slowest = Math.max(slowest, Date.now() - started);
-      if (poll + 1 >= observations || Date.now() + interval + slowest * 1.5 >= context.deadlineMs) break;
+      const native = this.driver.kind === 'android' || this.driver.kind === 'ios';
+      const reserve = native && observedFalse && !strict ? Math.min(250, timeoutMs / 10) : 0;
+      if (poll + 1 >= observations || Date.now() + interval + Math.max(reserve, slowest * 1.5) >= context.deadlineMs) break;
       await delay(interval, undefined, {signal: context.signal});
+      if (reserve && Date.now() + reserve >= context.deadlineMs) break;
     }
     if (observedFalse) return {held: false, last};
     // Failed reads alone establish nothing. Keep their operation failure
