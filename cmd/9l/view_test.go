@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Quality-Max/9lives-runner/internal/report/view"
 	"github.com/Quality-Max/9lives-runner/internal/runner"
 )
 
@@ -385,5 +386,53 @@ func TestResultViewDrawsADamagedRunDirectory(t *testing.T) {
 	}
 	if strings.Contains(html, "<script") {
 		t.Fatal("markup from the saved result reached the page")
+	}
+}
+
+func TestStaticAttachmentLinkWithholdsRedactedPath(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"receipts", "token=" + filepath.Base(root)} {
+		dir := filepath.Join(root, name)
+		if err := os.Mkdir(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		link := staticAttachmentLink(filepath.Join(root, "index.html"), dir)
+		href := link(runner.Receipt{}, 0, filepath.Join(dir, "screenshot.png"))
+		if (href != "") != (name == "receipts") {
+			t.Error("only an unredacted path may become a link")
+		}
+	}
+}
+
+func TestAttachmentStatesFollowOriginalSymlink(t *testing.T) {
+	dir := t.TempDir()
+	target, link := filepath.Join(dir, "original"), filepath.Join(dir, "link")
+	if err := os.WriteFile(target, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	r := runner.Receipt{AttemptID: "attempt", FinishedAt: time.Now(), Failures: []runner.TestFailure{{Attachments: []runner.TestAttachment{{Path: link}}}}}
+	gone := func() bool {
+		states := map[string]view.Attachment{}
+		attachmentStates(r, dir, nil, states)
+		return states[view.AttachmentKey(r.AttemptID, 0)].Gone
+	}
+	if gone() {
+		t.Fatal("original missing before replacement")
+	}
+	later := r.FinishedAt.Add(time.Minute)
+	if err := os.Chtimes(target, later, later); err != nil {
+		t.Fatal(err)
+	}
+	if !gone() {
+		t.Error("replaced target still listed")
+	}
+	if err := os.Remove(target); err != nil {
+		t.Fatal(err)
+	}
+	if !gone() {
+		t.Error("deleted target still listed")
 	}
 }

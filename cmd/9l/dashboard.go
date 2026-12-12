@@ -9,10 +9,13 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"mime"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"path"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -109,8 +112,10 @@ func serveDashboard(ctx context.Context, listener net.Listener, handler http.Han
 	return nil
 }
 
-// newDashboardHandler serves the list of runs at /<token>/ and one run at
-// /<token>/run/<run-id>, and nothing else. A request is answered only when
+// newDashboardHandler serves the list of runs at /<token>/, one run at
+// /<token>/run/<run-id>, and the copies its receipts list as kept
+// attachments at /<token>/run/<run-id>/attachment/<attempt-id>/<n>, and
+// nothing else. A request is answered only when
 // it is a GET or HEAD, names this listener as its host (so a page on another
 // site cannot reach it through a DNS name it controls) and carries the
 // token. Every response forbids scripts, framing, caching and referrers.
@@ -150,7 +155,12 @@ func newDashboardHandler(receiptDir, token string, port int) http.Handler {
 		autoRefresh := r.URL.Query().Get("refresh") != "off"
 		var content []byte
 		var err error
-		switch rest := r.URL.Path[len(prefix):]; {
+		rest := r.URL.Path[len(prefix):]
+		if parts := strings.Split(rest, "/"); len(parts) == 5 && parts[0] == "run" && parts[2] == "attachment" {
+			serveKeptAttachment(w, r, receiptDir, parts[1], parts[3], parts[4])
+			return
+		}
+		switch {
 		case rest == "":
 			content, err = index.render(autoRefresh)
 		case strings.HasPrefix(rest, "run/") && !strings.Contains(rest[len("run/"):], "/"):
@@ -169,6 +179,34 @@ func newDashboardHandler(receiptDir, token string, port int) http.Handler {
 			_, _ = w.Write(content)
 		}
 	})
+}
+
+// serveKeptAttachment answers /<token>/run/<run-id>/attachment/<attempt-id>/<n>
+// with the n-th attachment of that attempt's failed tests, only when its
+// receipt says 9l kept a copy and the copy still has the recorded size and
+// SHA-256. It is always a download, never a page: the browser neither shows
+// nor runs it.
+func serveKeptAttachment(w http.ResponseWriter, r *http.Request, receiptDir, runID, attemptID, position string) {
+	index, err := strconv.Atoi(position)
+	if err != nil || index < 0 || strconv.Itoa(index) != position {
+		http.Error(w, http.StatusText(http.StatusNotFound), http.StatusNotFound)
+		return
+	}
+	file, attachment, err := runner.OpenKeptAttachment(receiptDir, runID, attemptID, index)
+	if err != nil {
+		// Whatever is wrong, the answer names nothing.
+		http.Error(w, http.StatusText(http.StatusNotFound), http.StatusNotFound)
+		return
+	}
+	defer file.Close()
+	// OpenKeptAttachment accepted this base name: digits, a dash and safe
+	// characters only.
+	name := path.Base(filepath.ToSlash(attachment.Path))
+	header := w.Header()
+	header.Set("Content-Type", "application/octet-stream")
+	header.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
+	header.Set("Content-Security-Policy", "default-src 'none'; sandbox")
+	http.ServeContent(w, r, "", time.Time{}, file)
 }
 
 type dashboardRunIndex struct {
@@ -244,7 +282,7 @@ func dashboardRun(receiptDir, runID string, autoRefresh bool) ([]byte, error) {
 		summary = *status.Result
 	}
 	live := status.Result == nil && (status.State == view.StateRunning || status.State == view.StateCanceling)
-	input, err := runViewInput(summary, receiptDir, status.Plan, events, !live)
+	input, err := runViewInput(summary, receiptDir, status.Plan, events, !live, dashboardAttachmentLink(runID))
 	if err != nil {
 		return nil, err
 	}

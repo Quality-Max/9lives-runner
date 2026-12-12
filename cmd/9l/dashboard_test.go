@@ -249,3 +249,133 @@ func writeDashboardJSON(t *testing.T, path string, value any) {
 		t.Fatal(err)
 	}
 }
+
+// A failed test's kept attachment is linked from its run page and served as a
+// download below the run's address, only while it is the file the receipt
+// recorded; an attachment that was not kept and is gone says so (#387).
+func TestRunPagesLinkKeptAttachments(t *testing.T) {
+	report := `{"stats":{"duration":5},"suites":[{"title":"a.spec.ts","specs":[
+	{"title":"sums the cart","tests":[{"status":"unexpected","expectedStatus":"passed","results":[{"status":"failed","duration":90,
+	"errors":[{"message":"Error: expected 3"}],"attachments":[{"name":"error-context","contentType":"text/markdown","path":"test-results/error-context.md"}]}]}]}]}]}`
+	spec := stubProject(t, report, 1, `mkdir -p test-results && printf 'page snapshot\n' > test-results/error-context.md`)
+	project := filepath.Dir(spec)
+	receipts := filepath.Join(t.TempDir(), "receipts")
+	runOnce := func(args ...string) runner.RunSummary {
+		t.Helper()
+		var out, errOut bytes.Buffer
+		if code := run(append([]string{"run", spec, "--receipt-dir", receipts, "--format", "json"}, args...), &out, &errOut); code != exitFailed {
+			t.Fatalf("run exit %d: %s", code, errOut.String())
+		}
+		var result runner.RunSummary
+		if err := json.Unmarshal(out.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	kept := runOnce("--keep-attachments")
+	attempt := kept.Receipts[0].AttemptID
+	copyPath := filepath.Join(receipts, kept.RunID, kept.Receipts[0].JobID, attempt, "attachments", "01-error-context.md")
+	if _, err := os.Stat(copyPath); err != nil {
+		t.Fatalf("no kept copy: %v", err)
+	}
+
+	handler := newDashboardHandler(receipts, "test-session", 9876)
+	link := kept.RunID + "/attachment/" + attempt + "/0"
+	dashboardContains(t, dashboardPage(t, handler, "run/"+kept.RunID, http.StatusOK), `href="`+link+`"`, "(kept in the receipt directory)")
+	download := func(path string) *httptest.ResponseRecorder {
+		t.Helper()
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "http://127.0.0.1:9876"+dashboardTestPath+path, nil))
+		return response
+	}
+	response := download("run/" + link)
+	headers := response.Header()
+	if response.Code != http.StatusOK || response.Body.String() != "page snapshot\n" || headers.Get("Content-Type") != "application/octet-stream" ||
+		headers.Get("Content-Disposition") != `attachment; filename=01-error-context.md` || headers.Get("X-Content-Type-Options") != "nosniff" ||
+		headers.Get("Cache-Control") != "no-store" || !strings.Contains(headers.Get("Content-Security-Policy"), "sandbox") {
+		t.Fatalf("download %d %v %q", response.Code, headers, response.Body.String())
+	}
+	for _, path := range []string{
+		"run/" + kept.RunID + "/attachment/" + attempt + "/1",
+		"run/" + kept.RunID + "/attachment/" + attempt + "/00",
+		"run/" + kept.RunID + "/attachment/" + attempt + "/-1",
+		"run/" + kept.RunID + "/attachment/job-001-attempt-002/0",
+		"run/" + kept.RunID + "/attachment/../0",
+		"run/" + kept.RunID + "/receipt/" + attempt + "/0",
+		"run/run-missing/attachment/" + attempt + "/0",
+	} {
+		if code := download(path).Code; code != http.StatusNotFound {
+			t.Errorf("%s answered %d", path, code)
+		}
+	}
+	// A copy that is no longer the recorded file is not served.
+	if err := os.WriteFile(copyPath, []byte("page snapshoT\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code := download("run/" + link).Code; code != http.StatusNotFound {
+		t.Fatalf("a changed copy answered %d", code)
+	}
+	if err := os.Remove(copyPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(project, "test-results", "error-context.md"), copyPath); err != nil {
+		t.Fatal(err)
+	}
+	if code := download("run/" + link).Code; code != http.StatusNotFound {
+		t.Fatalf("a symlinked copy answered %d", code)
+	}
+	if err := os.Remove(copyPath); err != nil {
+		t.Fatal(err)
+	}
+	page := dashboardPage(t, handler, "run/"+kept.RunID, http.StatusOK)
+	if strings.Contains(page, `href="`+link+`"`) || !strings.Contains(page, "the copy no longer exists") {
+		t.Fatal("a removed kept copy is still linked")
+	}
+
+	// The static page links the copy when written in the receipt directory
+	// or above it, and names it as text anywhere else.
+	unkept := runOnce()
+	keptAgain := runOnce("--keep-attachments")
+	viewOf := func(result runner.RunSummary, page string) string {
+		t.Helper()
+		var out, errOut bytes.Buffer
+		if code := run([]string{"result", result.RunID, "--receipt-dir", receipts, "--format", "text", "--view", page}, &out, &errOut); code != 0 {
+			t.Fatalf("result exit %d: %s", code, errOut.String())
+		}
+		raw, err := os.ReadFile(page)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	relative := keptAgain.RunID + "/" + keptAgain.Receipts[0].JobID + "/" + keptAgain.Receipts[0].AttemptID + "/attachments/01-error-context.md"
+	dashboardContains(t, viewOf(keptAgain, filepath.Join(receipts, "page.html")), `href="`+relative+`" download`)
+	dashboardContains(t, viewOf(keptAgain, filepath.Join(filepath.Dir(receipts), "page.html")), `href="receipts/`+relative+`" download`)
+	elsewhere := viewOf(keptAgain, filepath.Join(t.TempDir(), "page.html"))
+	if strings.Contains(elsewhere, "download") || !strings.Contains(elsewhere, "(kept in the receipt directory)") {
+		t.Fatal("a page written away from the receipts links the copy")
+	}
+	// The framework's own file of the unkept run stops being that run's file
+	// when the project's next run rewrites it at the same path or deletes
+	// it: the page then says it was not kept.
+	framework := filepath.Join(project, "test-results", "error-context.md")
+	notKept := func(when string) {
+		t.Helper()
+		page := viewOf(unkept, filepath.Join(receipts, "unkept.html"))
+		if !strings.Contains(page, "attachment error-context: not kept; rerun with --keep-attachments") || strings.Contains(page, "test-results/error-context.md") {
+			t.Fatalf("%s: the framework file is still named as this run's", when)
+		}
+	}
+	if err := os.Chtimes(framework, unkept.Receipts[0].FinishedAt.Add(-time.Minute), unkept.Receipts[0].FinishedAt.Add(-time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	dashboardContains(t, viewOf(unkept, filepath.Join(receipts, "unkept.html")), "(the test framework&#39;s own file; the project&#39;s next run may delete it)")
+	if err := os.Chtimes(framework, unkept.FinishedAt.Add(time.Hour), unkept.FinishedAt.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	notKept("rewritten by a later run")
+	if err := os.RemoveAll(filepath.Join(project, "test-results")); err != nil {
+		t.Fatal(err)
+	}
+	notKept("deleted")
+}
