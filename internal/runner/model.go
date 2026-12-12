@@ -42,12 +42,12 @@ type Job struct {
 	Command   []string          `json:"command"`
 	Env       map[string]string `json:"-"`
 	DependsOn []string          `json:"dependsOn"`
-	// Selection describes a test filter narrowing the spec, such as
-	// `line 12` or `--grep login`; empty runs every test in it.
+	// Selection describes config, project, line and title choices for display.
 	Selection string `json:"selection,omitempty"`
-	// Changed marks a job --changed-since selected: without a Selection, a
-	// run that finds no test in its spec makes it not_selected rather than
-	// an error.
+	// TestFiltered distinguishes a line or title filter from config/project
+	// choices. A filter that matches no tests is always an error.
+	TestFiltered bool `json:"testFiltered,omitempty"`
+	// Changed marks a job selected by --changed-since.
 	Changed bool `json:"changed,omitempty"`
 }
 

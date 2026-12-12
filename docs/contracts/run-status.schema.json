@@ -641,6 +641,9 @@
         "target": {
           "type": "string"
         },
+        "testFiltered": {
+          "type": "boolean"
+        },
         "workDir": {
           "type": "string"
         }

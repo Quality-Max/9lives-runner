@@ -386,7 +386,7 @@ func TestPlanUsesTheChosenConfigAndProjects(t *testing.T) {
 }
 
 func TestNoTestsReasonNamesTheConfigAndTestDir(t *testing.T) {
-	raw := []byte(`{"stats":{"duration":1},"suites":[],"errors":[{"message":"Error: No tests found."}],"config":{"configFile":"/p/alt.config.ts","projects":[{"name":"chromium","testDir":"/p/e2e"},{"name":"staging","testDir":"/p/e2e"}]}}`)
+	raw := []byte(`{"stats":{"duration":1,"expected":0,"unexpected":0,"skipped":0,"flaky":0},"suites":[],"errors":[{"message":"Error: No tests found."}],"config":{"configFile":"/p/alt.config.ts","projects":[{"name":"chromium","testDir":"/p/e2e"},{"name":"staging","testDir":"/p/e2e"}]}}`)
 	_, err := New().Validate(raw)
 	if err == nil || !strings.Contains(err.Error(), "found no tests in this spec under alt.config.ts (testDir e2e)") || !strings.Contains(err.Error(), "--config or --project") {
 		t.Fatalf("err=%v", err)
@@ -400,5 +400,21 @@ func TestValidateCountsFlakyTests(t *testing.T) {
 	validation, err := New().Validate(raw)
 	if err != nil || validation.ExecutedTests != 2 || validation.FailureCount != 0 || validation.FlakyTests != 1 {
 		t.Fatalf("validation=%+v err=%v", validation, err)
+	}
+}
+
+func TestEmptySelectionRequiresCompleteZeroCounters(t *testing.T) {
+	for _, stats := range []string{
+		`{"unexpected":1}`, `{}`,
+		`{"expected":0,"unexpected":1,"skipped":0,"flaky":0}`,
+		`{"expected":1,"unexpected":0,"skipped":0,"flaky":0}`,
+		`{"expected":0,"unexpected":0,"skipped":1,"flaky":0}`,
+		`{"expected":0,"unexpected":0,"skipped":0,"flaky":1}`,
+		`{"expected":0,"unexpected":0,"skipped":0,"flaky":null}`,
+	} {
+		_, err := New().Validate([]byte(`{"suites":[],"errors":[],"stats":` + stats + `}`))
+		if err == nil || errors.As(err, new(runner.NoTestsInSpecError)) {
+			t.Errorf("treated inconsistent or missing counters as an empty selection: %s", stats)
+		}
 	}
 }

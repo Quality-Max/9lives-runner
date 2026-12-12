@@ -262,6 +262,7 @@ func TestChangedJobWithoutSelectedTestsIsNotSelected(t *testing.T) {
 			for index, mode := range test.modes {
 				job := fakeJob(string(rune('a'+index))+"-"+mode, mode, 0)
 				job.Changed, job.Selection = test.changed, test.selection
+				job.TestFiltered = test.selection != ""
 				plan.Jobs = append(plan.Jobs, job)
 			}
 			root := t.TempDir()
@@ -305,5 +306,41 @@ func TestEmptyOutcomeNeedsAllowEmptyAndNothingSkipped(t *testing.T) {
 		if got := classifyRun(test.summary, true); got != OutcomeIncomplete {
 			t.Errorf("%s interrupted: %q, want incomplete", test.name, got)
 		}
+	}
+}
+
+func TestEmptySelectionCannotHideReadinessFailure(t *testing.T) {
+	plan := Plan{RunID: "run-not-ready", Version: PlanVersion, AllowEmpty: true}
+	called := false
+	result, _ := Execute(context.Background(), plan, ExecuteOptions{ReceiptDir: t.TempDir(), BeforeJobs: func(context.Context) error {
+		called = true
+		return errors.New("unavailable")
+	}})
+	if !called || result.Outcome != OutcomeIncomplete || result.Complete {
+		t.Fatalf("readiness called %v, outcome %q", called, result.Outcome)
+	}
+}
+
+func TestDashboardAcceptsMixedSelection(t *testing.T) {
+	root := t.TempDir()
+	jobs := []Job{fakeJob("a", "success", 0), fakeJob("b", "no-tests", 0)}
+	for i := range jobs {
+		jobs[i].Changed = true
+	}
+	plan := Plan{RunID: "run-mixed", Version: PlanVersion, CreatedAt: time.Now().UTC(), Jobs: jobs}
+	summary, err := Execute(context.Background(), plan, ExecuteOptions{ReceiptDir: root, Adapters: []Adapter{fakeAdapter{}}, Timeout: 5 * time.Second})
+	if err != nil || summary.Outcome != OutcomePassed || summary.Passed != 1 || len(summary.NotSelected) != 1 {
+		t.Fatalf("mixed run: %s %v", summary.Outcome, err)
+	}
+	status, _, err := LoadDashboardRun(root, plan.RunID)
+	if err != nil {
+		t.Fatalf("mixed result unavailable: %v", err)
+	}
+	if _, err := LoadDashboardIndexRun(root, plan.RunID, DashboardIndexRun{}); err != nil {
+		t.Fatal(err)
+	}
+	status.Result.Receipts[1].Spec = "foreign.fake"
+	if dashboardIdentityMatches(status) {
+		t.Error("accepted a foreign not-selected spec")
 	}
 }

@@ -345,7 +345,7 @@ func Execute(ctx context.Context, plan Plan, opts ExecuteOptions) (RunSummary, e
 	runErr := runCtx.Err()
 	summary.FinishedAt = time.Now().UTC()
 	summary.DurationMS = summary.FinishedAt.Sub(started).Milliseconds()
-	summary.Outcome = classifyRun(summary, runErr != nil)
+	summary.Outcome = classifyRun(summary, runErr != nil || notStarted != "")
 	summary.JevUsage = usage.Summary()
 	if opts.passEnvReport != nil {
 		summary.PassEnv = opts.passEnvReport.summary()
@@ -655,7 +655,7 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 				validationErr = fmt.Errorf("%w; the test selection (%s) may match none of its tests", validationErr, job.Selection)
 			}
 			var noTests NoTestsInSpecError
-			if validationErr != nil && job.Changed && job.Selection == "" && errors.As(validationErr, &noTests) {
+			if validationErr != nil && job.Changed && !job.TestFiltered && errors.As(validationErr, &noTests) {
 				// --changed-since chose the spec, but the config or its projects
 				// select no test in it, and nothing failed to load. That is a
 				// selection fact, not a failure to run (#385). A title filter

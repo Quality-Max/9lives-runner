@@ -505,7 +505,7 @@ func RenderIndex(in Index) ([]byte, error) {
 		default:
 			row.State, row.Class = "INTERRUPTED", "s-incomplete"
 		}
-		if row.Class != "s-passed" && row.Class != "s-running" {
+		if row.Class != "s-passed" && row.Class != "s-running" && row.Class != "s-skipped" {
 			row.FailureHref = row.Href + "#failures"
 		}
 		data.Runs = append(data.Runs, row)

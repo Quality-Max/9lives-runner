@@ -60,7 +60,7 @@ func LoadDashboardIndexRun(receiptDir, runID string, previous DashboardIndexRun)
 	row := DashboardIndexRun{RunID: status.RunID, State: status.State, PlannedJobs: len(status.Plan.Jobs), CreatedAt: status.Plan.CreatedAt}
 	if saved := status.Result; saved != nil {
 		row.Result = &RunSummary{
-			Outcome: saved.Outcome, Complete: saved.Complete, StartedAt: saved.StartedAt, DurationMS: saved.DurationMS,
+			Outcome: saved.Outcome, Complete: saved.Complete, AllowEmpty: saved.AllowEmpty, StartedAt: saved.StartedAt, DurationMS: saved.DurationMS,
 			Passed: saved.Passed, Failed: saved.Failed, Partial: saved.Partial, Canceled: saved.Canceled,
 			TimedOut: saved.TimedOut, Errors: saved.Errors, SkippedInputs: saved.SkippedInputs,
 		}
@@ -160,12 +160,13 @@ func dashboardIdentityMatches(status RunStatus) bool {
 	if plan.Version != PlanVersion || plan.RunID != status.RunID || plan.CreatedAt.IsZero() {
 		return false
 	}
-	jobs := make(map[string]string, len(plan.Jobs))
-	for _, job := range plan.Jobs {
+	jobs := make(map[string]*Job, len(plan.Jobs))
+	for i := range plan.Jobs {
+		job := &plan.Jobs[i]
 		if _, exists := jobs[job.ID]; job.ID == "" || exists {
 			return false
 		}
-		jobs[job.ID] = job.Spec
+		jobs[job.ID] = job
 	}
 	result := status.Result
 	if result == nil {
@@ -177,21 +178,36 @@ func dashboardIdentityMatches(status RunStatus) bool {
 		return false
 	}
 	attempts := make(map[string]bool, len(result.Receipts))
+	notSelected := 0
 	for _, receipt := range result.Receipts {
-		spec, planned := jobs[receipt.JobID]
+		job, planned := jobs[receipt.JobID]
 		if !planned || receipt.RunID != status.RunID || receipt.AttemptID == "" || attempts[receipt.AttemptID] {
 			return false
 		}
 		delete(jobs, receipt.JobID)
 		attempts[receipt.AttemptID] = true
-		if receipt.Status == StatusPassed && (!dashboardPassingReceipt(receipt) ||
-			receipt.Spec != spec || receipt.StartedAt.Before(result.StartedAt) || receipt.FinishedAt.Before(receipt.StartedAt) ||
-			receipt.FinishedAt.After(result.FinishedAt)) {
+		switch receipt.Status {
+		case StatusPassed:
+			if !dashboardPassingReceipt(receipt) {
+				return false
+			}
+		case StatusNotSelected:
+			if !job.Changed || job.TestFiltered || !receipt.Executed || receipt.Validated ||
+				receipt.ExecutedTests != 0 || receipt.FailureCount != 0 || receipt.PartialTests != 0 ||
+				len(receipt.Tests) != 0 || receipt.TestsTruncated || receipt.Evidence.StdoutTruncated {
+				return false
+			}
+			notSelected++
+		default:
+			continue
+		}
+		if receipt.Spec != job.Spec || receipt.StartedAt.Before(result.StartedAt) ||
+			receipt.FinishedAt.Before(receipt.StartedAt) || receipt.FinishedAt.After(result.FinishedAt) {
 			return false
 		}
 	}
 	return result.Outcome != OutcomePassed || (result.Complete && len(jobs) == 0 &&
-		result.Passed == len(plan.Jobs) && result.Partial == 0 && result.Failed == 0 && result.Canceled == 0 &&
+		result.Passed+notSelected == len(plan.Jobs) && result.Partial == 0 && result.Failed == 0 && result.Canceled == 0 &&
 		result.TimedOut == 0 && result.Errors == 0 && classifyRun(*result, false) == OutcomePassed)
 }
 

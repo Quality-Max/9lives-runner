@@ -230,6 +230,7 @@ func BuildPlan(inputs []string, opts PlanOptions) (Plan, error) {
 					selections = append(selections, opts.Selection)
 				}
 				job.Selection = strings.Join(selections, ", ")
+				job.TestFiltered = line > 0 || len(opts.ExtraArgs) > 0
 				job.Changed = opts.ChangedSince != ""
 				plan.Jobs = append(plan.Jobs, job)
 			}

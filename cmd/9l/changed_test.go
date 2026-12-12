@@ -199,7 +199,8 @@ func changedFixtureGit(t *testing.T, root string) func(...string) {
 // A changed spec the config selects no test in runs as a job, and its own
 // report makes it not selected instead of an error; the same spec named
 // explicitly keeps today's rule (#385).
-func TestChangedSpecTheConfigDoesNotSelectIsNotSelected(t *testing.T) {
+func changedExcludedSpec(t *testing.T) {
+	t.Helper()
 	noTests := `{"config":{},"suites":[],"errors":[{"message":"Error: No tests found."}],"stats":{"duration":5.8,"expected":0,"skipped":0,"unexpected":0,"flaky":0}}`
 	spec := stubProject(t, noTests, 1, "")
 	root := filepath.Dir(spec)
@@ -210,6 +211,10 @@ func TestChangedSpecTheConfigDoesNotSelectIsNotSelected(t *testing.T) {
 	git("commit", "-m", "base")
 	writeTestFile(t, spec, "// changed\n")
 	t.Chdir(root)
+}
+
+func TestChangedSpecTheConfigDoesNotSelectIsNotSelected(t *testing.T) {
+	changedExcludedSpec(t)
 	receipts := t.TempDir()
 
 	var out, errOut bytes.Buffer
@@ -233,5 +238,41 @@ func TestChangedSpecTheConfigDoesNotSelectIsNotSelected(t *testing.T) {
 	}
 	if code := runText("a.spec.ts"); code != exitIncomplete || !strings.Contains(out.String(), "ERROR") || strings.Contains(out.String(), "NOT_SELECTED") {
 		t.Fatalf("explicit spec: exit %d\n%s%s", code, out.String(), errOut.String())
+	}
+}
+
+func TestEmptyDashboardIndexAgreesWithDetail(t *testing.T) {
+	changedExcludedSpec(t)
+	dir := t.TempDir()
+	var out, errOut bytes.Buffer
+	if code := run([]string{"run", "--changed-since", "HEAD", "--allow-empty", "--receipt-dir", dir, "--format", "json"}, &out, &errOut); code != exitPassed {
+		t.Fatalf("exit %d", code)
+	}
+	var result runner.RunSummary
+	if err := json.Unmarshal(out.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	handler := newDashboardHandler(dir, "test-session", 9876)
+	index := dashboardPage(t, handler, "", 200)
+	dashboardContains(t, index, ">EMPTY<")
+	if strings.Contains(index, "#failures") {
+		t.Error("empty run linked to failures")
+	}
+	dashboardContains(t, dashboardPage(t, handler, "run/"+result.RunID, 200), ">EMPTY<")
+}
+
+func TestChangedSelectionWithConfigOrProject(t *testing.T) {
+	changedExcludedSpec(t)
+	writeTestFile(t, "alternate.config.ts", "export default {}")
+	for _, flags := range [][]string{{"--config", "alternate.config.ts"}, {"--project", "chromium"}, {"--project", "chromium", "--grep", "missing"}} {
+		var out, errOut bytes.Buffer
+		args := []string{"run", "--changed-since", "HEAD", "--allow-empty", "--receipt-dir", t.TempDir(), "--format", "text"}
+		want := exitPassed
+		if len(flags) > 2 {
+			want = exitIncomplete
+		}
+		if code := run(append(args, flags...), &out, &errOut); code != want || (want == exitPassed && !strings.Contains(out.String(), "EMPTY:")) {
+			t.Errorf("flags %v: exit %d, want %d", flags, code, want)
+		}
 	}
 }
