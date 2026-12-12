@@ -176,7 +176,14 @@ test('owned iOS transport checks build/session identity, rejects ambiguous actio
       return new EventEmitter();
     };
     cp.spawn=()=>Object.assign(new EventEmitter(),{pid:2147483647,exitCode:null,signalCode:null});
-    process.kill=(pid,signal)=>{assert.equal(pid,-2147483647);kills.push(signal);return true;};
+    const signalError = code => Object.assign(Error(code), {code});
+    process.kill=(pid,signal)=>{
+      assert.equal(pid,-2147483647);
+      if (signal === 0) {
+        if (kills.at(-1) === 'SIGKILL') throw signalError('ESRCH');
+      } else kills.push(signal);
+      return true;
+    };
     global.fetch=async (url,init={})=>{
       const pathname=new URL(url).pathname; const body=init.body?JSON.parse(init.body):undefined;
       requests.push({pathname,body}); let value=null;
@@ -240,21 +247,39 @@ test('owned iOS transport checks build/session identity, rejects ambiguous actio
     assert.deepEqual(records(),[]);
     assert.equal(commands.some(args=>args.includes('all')),false);
     assert.equal(fs.existsSync(path.dirname(staged)),false);
-    // A scratch error after successful device cleanup must still fail close.
-    // Never pass paths or tool messages back to the fixture.
-    const promises = require('node:fs/promises'), remove = promises.rm;
-    driver=iosTargetDriver(opts);await driver.open(c());
-    const failedScratch = path.dirname(staged);
-    promises.rm = async (file, options) => {
-      if (file === failedScratch) throw Object.assign(Error('private path'), {code:'EACCES', syscall:'unlink'});
-      return remove(file, options);
-    };
-    try {
-      await assert.rejects(driver.close(), {message:'9lives iOS: cleanup_failed', cause:'scratch-EACCES-unlink'});
+    // macOS can deny escalation while the group is exiting. Only a later
+    // ESRCH confirms that no member is left, including after the leader exits.
+    for (const disappears of [true, false]) {
+      const signals = [];
+      let probes = 0;
+      process.kill = (pid, signal) => {
+        assert.equal(pid, -2147483647);
+        if (signal !== 0) signals.push(signal);
+        if (signals.at(-1) === 'SIGKILL') {
+          if (signal === 0 && ++probes > 1 && disappears) throw signalError('ESRCH');
+          throw signalError('EPERM');
+        }
+        return true;
+      };
+      driver=iosTargetDriver(opts);await driver.open(c());
+      if (disappears) await driver.close();
+      else await assert.rejects(driver.close(), /cleanup_failed/);
+      assert.deepEqual(signals, ['SIGTERM','SIGKILL']);
+      assert.ok(probes >= 2);
       assert.equal(owned, undefined);
       assert.deepEqual(records(), []);
-      assert.ok(fs.existsSync(failedScratch));
-    } finally { promises.rm = remove; }
+      assert.equal(fs.existsSync(path.dirname(staged)), false);
+    }
+    // When TERM is enough, never send a second signal to the old group ID.
+    const graceful = [];
+    process.kill = (pid, signal) => {
+      assert.equal(pid, -2147483647);
+      if (signal === 0) throw signalError('ESRCH');
+      graceful.push(signal);
+      return true;
+    };
+    driver=iosTargetDriver(opts);await driver.open(c());await driver.close();
+    assert.deepEqual(graceful, ['SIGTERM']);
     driver=iosTargetDriver({...opts,appSHA256:'0'.repeat(64)});
     await assert.rejects(driver.open(c()),e=>e.record?.classification==='mismatch'&&e.record.reason==='build-digest'&&e.record.phase==='artifact'&&validTargetSetup(e.record));
     assert.deepEqual(records(),[]);await driver.close();

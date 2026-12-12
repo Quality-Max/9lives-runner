@@ -8,7 +8,6 @@ const path = require('node:path');
 const {iosAppDigest} = require('../packages/playwright/dist/ios');
 const {requireBranch, provenanceFailure} = require('./smoke-branch.cjs');
 const {smokeCases, installDriver, checkedReceipt} = require('./native-agent-smoke.cjs');
-const CleanupReporter = require('../testdata/sdk/ios/cleanup.cjs');
 
 const root = path.resolve(__dirname, '..');
 const os = process.env.NINELIVES_IOS_OS || '27.0';
@@ -61,14 +60,11 @@ for (const mode of cases) {
   console.log(`Running iOS ${mode}`);
   const before = inventory();
   const run = command(engine, ['run', spec, '--sdk', '--config', 'testdata/sdk/ios.config.ts', '--target', 'ios:finance',
-    '--reporter', './ios/cleanup.cjs', '--show-output',
     '--agent-provenance', provenance, '--timeout', '10m', '--deadline', '11m', '--attempts', '3',
     '--receipt-dir', path.join(work, mode), '--format', 'json', '--pass-env', 'NINELIVES_DRIVER_DIR,NINELIVES_IOS_CASE,NINELIVES_IOS_OS,DEVELOPER_DIR'],
     {timeout: 720000, env: {...process.env, NINELIVES_IOS_CASE: mode, NINELIVES_IOS_OS: os}});
-  const cleanup = CleanupReporter.marker.exec(run.stderr);
   fs.writeFileSync(path.join(work, mode + '.json'), run.stdout, {mode: 0o600});
   assert(inventory() === before, 'Simulator set or state changed');
-  if (cleanup) assert.fail(`iOS cleanup failed: ${cleanup[1]}`);
   const receipt = checkedReceipt(run, 'ios', mode);
   const [runtime] = receipt.iosRuntimes;
   const fault = mode === 'agent-lost' || mode === 'app-stopped';

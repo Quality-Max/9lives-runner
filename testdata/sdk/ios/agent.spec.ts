@@ -13,21 +13,11 @@ if (!/^[0-9]{1,3}(\.[0-9]{1,5}){1,2}$/.test(os)) throw new Error('invalid runtim
 const scratch = resolve(__dirname, '../../../.context');
 const fixture = JSON.parse(readFileSync(resolve(scratch, 'ios-fixture', fault ? 'healthy' : mode, 'build.json'), 'utf8'));
 let driver: ReturnType<typeof nativeIOSTargetDriver>;
-const test = createTargetTest({native: target => {
-  driver = nativeIOSTargetDriver({
-    appId: target.appId, app: fixture.app, appSHA256: fixture.appSHA256, bundleId: fixture.bundleId,
-    runtime: `com.apple.CoreSimulator.SimRuntime.iOS-${os.replaceAll('.', '-')}`,
-    deviceType: 'com.apple.CoreSimulator.SimDeviceType.iPhone-16',
-  });
-  const close = driver.close;
-  return {...driver, async close() {
-    try { await close(); } catch (error) {
-      const cause = error instanceof Error ? error.cause : undefined;
-      test.info().annotations.push({type: 'ios-cleanup', description: typeof cause === 'string' ? cause : 'unknown'});
-      throw error;
-    }
-  }};
-}});
+const test = createTargetTest({native: target => driver = nativeIOSTargetDriver({
+  appId: target.appId, app: fixture.app, appSHA256: fixture.appSHA256, bundleId: fixture.bundleId,
+  runtime: `com.apple.CoreSimulator.SimRuntime.iOS-${os.replaceAll('.', '-')}`,
+  deviceType: 'com.apple.CoreSimulator.SimDeviceType.iPhone-16',
+})});
 
 // Check the reply code directly. A failed target assertion would end the
 // attempt and prevent us from checking that the field was left intact.

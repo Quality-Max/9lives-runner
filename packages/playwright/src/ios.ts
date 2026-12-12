@@ -67,6 +67,29 @@ const wdaRunner = 'Debug-iphonesimulator/WebDriverAgentRunner-Runner.app';
 // Cleanup bounds each command on its own. A shared budget let one slow
 // inventory on a loaded host consume the time reserved for deletion.
 const cleanupShutdownMs = 15_000, cleanupDeleteMs = 30_000, cleanupInventoryMs = 30_000;
+
+async function stopServerGroup(pid: number) {
+  // On macOS escalation can return EPERM while the group is exiting.
+  // Only ESRCH confirms absence. The leader can exit before its children.
+  const signalGroup = (signal: 'SIGTERM' | 'SIGKILL' | 0) => {
+    try { process.kill(-pid, signal); }
+    catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'ESRCH') return 'gone';
+      if (code !== 'EPERM') throw error;
+    }
+    return 'unconfirmed';
+  };
+  if (signalGroup('SIGTERM') === 'gone') return;
+  await delay(250);
+  if (signalGroup(0) === 'gone' || signalGroup('SIGKILL') === 'gone') return;
+  for (let i = 0; i < 20; i++) {
+    await delay(100);
+    if (signalGroup(0) === 'gone') return;
+  }
+  throw fail('cleanup_failed');
+}
+
 const milliseconds = (c: TargetContext) => {
   c.signal.throwIfAborted();
   const remaining = c.deadlineMs - Date.now();
@@ -417,18 +440,9 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
   const cleanup = async () => {
     // Closing the transport alone does not stop a native action. Stop our
     // server's process group, then shut down and delete only our simulator.
-    let failure: string | undefined;
-    const record = (stage: string, error: unknown) => {
-      const {code, syscall} = (error ?? {}) as NodeJS.ErrnoException;
-      const reason = ['EACCES', 'EBUSY', 'ENOTEMPTY', 'EPERM', 'ENOENT', 'ENAMETOOLONG', 'EMFILE', 'ENFILE'].find(v => v === code);
-      const operation = ['unlink', 'rmdir', 'scandir', 'lstat', 'kill'].find(v => v === syscall);
-      failure ??= `${stage}-${reason ?? 'unknown'}-${operation ?? 'unknown'}`;
-    };
+    let failed = false;
     if (server?.pid) {
-      for (const signal of ['SIGTERM', 'SIGKILL'] as const) {
-        try { process.kill(-server.pid, signal); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ESRCH') record(signal, e); }
-        if (signal === 'SIGTERM') await delay(250);
-      }
+      try { await stopServerGroup(server.pid); } catch { failed = true; }
     }
     if (creationStarted) {
       const bounded = (ms: number): TargetContext => ({signal: AbortSignal.timeout(ms), deadlineMs: Date.now() + ms});
@@ -458,18 +472,13 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
         // Absence in a fresh inventory decides success, not a command's exit code.
         if ((await inventory()).length) throw fail('cleanup_failed');
         await rm(ownership);
-      } catch (error) { record('device', error); }
+      } catch { failed = true; }
     } else if (ownership) {
       // Written, but create was never reached: there is nothing to remove.
-      try { await rm(ownership, {force: true}); } catch (error) { record('ownership', error); }
+      try { await rm(ownership, {force: true}); } catch { failed = true; }
     }
-    if (directory) {
-      // Xcode can still be finishing writes to derived data. Only retry
-      // transient filesystem failures, never the transfer or device actions.
-      try { await rm(directory, {recursive: true, force: true, maxRetries: 3, retryDelay: 100}); }
-      catch (error) { record('scratch', error); }
-    }
-    if (failure) throw new Error('9lives iOS: cleanup_failed', {cause: failure});
+    if (directory) { try { await rm(directory, {recursive: true, force: true}); } catch { failed = true; } }
+    if (failed) throw fail('cleanup_failed');
   };
   const driver: TargetDriver = {
     kind: 'ios', appId: options.appId, version: targetVersion, capabilities: targetCapabilities,
