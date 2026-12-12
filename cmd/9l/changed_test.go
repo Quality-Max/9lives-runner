@@ -60,8 +60,14 @@ func TestChangedSincePlansAndRunsFromMergeBase(t *testing.T) {
 		specs = append(specs, filepath.Base(job.Spec))
 	}
 	want := []string{"committed.spec.ts", "literal[1].spec.ts", "tracked.spec.ts", "renamed.spec.ts"}
-	if !reflect.DeepEqual(specs, want) || len(plan.Skipped) != 1 || filepath.Base(plan.Skipped[0].Input) != "gone.spec.ts" || !strings.Contains(plan.Skipped[0].Reason, "absent") {
-		t.Fatalf("jobs=%v skips=%+v", specs, plan.Skipped)
+	// A deleted spec is not selected: listed, but not a skipped input (#385).
+	if !reflect.DeepEqual(specs, want) || len(plan.Skipped) != 0 || len(plan.NotSelected) != 1 || filepath.Base(plan.NotSelected[0].Input) != "gone.spec.ts" || !strings.Contains(plan.NotSelected[0].Reason, "deleted") {
+		t.Fatalf("jobs=%v skips=%+v not selected=%+v", specs, plan.Skipped, plan.NotSelected)
+	}
+	for _, job := range plan.Jobs {
+		if !job.Changed {
+			t.Fatalf("job %s is not marked as chosen by --changed-since", job.Spec)
+		}
 	}
 	receipts := t.TempDir()
 	if code := invoke("run", "fixture-base", "--receipt-dir", receipts, "--max-jobs", "1"); code != exitIncomplete {
@@ -71,13 +77,13 @@ func TestChangedSincePlansAndRunsFromMergeBase(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &result); err != nil {
 		t.Fatal(err)
 	}
-	if result.Outcome != runner.OutcomeIncomplete || result.Passed != 1 || len(result.Receipts) != 1 || len(result.Skipped) != 4 {
+	if result.Outcome != runner.OutcomeIncomplete || result.Passed != 1 || len(result.Receipts) != 1 || len(result.Skipped) != 3 || len(result.NotSelected) != 1 {
 		t.Fatalf("wrong changed-run accounting: outcome=%s passed=%d receipts=%d skips=%v", result.Outcome, result.Passed, len(result.Receipts), result.Skipped)
 	}
 	for i, test := range []struct {
 		ref  string
 		opts []string
-	}{{"missing-ref", nil}, {"", nil}, {"fixture-base", []string{"a.spec.ts"}}} {
+	}{{"missing-ref", nil}, {"", nil}, {"fixture-base", []string{"a.spec.ts"}}, {"fixture-base", []string{"--allow-empty", "--repeat", "2", "--deadline", "1m"}}} {
 		if code := invoke("plan", test.ref, test.opts...); code != exitUsage || out.Len() != 0 || !strings.Contains(errOut.String(), "--changed-since") {
 			t.Errorf("case %d: exit %d, stdout length %d, stderr %q", i, code, out.Len(), errOut.String())
 		}
@@ -93,6 +99,36 @@ func TestChangedSincePlansAndRunsFromMergeBase(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(receipts, result.RunID, "result.json")); err != nil {
 		t.Fatal(fmt.Errorf("empty run result: %w", err))
+	}
+	// --allow-empty only under --changed-since.
+	out.Reset()
+	errOut.Reset()
+	if code := run([]string{"plan", "--allow-empty", "a.spec.ts"}, &out, &errOut); code != exitUsage || !strings.Contains(errOut.String(), "--allow-empty") {
+		t.Fatalf("--allow-empty without --changed-since: exit %d, %q", code, errOut.String())
+	}
+	// Nothing changed, and then only a deletion: with --allow-empty the run
+	// ends empty with exit 0, never passed, in JSON and in text.
+	emptyRun := func(name string, notSelected int) {
+		t.Helper()
+		if code := invoke("run", "HEAD", "--receipt-dir", receipts, "--allow-empty"); code != exitPassed {
+			t.Fatalf("%s: allow-empty run exit %d: %s", name, code, errOut.String())
+		}
+		result = runner.RunSummary{}
+		if err := json.Unmarshal(out.Bytes(), &result); err != nil || result.Outcome != runner.OutcomeEmpty || result.Complete || !result.AllowEmpty || len(result.NotSelected) != notSelected {
+			t.Fatalf("%s: outcome=%s complete=%v not selected=%v error=%v", name, result.Outcome, result.Complete, result.NotSelected, err)
+		}
+		out.Reset()
+		errOut.Reset()
+		if code := run([]string{"result", result.RunID, "--receipt-dir", receipts, "--format", "text"}, &out, &errOut); code != exitPassed ||
+			!strings.Contains(out.String(), "EMPTY: --changed-since selected no spec to run") || strings.Contains(out.String(), "PASSED") {
+			t.Fatalf("%s: result text exit %d: %s%s", name, code, out.String(), errOut.String())
+		}
+	}
+	emptyRun("nothing changed", 0)
+	git("rm", "-q", "renamed.spec.ts")
+	emptyRun("only a deletion", 1)
+	if code := invoke("run", "HEAD", "--receipt-dir", receipts); code != exitIncomplete {
+		t.Fatalf("deletion without --allow-empty: exit %d: %s", code, errOut.String())
 	}
 }
 
@@ -156,6 +192,87 @@ func changedFixtureGit(t *testing.T, root string) func(...string) {
 		cmd := exec.Command("git", append([]string{"-C", root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=" + filepath.Join(root, "no-hooks")}, args...)...)
 		if err := cmd.Run(); err != nil {
 			t.Fatalf("fixture git %s: %v", args[0], err)
+		}
+	}
+}
+
+// A changed spec the config selects no test in runs as a job, and its own
+// report makes it not selected instead of an error; the same spec named
+// explicitly keeps today's rule (#385).
+func changedExcludedSpec(t *testing.T) {
+	t.Helper()
+	noTests := `{"config":{},"suites":[],"errors":[{"message":"Error: No tests found."}],"stats":{"duration":5.8,"expected":0,"skipped":0,"unexpected":0,"flaky":0}}`
+	spec := stubProject(t, noTests, 1, "")
+	root := filepath.Dir(spec)
+	git := changedFixtureGit(t, root)
+	writeTestFile(t, filepath.Join(root, ".gitignore"), "node_modules/\nreport.json\n")
+	git("init", "-b", "fixture")
+	git("add", ".")
+	git("commit", "-m", "base")
+	writeTestFile(t, spec, "// changed\n")
+	t.Chdir(root)
+}
+
+func TestChangedSpecTheConfigDoesNotSelectIsNotSelected(t *testing.T) {
+	changedExcludedSpec(t)
+	receipts := t.TempDir()
+
+	var out, errOut bytes.Buffer
+	runText := func(args ...string) int {
+		out.Reset()
+		errOut.Reset()
+		return run(append([]string{"run", "--receipt-dir", receipts, "--format", "text"}, args...), &out, &errOut)
+	}
+	if code := runText("--changed-since", "HEAD"); code != exitIncomplete || !strings.Contains(out.String(), "NOT_SELECTED") ||
+		!strings.Contains(out.String(), "INCOMPLETE: no spec was selected to run") {
+		t.Fatalf("without --allow-empty: exit %d\n%s%s", code, out.String(), errOut.String())
+	}
+	junitPath := filepath.Join(t.TempDir(), "junit.xml")
+	if code := runText("--changed-since", "HEAD", "--allow-empty", "--junit", junitPath); code != exitPassed || !strings.Contains(out.String(), "EMPTY:") ||
+		!strings.Contains(out.String(), "1 not selected") || strings.Contains(out.String(), "ERROR") {
+		t.Fatalf("with --allow-empty: exit %d\n%s%s", code, out.String(), errOut.String())
+	}
+	raw, err := os.ReadFile(junitPath)
+	if err != nil || !strings.Contains(string(raw), `skipped="1"`) || !strings.Contains(string(raw), `errors="0"`) || strings.Count(string(raw), "not selected: ") != 1 {
+		t.Fatalf("JUnit of a not-selected spec: %v\n%s", err, raw)
+	}
+	if code := runText("a.spec.ts"); code != exitIncomplete || !strings.Contains(out.String(), "ERROR") || strings.Contains(out.String(), "NOT_SELECTED") {
+		t.Fatalf("explicit spec: exit %d\n%s%s", code, out.String(), errOut.String())
+	}
+}
+
+func TestEmptyDashboardIndexAgreesWithDetail(t *testing.T) {
+	changedExcludedSpec(t)
+	dir := t.TempDir()
+	var out, errOut bytes.Buffer
+	if code := run([]string{"run", "--changed-since", "HEAD", "--allow-empty", "--receipt-dir", dir, "--format", "json"}, &out, &errOut); code != exitPassed {
+		t.Fatalf("exit %d", code)
+	}
+	var result runner.RunSummary
+	if err := json.Unmarshal(out.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	handler := newDashboardHandler(dir, "test-session", 9876)
+	index := dashboardPage(t, handler, "", 200)
+	dashboardContains(t, index, ">EMPTY<")
+	if strings.Contains(index, "#failures") {
+		t.Error("empty run linked to failures")
+	}
+	dashboardContains(t, dashboardPage(t, handler, "run/"+result.RunID, 200), ">EMPTY<")
+}
+
+func TestChangedSelectionWithConfigOrProject(t *testing.T) {
+	changedExcludedSpec(t)
+	writeTestFile(t, "alternate.config.ts", "export default {}")
+	for _, flags := range [][]string{{"--config", "alternate.config.ts"}, {"--project", "chromium"}, {"--project", "chromium", "--grep", "missing"}} {
+		var out, errOut bytes.Buffer
+		args := []string{"run", "--changed-since", "HEAD", "--allow-empty", "--receipt-dir", t.TempDir(), "--format", "text"}
+		want := exitPassed
+		if len(flags) > 2 {
+			want = exitIncomplete
+		}
+		if code := run(append(args, flags...), &out, &errOut); code != want || (want == exitPassed && !strings.Contains(out.String(), "EMPTY:")) {
+			t.Errorf("flags %v: exit %d, want %d", flags, code, want)
 		}
 	}
 }

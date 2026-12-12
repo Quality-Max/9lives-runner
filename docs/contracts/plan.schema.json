@@ -5,6 +5,9 @@
         "adapter": {
           "type": "string"
         },
+        "changed": {
+          "type": "boolean"
+        },
         "command": {
           "anyOf": [
             {
@@ -45,6 +48,9 @@
         },
         "target": {
           "type": "string"
+        },
+        "testFiltered": {
+          "type": "boolean"
         },
         "workDir": {
           "type": "string"
@@ -108,6 +114,9 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Resolved jobs and explained skipped inputs, before any process starts.",
   "properties": {
+    "allowEmpty": {
+      "type": "boolean"
+    },
     "createdAt": {
       "format": "date-time",
       "type": "string"
@@ -127,6 +136,12 @@
     },
     "limits": {
       "$ref": "#/$defs/Limits"
+    },
+    "notSelected": {
+      "items": {
+        "$ref": "#/$defs/Skipped"
+      },
+      "type": "array"
     },
     "runId": {
       "type": "string"

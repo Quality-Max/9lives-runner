@@ -274,7 +274,11 @@ func installedBinary(project string) string {
 
 type report struct {
 	Stats *struct {
-		Duration float64 `json:"duration"`
+		Duration   float64 `json:"duration"`
+		Expected   *int    `json:"expected"`
+		Unexpected *int    `json:"unexpected"`
+		Skipped    *int    `json:"skipped"`
+		Flaky      *int    `json:"flaky"`
 	} `json:"stats"`
 	Suites []suite `json:"suites"`
 	// Errors are reported outside any test, such as a spec that fails to load.
@@ -494,7 +498,15 @@ func (Adapter) Validate(raw []byte) (runner.Validation, error) {
 				return runner.Validation{}, fmt.Errorf("%s; see the attempt's structured report", reason)
 			}
 		}
-		return runner.Validation{}, fmt.Errorf("Playwright report contains no completed tests: Playwright found no tests in this spec%s; check that the config includes it (testDir, testMatch, testIgnore), or choose another config or project with --config or --project", configSummary(parsed))
+		// An empty suite cannot excuse missing test results. Require the
+		// reporter to account explicitly for every outcome, including skips.
+		stats := parsed.Stats
+		if parsed.Errors == nil || stats.Expected == nil || *stats.Expected != 0 ||
+			stats.Unexpected == nil || *stats.Unexpected != 0 || stats.Skipped == nil || *stats.Skipped != 0 ||
+			stats.Flaky == nil || *stats.Flaky != 0 {
+			return runner.Validation{}, fmt.Errorf("Playwright report contains no completed tests: missing or inconsistent report evidence")
+		}
+		return runner.Validation{}, runner.NoTestsInSpecError{Reason: fmt.Sprintf("Playwright report contains no completed tests: Playwright found no tests in this spec%s; check that the config includes it (testDir, testMatch, testIgnore), or choose another config or project with --config or --project", configSummary(parsed))}
 	}
 	if validation.ExecutedTests == 0 {
 		return runner.Validation{}, fmt.Errorf("Playwright report contains no completed tests")

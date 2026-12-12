@@ -50,10 +50,25 @@
   origin/main` to select Playwright specs from the Git working tree by
   comparing it with the merge base of the named ref and HEAD. The selection
   includes committed changes, staged and unstaged changes, and untracked
-  specs that Git does not ignore. The plan explains skipped specs, including
-  deletions and specs over `--max-jobs`. An empty selection produces an
-  empty plan and an incomplete run (exit 3). The flag replaces positional
-  specs, directories and globs.
+  specs that Git does not ignore. The plan explains skipped specs, such as
+  specs over `--max-jobs`, which make the run incomplete. A deleted spec is
+  listed as `NOT SELECTED` instead: it has no test left to run and does not
+  make the run incomplete. A changed spec in which the Playwright config and
+  its projects select no test, such as one a second config owns, runs as a
+  job; when its own report shows no test found and no error loading it, the
+  job ends `not_selected` instead of `error`, and the verdict comes from the
+  other specs. `--config` and `--project` still decide what the config is.
+  A title or line filter (`--grep`, `--grep-invert`) that matches nothing in
+  a changed spec still leaves the run incomplete, and a spec named
+  explicitly keeps that rule as well. A run that selects nothing (no spec
+  changed, only deletions, or only specs the config does not select) is
+  incomplete (exit 3) by default. Add `--allow-empty` to end it with outcome
+  `empty` and exit 0 instead: the text result says `EMPTY: --changed-since
+  selected no spec to run`, and the JSON never says `passed`, because no
+  test ran. `--allow-empty` requires `--changed-since` and cannot be
+  combined with `--repeat` or `--verify`. A skipped input still makes the
+  run incomplete with `--allow-empty`. The flag replaces positional specs,
+  directories and globs.
 - Use `9l run --events ndjson` for live progress from a single executing
   run. Each stdout line is one metadata-only event. Read the persisted
   result with `9l result <run-id> --format json` using the run ID from the

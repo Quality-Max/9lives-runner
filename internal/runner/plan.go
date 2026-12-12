@@ -34,6 +34,9 @@ type PlanOptions struct {
 	Config   string
 	Projects []string
 	Targets  []string
+	// AllowEmpty, with ChangedSince, lets a selection of nothing end with the
+	// empty outcome.
+	AllowEmpty bool
 	// Retries, when set, replaces the project's Playwright retries for every
 	// job, so a caller can give Go the whole retry policy with 0.
 	Retries *int
@@ -65,6 +68,10 @@ func BuildPlan(inputs []string, opts PlanOptions) (Plan, error) {
 		Version: PlanVersion, RunID: newRunID(), CreatedAt: time.Now().UTC(), Jobs: []Job{}, Skipped: []Skipped{},
 		Limits: Limits{MaxJobs: opts.MaxJobs, MaxParallel: opts.MaxParallel, MaxAttempts: opts.MaxAttempts, MaxOutputBytes: opts.MaxOutputBytes, DeadlineMS: opts.Deadline.Milliseconds()},
 	}
+	if opts.AllowEmpty && opts.ChangedSince == "" {
+		return Plan{}, fmt.Errorf("--allow-empty applies only with --changed-since")
+	}
+	plan.AllowEmpty = opts.AllowEmpty
 	if opts.ChangedSince != "" {
 		if len(inputs) != 0 {
 			return Plan{}, fmt.Errorf("--changed-since replaces explicit specs, globs and directories")
@@ -84,7 +91,10 @@ func BuildPlan(inputs []string, opts PlanOptions) (Plan, error) {
 			reason := ""
 			switch {
 			case os.IsNotExist(err):
-				reason = "changed spec is absent from the working tree"
+				// A spec the branch deleted has no test left to run; listing it
+				// keeps the deletion visible without making the run incomplete.
+				plan.NotSelected = append(plan.NotSelected, Skipped{Input: input, Reason: "deleted: the changed spec is absent from the working tree"})
+				continue
 			case err != nil:
 				reason = "changed spec could not be inspected"
 			case !info.Mode().IsRegular():
@@ -220,6 +230,8 @@ func BuildPlan(inputs []string, opts PlanOptions) (Plan, error) {
 					selections = append(selections, opts.Selection)
 				}
 				job.Selection = strings.Join(selections, ", ")
+				job.TestFiltered = line > 0 || len(opts.ExtraArgs) > 0
+				job.Changed = opts.ChangedSince != ""
 				plan.Jobs = append(plan.Jobs, job)
 			}
 		}

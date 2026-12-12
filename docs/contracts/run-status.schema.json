@@ -600,6 +600,9 @@
         "adapter": {
           "type": "string"
         },
+        "changed": {
+          "type": "boolean"
+        },
         "command": {
           "anyOf": [
             {
@@ -640,6 +643,9 @@
         },
         "target": {
           "type": "string"
+        },
+        "testFiltered": {
+          "type": "boolean"
         },
         "workDir": {
           "type": "string"
@@ -754,6 +760,9 @@
     },
     "Plan": {
       "properties": {
+        "allowEmpty": {
+          "type": "boolean"
+        },
         "createdAt": {
           "format": "date-time",
           "type": "string"
@@ -773,6 +782,12 @@
         },
         "limits": {
           "$ref": "#/$defs/Limits"
+        },
+        "notSelected": {
+          "items": {
+            "$ref": "#/$defs/Skipped"
+          },
+          "type": "array"
         },
         "runId": {
           "type": "string"
@@ -1091,7 +1106,8 @@
             "canceled",
             "timed_out",
             "error",
-            "partial"
+            "partial",
+            "not_selected"
           ],
           "type": "string"
         },
@@ -1185,6 +1201,9 @@
     },
     "RunSummary": {
       "properties": {
+        "allowEmpty": {
+          "type": "boolean"
+        },
         "canceled": {
           "type": "integer"
         },
@@ -1210,11 +1229,18 @@
         "jevUsage": {
           "$ref": "#/$defs/Summary"
         },
+        "notSelected": {
+          "items": {
+            "$ref": "#/$defs/Skipped"
+          },
+          "type": "array"
+        },
         "outcome": {
           "enum": [
             "passed",
             "failed",
-            "incomplete"
+            "incomplete",
+            "empty"
           ],
           "type": "string"
         },

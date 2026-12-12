@@ -360,6 +360,36 @@ func TestRenderIsAFunctionOfItsInput(t *testing.T) {
 	}
 }
 
+// A --changed-since run that selected nothing is drawn empty and neutral,
+// never passed, and lists what was not selected without a failure link (#385).
+func TestAnEmptySelectionIsNeverDrawnAsPassed(t *testing.T) {
+	start := time.Date(2026, 12, 11, 9, 0, 0, 0, time.UTC)
+	excluded := runner.Receipt{RunID: "run-empty", JobID: "job-001", AttemptID: "job-001-attempt-001", Attempt: 1, Spec: "other/b.spec.ts",
+		Status: runner.StatusNotSelected, Executed: true, Error: "Playwright found no tests in this spec", StartedAt: start, FinishedAt: start.Add(time.Second)}
+	in := Input{
+		Summary: runner.RunSummary{Version: runner.RunSummaryVersion, Outcome: runner.OutcomeEmpty, AllowEmpty: true, RunID: "run-empty",
+			StartedAt: start, FinishedAt: start.Add(2 * time.Second), PlannedJobs: 1, Receipts: []runner.Receipt{excluded},
+			NotSelected: []runner.Skipped{{Input: "tests/gone.spec.ts", Reason: "deleted: the changed spec is absent from the working tree"},
+				{Input: "other/b.spec.ts", Reason: "Playwright found no tests in this spec"}}},
+		Sentence: "EMPTY: --changed-since selected no spec to run, so no test ran; --allow-empty makes this exit 0, and it is not a pass",
+	}
+	html := render(t, in)
+	for _, want := range []string{`<span class="pill s-skipped">EMPTY</span>`, `id="not-selected"`, "tests/gone.spec.ts", "deleted: the changed spec",
+		"not selected", "--changed-since selected no spec to run"} {
+		if !strings.Contains(html, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	if strings.Contains(html, ">PASSED<") || strings.Contains(html, "EMPTY: --changed") || strings.Contains(html, `id="failures"`) {
+		t.Error("an empty selection was drawn as a pass or a failure")
+	}
+	// Without --allow-empty the same outcome word is not trusted.
+	in.Summary.AllowEmpty = false
+	if html = render(t, in); !strings.Contains(html, ">INCOMPLETE<") {
+		t.Error("an empty outcome without allowEmpty must be drawn as incomplete")
+	}
+}
+
 // A title longer than the page's generic text bound keeps the name the
 // receipt gives it, so tests that differ only near the end stay apart.
 func TestLongTitlesKeepTheReceiptName(t *testing.T) {

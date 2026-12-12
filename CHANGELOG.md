@@ -40,6 +40,10 @@ SDK versions.
   host's `ps` and one second of `sample`; on Android only a suspended or
   ended process is read. A timed-out operation on a native target is
   therefore reported up to 8 seconds later than before (#392).
+- `--allow-empty` for `9l plan` and `9l run` with `--changed-since`: a run
+  that selects no spec ends with the new outcome `empty` and exit 0 instead
+  of incomplete. The text result says `EMPTY`, the run page draws it
+  neutral, and the JSON never says `passed`, because no test ran (#385).
 - `appTree: 'flutter'` on `iosTargetDriver` and `androidTargetDriver`: when a
   control is absent from the OS accessibility tree, the driver reads the
   app's own semantics tree through its Dart VM service and looks for the
@@ -57,6 +61,15 @@ SDK versions.
 
 ### Changed
 
+- `9l run --changed-since` no longer counts a deleted spec as a skipped
+  input: the plan and result list it under `notSelected`, and it does not
+  make the run incomplete. A changed spec in which the Playwright config
+  and its projects select no test, such as one a second config owns, ends
+  with the receipt status `not_selected` instead of `error` when its own
+  report shows no test found and nothing failing to load, so the verdict
+  comes from the specs the config runs. Explicitly named specs, title and
+  line filters that match nothing, and `--sdk` runs keep today's rule
+  (#385).
 - The shared target contract is `9l.target/7`, for the new `target_layer`
   frame. Update the CLI and `@9l/playwright` together: a target run that
   mixes this version with 0.8.6 or earlier (`9l.target/6`) is rejected when
