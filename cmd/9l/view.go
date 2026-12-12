@@ -129,7 +129,8 @@ func staticAttachmentLink(pagePath, receiptDir string) attachmentLink {
 			return ""
 		}
 		relative, err := filepath.Rel(pageDir, target)
-		if err != nil {
+		// An escaped URL would still disclose any text hidden in the label.
+		if err != nil || runner.RedactText(runner.StripTerminalEscapes(relative)) != relative {
 			return ""
 		}
 		parts := strings.Split(filepath.ToSlash(relative), "/")
@@ -175,7 +176,7 @@ func attachmentStates(receipt runner.Receipt, receiptDir string, link attachment
 			continue
 		}
 		if filepath.IsAbs(attachment.Path) {
-			info, err := os.Lstat(attachment.Path)
+			info, err := os.Stat(attachment.Path)
 			replaced := err == nil && !receipt.FinishedAt.IsZero() && info.ModTime().After(receipt.FinishedAt.Add(time.Second))
 			if (err != nil && os.IsNotExist(err)) || replaced {
 				states[key] = view.Attachment{Gone: true}
