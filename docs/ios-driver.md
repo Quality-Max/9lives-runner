@@ -1,5 +1,10 @@
 # iOS Simulator (experimental)
 
+This page describes the Appium driver, `iosTargetDriver`. A separate
+[9lives XCTest agent](device-protocol.md) uses `9l driver install ios` and
+`nativeIOSTargetDriver`. It has its own smoke tests and a smaller set of operations.
+The qualification results below apply to Appium.
+
 A deterministic iOS driver, first released in 0.7.0-beta.1 and included since
 0.7.0; 0.6.x does not include it. It is qualified from a source checkout on one host
 only; unit tests use a synthetic transport and do not establish iOS support by
@@ -133,7 +138,7 @@ open Simulator window to close when a test starts. WebDriverAgent listens on
 
 - An unpacked, signed Simulator `.app` with `DTPlatformName=iphonesimulator`.
   The bounded tree digest includes names, executable bits and bytes. Symlinks,
-  special files, more than 4,096 entries or more than 256 MiB are refused. IPA
+  special files, more than 4,096 entries or more than 512 MiB are refused. IPA
   files and physical-device builds are unsupported. The copied artifact and
   installed tree must match the declared digest, including after reset.
 - One newly created Simulator, Appium process group and private automation home
@@ -167,12 +172,13 @@ open Simulator window to close when a test starts. WebDriverAgent listens on
   (`phase`, e.g. `install` or `session`). A rejected app reads as `mismatch`
   with a closed reason: `build-digest` (the copy differs from `appSHA256`),
   `build-installed` (the installed tree's names or bytes differ from that
-  copy), `build-tree` (unsupported entries or over the 4,096-entry/256 MiB
+  copy), `build-tree` (unsupported entries or over the 4,096-entry/512 MiB
   limits), `build-platform` (wrong bundle identifier or not a Simulator build)
   or `runtime-metadata` (version, build or runtime outside the recorded shape).
   These come only from the phases that handle the app (`artifact`, `install`,
-  `metadata`); the same tree limits on prebuilt WebDriverAgent products are a
-  `wda` failure, not a rejected app. Anything else in open is `unknown` /
+  `metadata`). Prebuilt WebDriverAgent products retain their own limits of
+  4,096 entries and 256 MiB. Exceeding either is a `wda` failure.
+  Anything else in open is `unknown` /
   `device-state-unknown` with its phase.
 - A Simulator is registered with CoreSimulator, outside the worker's process
   tree, so stopping the worker does not remove it. Before `simctl create` the

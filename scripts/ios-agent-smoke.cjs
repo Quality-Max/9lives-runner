@@ -1,0 +1,111 @@
+'use strict';
+// Run the same transfer against a known good and a deliberately wrong app.
+// No Appium installation, WebDriverAgent products or external service.
+const assert = require('node:assert/strict');
+const {spawnSync} = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
+const {iosAppDigest} = require('../packages/playwright/dist/ios');
+const {requireBranch, provenanceFailure} = require('./smoke-branch.cjs');
+const {smokeCases, installDriver, checkedReceipt} = require('./native-agent-smoke.cjs');
+
+const root = path.resolve(__dirname, '..');
+const os = process.env.NINELIVES_IOS_OS || '27.0';
+assert.match(os, /^[0-9]{1,3}(\.[0-9]{1,5}){1,2}$/);
+const failures = {
+  defect: ['assertion_failed', 'app', 'present'],
+  ambiguous: ['ambiguous_test_id', 'test', 'ambiguous'],
+  'label-only': ['assertion_failed', 'test', 'absent'],
+  'agent-lost': ['operation_failed', 'automation', 'unread'],
+  'app-stopped': ['operation_timeout', 'app', 'unread'],
+};
+const cases = smokeCases(process.argv.slice(2), ['healthy', 'defect'], failures);
+assert.equal(process.platform, 'darwin', 'requires Xcode and an installed iOS Simulator runtime');
+requireBranch(root, 'smoke:ios-agent');
+fs.mkdirSync(path.join(root, '.context'), {recursive: true});
+const work = fs.mkdtempSync(path.join(root, '.context/ios-agent-smoke-'));
+const engine = path.join(work, '9l');
+process.env.NINELIVES_DRIVER_DIR = path.join(work, 'drivers');
+function command(file, args, options = {}) {
+  const result = spawnSync(file, args, {cwd: root, encoding: 'utf8', timeout: 600000, maxBuffer: 4 << 20, ...options});
+  assert(!result.error, `${path.basename(file)} did not finish`);
+  return result;
+}
+function prepare(file, args) {
+  const result = command(file, args);
+  assert.equal(result.status, 0, `${path.basename(file)} preparation failed`);
+  return result.stdout;
+}
+const xcode = /^Xcode ([0-9.]+)\n/.exec(prepare('/usr/bin/xcodebuild', ['-version']))?.[1];
+assert.ok(xcode, 'full Xcode required');
+// Start CoreSimulator outside the short doctor probe on a cold CI host.
+const runtimeID = `com.apple.CoreSimulator.SimRuntime.iOS-${os.replaceAll('.', '-')}`;
+const {runtimes} = JSON.parse(prepare('/usr/bin/xcrun', ['simctl', 'list', 'runtimes', '-j']));
+assert(runtimes.some(r => r.identifier === runtimeID && r.isAvailable), `requires iOS ${os} on Xcode ${xcode}`);
+prepare('go', ['build', '-o', engine, './cmd/9l']);
+prepare(process.execPath, ['scripts/build-ios-fixture.cjs']);
+const agent = installDriver(command, engine, 'ios');
+const agentSHA256 = iosAppDigest(path.join(agent.path, 'Debug-iphonesimulator/NineLives-Runner.app/PlugIns/NineLives.xctest'));
+const spec = path.join(root, 'testdata/sdk/ios/agent.spec.ts');
+const creation = command(engine, ['provenance', spec, '--agent', 'codex']);
+assert.equal(creation.status, 0, provenanceFailure(creation));
+const provenance = path.join(work, 'creation.json');
+fs.writeFileSync(provenance, creation.stdout, {mode: 0o600});
+
+function inventory() {
+  const devices = JSON.parse(prepare('/usr/bin/xcrun', ['simctl', 'list', 'devices', '-j'])).devices;
+  return Object.values(devices).flat().map(d => `${d.udid}:${d.state}`).sort().join(',');
+}
+for (const mode of cases) {
+  console.log(`Running iOS ${mode}`);
+  const before = inventory();
+  const run = command(engine, ['run', spec, '--sdk', '--config', 'testdata/sdk/ios.config.ts', '--target', 'ios:finance',
+    '--agent-provenance', provenance, '--timeout', '8m', '--deadline', '9m', '--attempts', '3',
+    '--receipt-dir', path.join(work, mode), '--format', 'json', '--pass-env', 'NINELIVES_DRIVER_DIR,NINELIVES_IOS_CASE,NINELIVES_IOS_OS,DEVELOPER_DIR'],
+    {env: {...process.env, NINELIVES_IOS_CASE: mode, NINELIVES_IOS_OS: os}});
+  fs.writeFileSync(path.join(work, mode + '.json'), run.stdout, {mode: 0o600});
+  assert(inventory() === before, 'Simulator set or state changed');
+  const receipt = checkedReceipt(run, 'ios', mode);
+  const [runtime] = receipt.iosRuntimes;
+  const fault = mode === 'agent-lost' || mode === 'app-stopped';
+  const fixture = JSON.parse(fs.readFileSync(path.join(root, '.context/ios-fixture', fault ? 'healthy' : mode, 'build.json'), 'utf8'));
+  assert.equal(runtime.agentSHA256, agentSHA256);
+  assert.equal(runtime.appSHA256, fixture.appSHA256);
+  assert.equal(runtime.bundleId, fixture.bundleId);
+  assert.equal(runtime.xcode, xcode);
+  assert.equal(runtime.os, os);
+  assert.equal(runtime.runtime, runtimeID);
+  assert.equal(runtime.deviceType, 'com.apple.CoreSimulator.SimDeviceType.iPhone-16');
+  // Version 2 receipts require both strings even when Appium was unused.
+  assert.equal(runtime.appium, '');
+  assert.equal(runtime.xcuitest, '');
+  const raw = fs.readFileSync(receipt.evidence.stdoutPath, 'utf8');
+  assert(!['Sent $', 'Pending', 'Documents/started', 'hierarchy'].some(value => raw.includes(value)), 'app content in evidence');
+  const steps = raw.trim().split('\n').map(JSON.parse).filter(f => f.type === 'step_end' && f.operation);
+  const expected = ['open'];
+  if (fault) expected.push('reset');
+  expected.push('fill', 'assert-state');
+  if (fault) expected.push('tap');
+  if (mode === 'healthy' || mode === 'defect') expected.push('tap', 'assert-visible', 'assert-text');
+  assert.deepEqual(steps.map(f => f.operation), expected);
+  assert(steps.slice(0, -1).every(f => f.status === 'passed'));
+  assert.equal(receipt.targetAssertions ?? 0, {healthy: 3, defect: 2}[mode] ?? (fault ? 1 : 0));
+  if (mode === 'healthy') {
+    assert.equal(steps.at(-1).status, 'passed');
+    assert.equal(receipt.targetLayers?.length ?? 0, 0);
+  } else {
+    assert.equal(steps.at(-1).status, 'failed');
+    assert.equal(receipt.targetLayers?.length, 1);
+    const [layer] = receipt.targetLayers;
+    assert.equal(layer.operation, steps.at(-1).operation);
+    assert.deepEqual([layer.reason, layer.layer, layer.control], failures[mode]);
+    const [failure] = receipt.failureSummary.tests;
+    assert.deepEqual([failure.operation, failure.reason, failure.layer], [layer.operation, layer.reason, layer.layer]);
+    assert.equal(layer.agent, mode === 'app-stopped' ? 'unread' : mode === 'agent-lost' ? 'unreachable' : 'alive');
+    assert.equal(layer.snapshot, fault ? 'unread' : 'ok');
+    if (mode === 'app-stopped') assert.equal(layer.appProcess, 'stopped');
+    assert.equal(layer.server, 'unread');
+    if (mode === 'label-only') assert.equal(layer.twin, 'label');
+  }
+  console.log(`${mode} passed smoke checks on Xcode ${xcode}, iOS ${os} (${steps.at(-1).operation} ${steps.at(-1).status})`);
+}

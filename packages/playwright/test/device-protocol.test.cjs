@@ -1,0 +1,294 @@
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const {EventEmitter} = require('node:events');
+const {DeviceChannel, deviceProtocol} = require('../dist/device-protocol');
+const {deviceAgentActions} = require('../dist/device-agent');
+const {connectIOSAgent} = require('../dist/ios-agent');
+const {classifyLayer, validTargetLayerEvidence} = require('../dist/target-setup');
+
+class Peer extends EventEmitter {
+  destroyed = false;
+  sent = [];
+  write(line) { this.sent.push(JSON.parse(line)); }
+  destroy() { this.destroyed = true; }
+  data(line) { this.emit('data', Buffer.from(line)); }
+  answer(...fields) { this.data(JSON.stringify([...this.sent.at(-1).slice(0, 3), ...fields]) + '\n'); }
+}
+const context = (ms = 8000, signal = new AbortController().signal) => ({signal, deadlineMs: Date.now() + ms});
+async function connected() {
+  const peer = new Peer(), channel = new DeviceChannel(peer);
+  const c = context();
+  const first = channel.call(c, 'hello');
+  assert.deepEqual(peer.sent, [['9l.device/1', '1', 'hello', String(c.deadlineMs)]]);
+  peer.data('["9l.device/1","1","hello"');
+  peer.data(',"ok","device","app"]\n');
+  assert.deepEqual(await first, ['device', 'app']);
+  return {peer, channel};
+}
+
+test('the first connection must identify the owned Simulator and app before any UI request',
+  {skip: process.platform === 'win32'}, async t => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const dir = fs.mkdtempSync('/tmp/9l-agent-');
+    t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+    const socket = path.join(dir, 'agent');
+    const seen = [];
+    let response, owned;
+    t.mock.method(require('node:child_process'), 'spawn', () => {
+      const child = new EventEmitter();
+      if (!response) {
+        process.nextTick(() => child.emit('exit', 1));
+      } else {
+        const peer = require('node:net').createConnection(socket);
+        t.after(() => peer.destroy());
+        peer.on('data', data => {
+          const [version, seq, op] = JSON.parse(data);
+          seen.push(op);
+          peer.write(JSON.stringify([version, seq, op, 'ok', ...response]) + '\n');
+        });
+      }
+      return child;
+    });
+    const start = () => connectIOSAgent(socket, 'plan', dir, 'owned', 'app', {}, context(), child => { owned = child; });
+    for (response of [['foreign', 'app'], ['owned', 'foreign'], undefined]) {
+      await assert.rejects(start(), response ? /foreign_session/ : {name: 'AbortError'});
+      assert.equal(fs.existsSync(socket), false);
+    }
+    response = ['owned', 'app'];
+    const channel = await start();
+    assert.deepEqual(seen, ['hello', 'hello', 'hello']);
+    assert.equal(fs.existsSync(socket), false);
+    owned.emit('exit', 1);
+    await assert.rejects(channel.call(context(), 'tap', 'send'), /unavailable/);
+  });
+
+test('a handle rejects invalid input locally and propagates lost uniqueness without another tap', async () => {
+  const {peer, channel} = await connected();
+  const actions = deviceAgentActions(() => channel, async () => 'running', 'ios');
+  const lookup = actions.observeTestId('send', context());
+  peer.answer('ok', '1');
+  const [handle] = await lookup;
+  for (const value of ['line\nbreak', 'é'.repeat(2049)]) await assert.rejects(handle.fill(value, context()), /invalid_value/);
+  await assert.rejects(handle.state('checked', context()), /unsupported_state/);
+  const tap = handle.tap(context());
+  peer.answer('error', 'ambiguous');
+  await assert.rejects(tap, /ambiguous/);
+  assert.deepEqual(peer.sent.map(f => f[2]), ['hello', 'count', 'tap']);
+});
+
+test('device framing requires a handshake and one outstanding request', async () => {
+  const bare = new Peer();
+  await assert.rejects(new DeviceChannel(bare).call(context(), 'tap', 'send'), /handshake/);
+  assert.equal(bare.sent.length, 0);
+  const {peer, channel} = await connected();
+  await assert.rejects(channel.call(context(), 'hello'), /handshake/);
+  await assert.rejects(channel.call(context(), 'fill', 'amount', 'x'.repeat(32768)), /request_limit/);
+  const pending = channel.call(context(), 'tap', 'send');
+  await assert.rejects(channel.call(context(), 'tap', 'send'), /unavailable/);
+  assert.equal(peer.sent.length, 2);
+  peer.answer('error', 'ambiguous');
+  await assert.rejects(pending, /ambiguous/);
+  const ping = channel.call(context(), 'ping');
+  peer.answer('ok');
+  await ping;
+  assert.deepEqual(peer.sent.map(f => f[2]), ['hello', 'tap', 'ping']);
+});
+
+test('wrong, duplicated, oversized and malformed replies close the channel without disclosing a payload', async () => {
+  const ok = [deviceProtocol, '2', 'count', 'ok', '1'];
+  const line = fields => JSON.stringify(fields) + '\n';
+  for (const bad of [line(['other', ...ok.slice(1)]), line([deviceProtocol, '1', ...ok.slice(2)]),
+    line([deviceProtocol, '2', 'text', 'ok', '1']), line([...ok, 'extra']), line([...ok.slice(0, 4), 1]),
+    line([...ok.slice(0, 4), '3']), line([...ok.slice(0, 3), 'error', 'private payload']),
+    line(ok) + line(ok), '{}\n', 'x'.repeat(32769), Buffer.from([255, 10])]) {
+    const {peer, channel} = await connected();
+    const pending = channel.call(context(), 'count', 'amount');
+    peer.data(bad);
+    await assert.rejects(pending, {message: '9lives device: connection_closed'});
+    assert.equal(peer.destroyed, true);
+    await assert.rejects(channel.call(context(), 'count', 'amount'), /unavailable/);
+    assert.equal(peer.sent.length, 2);
+  }
+});
+
+test('an aborted or expired input closes the stream, ignores late success and leaves agent health unread', async () => {
+  for (const abort of [true, false]) {
+    const {peer, channel} = await connected();
+    const ctl = new AbortController();
+    const actions = deviceAgentActions(() => channel, async () => 'stopped', 'ios');
+    const lookup = actions.observeTestId('send', context());
+    peer.answer('ok', '1');
+    const [handle] = await lookup;
+    const pending = handle.tap(context(abort ? 5000 : 20, ctl.signal));
+    if (abort) ctl.abort();
+    await assert.rejects(pending, /connection_closed/);
+    peer.answer('ok');
+    const evidence = await actions.probe({control: 'send'}, context());
+    assert.equal(evidence.agent, 'unread');
+    assert.equal(evidence.command, 'failed');
+    assert.equal(classifyLayer(evidence), 'app');
+    assert.deepEqual(peer.sent.map(f => f[2]), ['hello', 'count', 'tap']);
+    assert.equal(peer.destroyed, true);
+  }
+});
+
+test('an interrupted stream cannot accept a partial response or unsolicited data', async () => {
+  const {peer, channel} = await connected();
+  const pending = channel.call(context(), 'tap', 'send');
+  peer.data('["9l.device/1","2","tap","ok"]');
+  peer.emit('close');
+  await assert.rejects(pending, /connection_closed/);
+  const idle = await connected();
+  idle.peer.answer('ok');
+  assert.equal(idle.peer.destroyed, true);
+});
+
+test('the agent probe reads only liveness, identifier, label and snapshot status', async () => {
+  for (const [count, snapshot, layer] of [['0','true','test'], ['2','true','test'], ['1','false','automation'], ['1','true','app']]) {
+    const {peer, channel} = await connected();
+    const actions = deviceAgentActions(() => channel, async () => 'running', 'ios');
+    peer.write = function(line) {
+      this.sent.push(JSON.parse(line));
+      const answer = {ping: [], count: [count], label: ['true'], snapshot: [snapshot]};
+      this.answer('ok', ...answer[this.sent.at(-1)[2]]);
+    };
+    const evidence = await actions.probe({control: 'send'}, context());
+    assert.ok(validTargetLayerEvidence(evidence));
+    assert.equal(classifyLayer(evidence), layer);
+    assert.deepEqual(peer.sent.map(f => f[2]), ['hello','ping','count', ...count === '0' ? ['label'] : [], 'snapshot']);
+  }
+});
+
+test('Android maps deadlines to the emulator clock without extending the host deadline', async t => {
+  const host = Date.now();
+  t.mock.method(Date, 'now', () => host);
+  for (const offset of [-500, 300]) {
+    const {peer, channel} = await connected();
+    const sync = channel.syncClock(context());
+    assert.equal(peer.sent.at(-1)[2], 'clock');
+    peer.answer('ok', String(host + offset));
+    await sync;
+    const c = context(1500);
+    const read = channel.call(c, 'count', 'send');
+    assert.equal(peer.sent.at(-1)[3], String(host + 1500 + offset));
+    assert.equal(c.deadlineMs, host + 1500);
+    peer.answer('ok', '0');
+    await read;
+    channel.close();
+  }
+});
+
+test('Android refuses malformed or excessive clock offsets before input', async () => {
+  for (const value of ['not-a-time', String(Date.now() - 6000), String(Date.now() + 6000)]) {
+    const {peer, channel} = await connected();
+    const sync = channel.syncClock(context());
+    peer.answer('ok', value);
+    await assert.rejects(sync, /clock_skew|connection_closed/);
+    assert.equal(peer.destroyed, true);
+    await assert.rejects(channel.call(context(), 'tap', 'send'), /unavailable/);
+  }
+});
+
+test('Android reads checked state with a typed reply and drops a forged non-boolean', async () => {
+  const {peer, channel} = await connected();
+  const actions = deviceAgentActions(() => channel, async () => 'unread', 'android');
+  const lookup = actions.observeTestId('confirmed', context());
+  peer.answer('ok', '1');
+  const [handle] = await lookup;
+  for (const value of [false, true]) {
+    const read = handle.state('checked', context());
+    assert.equal(peer.sent.at(-1)[2], 'checked');
+    peer.answer('ok', String(value));
+    assert.equal(await read, value);
+  }
+  const invalid = handle.state('checked', context());
+  peer.answer('ok', '0');
+  await assert.rejects(invalid, /connection_closed/);
+  assert.equal(peer.destroyed, true);
+});
+
+test('native Android refuses phone and Appium options and rejects an unpinned agent before boot', async t => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const {createHash} = require('node:crypto');
+  const {androidTargetDriver, nativeAndroidTargetDriver} = require('../dist/android');
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), '9l-agent-'));
+  const original = process.env.NINELIVES_TARGET_SCRATCH_DIR;
+  process.env.NINELIVES_TARGET_SCRATCH_DIR = dir;
+  t.after(() => {
+    fs.rmSync(dir, {recursive: true, force: true});
+    if (original === undefined) delete process.env.NINELIVES_TARGET_SCRATCH_DIR;
+    else process.env.NINELIVES_TARGET_SCRATCH_DIR = original;
+  });
+  const apk = path.join(dir,'fixture.apk');
+  fs.writeFileSync(apk, 'fixture');
+  const options = {appId:'finance', sdkRoot:dir, avd:'owned', apk,
+    appPackage:'dev.ninelives.fixture', activity:'.MainActivity',
+    apkSHA256:createHash('sha256').update('fixture').digest('hex'),
+    agentAPK:apk, agentSHA256:'a'.repeat(64)};
+  for (const change of [{agentAPK:'relative'}, {agentSHA256:undefined}, {appPackage:'dev.ninelives.agent'},
+    {deviceSerial:'device'}, {appTree:'flutter'}, {toolsRoot:dir}, {avd:undefined}, {controls:{}}]) {
+    assert.throws(() => nativeAndroidTargetDriver({...options,...change}), /invalid_configuration/);
+  }
+  assert.throws(() => androidTargetDriver(options), /invalid_configuration/);
+  const driver = nativeAndroidTargetDriver(options);
+  assert.equal(driver.tapAt, undefined);
+  assert.equal(driver.fingerprint, undefined);
+  await assert.rejects(driver.open(context()), e => /open_failed_agent_artifact/.test(e.message) && /agent_digest_mismatch/.test(e.cause?.message));
+  await driver.close();
+  assert.deepEqual(fs.readdirSync(dir), ['fixture.apk']);
+});
+
+test('Android removes only its private reverse route if the agent exits before connecting',
+    {skip: process.platform === 'win32'}, async t => {
+  const fs = require('node:fs');
+  const {connectAndroidAgent} = require('../dist/android-agent');
+  const dir = fs.mkdtempSync('/tmp/9l-android-');
+  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  const calls = [];
+  let started;
+  t.mock.method(require('node:child_process'), 'spawn', (file, args) => {
+    started = [file, ...args];
+    const child = new EventEmitter();
+    process.nextTick(() => child.emit('exit', 1));
+    return child;
+  });
+  await assert.rejects(connectAndroidAgent(dir + '/agent', 'adb', 'emulator-1234', 'dev.ninelives.fixture', {},
+    context(), async args => { calls.push(args); return ''; }, () => {}), {name:'AbortError'});
+  const route = calls[0][2];
+  assert.match(route, /^localabstract:9l-[0-9a-f-]{36}$/);
+  assert.deepEqual(calls, [['reverse', '--no-rebind', route, 'localfilesystem:' + dir + '/agent'], ['reverse', '--remove', route]]);
+  assert.deepEqual(started.slice(0,7), ['adb','-s','emulator-1234','shell','am','instrument','-w']);
+  assert.ok(started.includes(route.slice('localabstract:'.length)));
+  assert.equal(started.at(-1), 'dev.ninelives.agent/.Agent');
+  assert.deepEqual(fs.readdirSync(dir), []);
+});
+
+test('Android closes an accepted peer if it cannot remove the reverse route',
+    {skip: process.platform === 'win32', timeout: 5000}, async t => {
+  const fs = require('node:fs');
+  const {connectAndroidAgent} = require('../dist/android-agent');
+  const dir = fs.mkdtempSync('/tmp/9l-android-');
+  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  const app = 'dev.ninelives.fixture';
+  const seen = [];
+  let closed;
+  t.mock.method(require('node:child_process'), 'spawn', (_file, args) => {
+    const peer = require('node:net').createConnection(dir + '/agent');
+    t.after(() => peer.destroy());
+    closed = require('node:events').once(peer, 'close');
+    peer.on('data', bytes => {
+      const [version, seq, op] = JSON.parse(bytes);
+      seen.push(op);
+      peer.write(JSON.stringify([version, seq, op, 'ok', args[args.indexOf('session') + 1], app]) + '\n');
+    });
+    return new EventEmitter();
+  });
+  await assert.rejects(connectAndroidAgent(dir + '/agent', 'adb', 'emulator-1234', app, {}, context(), async args => {
+    if (args[1] === '--remove') throw Error('remove failed');
+    return '';
+  }, () => {}), /remove failed/);
+  await closed;
+  assert.deepEqual(seen, ['hello']);
+});

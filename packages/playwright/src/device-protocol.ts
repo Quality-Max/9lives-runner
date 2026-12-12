@@ -1,0 +1,110 @@
+import type {Socket} from 'node:net';
+import type {TargetContext} from './targets';
+
+// One connection per device. A strict string tuple avoids duplicate object
+// keys, implicit coercions and unbounded structures. See docs/device-protocol.md.
+export const deviceProtocol = '9l.device/1';
+const maxBytes = 32_768;
+const failures = ['invalid', 'expired', 'missing', 'ambiguous', 'unsupported', 'notHittable', 'changed'];
+const fail = (code: string) => new Error(`9lives device: ${code}`);
+
+export type DeviceRequest = ['hello' | 'clock' | 'ping' | 'viewport' | 'terminate' | 'keyboard' | 'snapshot']
+  | ['count' | 'label' | 'tap' | 'visible' | 'enabled' | 'checked' | 'text', string] | ['fill', string, string];
+
+function validResult(op: DeviceRequest[0], fields: string[]) {
+  switch (op) {
+    case 'hello': return fields.length === 2;
+    case 'clock': return fields.length === 1 && /^[1-9][0-9]{12}$/.test(fields[0]);
+    case 'viewport': return fields.length === 2 && fields.every(s => /^[1-9][0-9]{0,4}$/.test(s));
+    case 'count': return fields.length === 1 && ['0', '1', '2'].includes(fields[0]);
+    case 'snapshot': case 'label': case 'keyboard': case 'visible': case 'enabled': case 'checked': return fields.length === 1 && ['true', 'false'].includes(fields[0]);
+    case 'text': return fields.length === 1 && Buffer.byteLength(fields[0]) <= 4096;
+    case 'ping': case 'terminate': case 'tap': case 'fill': return fields.length === 0;
+  }
+}
+
+export class DeviceChannel {
+  private sequence = 0;
+  private clockOffsetMs = 0;
+  private interrupted = false;
+  get canceled() { return this.interrupted; }
+  private pending?: {accept: (frame: string[]) => void; reject: (error: Error) => void};
+  private readonly buffer = Buffer.alloc(maxBytes);
+  private used = 0;
+
+  constructor(private readonly socket: Socket) {
+    socket.on('error', () => this.close());
+    socket.on('close', () => this.close());
+    socket.on('data', (chunk: Buffer) => {
+      if (!this.pending || this.used + chunk.length > maxBytes) return this.close();
+      this.used += chunk.copy(this.buffer, this.used);
+      const end = chunk.indexOf(10);
+      if (end < 0) return;
+      if (end !== chunk.length - 1) return this.close();
+      try {
+        const frame: unknown = JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(this.buffer.subarray(0, this.used)));
+        this.clearBuffer();
+        if (!Array.isArray(frame) || !frame.every(v => typeof v === 'string')) return this.close();
+        this.pending.accept(frame);
+      } catch { this.close(); }
+    });
+  }
+
+  private clearBuffer() {
+    this.buffer.fill(0, 0, this.used);
+    this.used = 0;
+  }
+
+  close() {
+    this.socket.destroy();
+    this.pending?.reject(fail('connection_closed'));
+    this.clearBuffer();
+  }
+
+  // A freshly booted emulator can be hundreds of milliseconds ahead of
+  // or behind the host. Sample at receipt so transit can only shorten the
+  // device's budget. Host timers and cancellation stay on the host clock.
+  async syncClock(c: TargetContext) {
+    try {
+      const [stamp] = await this.call(c, 'clock');
+      const offset = Number(stamp) - Date.now();
+      if (Math.abs(offset) > 5000) throw fail('clock_skew');
+      this.clockOffsetMs = offset;
+    } catch (error) { this.close(); throw error; }
+  }
+
+  async call(c: TargetContext, ...request: DeviceRequest): Promise<string[]> {
+    const ms = c.deadlineMs - Date.now();
+    if (this.pending || this.socket.destroyed) throw fail('unavailable');
+    if (c.signal.aborted || !Number.isSafeInteger(ms) || ms < 1 || ms > 300_000) throw fail('deadline');
+    const [op, ...args] = request;
+    if ((this.sequence === 0) !== (op === 'hello')) throw fail('handshake');
+    const seq = String(this.sequence + 1);
+    const line = JSON.stringify([deviceProtocol, seq, op, String(c.deadlineMs + this.clockOffsetMs), ...args]) + '\n';
+    if (Buffer.byteLength(line) > maxBytes) throw fail('request_limit');
+    this.sequence++;
+    return new Promise((resolve, reject) => {
+      const abort = () => { this.interrupted = true; this.close(); };
+      const timer = setTimeout(abort, ms);
+      const finish = () => {
+        clearTimeout(timer);
+        c.signal.removeEventListener('abort', abort);
+        this.pending = undefined;
+      };
+      this.pending = {
+        reject(error) { finish(); reject(error); },
+        accept: ([version, id, operation, status, ...fields]) => {
+          if (c.signal.aborted || Date.now() >= c.deadlineMs) return abort();
+          if (version !== deviceProtocol || id !== seq || operation !== op) return this.close();
+          if (status === 'error' && fields.length === 1 && failures.includes(fields[0])) {
+            finish(); reject(fail(fields[0])); return;
+          }
+          if (status !== 'ok' || !validResult(op, fields)) return this.close();
+          finish(); resolve(fields);
+        },
+      };
+      c.signal.addEventListener('abort', abort, {once: true});
+      try { this.socket.write(line); } catch { this.close(); }
+    });
+  }
+}

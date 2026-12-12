@@ -153,6 +153,9 @@ shows recorded before/after receipts on one synthetic app.
 - Page checks, `9l scan` and `9l inspect`: [page checks](docs/scan.md)
 - Engine-observed HTTP postconditions, experimental `9l run --verify`: [verify](docs/verify.md)
 - Android (experimental): [Android driver](docs/android-driver.md); iOS Simulator (experimental): [iOS driver](docs/ios-driver.md)
+- [Native Android and iOS drivers](docs/device-protocol.md#install-and-check-drivers) (experimental).
+  Use `9l driver install android` or `9l driver install ios`, then
+  `9l driver list` and `9l driver doctor` with the CLI built from this branch.
 - Hosted sessions in QualityMax Cloud: [integration contract](docs/qualitymax-coding-sessions.md)
 - What is shipped, experimental and planned: [documentation index](docs/README.md#what-is-available)
 

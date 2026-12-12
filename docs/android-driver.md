@@ -4,6 +4,12 @@ The experimental Android target ships since 0.6.0. This page starts with a
 quickstart, then records the driver decision, host setup,
 the qualification evidence and the attached-device mode.
 
+This guide covers the Appium driver. With `9l driver install android`,
+`nativeAndroidTargetDriver` runs a smaller set of operations through the
+[9lives instrumentation agent](device-protocol.md#android-instrumentation).
+That path has only been exercised on an arm64 API 35 emulator on one Mac.
+It does not accept an attached device.
+
 ## Quickstart
 
 The target drives an owned emulator or an attached phone through Appium
@@ -466,11 +472,11 @@ and Android does not carry it (`app-accessibility`); absent there means the
 app does not have it either (`app`).
 
 The driver reads the Dart VM service address from the line the Flutter
-engine logged, taking only the log of the app's own running process
-(`logcat --pid`), so another Flutter app on a phone is never asked;
-forwards that port to a free loopback port on the host (`adb forward`,
-removed again after the read); and calls
-`ext.flutter.debugDumpSemanticsTreeInTraversalOrder`. The dump is searched
+engine logged for the app's own running process (`logcat --pid`). It forwards
+the service to a free loopback port on the host (`adb forward`) and calls
+`ext.flutter.debugDumpSemanticsTreeInTraversalOrder`. The driver removes the
+forward after the read. Closing the driver cancels an active read and waits
+for cleanup before releasing the phone. The dump is searched
 in memory for `identifier: "<id>"` and dropped. This works for **debug and
 profile builds only**: a release build has no VM service, and the token is
 then `unavailable` and the layer `unknown`. A control addressed through a

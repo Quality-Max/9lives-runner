@@ -104,3 +104,37 @@ func TestIOSRuntimeAcceptsRealAppBuildNumbers(t *testing.T) {
 		t.Fatal("os keeps its tighter bound")
 	}
 }
+
+func TestIOSAgentAttribution(t *testing.T) {
+	identity := owner
+	identity.Target = "ios:finance"
+	native := func() []map[string]any {
+		frames := iosFrames()
+		rt := frames[3]["iosRuntime"].(map[string]any)
+		delete(rt, "appium")
+		delete(rt, "xcuitest")
+		rt["deviceProtocol"] = "9l.device/1"
+		rt["agentSHA256"] = strings.Repeat("c", 64)
+		return frames
+	}
+	v, err := New().ValidateAttempt(stream(native()), identity)
+	if err != nil || len(v.IOSRuntimes) != 1 || v.IOSRuntimes[0].DeviceProtocol != "9l.device/1" ||
+		v.IOSRuntimes[0].Appium != "" || v.IOSRuntimes[0].AgentSHA256 != strings.Repeat("c", 64) {
+		t.Fatalf("native runtime attribution: %+v %v", v, err)
+	}
+	for name, change := range map[string]func(map[string]any){
+		"mixed":     func(r map[string]any) { r["appium"] = "3.8.0" },
+		"missing":   func(r map[string]any) { delete(r, "agentSHA256") },
+		"foreign":   func(r map[string]any) { r["deviceProtocol"] = "9l.device/2" },
+		"malformed": func(r map[string]any) { r["agentSHA256"] = "unknown" },
+		"null":      func(r map[string]any) { r["deviceProtocol"] = nil },
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := native()
+			change(f[3]["iosRuntime"].(map[string]any))
+			if _, err := New().ValidateAttempt(stream(f), identity); err == nil {
+				t.Fatal("invalid agent evidence accepted")
+			}
+		})
+	}
+}

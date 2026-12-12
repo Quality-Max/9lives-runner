@@ -171,6 +171,9 @@ try {
     const facts=JSON.parse(fs.readFileSync(probe,'utf8'));
     assert.equal(deviceSet(),before,`${mode}: simulator set/state changed`);
     assert(devices().some(d=>d.udid===sentinelId),`${mode}: unrelated simulator lost`);
+    // The transfer fixture learns the device ID at session creation. An
+    // earlier open failure leaves deviceStopped false even after deletion.
+    if(mode!=='digest'&&mode!=='unavailable') assert.equal(facts.setupPhase,'',`${mode} failed during Simulator setup (${facts.setupPhase})`);
     const raw=receipt.evidence.stdoutPath?fs.readFileSync(receipt.evidence.stdoutPath,'utf8'):'';
     assert(!['Sent $','Pending','hierarchy','Documents/started'].some(value=>raw.includes(value)),`${mode}: content leaked`);
     const frames=raw.trim().split('\n').filter(Boolean).map(JSON.parse);
@@ -183,7 +186,7 @@ try {
       assert.equal(rt.appSHA256,fixture.appSHA256);assert.equal(rt.bundleId,fixture.bundleId);
       assert.equal(rt.os,os);assert.equal(rt.runtime,runtime);assert.equal(rt.xcode,hostXcode);assert.equal(rt.deviceType,'com.apple.CoreSimulator.SimDeviceType.iPhone-16');
     } else if(!['biometric','login'].includes(mode)) {assert.notEqual(run.status,0,mode);assert.notEqual(data.outcome,'passed',mode);}
-    if(!['digest','unavailable',...biometricModes,...loginModes].includes(mode)) assert.equal(facts.deviceStopped,true,`${mode}: owned device survived`);
+    if(!['digest','unavailable',...biometricModes,...loginModes].includes(mode)) assert.equal(facts.deviceStopped,true,`${mode} could not confirm removal of the owned device`);
     if(loginModes.includes(mode)) {
       assert(frames.some(f=>f.operation==='fill'&&f.status==='passed'),`${mode}: the password was submitted`);
       if(mode==='login') {

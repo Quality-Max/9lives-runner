@@ -538,10 +538,8 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 			nativeScratch = scratch
 			job.Env["PLAYWRIGHT_NO_COPY_PROMPT"] = "1"
 			job.Command = append(job.Command, "--output="+filepath.Join(scratch, "playwright-output"))
-		}
-		if strings.HasPrefix(job.Target, "android:") {
-			// The emulator's console socket lives apart from the deep attempt
-			// scratch, in /tmp when the temporary path is too long for it.
+			// The Android emulator console and the iOS device agent need
+			// short Unix socket paths even under a deep attempt directory.
 			sockets, err := reclaim.New(ctx, reclaim.NativeSocket)
 			if err != nil {
 				if service != nil {

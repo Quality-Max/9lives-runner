@@ -199,18 +199,20 @@ type Receipt struct {
 // AndroidRuntime is sanitized, worker-reported app/build/runtime attribution.
 // It does not establish independent behavioral verification.
 type AndroidRuntime struct {
-	TestID       string `json:"testId"`
-	AppPackage   string `json:"appPackage"`
-	APKSHA256    string `json:"apkSHA256"`
-	API          string `json:"api"`
-	Release      string `json:"release"`
-	ABI          string `json:"abi"`
-	Emulator     string `json:"emulator,omitempty"`
-	Device       string `json:"device,omitempty"`
-	DeviceHash   string `json:"deviceHash,omitempty"`
-	Appium       string `json:"appium"`
-	UIAutomator2 string `json:"uiautomator2"`
-	Worker       string `json:"worker"`
+	TestID         string `json:"testId"`
+	AppPackage     string `json:"appPackage"`
+	APKSHA256      string `json:"apkSHA256"`
+	API            string `json:"api"`
+	Release        string `json:"release"`
+	ABI            string `json:"abi"`
+	Emulator       string `json:"emulator,omitempty"`
+	Device         string `json:"device,omitempty"`
+	DeviceHash     string `json:"deviceHash,omitempty"`
+	Appium         string `json:"appium"`
+	UIAutomator2   string `json:"uiautomator2"`
+	DeviceProtocol string `json:"deviceProtocol,omitempty"`
+	AgentSHA256    string `json:"agentSHA256,omitempty"`
+	Worker         string `json:"worker"`
 	// Display is the physical display the session targeted (its id or
 	// "unknown"), with its pixel size and density, and Posture the fold
 	// posture the device reported: opened, half-opened, closed, flat (no
@@ -784,6 +786,8 @@ type IOSRuntime struct {
 	Xcode          string `json:"xcode"`
 	Appium         string `json:"appium"`
 	XCUITest       string `json:"xcuitest"`
+	DeviceProtocol string `json:"deviceProtocol,omitempty"`
+	AgentSHA256    string `json:"agentSHA256,omitempty"`
 	Worker         string `json:"worker"`
 	ViewportWidth  string `json:"viewportWidth"`
 	ViewportHeight string `json:"viewportHeight"`

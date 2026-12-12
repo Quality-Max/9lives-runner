@@ -49,6 +49,9 @@
         "abi": {
           "type": "string"
         },
+        "agentSHA256": {
+          "type": "string"
+        },
         "api": {
           "type": "string"
         },
@@ -68,6 +71,9 @@
           "type": "string"
         },
         "deviceHash": {
+          "type": "string"
+        },
+        "deviceProtocol": {
           "type": "string"
         },
         "display": {
@@ -439,6 +445,9 @@
     },
     "IOSRuntime": {
       "properties": {
+        "agentSHA256": {
+          "type": "string"
+        },
         "appSHA256": {
           "type": "string"
         },
@@ -452,6 +461,9 @@
           "type": "string"
         },
         "bundleId": {
+          "type": "string"
+        },
+        "deviceProtocol": {
           "type": "string"
         },
         "deviceType": {

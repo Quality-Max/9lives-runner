@@ -8,13 +8,15 @@
 | [Release lab](../demo/release-lab/README.md) | You want to execute the eight-chapter local walkthrough |
 | [Install](install.md) | You need the npm SDK and Go CLI |
 | [Explainer](https://quality-max.github.io/9lives-runner/) ([source](explainer/README.md)) | You want the framework overview, local setup, cloud workflow, and capability boundaries |
-| [Android driver](android-driver.md) | You want experimental Appium/UiAutomator2 execution and its device qualification limits |
+| [Android driver](android-driver.md) | You want the Appium setup or the opt-in [9lives instrumentation agent](device-protocol.md#android-instrumentation) |
+| [iOS Simulator](ios-driver.md) | You want the Appium setup or the opt-in [9lives XCTest agent and device protocol](device-protocol.md) |
 | [Local checkout demo](../demo/README.md) | You want an executed result without an application server |
 | [Login goal example](login-goal-example.md) | You want an optional isolated SDK harness for bounded login-modal actions |
 | [Compatibility](compatibility.md) | You need the qualified CLI, SDK, Playwright, Node and native-target pairings |
 | [Page checks](scan.md) | You want `9l scan` and `9l inspect`: nine observation categories from one page load and ranked locators |
 | [Shared targets](targets.md) | You want one deterministic scenario dispatched to web and native targets |
 | [iOS driver](ios-driver.md) | You want the experimental iOS Simulator target (since 0.7.0) and its limits |
+| [Native driver setup](device-protocol.md#install-and-check-drivers) | You want to install, list or diagnose the opt-in Android and iOS agents |
 | [Setup diagnostics](setup-diagnostics.md) | You want `9l doctor` checks before the first run |
 | [Healing targets](healing-targets.md) | You are checking which locator repairs healing supports |
 | [Runner efficiency](runner-efficiency.md) | You want the runner's measured overhead and its limits |
@@ -50,8 +52,8 @@ with a maintainer status note. They describe the release the reviewer used.
 - **Page observations:** `9l scan` runs nine check categories; `9l inspect` ranks controls and locators.
 - **Optional SDK:** named steps and bounded goals alongside explicit Playwright assertions. Goal completion is unverified.
 - **Experimental:** supported locator healing, revision confirmation, fetch/XHR fault testing, and failed-step diagnosis (`9l diagnose`, optionally with one bounded Jev request that never changes the result). The demo qualifies one synthetic app in Chromium.
-- **Android (experimental):** Appium and UiAutomator2 execution on the documented emulators and phone; see the [Android driver guide](android-driver.md).
-- **iOS Simulator (experimental):** since 0.7.0, qualified from a source checkout on one Mac; see the [iOS driver guide](ios-driver.md).
+- **Android (experimental)** supports Appium and UiAutomator2 on the [documented emulators and phone](android-driver.md). The separate [instrumentation agent](device-protocol.md#android-instrumentation) has been exercised on an API 35 emulator with a local fixture.
+- **iOS Simulator (experimental)** has an [Appium driver](ios-driver.md) qualified on one Mac. The separate [XCTest agent](device-protocol.md) has only been exercised on the local UIKit fixture.
 - **Independent postcondition checks (experimental):** `9l run <spec> --verify <checks.json>` has the engine probe HTTP postconditions declared outside the spec after the test process has stopped; a contradicted check fails a test that reported itself passed. It covers only state reachable by HTTP `GET` or `HEAD`; see the [verify guide](verify.md).
 - **Planned:** broader independent behavioral verification, verified replay, iOS qualification on hosted CI and real iPhones, and broader Android device qualification.
 

@@ -239,7 +239,7 @@ export class TargetApp {
 
   /** Opt-in failure diagnostics: ask the driver once per test, while it is
    * still open, and attach only a validated record. Never changes the outcome. */
-  private async diagnose(operation: string, reason: string, startedAt: number, point?: TargetPoint) {
+  private async diagnose(operation: string, reason: string, elapsedMs: number, point?: TargetPoint) {
     // A released driver (an Android deadline or cancellation) still answers
     // with what it knows; the driver decides what it can read.
     if (this.diagnosed || !this.driver.diagnose) return;
@@ -252,7 +252,7 @@ export class TargetApp {
     let record: TargetDiagnostic | typeof late | undefined;
     try {
       record = await Promise.race([
-        this.driver.diagnose({operation, reason, elapsedMs: Math.max(0, Date.now() - startedAt), ...(point ? {point} : {})}, {signal, deadlineMs: bound}),
+        this.driver.diagnose({operation, reason, elapsedMs, ...(point ? {point} : {})}, {signal, deadlineMs: bound}),
         new Promise<typeof late>(resolve => signal.addEventListener('abort', () => resolve(late), {once: true})),
       ]);
     } catch { record = undefined; }
@@ -284,9 +284,9 @@ export class TargetApp {
         new Promise<typeof late>(resolve => signal.addEventListener('abort', () => resolve(late), {once: true})),
       ]);
     } catch { return; }
-    // A settled promise can beat an overdue timer after the event loop stalls.
-    if (evidence === late || signal.aborted || Date.now() >= bound || this.closing || !validTargetLayerEvidence(evidence)) return;
-    const record: TargetLayer = {operation, reason, layer: classifyLayer(evidence), probeMs: Math.min(60_000, Math.max(0, Date.now() - started)), ...evidence};
+    const finished = Date.now();
+    if (evidence === late || signal.aborted || finished >= bound || this.closing || !validTargetLayerEvidence(evidence)) return;
+    const record: TargetLayer = {operation, reason, layer: classifyLayer(evidence), probeMs: Math.max(0, finished - started), ...evidence};
     if (validTargetLayer(record)) await attachLayer(record);
   }
 
@@ -410,6 +410,7 @@ export class TargetApp {
         // The operation is over: its timer must not fire while diagnostics
         // or a recheck run, or it would release the driver under them.
         clearTimeout(timer);
+        const elapsedMs = Math.max(0, Date.now() - startedAt);
         if (signal.aborted) {
           if (held) {
             held = false;
@@ -420,7 +421,7 @@ export class TargetApp {
           }
           // The driver may already be released (an Android deadline closes
           // it); the driver answers with what it still knows, or nothing.
-          await this.diagnose(operation, this.reason, startedAt, point);
+          await this.diagnose(operation, this.reason, elapsedMs, point);
           throw error instanceof TargetStopped ? error : stopped(this.reason, error);
         }
         if (error instanceof TargetSetupError) {
@@ -431,8 +432,10 @@ export class TargetApp {
           throw stopped(this.reason, error);
         }
         this.stop(error instanceof TargetStopped ? error.reason : 'operation_failed', false);
-        await this.diagnose(operation, this.reason, startedAt, point);
+        // A gesture diagnostic reads the viewport and changes the driver's
+        // last command. Collect the failed operation's evidence first.
         await this.probeLayer(operation, this.reason, control);
+        await this.diagnose(operation, this.reason, elapsedMs, point);
         throw error instanceof TargetStopped ? error : stopped(this.reason, error);
       } finally {
         clearTimeout(timer);

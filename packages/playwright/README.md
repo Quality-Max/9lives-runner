@@ -59,6 +59,15 @@ outside the spec from the engine process; this package takes no part in it.
 Live provider accuracy, broader independent verification, verified replay,
 iOS and Android devices beyond those listed below are not qualified features.
 
+## Native device agents (experimental)
+
+With the CLI and SDK built from the same checkout, run `9l driver install android`
+or `9l driver install ios`, then `9l driver doctor android` or `9l driver doctor ios`.
+Select `nativeAndroidTargetDriver` or `nativeIOSTargetDriver` in your fixture.
+Each factory finds its installed agent automatically. Keep supplying your app
+and its expected digest. See [installation and examples](https://github.com/Quality-Max/9lives-runner/blob/main/docs/device-protocol.md).
+The following sections cover the Appium factories.
+
 ## iOS Simulator (experimental)
 
 Since 0.7.0 the package includes an experimental `@9l/playwright/ios` driver.

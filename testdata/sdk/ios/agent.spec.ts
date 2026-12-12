@@ -1,0 +1,54 @@
+import {createTargetTest} from '@9l/playwright';
+import {nativeIOSTargetDriver} from '@9l/playwright/ios';
+import {execFileSync} from 'node:child_process';
+import {readdirSync, readFileSync} from 'node:fs';
+import {resolve} from 'node:path';
+
+const mode = process.env.NINELIVES_IOS_CASE ?? 'healthy';
+if (!['healthy', 'defect', 'ambiguous', 'label-only', 'agent-lost', 'app-stopped'].includes(mode)) throw new Error('invalid fixture');
+const fault = mode === 'agent-lost' || mode === 'app-stopped';
+const os = process.env.NINELIVES_IOS_OS ?? '27.0';
+if (!/^[0-9]{1,3}(\.[0-9]{1,5}){1,2}$/.test(os)) throw new Error('invalid runtime');
+const scratch = resolve(__dirname, '../../../.context');
+const fixture = JSON.parse(readFileSync(resolve(scratch, 'ios-fixture', fault ? 'healthy' : mode, 'build.json'), 'utf8'));
+const test = createTargetTest({native: target => nativeIOSTargetDriver({
+  appId: target.appId, app: fixture.app, appSHA256: fixture.appSHA256, bundleId: fixture.bundleId,
+  runtime: `com.apple.CoreSimulator.SimRuntime.iOS-${os.replaceAll('.', '-')}`,
+  deviceType: 'com.apple.CoreSimulator.SimDeviceType.iPhone-16',
+})});
+
+// Inject the fault from outside the agent. Only the device created for this
+// attempt may be affected, even if other Simulators are running.
+function injectFault() {
+  const dir = process.env.NINELIVES_TARGET_SCRATCH_DIR;
+  if (!dir) throw new Error('missing scratch');
+  const owners = readdirSync(dir).filter(name => /^9l-ios-[0-9a-f-]{36}\.owned\.json$/.test(name));
+  if (owners.length !== 1) throw new Error('expected one Simulator owner');
+  const simctl = (...args: string[]) => execFileSync('/usr/bin/xcrun', ['simctl', ...args],
+    {timeout: 15000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore']});
+  const devices = JSON.parse(simctl('list', 'devices', '-j')).devices as Record<string, {name: string; udid: string; state: string}[]>;
+  const matches = Object.values(devices).flat().filter(d => d.name + '.owned.json' === owners[0] && d.state === 'Booted');
+  if (matches.length !== 1) throw new Error('expected one owned Simulator');
+  const {udid} = matches[0];
+  if (mode === 'agent-lost') {
+    simctl('terminate', udid, 'dev.ninelives.Agent.xctrunner');
+    return;
+  }
+  const jobs = simctl('spawn', udid, 'launchctl', 'list').split('\n').map(line => line.split('\t'))
+    .filter(cells => cells[2]?.startsWith(`UIKitApplication:${fixture.bundleId}[`));
+  if (jobs.length !== 1 || !/^[1-9][0-9]+$/.test(jobs[0][0])) throw new Error('expected one fixture process');
+  const executable = execFileSync('/bin/ps', ['-p', jobs[0][0], '-o', 'comm='], {encoding: 'utf8', timeout: 5000}).trim();
+  if (!executable.includes(`/${udid}/`) || !executable.endsWith('.app/Finance')) throw new Error('foreign process');
+  process.kill(Number(jobs[0][0]), 'SIGSTOP');
+}
+
+test('9lives XCTest agent transfers the entered amount', async ({app}) => {
+  await app.open({timeoutMs: 300000});
+  if (fault) await app.reset();
+  await app.getByTestId('amount').fill('5', {timeoutMs: 20000});
+  await app.getByTestId('send').toHaveState('enabled', true, 15000);
+  if (fault) injectFault();
+  await app.getByTestId('send').tap({timeoutMs: 15000});
+  await app.getByTestId('receipt').toBeVisible(10000);
+  await app.getByTestId('receipt').toHaveText('Sent $5', 5000);
+});

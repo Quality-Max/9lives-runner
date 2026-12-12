@@ -22,6 +22,13 @@ An experimental [iOS Simulator driver](ios-driver.md) ships since 0.7.0
 (first in `v0.7.0-beta.1`). It is qualified from a source checkout on one Mac
 only and unqualified on hosted CI; it is not part of the support matrix above.
 
+The opt-in [9lives device agents](device-protocol.md) need the CLI and SDK
+from this source checkout. Both use `9l.device/1` between worker and agent.
+The engine validates the protocol version and the digest format for the
+XCTest plug-in or Android instrumentation APK. Only the local fixtures on
+one Mac have been exercised with these agents. The Appium drivers have
+separate qualification results.
+
 Use a matching CLI and SDK from the same release or source checkout. The
 runtime validates `9l.engine/1` and the exact capabilities `steps`,
 `artifact-metadata`, `terminal-outcomes`, `declared-outcomes` (in that order), then validates the

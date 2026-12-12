@@ -50,6 +50,7 @@ try {
   assert.equal(packed[0].version, manifest.version);
   const modules = [
     'index', 'goal', 'protocol', 'prove', 'reporter', 'targets', 'target-setup',
+    'device-protocol', 'device-agent', 'installed-driver', 'android-agent', 'ios-agent',
     'android', 'android-runtime', 'android-device', 'android-env', 'prepare-biometric-avd',
     'ios', 'ios-runtime', 'flutter-semantics', 'origin-evidence', 'origin-proxy', 'origins',
   ];
@@ -78,12 +79,14 @@ try {
   call(process.execPath, ['-e', `const assert = require('node:assert/strict');
     const android = require('@9l/playwright/android');
     assert.equal(typeof android.androidTargetDriver, 'function');
+    assert.equal(typeof android.nativeAndroidTargetDriver, 'function');
     // Discovery only reads the environment and checks directories.
     const found = android.androidDefaults({env: {ANDROID_HOME: 'sdk-root', NINELIVES_ANDROID_TOOLS: 'android-tools'}});
     assert.equal(found.sdkSource, 'ANDROID_HOME');
     assert.equal(found.toolsSource, 'NINELIVES_ANDROID_TOOLS');
     const ios = require('@9l/playwright/ios');
     assert.equal(typeof ios.iosTargetDriver, 'function');
+    assert.equal(typeof ios.nativeIOSTargetDriver, 'function');
     assert.equal(typeof ios.iosAppDigest, 'function');
     for (const name of ['appium', 'appium-uiautomator2-driver', 'appium-xcuitest-driver']) {
       assert.throws(() => require.resolve(name), {code: 'MODULE_NOT_FOUND'});

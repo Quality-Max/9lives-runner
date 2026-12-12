@@ -702,7 +702,7 @@
     "operation": "tap",
     "reason": "operation_failed",
     "layer": "app",
-    "probeMs": 60001,
+    "probeMs": 8001,
     "server": "alive",
     "agent": "alive",
     "command": "none",

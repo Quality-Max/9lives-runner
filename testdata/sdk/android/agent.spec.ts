@@ -1,0 +1,37 @@
+import {createTargetTest} from '@9l/playwright';
+import {nativeAndroidTargetDriver} from '@9l/playwright/android';
+import {execFileSync} from 'node:child_process';
+import {readFileSync} from 'node:fs';
+import {resolve} from 'node:path';
+
+const mode = process.env.NINELIVES_ANDROID_CASE ?? 'healthy';
+const fault = mode === 'agent-lost' || mode === 'app-gone';
+if (!fault && !['healthy', 'defect', 'state-defect', 'ambiguous', 'missing'].includes(mode)) throw new Error('invalid fixture');
+const base = resolve(__dirname, '../../../.context');
+const fixture = JSON.parse(readFileSync(resolve(base, 'android-fixture', fault ? 'healthy' : mode, 'build.json'), 'utf8'));
+const test = createTargetTest({native: target => nativeAndroidTargetDriver({
+  appId: target.appId, avd: process.env.NINELIVES_ANDROID_AVD!,
+  apk: fixture.apk, apkSHA256: fixture.apkSHA256, appPackage: fixture.appPackage, activity: fixture.activity,
+})});
+
+// @9l-requirement QUA-2204
+test('instrumentation transfers the requested amount to the specified recipient', async ({app}) => {
+  await app.open({timeoutMs: 180000});
+  await app.reset({timeoutMs: 30000});
+  await app.getByTestId('recipient').fill('Ada', {timeoutMs: 15000});
+  await app.getByTestId('amount').fill('5', {timeoutMs: 15000});
+  await app.getByTestId('confirmed').toHaveState('checked', false);
+  if (fault) {
+    const serial = app.deviceSerial();
+    if (!/^emulator-[0-9]+$/.test(serial)) throw new Error('expected owned emulator');
+    execFileSync(resolve(process.env.ANDROID_HOME!, 'platform-tools/adb'), ['-s', serial, 'shell', 'am', 'force-stop',
+      mode === 'agent-lost' ? 'dev.ninelives.agent' : 'dev.ninelives.fixture'], {timeout: 10000, stdio: 'ignore'});
+  }
+  await app.getByTestId('send').tap({timeoutMs: 15000});
+  // @9l-outcome visible-native-receipt
+  await app.getByTestId('receipt').toBeVisible();
+  // @9l-outcome exact-native-transfer
+  await app.getByTestId('receipt').toHaveText('Sent $5 to Ada');
+  // @9l-outcome completed-native-transfer
+  await app.getByTestId('confirmed').toHaveState('checked', true);
+});

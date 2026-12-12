@@ -5,6 +5,15 @@ const {validAndroidRuntime, androidVersions} = require('../dist/android-runtime'
 test('native metadata rejects unknown fields, content, missing identity and unsupported versions', () => {
   const runtime = {appPackage:'dev.ninelives.fixture',apkSHA256:'a'.repeat(64),api:'35',release:'15',abi:'arm64-v8a',emulator:'36.4.9',...androidVersions,worker:'b'.repeat(64),display:'4619827259835644672',displayWidth:'1080',displayHeight:'2340',density:'420',posture:'flat',versionCode:'28',versionName:'1.4.0',signer:'d'.repeat(64)};
   assert.equal(validAndroidRuntime(runtime), true);
+  const {appium, uiautomator2, ...base} = runtime;
+  const agent = {...base, deviceProtocol:'9l.device/1', agentSHA256:'e'.repeat(64)};
+  assert.equal(validAndroidRuntime(agent), true);
+  for (const change of [{appium}, {uiautomator2}, {deviceProtocol:null}, {deviceProtocol:'9l.device/2'},
+    {agentSHA256:'bad'}, {agentSHA256:undefined}, {device:'physical', deviceHash:'d'.repeat(64)}]) {
+    assert.equal(validAndroidRuntime({...agent, ...change}), false);
+  }
+  const {emulator, ...other} = agent;
+  assert.equal(validAndroidRuntime({...other, device:'physical', deviceHash:'d'.repeat(64)}), false);
   for (const key of Object.keys(runtime)) {
     assert.equal(validAndroidRuntime({...runtime,[key]:'synthetic page content'}),false,key);
     const missing = {...runtime};delete missing[key];
