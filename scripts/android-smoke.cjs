@@ -7,7 +7,7 @@ const {assertIsolationEvidence} = require('./android-isolation-evidence.cjs');
 const {stepFacts} = require('./android-step-facts.cjs');
 const root = path.resolve(__dirname, '..');
 const {requireBranch, provenanceFailure} = require('./smoke-branch.cjs');
-const allModes = ['healthy','defect','state-defect','missing','ambiguous','cancel','blocked','disconnect','install-fail','unavailable','digest','version',
+const allModes = ['healthy','defect','state-defect','missing','ambiguous','cancel','blocked','disconnect','agent-lost','install-fail','unavailable','digest','version',
   'operations','diagnostics','width-mismatch','version-mismatch','semantics','semantics-defect','semantics-delayed','isolation','isolation-defect','focus','misfill','failure-capture'];
 // `--list` prints the cases (CI checks its job groups cover them); an unknown
 // case is refused before anything is built or booted.
@@ -58,6 +58,27 @@ const results = [];
 const modes = process.argv.slice(2).length ? process.argv.slice(2) : allModes;
 // Native operations and their diagnostics run the second spec test.
 const operationModes = ['operations','diagnostics'];
+// Which layer a failed operation stopped at, as the driver's probes on the
+// real session classify it. A case not listed must leave no record: a passed
+// test, a failed open, a driver that was closed, and an operation the worker
+// abandoned at a cancel or at its bound.
+const healthyLayers={server:'alive',agent:'alive',command:'none',lookupBefore:'ok',twin:'unread',snapshot:'ok',appTree:'unread',appProcess:'unread'};
+const layers={
+  defect:{operation:'assert-text',reason:'assertion_failed',layer:'app',...healthyLayers,control:'present'},
+  'failure-capture':{operation:'assert-text',reason:'assertion_failed',layer:'app',...healthyLayers,control:'present'},
+  'state-defect':{operation:'assert-state',reason:'assertion_failed',layer:'app',...healthyLayers,control:'present'},
+  missing:{operation:'tap',reason:'missing_test_id',layer:'unknown',...healthyLayers,control:'absent',twin:'none'},
+  ambiguous:{operation:'tap',reason:'ambiguous_test_id',layer:'test',...healthyLayers,control:'ambiguous'},
+  // The control is there and every layer answers: the driver refused the fill.
+  misfill:{operation:'fill',reason:'operation_failed',layer:'app',...healthyLayers,control:'present'},
+  diagnostics:{operation:'assert-hidden',reason:'assertion_failed',layer:'app',...healthyLayers,control:'present'},
+  'semantics-defect':{operation:'assert-state',reason:'assertion_failed',layer:'app',...healthyLayers,control:'present'},
+  // The system's fingerprint sheet is in front: the app's status is not in
+  // the tree the agent reads, and nothing the probe reads says why.
+  'biometric-unenrolled':{operation:'assert-text',reason:'assertion_failed',layer:'unknown',...healthyLayers,control:'absent',twin:'none'},
+  // agent-lost stops the UiAutomator2 server under a live session.
+  'agent-lost':{operation:'tap',reason:'operation_failed',layer:'automation',server:'alive',agent:'unreachable',command:'failed',lookupBefore:'failed',control:'unread',twin:'unread',snapshot:'unread',appTree:'unread',appProcess:'unread'},
+};
 const rejectionReasons = {
   misfill: 'not_editable',
   unavailable: 'open_failed_emulator_boot',
@@ -244,6 +265,16 @@ for (const mode of modes) {
   }
   if (mode==='missing'||mode==='ambiguous') {
     assert.equal(facts.clickDispatches,0);assert.equal(facts.stopReason,mode==='missing'?'missing_test_id':'ambiguous_test_id');
+  }
+  // The layer record: closed tokens only, one per failed test, named beside
+  // the failed step; none where no probe may run.
+  const probed=(receipt.targetLayers||[]).map(({testId,probeMs,...tokens})=>tokens);
+  facts.layers=probed.map(tokens=>tokens.layer);facts.probeMs=receipt.targetLayers?.[0]?.probeMs;
+  assert.deepEqual(probed,layers[mode]?[layers[mode]]:[],`${mode}: layer record ${JSON.stringify(probed)}`);
+  if (layers[mode]) {
+    const {probeMs,testId}=receipt.targetLayers[0],failed=receipt.failureSummary.tests[0];
+    assert(Number.isInteger(probeMs)&&probeMs>=0&&probeMs<=8000,`${mode}: probe bound, got ${probeMs}`);
+    assert.deepEqual([failed.testId,failed.operation,failed.reason,failed.layer],[testId,layers[mode].operation,layers[mode].reason,layers[mode].layer],`${mode}: the failed test names its layer`);
   }
   const result={mode,outcome:run.outcome,status:receipt.status,validated:receipt.validated,targetAssertions:receipt.targetAssertions??0,...facts};
   results.push(result);fs.writeFileSync(path.join(work,'results.json'),JSON.stringify({version:1,cases:results},null,2));

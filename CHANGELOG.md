@@ -6,6 +6,45 @@ SDK versions.
 
 ## Unreleased
 
+### Added
+
+- A failed operation on a native target now says which layer it stopped at.
+  While the session is still up, the iOS and Android drivers ask the
+  automation server and the device agent for their status, look the control
+  up again, look for an element where it last was, and take one tree
+  snapshot. The receipt keeps the answers as closed tokens in `targetLayers`
+  with one classification: `automation`, `app-accessibility`, `test`, `app`
+  or `unknown`. `9l run` and `9l result` print it under the job, and
+  `failureSummary.tests[].layer` names it beside the failed step. The probes
+  only read, share one 8-second bound, never repeat the operation and leave
+  the test's outcome unchanged. On iOS this separates an agent that stopped
+  answering from a control the app does not show: the pinned Appium reports
+  both as `missing_test_id`. See
+  [which layer failed](docs/targets.md#which-layer-failed) (#392).
+- The same record now covers an app that stopped running. Such an app takes
+  the device agent's answers with it, so every operation ended as
+  `operation_timeout` and nothing told it from a dead agent. An operation
+  that runs out of its own time is now probed before its driver is released,
+  and the drivers read the app's own process beside the automation
+  (`appProcess`): a suspended process or a main thread that stayed in one
+  call is `app`, also when the agent did not answer; a main thread that
+  worked without a pause is `unknown`. On an iOS Simulator this is the
+  host's `ps` and one second of `sample`; on Android only a suspended or
+  ended process is read. A timed-out operation on a native target is
+  therefore reported up to 8 seconds later than before (#392).
+- `--allow-empty` for `9l plan` and `9l run` with `--changed-since`: a run
+  that selects no spec ends with the new outcome `empty` and exit 0 instead
+  of incomplete. The text result says `EMPTY`, the run page draws it
+  neutral, and the JSON never says `passed`, because no test ran (#385).
+- `appTree: 'flutter'` on `iosTargetDriver` and `androidTargetDriver`: when a
+  control is absent from the OS accessibility tree, the driver reads the
+  app's own semantics tree through its Dart VM service and looks for the
+  same identifier, so a control the app has and the OS tree lost is
+  `app-accessibility`, and one neither tree has is `app`. Debug and profile
+  builds only; the tree is searched in memory and not kept. Checked with a
+  debug Flutter build on iOS 18.6 and iOS 27.2 Simulators and an Android 15
+  emulator by the opt-in `scripts/flutter-layer-smoke.cjs` (#392).
+
 ### Changed
 
 - `9l run --changed-since` no longer counts a deleted spec as a skipped
@@ -17,16 +56,35 @@ SDK versions.
   comes from the specs the config runs. Explicitly named specs, title and
   line filters that match nothing, and `--sdk` runs keep today's rule
   (#385).
+- The shared target contract is `9l.target/7`, for the new `target_layer`
+  frame. Update the CLI and `@9l/playwright` together: a target run that
+  mixes this version with 0.8.6 or earlier (`9l.target/6`) is rejected when
+  its evidence is validated after the run, so it ends incomplete, never
+  green. Receipt, run result and run status stay version 2 and gain the
+  optional `targetLayers` and `failureSummary.tests[].layer`.
+- iOS and Android sessions ask the device agent to answer each element
+  lookup with the match's type (class) and rectangle
+  (`shouldUseCompactResponses: false`). The drivers use them only to find
+  where a control last was; neither is kept or sent anywhere.
 
-### Added
+### Compatibility
 
-- `--allow-empty` for `9l plan` and `9l run` with `--changed-since`: a run
-  that selects no spec ends with the new outcome `empty` and exit 0 instead
-  of incomplete. The text result says `EMPTY`, the run page draws it
-  neutral, and the JSON never says `passed`, because no test ran (#385).
+- Playwright 1.66.0 is the workspace default. `9l doctor` recognizes its
+  Chromium builds, and `9l heal` can capture the target of a repaired
+  pointer action. CI still checks Playwright 1.65.1 alongside the other
+  supported versions.
 
 ### Fixed
 
+- An owned Android emulator boots from macOS's default temporary directory.
+  The emulator's console socket path there was 103 bytes, which Node binds
+  but the emulator cannot connect to, so `open()` failed every time with
+  `open_failed_emulator_boot`. The engine now gives an Android worker a
+  short socket directory it owns and removes (under `/tmp` when the
+  temporary path is long), the driver refuses console paths over 102 bytes,
+  and a failed open keeps the driver's specific reason, such as
+  `emulator_exited_before_console` or `scratch_path_too_long`, as the
+  error's cause (#389).
 - A test keeps the title Playwright reports in the receipt's test list,
   JUnit and the run page. Titles were redacted like process output, so
   `no token: 401` became `no token: [REDACTED]` there but not in the

@@ -25,13 +25,16 @@ const (
 	Proof      Kind = "proof"
 	Evidence   Kind = "attempt-evidence"
 	GoalSocket Kind = "goal-socket"
-	Provider   Kind = "provider"
-	Decision   Kind = "decision"
+	// NativeSocket holds a native driver's sockets, such as the Android
+	// emulator's console socket, apart from the deeper attempt scratch.
+	NativeSocket Kind = "native-socket"
+	Provider     Kind = "provider"
+	Decision     Kind = "decision"
 )
 
 func (kind Kind) valid() bool {
 	switch kind {
-	case Parser, Analyzer, Browser, Screenshot, Proof, Evidence, GoalSocket, Provider, Decision:
+	case Parser, Analyzer, Browser, Screenshot, Proof, Evidence, GoalSocket, NativeSocket, Provider, Decision:
 		return true
 	}
 	return false
