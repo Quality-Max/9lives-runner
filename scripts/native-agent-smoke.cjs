@@ -1,5 +1,7 @@
 'use strict';
 const assert = require('node:assert/strict');
+const {createHash} = require('node:crypto');
+const fs = require('node:fs');
 
 function smokeCases(args, defaults, failures) {
   const all = ['healthy', ...Object.keys(failures)];
@@ -40,6 +42,39 @@ function installDriver(command, engine, platform) {
   return installed;
 }
 
+const field = (value, allowed) => allowed.includes(value) ? value : 'unknown';
+const count = value => Number.isSafeInteger(value) && value >= 0 ? value : 'unknown';
+const operation = value => field(value, ['open', 'reset', 'fill', 'tap', 'assert-state', 'assert-visible', 'assert-text']);
+
+// Only consult the validated attempt's own bounded stream. An unreadable or
+// changed file must never replace the original failure with a parser or path error.
+function lastTargetStep(evidence) {
+  if (!evidence?.stdoutPath || !evidence.stdoutSha256 || evidence.stdoutTruncated) return 'unavailable';
+  try {
+    const file = fs.lstatSync(evidence.stdoutPath);
+    if (!file.isFile() || file.size > (4 << 20)) return 'unavailable';
+    const raw = fs.readFileSync(evidence.stdoutPath);
+    if (createHash('sha256').update(raw).digest('hex') !== evidence.stdoutSha256) return 'unavailable';
+    const last = raw.toString().trim().split('\n').map(JSON.parse).findLast(f => f.type === 'step_end' && f.operation);
+    return last ? `${operation(last.operation)}/${field(last.status, ['passed', 'failed'])}` : 'none';
+  } catch {
+    return 'unavailable';
+  }
+}
+
+function failureDetails(receipt) {
+  const summary = receipt.failureSummary;
+  const failure = summary?.tests?.[0];
+  const stop = field(summary?.stop, ['test_failed', 'authored_partial', 'goal_failed', 'deadline', 'canceled',
+    'invalid_evidence', 'evidence_truncated', 'exit_without_failure', 'provenance_changed', 'not_started',
+    'infrastructure', 'verification_contradicted', 'verification_incomplete', 'verification_changed']);
+  const kind = field(failure?.class, ['assertion', 'timeout', 'action-timeout', 'environment', 'unexpected-pass', 'setup', 'other']);
+  const status = field(failure?.status, ['failed', 'timedOut', 'passed']);
+  const step = field(failure?.step, ['assertion', 'action', 'browser', 'fixture', 'goal', 'other']);
+  return `stop=${stop} class=${kind} status=${status} step=${step} ` +
+    `assertions=${count(receipt.targetAssertions ?? 0)} last=${lastTargetStep(receipt.evidence)}`;
+}
+
 function checkedReceipt(run, platform, mode) {
   const data = JSON.parse(run.stdout);
   assert.equal(data.receipts.length, 1, 'no retries');
@@ -53,21 +88,23 @@ function checkedReceipt(run, platform, mode) {
   // Keep the diagnostic bounded even when the receipt has no setup record.
   const setup = receipt.targetSetup?.[0];
   const failure = receipt.failureSummary?.tests?.[0];
-  const field = (value, allowed) => allowed.includes(value) ? value : 'unknown';
-  const stop = field(failure?.reason, ['operation_timeout', 'deadline', 'operation_failed', 'assertion_failed',
-    'missing_ios_runtime', 'missing_android_runtime', 'ambiguous', 'missing', 'canceled']);
-  const ms = Number.isSafeInteger(receipt.durationMs) ? receipt.durationMs : 'unknown';
+  const reason = field(failure?.reason, ['operation_timeout', 'deadline', 'operation_failed', 'assertion_failed',
+    'missing_ios_runtime', 'missing_android_runtime', 'ambiguous', 'missing', 'ambiguous_test_id', 'missing_test_id',
+    'invalid_property', 'canceled', 'setup_blocked', 'setup_dirty', 'setup_mismatch', 'setup_observer', 'setup_unknown']);
+  const ms = count(receipt.durationMs);
   assert.equal(runtimes?.length, 1,
-    `${mode} did not reach a live session (${setup?.phase ?? 'unknown'} / ${setup?.reason ?? stop}, ${ms} ms)`);
+    `${mode} did not reach a live session (${setup?.phase ?? 'unknown'} / ${setup?.reason ?? reason}, ${ms} ms)`);
   assert.equal(runtimes[0].deviceProtocol, '9l.device/1');
   assert.equal(receipt.verifiedAssertions, 0);
   const healthy = mode === 'healthy';
-  const operation = field(failure?.operation, ['open', 'reset', 'fill', 'tap', 'assert-state', 'assert-visible', 'assert-text']);
-  const layer = field(failure?.layer, ['test', 'automation', 'app']);
-  const diagnostic = `${mode} unexpected result (${operation} / ${stop} / ${layer}, ${ms} ms)`;
-  assert.equal(run.status, healthy ? 0 : 1, diagnostic);
-  assert.equal(data.outcome, healthy ? 'passed' : 'failed', diagnostic);
-  if (healthy) assert.equal(data.complete, true);
+  const expected = healthy ? run.status === 0 && data.outcome === 'passed' && data.complete === true
+    : run.status === 1 && data.outcome === 'failed';
+  if (!expected) {
+    const layer = field(failure?.layer, ['test', 'automation', 'app', 'app-accessibility']);
+    const outcome = field(data.outcome, ['passed', 'failed', 'incomplete']);
+    assert.fail(`${mode} unexpected result (${operation(failure?.operation)} / ${reason} / ${layer}, ${ms} ms) ` +
+      `exit=${count(run.status)} outcome=${outcome} complete=${data.complete === true} ${failureDetails(receipt)}`);
+  }
   return receipt;
 }
 

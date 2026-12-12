@@ -93,8 +93,12 @@ set `NINELIVES_IOS_OS=18.5` to select the CI runtime on a Mac that has it.
 Every case must reach a live session, produce one validated receipt on
 the first attempt and restore the device inventory. A seeded failure must
 stop at the expected operation with the expected reason and layer. A boot
-timeout fails the job. The workflow leaves raw receipts and device files
-on the ephemeral runner. Hosted runs are experimental and separate from
+timeout fails the job. If a live transfer exits unexpectedly, the smoke
+reports the runner stop, the first failed test's classification and step,
+and the number of successful target assertions. It reports the last target
+operation and its status only when the evidence matches the receipt digest.
+The workflow leaves raw receipts and device files on the ephemeral runner.
+Hosted runs are experimental and separate from
 the Appium qualification matrix and release checks.
 
 ## Android instrumentation
