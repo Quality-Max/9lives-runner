@@ -1,0 +1,73 @@
+// !$*UTF8*$!
+{
+  archiveVersion = 1;
+  classes = {};
+  objectVersion = 56;
+  objects = {
+    A00000000000000000000001 = {
+      isa = PBXProject;
+      buildConfigurationList = A00000000000000000000002;
+      compatibilityVersion = "Xcode 14.0";
+      developmentRegion = en;
+      knownRegions = (en, Base);
+      mainGroup = A00000000000000000000003;
+      targets = (A00000000000000000000004);
+    };
+    A00000000000000000000002 = {
+      isa = XCConfigurationList;
+      buildConfigurations = (A00000000000000000000005);
+      defaultConfigurationName = Debug;
+    };
+    A00000000000000000000003 = {
+      isa = PBXGroup;
+      children = (A00000000000000000000006, A00000000000000000000007);
+      sourceTree = "<group>";
+    };
+    A00000000000000000000004 = {
+      isa = PBXNativeTarget;
+      name = NineLives;
+      productName = NineLives;
+      productType = "com.apple.product-type.bundle.ui-testing";
+      productReference = A00000000000000000000007;
+      buildConfigurationList = A00000000000000000000008;
+      buildPhases = (A00000000000000000000009);
+      buildRules = ();
+      dependencies = ();
+    };
+    A00000000000000000000005 = {
+      isa = XCBuildConfiguration;
+      name = Debug;
+      buildSettings = {
+        IPHONEOS_DEPLOYMENT_TARGET = 18.5;
+        SDKROOT = iphonesimulator;
+        ALWAYS_SEARCH_USER_PATHS = NO;
+        SUPPORTED_PLATFORMS = iphonesimulator;
+        SWIFT_VERSION = 5.0;
+        SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+      };
+    };
+    A00000000000000000000006 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Agent.swift; sourceTree = "<group>"; };
+    A00000000000000000000007 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = NineLives.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+    A00000000000000000000008 = {
+      isa = XCConfigurationList;
+      buildConfigurations = (A0000000000000000000000A);
+      defaultConfigurationName = Debug;
+    };
+    A00000000000000000000009 = {
+      isa = PBXSourcesBuildPhase;
+      files = (A0000000000000000000000B);
+    };
+    A0000000000000000000000A = {
+      isa = XCBuildConfiguration;
+      name = Debug;
+      buildSettings = {
+        PRODUCT_NAME = NineLives;
+        PRODUCT_BUNDLE_IDENTIFIER = dev.ninelives.Agent;
+        GENERATE_INFOPLIST_FILE = YES;
+        TARGETED_DEVICE_FAMILY = "1,2";
+      };
+    };
+    A0000000000000000000000B = {isa = PBXBuildFile; fileRef = A00000000000000000000006; };
+  };
+  rootObject = A00000000000000000000001;
+}

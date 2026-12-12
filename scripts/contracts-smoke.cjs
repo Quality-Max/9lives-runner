@@ -18,9 +18,9 @@ function command(binary, args, options = {}) {
   return result;
 }
 
-function emit(schema, args, code = 0) {
+function emit(schema, args, code = 0, options) {
   active = schema;
-  const result = command(engine, [...args, '--format', 'json']);
+  const result = command(engine, [...args, '--format', 'json'], options);
   assert.equal(result.status, code);
   const document = JSON.parse(result.stdout);
   samples.push({schema, document, valid: true});
@@ -30,6 +30,12 @@ function emit(schema, args, code = 0) {
 try {
   assert.equal(command('go', ['build', '-o', engine, './cmd/9l']).status, 0);
   emit('version', ['version']);
+  // Exercise remediation reports without touching the user's cache or SDK.
+  const driverOptions = {env: {NINELIVES_DRIVER_DIR: path.join(work, 'drivers'),
+    ANDROID_HOME: path.join(work, 'missing-sdk'), JAVA_HOME: path.join(work, 'missing-jdk')}};
+  emit('driver', ['driver', 'list'], 0, driverOptions);
+  emit('driver', ['driver', 'doctor', 'android'], 1, driverOptions);
+  emit('driver', ['driver', 'install', 'android'], 1, driverOptions);
   emit('plan', ['plan', 'testdata/sdk/tests/checkout.spec.ts', '--sdk']);
   // Exercise forwarded, unset, and runner-overridden names on a real run.
   active = 'progress-event';
@@ -105,7 +111,7 @@ try {
   active = 'independent-validator';
   const validation = command(process.env.NINELIVES_CONTRACT_PYTHON || 'python3', ['scripts/validate-cli-contracts.py'], {input: JSON.stringify(samples)});
   assert.equal(validation.status, 0);
-  console.log(`CLI contracts: ${samples.filter(item => item.valid).length} documents across 8 schemas validated; ${samples.filter(item => !item.valid).length} invalid mutations rejected`);
+  console.log(`CLI contracts: ${samples.filter(item => item.valid).length} documents across ${new Set(samples.map(item => item.schema)).size} schemas validated; ${samples.filter(item => !item.valid).length} invalid mutations rejected`);
 } catch (error) {
   // Never echo process output, document bodies or exception payloads.
   console.error(`CLI contract smoke failed at ${active} (${error instanceof assert.AssertionError ? 'assertion' : 'execution'})`);

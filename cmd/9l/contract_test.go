@@ -25,6 +25,7 @@ var publishedContracts = []struct {
 	root                     reflect.Type
 	version                  int
 }{
+	{"driver", "9l driver --format json", "Native agent cache state and local prerequisite checks.", reflect.TypeFor[driverReport](), driverReportVersion},
 	{"version", "9l version --format json", "Implementation, CLI version and the version of every machine-readable output.", reflect.TypeFor[VersionInfo](), VersionInfoVersion},
 	{"plan", "9l plan --format json", "Resolved jobs and explained skipped inputs, before any process starts.", reflect.TypeFor[runner.Plan](), runner.PlanVersion},
 	{"run-result", "9l run / 9l result --format json", "Terminal run result. outcome is the normative classification; the run exit code is derived from it.", reflect.TypeFor[runner.RunSummary](), runner.RunSummaryVersion},

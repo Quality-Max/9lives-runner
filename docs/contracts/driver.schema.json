@@ -1,0 +1,89 @@
+{
+  "$defs": {
+    "Check": {
+      "properties": {
+        "fix": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "ok"
+      ],
+      "type": "object"
+    },
+    "Result": {
+      "properties": {
+        "checks": {
+          "items": {
+            "$ref": "#/$defs/Check"
+          },
+          "type": "array"
+        },
+        "path": {
+          "type": "string"
+        },
+        "platform": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "platform",
+        "status"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://github.com/Quality-Max/9lives-runner/blob/main/docs/contracts/driver.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Native agent cache state and local prerequisite checks.",
+  "properties": {
+    "cliVersion": {
+      "type": "string"
+    },
+    "command": {
+      "type": "string"
+    },
+    "deviceProtocol": {
+      "type": "string"
+    },
+    "drivers": {
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "#/$defs/Result"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "version": {
+      "const": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "command",
+    "cliVersion",
+    "deviceProtocol",
+    "drivers"
+  ],
+  "title": "9l driver --format json",
+  "type": "object"
+}

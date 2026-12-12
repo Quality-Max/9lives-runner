@@ -8,6 +8,9 @@
         "assessSuite": {
           "type": "integer"
         },
+        "driver": {
+          "type": "integer"
+        },
         "engine": {
           "type": "string"
         },

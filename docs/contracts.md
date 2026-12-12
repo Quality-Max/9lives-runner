@@ -18,13 +18,17 @@ runner and its contract versions before decoding anything else:
   "version": 1,
   "name": "9l",
   "implementation": "go-runner",
-  "cliVersion": "0.5.1",
+  "cliVersion": "0.8.6",
   "contracts": {
-    "plan": 1, "runResult": 2, "runStatus": 2, "receipt": 2,
+    "driver": 1, "plan": 1, "runResult": 2, "runStatus": 2, "receipt": 2,
     "progressEvent": 1, "assess": 3, "assessSuite": 1, "runRepeat": 1,
     "executionReceipt": "execution-receipt/1.0", "engine": "9l.engine/1"
   },
-  "commands": ["plan", "run", "status", "result", "cancel", "assess", "provenance", "prove", "tier1", "heal-native", "heal", "mcp", "version"]
+  "commands": [
+    "plan", "run", "status", "result", "cancel", "assess", "provenance", "prove",
+    "confirm", "tier1", "heal-native", "heal", "mcp", "scan", "inspect",
+    "doctor", "driver", "version", "update", "star"
+  ]
 }
 ```
 
@@ -299,6 +303,7 @@ independent validation in the SDK job:
 | Output | Schema |
 | --- | --- |
 | `9l version --format json` | [version.schema.json](contracts/version.schema.json) |
+| `9l driver install`, `list` or `doctor` with `--format json` | [driver.schema.json](contracts/driver.schema.json) |
 | `9l plan --format json` | [plan.schema.json](contracts/plan.schema.json) |
 | `9l run` / `9l result --format json` | [run-result.schema.json](contracts/run-result.schema.json) |
 | `9l status --format json` | [run-status.schema.json](contracts/run-status.schema.json) |

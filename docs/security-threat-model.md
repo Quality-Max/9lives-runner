@@ -11,6 +11,24 @@ as the same OS user share that user's privileges.
 
 ## Assets and trust boundaries
 
+[`9l driver install`](device-protocol.md#install-and-check-drivers) builds
+embedded sources with trusted local SDKs, Xcode and JDK tools. It runs
+tools with selected environment keys and discards build output. Android
+uses a temporary signing identity, with its randomly generated password
+supplied over stdin. The installer removes the private build workspace
+on return. A hard kill or cleanup failure can leave temporary build files
+including a local keystore. Protect the cache like executable code.
+
+The per-user `~/.9lives/drivers` cache or explicit `NINELIVES_DRIVER_DIR`
+holds versioned agent builds and a manifest with the platform, CLI and
+protocol versions, Xcode build where applicable, generation name and
+source and artifact hashes. A manifest rename publishes each build.
+Old generations stay on disk for existing readers. The CLI checks
+artifact hashes and rejects linked artifacts and invalid generation names.
+Digests detect damage. Anyone who can replace both the manifest and files
+can substitute code. Use a private cache and trusted tools.
+Local paths appear in command reports only with `--paths`.
+
 | Boundary | Assets and authority |
 | --- | --- |
 | MCP client → Go `9l mcp` | Tool requests can cause test execution, application traffic and workspace writes. Server startup establishes the workspace, receipt directories, `--pass-env` and `--allow-env` names, the execution approval mode, and any SDK origin policy. The operator can lift test-tool path confinement through `NINELIVES_MCP_UNRESTRICTED`. Browser-tool file inputs and repro output keep their workspace boundary. Stdio protocol output is separate from diagnostics. [MCP boundaries](mcp.md#boundaries) |

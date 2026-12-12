@@ -8,6 +8,11 @@ SDK versions.
 
 ### Added
 
+- `9l driver install android`, `ios` or `--all` builds and caches the
+  [experimental device agents](docs/device-protocol.md#install-and-check-drivers).
+  `9l driver list` checks installed files and `9l driver doctor` checks the
+  host.
+
 - A failed operation on a native target now says which layer it stopped at.
   While the session is still up, the iOS and Android drivers ask the
   automation server and the device agent for their status, look the control
