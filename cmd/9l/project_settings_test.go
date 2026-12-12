@@ -174,3 +174,33 @@ func TestDoctorReportsTheEffectiveRunDefaults(t *testing.T) {
 		t.Fatalf("doctor text:\n%s", out.String())
 	}
 }
+
+func TestProjectPassEnvDoesNotEchoInvalidEntries(t *testing.T) {
+	_, err := parseProjectSettings([]byte(`{"version":1,"passEnv":["PORT","COLOR=violet"]}`))
+	if err == nil || strings.Contains(err.Error(), "violet") || !strings.Contains(err.Error(), "passEnv") {
+		t.Fatal("expected a safe passEnv diagnostic without the supplied value")
+	}
+}
+
+func TestProjectSettingsRejectNullAndDuplicateMembers(t *testing.T) {
+	for _, raw := range []string{
+		`{"version":1,"run":{"workers":null}}`,
+		`{"version":1,"run":{"timeout":null}}`,
+		`{"version":1,"run":{"Workers":3},"run":{}}`,
+		`{"version":1,"run":{"workers":3,"workers":4}}`,
+		`{"version":1,"passEnv":null}`,
+	} {
+		if _, err := parseProjectSettings([]byte(raw)); err == nil {
+			t.Errorf("accepted %s", raw)
+		}
+	}
+}
+
+func TestProjectPassEnvRejectsWhitespace(t *testing.T) {
+	for _, name := range []string{" PORT ", "P\nORT", "PORT\t", "P\u00a0ORT"} {
+		raw, _ := json.Marshal(map[string]any{"version": 1, "passEnv": []string{name}})
+		if _, err := parseProjectSettings(raw); err == nil {
+			t.Errorf("accepted whitespace in %q", name)
+		}
+	}
+}

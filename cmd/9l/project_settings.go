@@ -13,9 +13,12 @@ import (
 	"os"
 	"runtime"
 	"slices"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/Quality-Max/9lives-runner/internal/runner"
+	"github.com/Quality-Max/9lives-runner/internal/strictjson"
 )
 
 // projectSettingsPath is the committed project file, read from the
@@ -94,6 +97,9 @@ func parseProjectSettings(raw []byte) (loadedSettings, error) {
 	invalid := func(detail string) (loadedSettings, error) {
 		return loadedSettings{}, fmt.Errorf("%s: %s", projectSettingsPath, detail)
 	}
+	if strictjson.Value(json.NewDecoder(bytes.NewReader(raw))) != nil {
+		return invalid("not the settings schema: expected JSON without nulls or duplicate members")
+	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	var file projectSettings
@@ -117,10 +123,10 @@ func parseProjectSettings(raw []byte) (loadedSettings, error) {
 		return invalid(fmt.Sprintf(`"passEnv" lists more than %d names`, maxProjectPassEnvNames))
 	}
 	var names envNames
-	for _, name := range file.PassEnv {
+	for index, name := range file.PassEnv {
 		// One name per entry: a comma would read as a list on the command line.
-		if err := names.Set(name); err != nil || len(names) != len(settings.PassEnv)+1 {
-			return invalid(fmt.Sprintf(`"passEnv" entry %q is not one environment variable name`, name))
+		if strings.IndexFunc(name, unicode.IsSpace) >= 0 || names.Set(name) != nil || len(names) != index+1 {
+			return invalid(fmt.Sprintf(`"passEnv" entry %d must be one environment variable name without whitespace`, index+1))
 		}
 		settings.PassEnv = append(settings.PassEnv, names[len(names)-1])
 	}
