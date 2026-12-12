@@ -11,7 +11,8 @@ the [setup and qualification limits](android-driver.md) below.
 | Component | Qualified | Boundary |
 | --- | --- | --- |
 | `@playwright/test` | 1.61.1, 1.62.0, 1.62.1, 1.63.0, 1.64.0, 1.64.1, 1.65.0, 1.65.1, 1.65.2 with the 0.8.6 release | The SDK peer range is `>=1.61.1 <2` |
-| `9l assess` matchers | Playwright 1.61.1 through 1.65.1 | The async matchers are identical across that range. A matcher outside it is reported as an `unknown-matcher` limit, not guessed |
+| `@playwright/test` 1.66.0 | [CLI and SDK built from this checkout](install.md#cli-and-sdk-from-this-checkout) | Use the source CLI for Chromium detection in `9l doctor` |
+| `9l assess` matchers | Playwright 1.61.1 through 1.66.0 | The async matchers are identical across that range. A matcher outside it is reported as an `unknown-matcher` limit, not guessed |
 | Browser | Chromium | Other engines are unqualified |
 | Node | 24 (22 minimum) | |
 | CLI | 0.8.6 on macOS, Linux and Windows, amd64 and arm64 | Provider CLI shell integrations on Windows are unqualified |

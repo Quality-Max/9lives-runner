@@ -57,19 +57,26 @@ SDK versions.
 
 ### Changed
 
-- The iOS Simulator driver accepts unpacked apps up to 512 MiB so larger
-  Flutter debug builds can run. Both build digests read files in 1 MiB
-  chunks. Prebuilt WebDriverAgent products keep their 256 MiB limit (#392).
 - The shared target contract is `9l.target/7`, for the new `target_layer`
   frame. Update the CLI and `@9l/playwright` together: a target run that
   mixes this version with 0.8.6 or earlier (`9l.target/6`) is rejected when
   its evidence is validated after the run, so it ends incomplete, never
   green. Receipt, run result and run status stay version 2 and gain the
   optional `targetLayers` and `failureSummary.tests[].layer`.
+- The iOS Simulator driver accepts unpacked apps up to 512 MiB so larger
+  Flutter debug builds can run. Both build digests read files in 1 MiB
+  chunks. Prebuilt WebDriverAgent products keep their 256 MiB limit (#392).
 - iOS and Android sessions ask the device agent to answer each element
   lookup with the match's type (class) and rectangle
   (`shouldUseCompactResponses: false`). The drivers use them only to find
   where a control last was; neither is kept or sent anywhere.
+
+### Compatibility
+
+- Playwright 1.66.0 is the workspace default. `9l doctor` recognizes its
+  Chromium builds, and `9l heal` can capture the target of a repaired
+  pointer action. CI still checks Playwright 1.65.1 alongside the other
+  supported versions.
 
 ### Fixed
 

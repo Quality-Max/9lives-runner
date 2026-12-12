@@ -45,8 +45,8 @@ The mobile examples on this page use Appium. From a source checkout,
 [9lives device agents](device-protocol.md). Use `9l driver install android`
 or `9l driver install ios` before the first run. Both support open, reset, exact
 identifier lookup, tap, plain text fill, keyboard observation, visibility,
-text and enabled state. Android also exposes checked state. Its accessibility
-actions do not exercise physical touch, keyboard entry or focus transitions.
+text and enabled state. Android also exposes checked state. Its fill requests
+focus and sets text through accessibility without simulating touch or typing.
 See the agent guide for limits.
 
 `createTargetTest({web, native})` returns a Playwright test with an `app` fixture.

@@ -133,14 +133,14 @@ The cancel hint goes to stderr.
   run repeat 1), absent without `--pass-env` and in results written before
   it, and does not affect `outcome`. A saved record that is not this
   bounded name list is withheld when read back.
+- Results written by CLI 0.1.1 or earlier have no `version`; `9l result`
+  fills in version 1 fields from the persisted plan and receipts.
 - For [9lives device agents](device-protocol.md), `iosRuntimes` and
   `androidRuntimes` entries include `deviceProtocol` and `agentSHA256`.
   Version 2 receipts keep the required `appium` and platform driver
   (`xcuitest` or `uiautomator2`) strings empty on these runs. The SDK
   runtime frame must supply exactly one driver identity. Native Android
   accepts only emulator records.
-- Results written by CLI 0.1.1 or earlier have no `version`; `9l result`
-  fills in version 1 fields from the persisted plan and receipts.
 - Each receipt that did not pass carries `failureSummary`: a `stop` token
   for why the attempt ended, the `failedTests` count and up to 20 metadata
   entries (class, status, failed step, target operation and stop reason,

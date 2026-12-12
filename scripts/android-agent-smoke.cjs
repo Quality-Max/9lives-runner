@@ -87,12 +87,14 @@ async function main() {
     const raw = fs.readFileSync(receipt.evidence.stdoutPath, 'utf8');
     assert(!['Sent $', 'Ada', 'hierarchy'].some(value => raw.includes(value)), 'app content in evidence');
     const steps = raw.trim().split('\n').map(JSON.parse).filter(f => f.type === 'step_end' && f.operation);
-    const expected = ['open', 'reset', 'fill', 'fill', 'assert-state', 'tap'];
+    const expected = ['open', 'reset', 'fill', 'fill'];
+    if (mode === 'healthy') expected.push('assert-text');
+    expected.push('assert-state', 'tap');
     if (['healthy', 'defect', 'state-defect'].includes(mode)) expected.push('assert-visible', 'assert-text');
     if (mode === 'healthy' || mode === 'state-defect') expected.push('assert-state');
     assert.deepEqual(steps.map(f => f.operation), expected);
     assert(steps.slice(0, -1).every(f => f.status === 'passed'));
-    assert.equal(receipt.targetAssertions, {healthy: 4, defect: 2, 'state-defect': 3}[mode] ?? 1);
+    assert.equal(receipt.targetAssertions, {healthy: 5, defect: 2, 'state-defect': 3}[mode] ?? 1);
     if (mode === 'healthy') {
       assert.equal(steps.at(-1).status, 'passed');
       assert.equal(receipt.targetLayers?.length ?? 0, 0);
