@@ -15,7 +15,9 @@ npm exec playwright install chromium
 ```
 
 Use Node 24 (Node 22 minimum) and Chromium. With the 0.8.6 CLI, use
-Playwright 1.61.1 through 1.65.2. The SDK accepts `@playwright/test` `>=1.61.1 <2`. Qualified runner targets are
+Playwright 1.61.1 through 1.65.2. For Playwright 1.66.0,
+[build the CLI and SDK together from source](https://github.com/Quality-Max/9lives-runner/blob/main/docs/install.md#cli-and-sdk-from-this-checkout).
+The SDK accepts `@playwright/test` `>=1.61.1 <2`. Qualified runner targets are
 macOS, Linux and Windows on amd64 and arm64.
 
 The Go `9l` executable is also required. Use the

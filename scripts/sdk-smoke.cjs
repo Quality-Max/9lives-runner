@@ -421,7 +421,22 @@ async function main() {
   const serialFrames = readEvents(serial.summary.receipts[0]);
   assert.equal(serialFrames.filter(frame => frame.type === 'test_begin' && frame.retry === 1).length, 3);
   assert(serialFrames.some(frame => frame.type === 'test_end' && frame.retry === 0 && frame.status === 'skipped'));
-  // Playwright 1.61.1 through 1.65.1 (microsoft/playwright#43738): test.fail()
+  // Playwright 1.66 added conditional and deferred retries. Only the outage
+  // matches the retry condition, and the unrelated failure must stay red.
+  if (Number(require('@playwright/test/package.json').version.split('.')[1]) >= 66) {
+    const conditional = invoke('testdata/sdk/conditional-retry/checkout.spec.ts');
+    assert.equal(conditional.code, 1);
+    assert.equal(conditional.summary.outcome, 'failed');
+    const [receipt] = conditional.summary.receipts;
+    assert.equal(receipt.validated, true);
+    assert.equal(receipt.executedTests, 2);
+    assert.equal(receipt.flakyTests, 1);
+    assert.equal(receipt.failureCount, 1);
+    const ends = readEvents(receipt).filter(frame => frame.type === 'test_end');
+    assert.deepEqual(ends.map(({retry, status}) => [retry, status]), [[0, 'failed'], [0, 'failed'], [1, 'passed']]);
+    assert.equal(ends[2].testId, ends[0].testId);
+  }
+  // Playwright 1.61.1 through 1.66.0 (microsoft/playwright#43738): test.fail()
   // in an after hook relabels a completed failing test as expected and exits 0.
   // The receipt keeps that verdict and says the expectation came from a runtime
   // test.fail(); the stream shows the declared and the final expected status.

@@ -15,7 +15,9 @@ npm exec playwright install chromium
 
 On Linux use `npm exec -- playwright install --with-deps chromium`.
 The SDK accepts `@playwright/test` `>=1.61.1 <2`. Use Playwright 1.61.1
-through 1.65.2 with the 0.8.6 CLI and Chromium. See the [compatibility matrix](compatibility.md)
+through 1.65.2 with the 0.8.6 CLI and Chromium. For Playwright 1.66.0,
+[build the CLI and SDK from this checkout](#cli-and-sdk-from-this-checkout).
+See the [compatibility matrix](compatibility.md)
 and [SDK contract](sdk-bridge.md) for the source version pairing and limits.
 Preserve the existing project configuration and assertions.
 
@@ -104,7 +106,7 @@ npm pack --workspace @9l/playwright --pack-destination .context/local-sdk
 In your Playwright project, use the path to the tarball produced by `npm pack`:
 
 ```sh
-npm install --save-dev /path/to/packed-sdk.tgz @playwright/test@1.65.1
+npm install --save-dev /path/to/packed-sdk.tgz @playwright/test@1.66.0
 npm exec playwright install chromium
 /path/to/9lives-runner/.context/local-sdk/9l doctor --sdk
 ```
@@ -198,7 +200,7 @@ before extracting; see [Verify build provenance](#verify-build-provenance).
 Keep `LICENSE`, `NOTICE` and `THIRD-PARTY-NOTICES.txt` with the binary. Add its directory to your user
 `PATH`, or invoke `9l.exe` by its full path. Install Node 24, project dependencies
 and Chromium as above. Native Windows CI covers both architectures with the
-workspace Playwright pin (1.65.1 in this checkout). The older Playwright
+workspace Playwright pin (1.66.0 in this checkout). The older Playwright
 versions in the compatibility matrix run on Linux CI. Go's race detector runs
 on Windows amd64; Windows arm64 runs the same Go tests without it. Provider CLI shell
 integrations remain unqualified on Windows. Receipt and evidence files inherit

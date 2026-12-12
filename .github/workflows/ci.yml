@@ -129,11 +129,12 @@ jobs:
       - run: npm run smoke:assessment
       - name: Qualify duplicate Edit targets and assertion canary in real Chromium
         run: npm run smoke:healing-targets
-      - name: Qualify competing repairs and wrong-target proofs in real Chromium
+      - name: Qualify target capture, competing repairs and wrong-target proofs in real Chromium
         env:
+          NINELIVES_TEST_HEAL_REVIEW: '1'
           NINELIVES_TEST_HEAL_COMPETITION: '1'
           NINELIVES_WRONG_TARGET_SMOKE: '1'
-        run: go test -p 1 ./cmd/9l ./internal/prove/wrongtarget -run '^(TestNativeHealingCompetitionChromium|TestBrowserWrongTarget)$' -count=1
+        run: go test -p 1 ./cmd/9l ./internal/prove/wrongtarget -run '^(TestNativeHealingTargetChromium|TestNativeHealingCompetitionChromium|TestBrowserWrongTarget)$' -count=1
       - name: Qualify 9l prove fault injection in real Chromium
         run: npm run smoke:prove
       - name: Qualify 9l confirm across Git revisions in real Chromium
@@ -225,7 +226,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        playwright: ['1.61.1', '1.62.0', '1.62.1', '1.63.0', '1.64.0', '1.64.1', '1.65.0', '1.65.2']
+        playwright: ['1.61.1', '1.62.0', '1.62.1', '1.63.0', '1.64.0', '1.64.1', '1.65.0', '1.65.1', '1.65.2']
     env:
       PLAYWRIGHT_VERSION: ${{ matrix.playwright }}
     steps:

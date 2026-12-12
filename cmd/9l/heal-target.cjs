@@ -10,7 +10,8 @@ try {
   const entry = createRequire(local.resolve('@playwright/test')).resolve('playwright');
   const fromPlaywright = createRequire(entry);
   const core = fromPlaywright('playwright-core');
-  if (fromPlaywright('playwright-core/package.json').version === '1.65.1')
+  const version = fromPlaywright('playwright-core/package.json').version;
+  if (version === '1.65.1' || version === '1.66.0')
     install(core._connection.toImpl(core).instrumentation, request);
 } catch {
   // A different installation or transport may not supply this hook.

@@ -28,7 +28,7 @@ func TestDoctorEmptyProjectAndMissingNode(t *testing.T) {
 	if code := run([]string{"doctor", "--sdk", "--format", "json"}, &out, &stderr); code != 2 {
 		t.Fatalf("doctor exit %d: %s", code, stderr.String())
 	}
-	if !strings.Contains(out.String(), "npm install --save-dev @playwright/test@1.65.1") || !strings.Contains(out.String(), `"ready":false`) {
+	if !strings.Contains(out.String(), "npm install --save-dev @playwright/test@1.66.0") || !strings.Contains(out.String(), `"ready":false`) {
 		t.Fatalf("missing repair: %s", out.String())
 	}
 	files, err := os.ReadDir(".")
@@ -60,11 +60,18 @@ func TestDoctorFindsInstalledAndMissingChromium(t *testing.T) {
 	if err := json.Unmarshal(out.Bytes(), &report); err != nil || !report.Ready {
 		t.Fatal("invalid installed report")
 	}
+	qualified := false
 	found := 0
 	for _, check := range report.Checks {
+		if check.Name == "playwright-test" && check.Status == "ok" {
+			qualified = true
+		}
 		if strings.HasSuffix(check.Name, "/chromium-headless-shell") && check.Status == "ok" {
 			found++
 		}
+	}
+	if !qualified {
+		t.Fatal("installed Playwright version is not qualified")
 	}
 	if found != 2 {
 		t.Fatalf("run and scan headless checks: %d", found)
