@@ -680,6 +680,7 @@ type failureSuite struct {
 	Title  string         `json:"title"`
 	Suites []failureSuite `json:"suites"`
 	Specs  []struct {
+		ID    string `json:"id"`
 		Title string `json:"title"`
 		File  string `json:"file"`
 		Line  int    `json:"line"`
@@ -713,6 +714,11 @@ type reportAnnotation struct {
 	Description string `json:"description"`
 }
 
+func testDigest(id string) string {
+	sum := sha256.Sum256([]byte(id))
+	return hex.EncodeToString(sum[:])
+}
+
 // TestDetails maps the engine's digest of each test to its title and duration
 // in Playwright's JSON report. A spec that merged several projects' tests
 // carries one ID for all of them, so it supplies details for none.
@@ -729,8 +735,7 @@ func TestDetails(raw []byte) map[string]runner.TestDetails {
 			if spec.ID == "" {
 				continue
 			}
-			sum := sha256.Sum256([]byte(spec.ID))
-			digest := hex.EncodeToString(sum[:])
+			digest := testDigest(spec.ID)
 			if seen[digest] {
 				delete(details, digest)
 				continue
@@ -880,6 +885,9 @@ func (Adapter) FailuresWithin(raw []byte, workDir string, roots []string) []runn
 					continue
 				}
 				failure := runner.TestFailure{Title: strings.Join(append(append([]string{}, titles...), spec.Title), " › ")}
+				if spec.ID != "" && len(spec.Tests) == 1 {
+					failure.TestID = testDigest(spec.ID)
+				}
 				if test.ProjectName != "" {
 					failure.Title = "[" + test.ProjectName + "] " + failure.Title
 				}
@@ -915,7 +923,9 @@ func (Adapter) FailuresWithin(raw []byte, workDir string, roots []string) []runn
 						if failure.Class == runner.FailureOther {
 							failure.Class = classifyError(first.Message)
 						}
-						failure.Message = failureMessage(first.Message)
+						cleaned := cleanFailureMessage(first.Message)
+						failure.AssertionTimedOut = failure.Class == runner.FailureAssertion && runner.AssertionTimedOut(cleaned)
+						failure.Message = clipFailureMessage(cleaned)
 						if first.Location != nil && first.Location.Line > 0 {
 							if relative, ok := withinDirectory(workDir, first.Location.File); ok {
 								failure.Location = fmt.Sprintf("%s:%d", filepath.ToSlash(relative), first.Location.Line)
@@ -998,10 +1008,11 @@ func unexpectedPassMessage(expected string) string {
 	return "Expected status " + expected + ", but passed."
 }
 
-// failureMessage is the start of an error without terminal escapes or source
-// frames, redacted and cut on a rune boundary.
-func failureMessage(message string) string {
-	message = runner.RedactText(withoutSourceFrames(runner.StripTerminalEscapes(message)))
+func cleanFailureMessage(message string) string {
+	return runner.RedactText(withoutSourceFrames(runner.StripTerminalEscapes(message)))
+}
+
+func clipFailureMessage(message string) string {
 	if len(message) <= runner.MaxFailureMessageBytes {
 		return message
 	}
@@ -1092,7 +1103,7 @@ func matcherSnapshot(raw, message string) string {
 		return ""
 	}
 	firstError, afterError, ok := strings.Cut(details, "\n```\n")
-	if !ok || failureMessage(firstError) != message {
+	if !ok || clipFailureMessage(cleanFailureMessage(firstError)) != message {
 		return ""
 	}
 	afterError, ok = strings.CutPrefix(afterError, "\n```yaml\n")

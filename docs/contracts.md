@@ -122,6 +122,11 @@ The cancel hint goes to stderr.
   `passed`, so it cannot separate a failure from an incomplete run.
 - `plannedJobs` and `skippedInputs` come from the plan. A run with skipped
   inputs or fewer receipts than planned jobs is incomplete.
+- `parallelTimeouts` (`failedTests`, `timedOut`, `parallelJobs`) is present
+  when at least two attempts overlapped and more than half of the failed
+  tests ran out of time (see the load hint in [the CLI reference](cli.md)).
+  It is additive in run result version 2 and run status 2, absent otherwise
+  and in results written before it, and does not affect `outcome`.
 - With `--pass-env`, `passEnv` names the listed variables: `forwarded`
   (set in the caller's environment) and `unset` (not forwarded), both
   sorted, never values, at most 64 names together, with `omitted` counting

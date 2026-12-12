@@ -48,6 +48,12 @@ SDK versions.
   builds only; the tree is searched in memory and not kept. Checked with a
   debug Flutter build on iOS 18.6 and iOS 27.2 Simulators and an Android 15
   emulator by the opt-in `scripts/flutter-layer-smoke.cjs` (#392).
+- A run whose failed tests mostly ran out of time while jobs ran at once
+  says so: the text result adds `Load: N of M failed test(s) ran out of time
+  while K jobs ran at once` with the advice to rerun them with `--workers 1`
+  or `--isolation-check`, and the JSON result carries `parallelTimeouts`.
+  Test, action and navigation timeouts and retrying assertions that ran out
+  count; the verdict and exit code are unchanged (#381).
 
 ### Changed
 
