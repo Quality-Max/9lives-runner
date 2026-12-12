@@ -29,6 +29,24 @@ test('a different cached driver or a missing device check fails before opening a
   }), /doctor did not check avd/);
 });
 
+test('a failed live transfer reports only bounded diagnostic fields', () => {
+  const unexpected = failure => {
+    const receipt = {
+      attempt: 1, validated: true, agentProvenance: {status: 'matched'}, verifiedAssertions: 0,
+      iosRuntimes: [{deviceProtocol: '9l.device/1'}], durationMs: 412000, failureSummary: {tests: [failure]},
+    };
+    checkedReceipt({status: 1, stdout: JSON.stringify({outcome: 'failed', receipts: [receipt]})}, 'ios', 'healthy');
+  };
+  assert.throws(() => unexpected({operation: 'fill', reason: 'operation_timeout', layer: 'automation'}),
+    /healthy unexpected result \(fill \/ operation_timeout \/ automation, 412000 ms\)/);
+  assert.throws(() => unexpected({operation: 'field contents', reason: 'untrusted text', layer: 'other'}),
+    error => {
+      assert.match(error.message, /healthy unexpected result \(unknown \/ unknown \/ unknown, 412000 ms\)/);
+      assert.doesNotMatch(error.message, /field contents|untrusted text|other/);
+      return true;
+    });
+});
+
 test('a seeded defect requires a first-attempt failure in a live session', () => {
   const receipt = {
     attempt: 1, validated: true, agentProvenance: {status: 'matched'}, verifiedAssertions: 0,

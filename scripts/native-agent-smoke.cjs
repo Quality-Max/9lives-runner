@@ -52,16 +52,21 @@ function checkedReceipt(run, platform, mode) {
   // The operation timer can fire before the driver reports a setup phase.
   // Keep the diagnostic bounded even when the receipt has no setup record.
   const setup = receipt.targetSetup?.[0];
-  const reason = receipt.failureSummary?.tests?.[0]?.reason;
-  const stop = ['operation_timeout', 'deadline', 'operation_failed', 'missing_ios_runtime', 'missing_android_runtime'].includes(reason) ? reason : 'unknown';
+  const failure = receipt.failureSummary?.tests?.[0];
+  const field = (value, allowed) => allowed.includes(value) ? value : 'unknown';
+  const stop = field(failure?.reason, ['operation_timeout', 'deadline', 'operation_failed', 'assertion_failed',
+    'missing_ios_runtime', 'missing_android_runtime', 'ambiguous', 'missing', 'canceled']);
   const ms = Number.isSafeInteger(receipt.durationMs) ? receipt.durationMs : 'unknown';
   assert.equal(runtimes?.length, 1,
     `${mode} did not reach a live session (${setup?.phase ?? 'unknown'} / ${setup?.reason ?? stop}, ${ms} ms)`);
   assert.equal(runtimes[0].deviceProtocol, '9l.device/1');
   assert.equal(receipt.verifiedAssertions, 0);
   const healthy = mode === 'healthy';
-  assert.equal(run.status, healthy ? 0 : 1);
-  assert.equal(data.outcome, healthy ? 'passed' : 'failed');
+  const operation = field(failure?.operation, ['open', 'reset', 'fill', 'tap', 'assert-state', 'assert-visible', 'assert-text']);
+  const layer = field(failure?.layer, ['test', 'automation', 'app']);
+  const diagnostic = `${mode} unexpected result (${operation} / ${stop} / ${layer}, ${ms} ms)`;
+  assert.equal(run.status, healthy ? 0 : 1, diagnostic);
+  assert.equal(data.outcome, healthy ? 'passed' : 'failed', diagnostic);
   if (healthy) assert.equal(data.complete, true);
   return receipt;
 }
