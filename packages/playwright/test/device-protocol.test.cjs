@@ -26,6 +26,12 @@ async function connected() {
   return {peer, channel};
 }
 
+test('a longer Simulator startup budget cannot cross the device channel', async () => {
+  const peer = new Peer(), channel = new DeviceChannel(peer);
+  await assert.rejects(channel.call(context(420000), 'hello'), /deadline/);
+  assert.deepEqual(peer.sent, []);
+});
+
 test('the first connection must identify the owned Simulator and app before any UI request',
   {skip: process.platform === 'win32'}, async t => {
     const fs = require('node:fs');

@@ -148,9 +148,10 @@ const maxOperationMs = 60_000;
 // operations and assertions accept up to three minutes.
 const nativeLifecycleMs = 60_000;
 const nativeMaxMs = 180_000;
-// Cold hosted iOS provisioning can consume three minutes before Appium/WDA
-// starts. Only open gets this larger bound; the attempt deadline still wins.
+// Cold Simulator boot and installation can take five minutes on hosted Macs.
+// Only an explicit open timeout opts in to more time. The attempt still wins.
 const iosOpenMs = 300_000;
+const iosOpenMaxMs = 420_000;
 const maxObservations = 200;
 // An operation is aborted and rejected at its deadline. If it is still pending
 // after this grace, the session closes its driver to cancel it.
@@ -349,7 +350,10 @@ export class TargetApp {
   }
 
   private get maxMs() { return (this.driver.kind === 'android' || this.driver.kind === 'ios') ? nativeMaxMs : maxOperationMs; }
-  private get openMaxMs() { return this.driver.kind === 'ios' ? iosOpenMs : this.maxMs; }
+  private get openDefaultMs() {
+    if (this.driver.kind === 'ios') return iosOpenMs;
+    return this.driver.kind === 'android' ? nativeMaxMs : defaultOperationMs;
+  }
 
   /** The stop reason for a bound that ran out: operation_timeout for the
    * call's own bound, deadline for the attempt's (Go's worker deadline). */
@@ -465,7 +469,8 @@ export class TargetApp {
       if (!validTargetSetup(recovered) || !recovered.recovery?.restored) throw stopped('invalid_setup_record');
       await attachSetup(recovered);
     }
-  }, options.timeoutMs === undefined && (this.driver.kind === 'android' || this.driver.kind === 'ios') ? this.openMaxMs : options.timeoutMs, this.openMaxMs); }
+  }, options.timeoutMs === undefined ? this.openDefaultMs : options.timeoutMs,
+    this.driver.kind === 'ios' ? iosOpenMaxMs : this.maxMs); }
   // Defaults apply only to an omitted timeout; any other non-integer,
   // including null, stops as invalid_timeout.
   reset(options: TargetOperationOptions = {}) { return this.perform('reset', context => this.driver.reset(context), options.timeoutMs === undefined ? this.lifecycleMs : options.timeoutMs); }

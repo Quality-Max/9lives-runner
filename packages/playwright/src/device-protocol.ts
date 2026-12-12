@@ -4,6 +4,7 @@ import type {TargetContext} from './targets';
 // One connection per device. A strict string tuple avoids duplicate object
 // keys, implicit coercions and unbounded structures. See docs/device-protocol.md.
 export const deviceProtocol = '9l.device/1';
+export const maxDeviceRequestMs = 300_000;
 const maxBytes = 32_768;
 const failures = ['invalid', 'expired', 'missing', 'ambiguous', 'unsupported', 'notHittable', 'changed'];
 const fail = (code: string) => new Error(`9lives device: ${code}`);
@@ -76,7 +77,7 @@ export class DeviceChannel {
   async call(c: TargetContext, ...request: DeviceRequest): Promise<string[]> {
     const ms = c.deadlineMs - Date.now();
     if (this.pending || this.socket.destroyed) throw fail('unavailable');
-    if (c.signal.aborted || !Number.isSafeInteger(ms) || ms < 1 || ms > 300_000) throw fail('deadline');
+    if (c.signal.aborted || !Number.isSafeInteger(ms) || ms < 1 || ms > maxDeviceRequestMs) throw fail('deadline');
     const [op, ...args] = request;
     if ((this.sequence === 0) !== (op === 'hello')) throw fail('handshake');
     const seq = String(this.sequence + 1);

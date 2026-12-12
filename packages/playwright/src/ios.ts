@@ -9,7 +9,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {targetVersion} from './protocol';
 import {TargetSetupError, targetCapabilities, type SetupPhase, controlPattern, type TargetContext, type TargetDriver, type TargetHandle, type BiometricOutcome, type TargetLayerEvidence} from './targets';
 import {vmServiceAddress, flutterHasIdentifier} from './flutter-semantics';
-import {deviceProtocol, type DeviceChannel} from './device-protocol';
+import {deviceProtocol, maxDeviceRequestMs, type DeviceChannel} from './device-protocol';
 import {connectIOSAgent} from './ios-agent';
 import {installedDriver} from './installed-driver';
 import {deviceAgentActions} from './device-agent';
@@ -564,9 +564,11 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
             phase = 'session';
             const derived = join(directory, 'derived');
             await mkdir(derived);
-            agent = await connectIOSAgent(socket, plan, derived, udid, options.bundleId, env, c, child => { server = child; });
-            await simctl(['launch', udid, options.bundleId], c);
-            const [viewportWidth, viewportHeight] = await agent.call(c, 'viewport');
+            // Extra time for a cold boot must never extend the wire deadline.
+            const session = {...c, deadlineMs: Math.min(c.deadlineMs, Date.now() + maxDeviceRequestMs)};
+            agent = await connectIOSAgent(socket, plan, derived, udid, options.bundleId, env, session, child => { server = child; });
+            await simctl(['launch', udid, options.bundleId], session);
+            const [viewportWidth, viewportHeight] = await agent.call(session, 'viewport');
             phase = 'metadata';
             evidence = {...metadata, deviceProtocol, agentSHA256, viewportWidth, viewportHeight};
             if (!validIOSRuntime(evidence)) throw fail('invalid_runtime_metadata');
