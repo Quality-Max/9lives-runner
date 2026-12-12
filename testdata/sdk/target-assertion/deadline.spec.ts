@@ -80,6 +80,35 @@ test('a completed false observation rejects the assertion at its polling bound',
   } finally { await app.close(); }
 });
 
+test('a stalled read after a mismatch keeps the native assertion probe before close', async () => {
+  const events: string[] = [];
+  let reads = 0;
+  const driver: TargetDriver = {
+    kind: 'ios', appId: 'assertion', version: '9l.target/7', capabilities: targetCapabilities,
+    open: async () => {}, reset: async () => {}, close: async () => { events.push('close'); },
+    observeTestId: async () => [{
+      tap: async () => {}, fill: async () => {}, visible: async () => true, state: async () => true,
+      text: async c => ++reads === 1 ? 'wrong' : blocked(c),
+    }],
+    probe: async failure => {
+      events.push(failure.reason);
+      return {server: 'unread', agent: 'unread', command: 'failed', lookupBefore: 'ok', control: 'unread',
+        twin: 'unread', snapshot: 'unread', appTree: 'unread', appProcess: 'running'};
+    },
+  };
+  const app = new TargetApp(driver, driver, {deadlineMs: Date.now() + 3000});
+  try {
+    await expect(app.getByTestId('receipt').toHaveText('wanted', 400)).rejects.toThrow('assertion_failed');
+    expect(reads).toBe(2);
+    expect(events).toEqual(['assertion_failed', 'close']);
+    const layers = test.info().attachments.filter(a => a.name === '9l.target-layer');
+    expect(layers).toHaveLength(1);
+    expect(JSON.parse(layers[0].body!.toString())).toMatchObject({
+      operation: 'assert-text', reason: 'assertion_failed', layer: 'unknown', agent: 'unread',
+    });
+  } finally { await app.close(); }
+});
+
 // The assertion's own bound names itself; deadline is reserved for the attempt's.
 test('a deadline before any completed observation stays inconclusive', async () => {
   const app = appWithText(blocked);

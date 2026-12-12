@@ -160,6 +160,33 @@ test('the agent probe reads only liveness, identifier, label and snapshot status
   }
 });
 
+test('a stalled process check cannot discard a completed agent probe', async () => {
+  const {peer, channel} = await connected();
+  peer.write = function(line) {
+    this.sent.push(JSON.parse(line));
+    const reply = {ping: [], count: ['1'], snapshot: ['true']};
+    this.answer('ok', ...reply[this.sent.at(-1)[2]]);
+  };
+  let aborted = false;
+  const actions = deviceAgentActions(() => channel, ({signal}) => new Promise(() => {
+    signal.addEventListener('abort', () => { aborted = true; }, {once: true});
+  }), 'ios');
+  const c = context(600);
+  let timer;
+  try {
+    const evidence = await Promise.race([
+      actions.probe({control: 'receipt'}, c),
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('probe expired')), 600); }),
+    ]);
+    assert.equal(aborted, true);
+    assert.equal(evidence.appProcess, 'unread');
+    assert.equal(evidence.agent, 'alive');
+    assert.equal(evidence.control, 'present');
+    assert.equal(evidence.snapshot, 'ok');
+    assert.equal(classifyLayer(evidence), 'app');
+  } finally { clearTimeout(timer); }
+});
+
 test('Android maps deadlines to the emulator clock without extending the host deadline', async t => {
   const host = Date.now();
   t.mock.method(Date, 'now', () => host);
