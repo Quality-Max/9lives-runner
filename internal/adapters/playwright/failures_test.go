@@ -489,3 +489,25 @@ func TestFailuresAreClassedFromStructuredErrors(t *testing.T) {
 		t.Errorf("unexpected pass: class %q", failures[len(cases)].Class)
 	}
 }
+
+func TestAssertionTimeoutBeyondMessageLimit(t *testing.T) {
+	for _, waited := range []bool{false, true} {
+		message := "Error: expect(locator).toBeVisible() failed\nLocator: " + strings.Repeat("x", runner.MaxFailureMessageBytes+80)
+		if waited {
+			message += "\nTimeout: 15000ms\n"
+		}
+		encoded, _ := json.Marshal(message)
+		raw := []byte(`{"suites":[{"specs":[{"id":"unique","title":"long","tests":[{"status":"unexpected","results":[{"status":"failed","errors":[{"message":` + string(encoded) + `}]}]}]}]}]}`)
+		failures := New().Failures(raw, t.TempDir())
+		if len(failures) != 1 || failures[0].Class != runner.FailureAssertion || strings.Contains(failures[0].Message, "Timeout:") {
+			t.Fatal("expected a clipped assertion")
+		}
+		if _, ok := TestDetails(raw)[failures[0].TestID]; !ok {
+			t.Fatal("failure did not match the engine digest")
+		}
+		data, err := json.Marshal(failures[0])
+		if err != nil || strings.Contains(string(data), `"assertionTimedOut":true`) != waited {
+			t.Errorf("lost bounded timeout indicator, waited=%t", waited)
+		}
+	}
+}

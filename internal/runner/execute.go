@@ -82,9 +82,9 @@ type ExecuteOptions struct {
 	// TrackJevUsage collects usage across every provider call in this run.
 	TrackJevUsage bool
 
-	concurrency   *attemptConcurrency
 	passEnvReport *passEnvReport
 	isolation     *isolationRun
+	concurrency   *attemptConcurrency
 }
 
 // SetupError is a plan or option problem found before any process starts.
@@ -341,8 +341,8 @@ func Execute(ctx context.Context, plan Plan, opts ExecuteOptions) (RunSummary, e
 	summary.FinishedAt = time.Now().UTC()
 	summary.DurationMS = summary.FinishedAt.Sub(started).Milliseconds()
 	summary.Outcome = classifyRun(summary, runErr != nil)
-	summary.ParallelTimeouts = parallelTimeouts(summary.Receipts, opts.concurrency.peak)
 	summary.JevUsage = usage.Summary()
+	summary.ParallelTimeouts = parallelTimeouts(summary.Receipts, opts.concurrency.peak)
 	if opts.passEnvReport != nil {
 		summary.PassEnv = opts.passEnvReport.summary()
 	}
@@ -544,6 +544,19 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 			job.Env["PLAYWRIGHT_NO_COPY_PROMPT"] = "1"
 			job.Command = append(job.Command, "--output="+filepath.Join(scratch, "playwright-output"))
 		}
+		if strings.HasPrefix(job.Target, "android:") {
+			// The emulator's console socket lives apart from the deep attempt
+			// scratch, in /tmp when the temporary path is too long for it.
+			sockets, err := reclaim.New(ctx, reclaim.NativeSocket)
+			if err != nil {
+				if service != nil {
+					receipt.Goals = service.Close()
+				}
+				return infrastructureError("native socket directory could not be created")
+			}
+			defer sockets.Close()
+			job.Env[TargetSocketDirEnv] = sockets.Path
+		}
 		evidencePath = filepath.Join(directory, "events.ndjson")
 		job.Env[channel.EvidenceEnv()] = evidencePath
 		if diagnostics, ok := channel.(DiagnosticsChannel); ok && diagnostics.DiagnosticsEnv() != "" {
@@ -674,6 +687,7 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 				receipt.IOSRuntimes = validation.IOSRuntimes
 				receipt.TargetSetup = validation.TargetSetup
 				receipt.TargetDiagnostics = validation.TargetDiagnostics
+				receipt.TargetLayers = validation.TargetLayers
 				receipt.AssertionCoverage = validation.AssertionCoverage
 				receipt.ReportedAssertions = validation.ReportedAssertions
 				receipt.PassedWithoutAssertions = validation.PassedWithoutAssertions

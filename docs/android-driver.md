@@ -332,7 +332,15 @@ filtered `dumpsys window` lines as the baseline (an unreadable dump fails as
 `emulator-<port>` serial, or the configured phone serial, while the session
 is open. The adapter never attaches to an existing emulator. Its private console
 handshake identifies its own emulator child, and a private HTTP base path
-identifies its Appium server. Before installing the declared APK on its owned
+identifies its Appium server. The handshake socket lives in a short directory
+the engine owns and removes, under `/tmp` when the temporary directory is
+long: the emulator cannot connect to a console socket path longer than 102
+bytes, which macOS's default temporary directory would otherwise reach. A path
+that is still too long stops the open with the cause `scratch_path_too_long`.
+A failed open names its stage (`open_failed_emulator_boot`) and, as the
+error's cause, the driver's own more specific reason when it has one, such
+as `emulator_exited_before_console` or `console_handshake_failed`; other
+error text is not passed on. Before installing the declared APK on its owned
 emulator, the driver compares the APK's minimum SDK and native code (read
 with `aapt2 dump badging`) with the emulator's API level and ABI list: an
 APK the device cannot run stops the test as `setup mismatch` (`build-sdk`,
@@ -412,6 +420,89 @@ the unchanged native driver. This is combined per-case evidence, not one final
 all-green matrix. The local index is `.context/android-qualification-summary.json`.
 That emulator matrix does not qualify physical devices, iOS, semantic screen
 checks, verified replay or the combined finance demo.
+
+## Which layer failed
+
+When an operation fails, the driver probes the live session and the receipt
+names the layer, as described for the
+[shared contract](targets.md#which-layer-failed). On this driver:
+
+- `server` is Appium's `/status`; `agent` is the UiAutomator2 server's own
+  `/status` on its forwarded loopback port, asked directly. Each has
+  3 seconds.
+- `control` repeats the operation's own lookup, including a declared
+  `controls` alias, within 3 seconds; a lookup that is only slower than
+  that stays `unread`. With the control absent, `twin` looks for an element of
+  the app with the bounds the control had when it was last found in this
+  test and compares its class. The session asks UiAutomator2 to answer each
+  lookup with the match's class and rectangle (`shouldUseCompactResponses:
+  false`, `elementResponseAttributes: rect,attribute/className`), so this
+  costs no request before a failure. Neither leaves the driver. There is no
+  `label` twin on Android: a test ID never matches a text.
+- `snapshot` is one hierarchy request whose body is cancelled unread.
+- `appTree` is read only with `appTree: 'flutter'`.
+- `appProcess` is one `adb shell` command, beside the other probes and not
+  through UiAutomator2: `pidof` for the package, then the state field of
+  `/proc/<pid>/stat`. No process is `gone`; state `T` or `t` is `stopped`;
+  anything else is `unread`, because this driver does not watch the app's
+  main thread on Android. So a suspended or ended app is named, and an app
+  whose main thread hangs while its process runs is not: with an agent that
+  does not answer, that case still reads `automation`.
+
+This is separate from `diagnostics: {gestures: true}` (window counts around
+a gesture) and from the opt-in failure capture: the probe needs no option,
+keeps no screen content and runs on an attached phone as on an emulator.
+
+### A Flutter app's own tree
+
+```ts
+androidTargetDriver({/* ... */ appTree: 'flutter'})
+```
+
+With this option, when a control is absent from the OS tree the driver asks
+the app for its semantics tree and looks for the same identifier
+(`Semantics(identifier: ...)`): present there means the app has the control
+and Android does not carry it (`app-accessibility`); absent there means the
+app does not have it either (`app`).
+
+The driver reads the Dart VM service address from the line the Flutter
+engine logged, taking only the log of the app's own running process
+(`logcat --pid`), so another Flutter app on a phone is never asked;
+forwards that port to a free loopback port on the host (`adb forward`,
+removed again after the read); and calls
+`ext.flutter.debugDumpSemanticsTreeInTraversalOrder`. The dump is searched
+in memory for `identifier: "<id>"` and dropped. This works for **debug and
+profile builds only**: a release build has no VM service, and the token is
+then `unavailable` and the layer `unknown`. A control addressed through a
+`controls` alias (a hint, a text, an accessibility ID) is not named by an
+identifier, so the app's tree is not read for it.
+
+### Qualified
+
+On an Android 15 (API 35) emulator with the synthetic fixture,
+`node scripts/android-smoke.cjs` checks the record of every failing case: a
+wrong text, a wrong state, a refused fill and a control that stayed visible
+are `app` with the control present; a missing control is `unknown`; a
+duplicated identifier is `test`; a sign-in assertion that fails behind the
+system's fingerprint sheet is `unknown`, because the app's status is not in
+the tree the agent reads then; `agent-lost`, which stops the UiAutomator2
+server under a live session, is `automation` with `agent unreachable`; and a
+passed test, a failed open, a cancel and a disconnect leave no record.
+
+The app's own tree is checked by `node scripts/flutter-layer-smoke.cjs
+android`, which is opt-in because it needs a Flutter SDK (3.47.7 here). It
+builds `testdata/flutter/main.dart` for debug and runs it on the same
+emulator: the sign-in passes and leaves no record; a control that neither
+tree has is `app` with `appTree absent`; and `app-accessibility` is reached
+by fault injection, because this app's OS tree is intact: the test replaces
+the OS tree's answer for the password field with "no matches" while the app
+is untouched, and the record is `app-accessibility` with `twin same-type`
+and `appTree present`. Over two runs these probes took 0.2 to 0.8 s.
+
+Not covered: physical phones, a release build's own tree, an app whose
+OS tree loses a control by itself (only the injected fault above), and a
+suspended or ended app: the `appProcess` read is checked against a synthetic
+transport only and has not been run on a device.
 
 ## Failure screenshot and view tree (opt-in)
 

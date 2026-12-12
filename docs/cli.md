@@ -253,6 +253,13 @@
   opt-in diagnostics, a failed operation also records `targetDiagnostics`
   (timing, requested point, viewport, window counts), printed as
   `diagnostic <operation>: ...`. See [Android](android-driver.md).
+- Which layer failed: with `--sdk --target android:<alias>` or
+  `ios:<alias>`, after a failed operation the driver probes the automation
+  server, the device agent and the accessibility tree while the session is
+  still up. The receipt records `targetLayers`, and `9l run` and `9l result`
+  print `layer <layer> (<operation> <reason>): ...` under the job with what
+  each probe observed: `automation`, `app-accessibility`, `test`, `app` or
+  `unknown`. See [which layer failed](targets.md#which-layer-failed).
 - Native resources left by a stopped worker: a registered iOS Simulator
   lives outside the worker's process tree. When a worker ends without
   releasing one, the engine removes it and the receipt lists the result as
@@ -330,7 +337,7 @@
   counts the failed tests in validated evidence and `tests` describes up to
   20 of them (`testsTruncated` when more failed). With `--sdk` each entry
   has the engine's SHA-256 `testId` (the one `targetSetup`,
-  `targetDiagnostics` and `androidRuntimes` use for the same test), the
+  `targetDiagnostics`, `targetLayers` and `androidRuntimes` use for the same test), the
   failure `class` (the classes above), the `status` of the last completed
   Playwright attempt, the category of the failed `step` the failure is
   attributed to (the first failed target operation, else the first failed
@@ -338,7 +345,8 @@
   `control` it addressed (the failed control's test ID, when that is an
   identifier: letters, digits, `_`, `.` and `-`, at most 64), its stop
   `reason` (such as `assertion_failed`, `operation_timeout`, `deadline`,
-  `operation_failed`, `setup_blocked`), an unrecovered `setup` classification, and the
+  `operation_failed`, `setup_blocked`), an unrecovered `setup` classification, the
+  `layer` a native driver probed for that step, and the
   `failedSteps` and Playwright `attempts` of the test. The class is derived
   from those facts alone: a stop reason `assertion_failed` or a failed
   `expect` is `assertion`, `operation_timeout` (the operation's own bound)
@@ -668,8 +676,10 @@ cleanup pass at startup. `9l gc` runs the same cleanup on demand. Preview
 eligible paths and terminal records with `9l gc --dry-run`. Use
 `--receipt-dir DIR` for a custom receipt directory, including a healing root
 with stage directories. Scratch is scoped to the current user and system
-temporary directory. Goal sockets can also use a private namespace in
-`/tmp` when the configured temporary path exceeds the socket path limit.
+temporary directory. Goal sockets, and the Android emulator's console
+socket, can also use a private namespace in `/tmp` when the configured
+temporary path would make the socket path too long (102 bytes for the
+emulator's console, which cannot connect to a longer path on macOS).
 Cleanup checks both locations. Each allocation records its identity before
 creating its payload and refreshes its activity timestamp while holding an
 OS lease.
