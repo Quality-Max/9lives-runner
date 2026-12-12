@@ -26,12 +26,12 @@ Use a matching CLI and SDK from the same release or source checkout. The
 runtime validates `9l.engine/1` and the exact capabilities `steps`,
 `artifact-metadata`, `terminal-outcomes`, `declared-outcomes` (in that order), then validates the
 execution evidence. It does not compare package versions or enforce a
-same-minor rule. The shared target contract is `9l.target/6`; older target
+same-minor rule. The shared target contract is `9l.target/7`; older target
 contracts are rejected at the handshake. Mixed package versions are unqualified even when
 their contracts match; update both distributions together before diagnosing
 a bridge failure. See the [SDK contract](sdk-bridge.md).
 
-An experimental [shared target contract](targets.md) (`9l.target/6`)
+An experimental [shared target contract](targets.md) (`9l.target/7`)
 dispatches one deterministic scenario to web and to native targets with the
 same `app` fixture. The experimental [Android target](android-driver.md)
 drives an owned local emulator, or an installed app on an explicitly selected
@@ -58,6 +58,13 @@ phone, through Appium and UiAutomator2. It supports:
   is reported as a setup problem, not an application failure.
 - **Identity and evidence:** the installed build identity, the active display
   and fold posture, and opt-in metadata-only gesture diagnostics.
+- **Which layer failed:** after a failed operation the Android and iOS
+  drivers probe the automation server, the device agent and the
+  accessibility tree, read-only, and the receipt names the layer
+  (`automation`, `app-accessibility`, `test`, `app` or `unknown`) with what
+  each probe observed; for a Flutter debug or profile build, optionally
+  against the app's own semantics tree
+  ([which layer failed](targets.md#which-layer-failed)).
 
 `9l doctor --android` checks Java, the SDK, AVDs, devices and the pinned
 Appium tooling. Every emulator case runs nightly in CI on hosted Linux, three

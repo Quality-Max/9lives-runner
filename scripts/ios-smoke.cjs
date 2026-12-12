@@ -15,7 +15,34 @@ const biometricModes=['biometric','biometric-nomatch','biometric-unenrolled'];
 // is answered by name; a tap under the keyboard and hiding an iPhone keyboard
 // must both fail before acting on the app.
 const loginModes=['login','login-covered','login-hide'];
-const modes=['healthy','defect','missing','ambiguous','label-only','digest','unavailable','cancel','blocked',...biometricModes,...loginModes,...stopped];
+// Which layer a failed operation stopped at, as the driver's probes on the
+// real session classify it. agent-lost stops WebDriverAgent under a live
+// session; app-stopped suspends the app's process under one. A case not
+// listed must leave no record: a passed test, a failed open, and an
+// operation the worker abandoned at a cancel or at the attempt's deadline.
+const healthyLayers={server:'alive',agent:'alive',command:'none',lookupBefore:'ok',twin:'unread',snapshot:'ok',appTree:'unread',appProcess:'running'};
+const layers={
+  defect:{operation:'assert-text',reason:'assertion_failed',layer:'app',...healthyLayers,control:'present'},
+  missing:{operation:'tap',reason:'missing_test_id',layer:'unknown',...healthyLayers,control:'absent',twin:'none'},
+  ambiguous:{operation:'tap',reason:'ambiguous_test_id',layer:'test',...healthyLayers,control:'ambiguous'},
+  'label-only':{operation:'tap',reason:'missing_test_id',layer:'test',...healthyLayers,control:'absent',twin:'label'},
+  // The pinned server answers a lookup with no matches once its agent is
+  // gone, so the tap stops as a missing control and no command fails. Only
+  // the agent's own status call tells the two apart.
+  'agent-lost':{operation:'tap',reason:'missing_test_id',layer:'automation',server:'alive',agent:'unreachable',command:'none',lookupBefore:'ok',control:'unread',twin:'unread',snapshot:'unread',appTree:'unread',appProcess:'running'},
+  // The app's process is suspended: WebDriverAgent, waiting for the app's
+  // tree, answers nothing either, and the app's process is read first.
+  'app-stopped':{operation:'tap',reason:'operation_timeout',layer:'app',server:'alive',agent:'unreachable',command:'failed',lookupBefore:'failed',control:'unread',twin:'unread',snapshot:'unread',appTree:'unread',appProcess:'stopped'},
+  // A tap whose answer never comes while the app runs and every layer
+  // answers: the control is there and nothing says why the command hung.
+  blocked:{operation:'tap',reason:'operation_timeout',layer:'unknown',...healthyLayers,command:'failed',control:'present'},
+  'biometric-nomatch':{operation:'assert-text',reason:'assertion_failed',layer:'app',...healthyLayers,control:'present'},
+  'biometric-unenrolled':{operation:'assert-text',reason:'assertion_failed',layer:'app',...healthyLayers,control:'present'},
+  // The control is there and every layer answers: the driver refused the tap.
+  'login-covered':{operation:'tap',reason:'operation_failed',layer:'app',...healthyLayers,control:'present'},
+  'login-hide':{operation:'hide-keyboard',reason:'operation_failed',layer:'unknown',...healthyLayers,control:'none'},
+};
+const modes=['healthy','defect','missing','ambiguous','label-only','agent-lost','app-stopped','digest','unavailable','cancel','blocked',...biometricModes,...loginModes,...stopped];
 if(process.argv[2]==='--list') {console.log(modes.join('\n'));process.exit(0);}
 const selected=process.argv.slice(2).length?process.argv.slice(2):modes;
 assert(selected.every(mode=>modes.includes(mode)),'unknown iOS case');
@@ -188,9 +215,28 @@ try {
     if(['missing','ambiguous','label-only'].includes(mode)) {
       assert.equal(facts.clickDispatches,0);assert.equal(facts.stopReason,mode==='ambiguous'?'ambiguous_test_id':'missing_test_id');
     }
+    if(mode==='agent-lost') {
+      assert.equal(facts.stopReason,'missing_test_id','agent-lost: without the probe this reads as a control the app does not show');
+      assert.equal(facts.clickDispatches,0,'agent-lost: nothing was tapped');
+    }
+    if(mode==='app-stopped') {
+      assert.equal(facts.stopReason,'operation_timeout','app-stopped: without the probe this reads as a slow or missing control');
+      assert.equal(facts.clickDispatches,0,'app-stopped: nothing was tapped');
+    }
+    // The layer record: closed tokens only, one per failed test, named beside
+    // the failed step; none where no probe may run.
+    const probed=(receipt.targetLayers||[]).map(({testId,probeMs,...tokens})=>tokens);
+    assert.deepEqual(probed,layers[mode]?[layers[mode]]:[],`${mode}: layer record`);
+    if(layers[mode]) {
+      const {probeMs,testId}=receipt.targetLayers[0],failed=receipt.failureSummary.tests[0];
+      assert(Number.isInteger(probeMs)&&probeMs>=0&&probeMs<=8000,`${mode}: probe bound, got ${probeMs}`);
+      assert.deepEqual([failed.testId,failed.operation,failed.reason,failed.layer],[testId,layers[mode].operation,layers[mode].reason,layers[mode].layer],`${mode}: the failed test names its layer`);
+      facts.layer=layers[mode].layer;facts.probeMs=probeMs;
+    }
     if(mode==='digest'||mode==='unavailable') {
       assert.equal(facts.clickDispatches,0);
-      assert.deepEqual(receipt.targetSetup.map(({testId,...rest})=>rest),[{classification:mode==='digest'?'mismatch':'unknown',reason:mode==='digest'?'build-digest':'device-state-unknown',stage:'open'}]);
+      // The record names the open phase that stopped: the artifact check, or the runtime lookup.
+      assert.deepEqual(receipt.targetSetup.map(({testId,...rest})=>rest),[{classification:mode==='digest'?'mismatch':'unknown',reason:mode==='digest'?'build-digest':'device-state-unknown',stage:'open',phase:mode==='digest'?'artifact':'runtime'}]);
     }
     if(mode==='cancel'||mode==='blocked') {
       assert.equal(facts.started,true,'real native mutation must start');assert.equal(facts.clickDispatches,1);

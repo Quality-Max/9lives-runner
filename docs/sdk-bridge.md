@@ -223,11 +223,13 @@ process and uses no part of this protocol. Live provider accuracy, verified
 replay and broader independent verification have separate milestones.
 
 The opt-in [shared target contract](targets.md) extends this stream with
-`9l.target/6`, a target identity digest, a declared test list, typed
+`9l.target/7`, a target identity digest, a declared test list, typed
 deterministic operation outcomes and, from a native driver, at most one
 `target_setup` classification per attempt (`blocked`, `dirty`, `mismatch` or
 `unknown`, a closed reason, the stage and a recorded recovery), kept in the
-receipt as `targetSetup`. Ordinary SDK jobs retain the original handshake.
+receipt as `targetSetup`, and at most one `target_layer` record per failed
+test (the layer a failed operation stopped at and eight evidence tokens),
+kept as `targetLayers`. Ordinary SDK jobs retain the original handshake.
 
 The experimental owned Simulator path adds a closed `ios_runtime` frame containing
 only the fields described in [iOS setup](ios-driver.md). It is accepted only for

@@ -144,6 +144,13 @@ func TestFailureSummaryValidationIsClosed(t *testing.T) {
 	if err := valid.Validate(); err != nil {
 		t.Fatal(err)
 	}
+	for _, layer := range FailureLayers {
+		test := valid
+		test.Layer = layer
+		if err := test.Validate(); err != nil {
+			t.Errorf("layer %s rejected: %v", layer, err)
+		}
+	}
 	for name, mutate := range map[string]func(*FailedTestSummary){
 		"raw test id":           func(t *FailedTestSummary) { t.TestID = "checkout › pays" },
 		"short test id":         func(t *FailedTestSummary) { t.TestID = digest[:63] },
@@ -162,6 +169,9 @@ func TestFailureSummaryValidationIsClosed(t *testing.T) {
 		"control too long":      func(t *FailedTestSummary) { t.Control = strings.Repeat("a", 65) },
 		"control alone":         func(t *FailedTestSummary) { t.Operation, t.Reason = "", "" },
 		"unknown setup":         func(t *FailedTestSummary) { t.Setup = "device-locked" },
+		"unknown layer":         func(t *FailedTestSummary) { t.Layer = "driver" },
+		"layer with text":       func(t *FailedTestSummary) { t.Layer = "the agent did not answer" },
+		"layer alone":           func(t *FailedTestSummary) { t.Layer, t.Operation, t.Reason, t.Control = LayerAutomation, "", "", "" },
 		"negative steps":        func(t *FailedTestSummary) { t.FailedSteps = -1 },
 		"huge attempts":         func(t *FailedTestSummary) { t.Attempts = MaxFailureSummaryCount + 1 },
 	} {

@@ -162,7 +162,7 @@ ordinary Playwright owns the page. `native(target)` synchronously constructs a
 Native fixture resolution has no implicit browser, context or page dependency.
 `page` and ordinary `expect` remain available to existing web tests.
 
-Drivers declare `9l.target/6`, the selected kind/app alias, and the exact ordered
+Drivers declare `9l.target/7`, the selected kind/app alias, and the exact ordered
 `targetCapabilities`. They observe at most two handles for a test ID: zero is
 missing, two is ambiguous. Mutations require exactly one observed handle and
 never silently select the first match. An action on a control (`tap`, `fill`,
@@ -211,13 +211,14 @@ close promise.
 
 ## Evidence and limits
 
-The existing `9l.engine/1` stream negotiates the additional `9l.target/6`
+The existing `9l.engine/1` stream negotiates the additional `9l.target/7`
 capability. Version 2 (0.6.0-beta.2) added the native operations, the
 `target_setup` and `target_diagnostic` frames and the Android runtime's display,
 posture and build identity. Version 3 adds the `query-visible` and
 `foreground` operations, the `foreground` and `device-serial` driver
 capabilities and the `operation_timeout` stop reason. Version 4 adds the
-`query-text` operation. A driver that declares another version is refused
+`query-text` operation. Version 7 adds the `target_layer` frame (see
+[which layer failed](#which-layer-failed)). A driver that declares another version is refused
 by the SDK when it opens. A CLI and SDK on different versions are caught when
 Go validates the run's evidence, after the tests ran, with the upgrade
 message: the run ends incomplete, never green, so the CLI and
@@ -240,6 +241,12 @@ attempt and is kept as `targetDiagnostics`; a passed test cannot carry one.
 `recheck` receives the failed operation, and a driver may answer it with the
 `observer` classification (`window-gone-element-displayed`) after a failed
 hidden assertion only.
+
+A native driver may implement `probe(failure, context)`; the iOS and Android
+drivers do. It is called once per test, after the first operation that
+failed for a reason the device can explain, and answers with closed tokens
+that become one `target_layer` frame and the receipt's `targetLayers`. See
+[which layer failed](#which-layer-failed).
 
 A driver may implement `captureFailure(context)` for an opted-in failure
 capture: the Android driver answers only with `diagnostics:
@@ -283,9 +290,10 @@ a summary reads `tap on login-button: missing_test_id`. Passed steps, app
 operations and other test IDs name none, and a test ID is never page
 content, but it is spec-authored text a receipt keeps: don't put personal
 data in test IDs. The receipt's `failureSummary` keeps them per failed test, with the
-test's setup classification, so an assertion failure, an operation that could
-not run, a deadline and a locked device stay distinguishable without
-`--failure-details` or a rerun. The
+test's setup classification and the layer a driver probed for that step, so
+an assertion failure, an operation that could not run, a deadline, a locked
+device and an automation agent that stopped answering stay distinguishable
+without `--failure-details` or a rerun. The
 reporter counts only steps created by the SDK's own target module; a user step
 titled `9l target ...` is an ordinary step. Passed target tests require at
 least one successful target assertion and no failed target operation.
@@ -294,6 +302,99 @@ stays 0 and `assertionCoverage` stays `unknown`. This trusts the test worker
 and driver: code in the worker can still forge a typed step deliberately. It is
 not independent behavioral proof or proof that every business requirement was
 asserted.
+
+## Which layer failed
+
+"The control was not found" has several causes that look alike in a log: the
+automation agent on the device stopped answering, the operating system's
+accessibility tree no longer carries the control although the app still has
+it, the test names a control that is not there under that identifier, or the
+app really does not show it. When an operation on a native target fails, the
+driver asks while the session is still up and the receipt says which it was:
+
+```text
+  FAILED   tests/login.spec.ts
+           layer app-accessibility (fill missing_test_id): the app has the control and the OS accessibility tree does not carry it under its identifier; server alive, agent alive, last lookup before the failure ok, control absent, an element of another type where the control was, tree snapshot ok, app's own tree: control present
+           ✗ test 3fa9c1d2e07b [other] in fill on password: missing_test_id (layer app-accessibility)
+```
+
+The probes run once per test, after the first operation that stopped as
+`operation_failed`, `assertion_failed`, `missing_test_id`,
+`ambiguous_test_id`, `invalid_property` or `operation_timeout`. They only
+read: status calls, element lookups, one tree snapshot and the state of the
+app's process. The failed operation is never repeated, nothing is tapped or
+typed, and the test's outcome is unchanged. All of them share one bound of
+8 seconds, capped by the test's deadline; a probe that is late, throws or
+answers with anything but the tokens below leaves no record. An operation
+that ran out of its own time is probed before its driver is released, so
+that failure is reported up to 8 seconds later than it used to be. No probe
+runs after a passed test, a failed `open`, a cancellation, an operation
+abandoned at Go's deadline (the driver is released then, unprobed), or on a
+web target.
+
+| Evidence | Tokens | What was asked |
+| --- | --- | --- |
+| `server` | `alive`, `unreachable`, `unread` | The tool's own server (Appium): its status call. |
+| `agent` | `alive`, `unreachable`, `unread` | The agent on the device (WebDriverAgent, the UiAutomator2 server): its status call, sent to the agent's own port, not through the server. |
+| `command` | `failed`, `none` | Whether the failed operation ended on a command the agent answered with an error or did not answer. |
+| `lookupBefore` | `ok`, `failed`, `none` | The last element lookup that completed before the failure. |
+| `control` | `present`, `absent`, `ambiguous`, `failed`, `unread`, `none` | The control by its identifier, looked up again as every operation looks it up. `none`: the operation addressed no control, or one whose test ID is not an identifier (`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$`). |
+| `twin` | `same-type`, `other-type`, `label`, `none`, `unread` | Only with the control absent: an element where the control was last seen in this test, of the same or another type, or an element that carries the identifier as its label. |
+| `snapshot` | `ok`, `failed`, `unread` | One snapshot of the whole tree. Its bytes are dropped unread. |
+| `appTree` | `present`, `absent`, `unavailable`, `unread` | Only with the control absent, for an app that declares its own tree: the same identifier in that tree (Flutter semantics). |
+| `appProcess` | `running`, `blocked`, `busy`, `stopped`, `gone`, `unread` | The app's own process, read beside the automation and not through it. `gone`: it has no process. `stopped`: the process is suspended. Where the driver can watch the main thread for a second: `running` if it waited for events in that time, `blocked` if it stayed in one call, `busy` if it worked throughout and never waited. |
+
+`unread` means the probe was not made: a later probe is skipped when an
+earlier one already decides, or when the bound ran out. The layer follows
+from the evidence by one rule, applied by the SDK and again by Go, which
+rejects a record whose layer its evidence does not give:
+
+| Layer | When |
+| --- | --- |
+| `automation` | The server did not answer; or the agent did not answer, the lookup itself failed or the tree could not be snapshotted, and the app's process was not seen stalled. |
+| `app` | The app's process is suspended or its main thread stayed in one call, whatever the agent answered; the app has no process and the agent answers; every layer answered and the control is there (the failure is what the app showed, or what the test expected of it); or neither the OS tree nor the app's own tree has the control. |
+| `test` | The identifier matches two controls, or is on screen only as a label. |
+| `app-accessibility` | The app's own tree has the control and the OS tree does not carry it under its identifier. |
+| `unknown` | The probes do not decide: a command failed on a control that is there; the control is absent and the app declares no tree of its own, or that tree could not be read; the agent did not get the app's tree while the app's main thread worked without a pause; or the bound ran out. |
+
+An element found where the control last was (`twin`) is recorded and decides
+nothing. The identifier matched there earlier in the same test, so the test's
+address is not simply wrong, and an unrelated element can have the same
+place after a navigation. `unknown` with `agent alive` and `snapshot ok`
+still rules the automation out.
+
+The app's process is read because an agent reads the app's tree through the
+app's main thread: an app that stops running takes the agent's answers with
+it, and the failure then looks like a dead agent. Measured on an iOS 27.2
+Simulator, WebDriverAgent did not answer even its own status call while a
+lookup was pending against a suspended app. So a process seen suspended or
+blocked outranks an agent that did not answer, and a main thread that only
+worked without a pause leaves the layer `unknown`, because slow work in the
+app and a fault in the agent look the same from there:
+
+```text
+           layer app (assert-visible operation_timeout): the app's main thread did not run: it stayed in one call while it was watched; server alive, agent unreachable, the operation ended on a failed command, last lookup before the failure failed, control unread, tree snapshot unread, app's process blocked
+```
+
+A server that does not answer still decides first: its status call does
+not depend on the app, so that is the tool's fault whatever the app does.
+
+The record holds the operation, its stop reason, the layer, the probe time
+and these nine tokens, nothing else: no identifier, type name, rectangle,
+tree, text or error message crosses the bridge. Element types and rectangles
+are compared inside the driver, and the app's own tree is read into memory,
+searched for one identifier and dropped. Go accepts one record per test,
+from a native target, on a failed test only. `9l run` and `9l result` print
+it under the job; `failureSummary.tests[].layer` names it beside the step it
+was probed for.
+
+This is the driver's own account, made after the failure: a control that
+appears between the failed operation and the lookup reads `present`, and the
+layer says where the evidence points, not what to change. `app-accessibility`
+needs the app's own tree, which exists only where the app declares one; see
+[iOS](ios-driver.md#which-layer-failed) and
+[Android](android-driver.md#which-layer-failed) for what each driver asks
+and what was qualified.
 
 Existing size limits and closed schemas apply. IDs and enums cross the bridge;
 lookup IDs, fill values, expected/actual text, raw errors, page content and
@@ -304,7 +405,8 @@ test's screenshot and view hierarchy.
 
 The smoke checks a shared passing scenario, a planted wrong finance result
 that fails the exact-text check, missing/ambiguous controls and their reason
-codes, incompatible drivers, a caught failure, a forged step title,
+codes, a failed native operation's layer record (and none from a probe that
+stalls, throws or answers with content), incompatible drivers, a caught failure, a forged step title,
 cancellation, a worker-side operation timeout, a driver that ignores the
 deadline and Go's deadline during a pending mutation, a locked device before
 any operation and during an assertion poll, a recovered dirty baseline,

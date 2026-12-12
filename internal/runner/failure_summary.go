@@ -89,6 +89,7 @@ func (test FailedTestSummary) Validate() error {
 		(test.Reason == "" || (failureReason.MatchString(test.Reason) && test.Operation != "")) &&
 		(test.Control == "" || (failureControl.MatchString(test.Control) && test.Operation != "")) &&
 		(test.Setup == "" || slices.Contains(failureSetups, test.Setup)) &&
+		(test.Layer == "" || (slices.Contains(FailureLayers, test.Layer) && test.Operation != "")) &&
 		test.FailedSteps >= 0 && test.FailedSteps <= MaxFailureSummaryCount &&
 		test.Attempts >= 0 && test.Attempts <= MaxFailureSummaryCount
 	if !valid {

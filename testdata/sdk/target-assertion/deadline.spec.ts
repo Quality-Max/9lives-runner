@@ -4,7 +4,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 
 function appWithText(read: (context: TargetContext) => Promise<string>, lifetime = 2000) {
   const driver: TargetDriver = {
-    kind: 'android-fake', appId: 'assertion', version: '9l.target/6', capabilities: targetCapabilities,
+    kind: 'android-fake', appId: 'assertion', version: '9l.target/7', capabilities: targetCapabilities,
     open: async () => {}, reset: async () => {}, close: async () => {},
     observeTestId: async () => [{
       tap: async () => {}, fill: async () => {}, visible: async () => true,
@@ -25,7 +25,7 @@ for (const requested of [undefined, 300000]) {
     const started = Date.now();
     let observed = 0;
     const driver: TargetDriver = {
-      kind: 'ios', appId: 'startup', version: '9l.target/6', capabilities: targetCapabilities,
+      kind: 'ios', appId: 'startup', version: '9l.target/7', capabilities: targetCapabilities,
       open: async context => { observed = context.deadlineMs; throw new Error('probe'); },
       reset: async () => {}, close: async () => {}, observeTestId: async () => [],
     };
@@ -42,7 +42,7 @@ test('iOS startup remains capped by the attempt deadline', async () => {
   const deadlineMs = Date.now() + 2000;
   let observed = 0;
   const driver: TargetDriver = {
-    kind: 'ios', appId: 'startup', version: '9l.target/6', capabilities: targetCapabilities,
+    kind: 'ios', appId: 'startup', version: '9l.target/7', capabilities: targetCapabilities,
     open: async context => { observed = context.deadlineMs; throw new Error('probe'); },
     reset: async () => {}, close: async () => {}, observeTestId: async () => [],
   };
@@ -59,7 +59,7 @@ for (const [kind, operation, timeoutMs] of [
   test(`${kind} ${operation} rejects timeout ${timeoutMs} before dispatch`, async () => {
     let dispatches = 0;
     const driver: TargetDriver = {
-      kind, appId: 'startup', version: '9l.target/6', capabilities: targetCapabilities,
+      kind, appId: 'startup', version: '9l.target/7', capabilities: targetCapabilities,
       open: async () => { dispatches++; }, reset: async () => { dispatches++; },
       close: async () => {}, observeTestId: async () => [],
     };
@@ -119,7 +119,7 @@ test('a failing assertion with uneven read times ends before its bound and keeps
     return 'wrong';
   };
   const driver: TargetDriver = {
-    kind: 'android', appId: 'assertion', version: '9l.target/6', capabilities: targetCapabilities,
+    kind: 'android', appId: 'assertion', version: '9l.target/7', capabilities: targetCapabilities,
     open: async () => {}, reset: async () => {}, close: async () => { closed++; },
     observeTestId: async () => [{tap: async () => {}, fill: async () => {}, visible: async () => true, state: async () => true, text: read}],
   };
@@ -135,7 +135,7 @@ test('a failing assertion with uneven read times ends before its bound and keeps
 test('an Android operation deadline closes the driver even when abort settles its transport', async () => {
   let closed = 0;
   const driver: TargetDriver = {
-    kind: 'android', appId: 'assertion', version: '9l.target/6', capabilities: targetCapabilities,
+    kind: 'android', appId: 'assertion', version: '9l.target/7', capabilities: targetCapabilities,
     open: async () => {}, reset: async () => {}, close: async () => { closed++; },
     observeTestId: async () => [{
       tap: context => new Promise((_, reject) => {
@@ -151,11 +151,81 @@ test('an Android operation deadline closes the driver even when abort settles it
   } finally { await app.close(); }
 });
 
+// An app that stopped running ends an operation as a timeout, and only a
+// live driver can say so: the layer probe is asked before the driver closes.
+for (const kind of ['android', 'ios'] as const) {
+  test(`an ${kind} operation that runs out of its own time is probed, then its driver is closed`, async () => {
+    const events: string[] = [];
+    const driver: TargetDriver = {
+      kind, appId: 'assertion', version: '9l.target/7', capabilities: targetCapabilities,
+      open: async () => {}, reset: async () => {}, close: async () => { events.push('close'); },
+      observeTestId: async () => [{
+        tap: context => new Promise((_, reject) => {
+          context.signal.addEventListener('abort', () => reject(new Error('aborted')), {once: true});
+        }),
+        fill: async () => {}, visible: async () => true, state: async () => true, text: async () => '',
+      }],
+      // No record: only the order and the question are checked here.
+      probe: async failure => { events.push(`probe ${failure.operation} ${failure.reason} ${failure.control}`); return undefined; },
+    };
+    const app = new TargetApp(driver, driver, {deadlineMs: Date.now() + 5000});
+    try {
+      await expect(app.getByTestId('send').tap({timeoutMs: 50})).rejects.toThrow('operation_timeout');
+      expect(events).toEqual(['probe tap operation_timeout send', 'close']);
+      // The session is over: nothing runs after it, and nothing is probed twice.
+      await expect(app.getByTestId('send').tap({timeoutMs: 50})).rejects.toThrow('operation_timeout');
+      expect(events).toEqual(['probe tap operation_timeout send', 'close']);
+    } finally { await app.close(); }
+  });
+}
+
+test('a probe that never answers holds a timed-out operation for its bound only, capped by the attempt', async () => {
+  const events: string[] = [];
+  const driver: TargetDriver = {
+    kind: 'ios', appId: 'assertion', version: '9l.target/7', capabilities: targetCapabilities,
+    open: async () => {}, reset: async () => {}, close: async () => { events.push('close'); },
+    observeTestId: async () => [{
+      tap: context => new Promise((_, reject) => {
+        context.signal.addEventListener('abort', () => reject(new Error('aborted')), {once: true});
+      }),
+      fill: async () => {}, visible: async () => true, state: async () => true, text: async () => '',
+    }],
+    probe: () => { events.push('probe'); return new Promise<undefined>(() => {}); },
+  };
+  const started = Date.now();
+  const app = new TargetApp(driver, driver, {deadlineMs: started + 600});
+  try {
+    await expect(app.getByTestId('send').tap({timeoutMs: 50})).rejects.toThrow('operation_timeout');
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(events).toEqual(['probe', 'close']);
+  } finally { await app.close(); }
+});
+
+test('the attempt deadline closes a native driver unprobed', async () => {
+  const events: string[] = [];
+  const driver: TargetDriver = {
+    kind: 'ios', appId: 'assertion', version: '9l.target/7', capabilities: targetCapabilities,
+    open: async () => {}, reset: async () => {}, close: async () => { events.push('close'); },
+    observeTestId: async () => [{
+      tap: context => new Promise((_, reject) => {
+        context.signal.addEventListener('abort', () => reject(new Error('aborted')), {once: true});
+      }),
+      fill: async () => {}, visible: async () => true, state: async () => true, text: async () => '',
+    }],
+    probe: async () => { events.push('probe'); return undefined; },
+  };
+  const app = new TargetApp(driver, driver, {deadlineMs: Date.now() + 100});
+  try {
+    await expect(app.getByTestId('send').tap({timeoutMs: 2000})).rejects.toThrow('deadline');
+    expect(events).toEqual(['close']);
+  } finally { await app.close(); }
+});
+
 for (const outcome of ['resolve', 'reject']) {
   test(`an Android transport that ${outcome}s past its deadline cannot beat the timer`, async () => {
     let closed = 0;
     const driver: TargetDriver = {
-      kind: 'android', appId: 'assertion', version: '9l.target/6', capabilities: targetCapabilities,
+      kind: 'android', appId: 'assertion', version: '9l.target/7', capabilities: targetCapabilities,
       open: async () => {}, reset: async () => {}, close: async () => { closed++; },
       observeTestId: async () => [{
         tap: async context => {
@@ -178,7 +248,7 @@ for (const outcome of ['resolve', 'reject']) {
 // Queries answer only when their wait ran to its end, from reads that completed.
 function appWithVisibility(read: (context: TargetContext) => Promise<boolean>, lifetime = 2000) {
   const driver: TargetDriver = {
-    kind: 'android-fake', appId: 'assertion', version: '9l.target/6', capabilities: targetCapabilities,
+    kind: 'android-fake', appId: 'assertion', version: '9l.target/7', capabilities: targetCapabilities,
     open: async () => {}, reset: async () => {}, close: async () => {},
     observeTestId: async () => [{tap: async () => {}, fill: async () => {}, visible: read, state: async () => true, text: async () => ''}],
   };
@@ -227,7 +297,7 @@ function appWithLateControl(appearAfterMs: number, observations: {count: number}
   const shownAt = Date.now() + appearAfterMs;
   const handle = {tap: async () => { taps.count++; }, fill: async () => {}, visible: async () => true, state: async () => true, text: async () => ''};
   const driver: TargetDriver = {
-    kind: 'android-fake', appId: 'assertion', version: '9l.target/6', capabilities: targetCapabilities,
+    kind: 'android-fake', appId: 'assertion', version: '9l.target/7', capabilities: targetCapabilities,
     open: async () => {}, reset: async () => {}, close: async () => {},
     observeTestId: async () => { observations.count++; return ambiguous ? [handle, handle] : Date.now() >= shownAt ? [handle] : []; },
   };

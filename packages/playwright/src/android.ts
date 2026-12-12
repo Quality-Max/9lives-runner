@@ -6,7 +6,8 @@ import {homedir} from 'node:os';
 import {createServer} from 'node:net';
 import {setTimeout as delay} from 'node:timers/promises';
 import {targetVersion} from './protocol';
-import {targetCapabilities, failureCaptureLimits, TargetSetupError, type TargetContext, type TargetFailureCapture, type TargetDriver, type TargetHandle, type TargetSetupRecord, type TargetRect, type TargetSize, type TargetDiagnostic, type WindowObservation, type BiometricOutcome} from './targets';
+import {targetCapabilities, failureCaptureLimits, TargetSetupError, type TargetContext, type TargetFailureCapture, type TargetDriver, type TargetHandle, type TargetSetupRecord, type TargetRect, type TargetSize, type TargetDiagnostic, type WindowObservation, type BiometricOutcome, type TargetLayerEvidence} from './targets';
+import {vmServiceAddress, flutterHasIdentifier} from './flutter-semantics';
 import {activeDisplay, deviceStatePattern, emulatorVersion, displayPattern, imePattern, inputFocusPattern, launchReported, packagePattern, parseDeviceState, parseDisplays, parseIme, parseInputFocus, parseLogicalDisplays, parsePackageVersion, parsePosture, parseSigner, parseWindows, posturePattern, windowPattern, type DisplayInfo, type InputFocus, type Posture} from './android-device';
 export {TargetSetupError, type TargetSetupRecord} from './targets';
 
@@ -95,6 +96,14 @@ export type AndroidTargetOptions = {
    * active-display width in dp. Another posture or a narrower display is
    * reported as a setup mismatch before any application operation. */
   requires?: {posture?: 'opened' | 'half-opened' | 'closed' | 'flat'; minWidthDp?: number};
+  /** The app's own tree, for the layer probe after a failed operation.
+   * `flutter`: the app is a debug or profile Flutter build; when a control
+   * is missing from the UiAutomator tree, the driver reads the address of
+   * the app's Dart VM service from the device log, forwards that port to
+   * loopback for the length of the read and asks the framework whether its
+   * semantics tree holds the identifier. Read-only; only the answer is
+   * kept. Without it the probe reports the app's tree as unread. */
+  appTree?: 'flutter';
 } & ({
   avd: string; apk: string; headless?: boolean; deviceSerial?: never;
   /** Owned emulator only: boot the named snapshot of a dedicated AVD that
@@ -234,6 +243,7 @@ export function androidTargetDriver(options: AndroidTargetOptions): TargetDriver
         (options.diagnostics.gestures !== undefined && typeof options.diagnostics.gestures !== 'boolean') ||
         (options.diagnostics.failureCapture !== undefined && typeof options.diagnostics.failureCapture !== 'boolean') ||
         (options.diagnostics.onPhone !== undefined && (typeof options.diagnostics.onPhone !== 'boolean' || options.diagnostics.failureCapture !== true || !physical))))) throw failure('invalid_configuration');
+  if (options.appTree !== undefined && options.appTree !== 'flutter') throw failure('invalid_configuration');
   const diagnostics = options.diagnostics?.gestures === true;
   // An attached phone captures only with its own confirmation.
   const failureCapture = options.diagnostics?.failureCapture === true && (!physical || options.diagnostics.onPhone === true);
@@ -437,13 +447,21 @@ export function androidTargetDriver(options: AndroidTargetOptions): TargetDriver
     if (closed || children().some(child => child.exitCode !== null || child.signalCode !== null)) throw failure('runtime_unavailable');
   };
   const adbRun = (args: string[], c: TargetContext) => command(adb, ['-s', serial, ...args], c, env);
+  // For the layer probe: how the last lookup and the last command ended, and
+  // the class and bounds each control last had. Driver memory only.
+  let probing = false, commandFailed = false, lookupBefore: TargetLayerEvidence['lookupBefore'] = 'none';
+  // The driver owns a Flutter forward until its bounded removal settles.
+  let treeRead: Promise<void> | undefined;
+  let forwardCleanupFailed = false;
+  type Seen = {className: string; bounds: string};
+  const seen = new Map<string, Seen>();
   const request = async (path: string, c: TargetContext, method = 'GET', body?: unknown, limit = 64 * 1024): Promise<any> => {
     check(c);
     const signal = AbortSignal.any([c.signal, controller.signal, AbortSignal.timeout(timeout(c))]);
     let response: Response;
     try {
       response = await fetch(`${base}${path}`, {method, signal, headers: {'content-type': 'application/json'}, ...(body === undefined ? {} : {body: JSON.stringify(body)})});
-    } catch { throw failure('transport_failed'); }
+    } catch { if (!probing) commandFailed = true; throw failure('transport_failed'); }
     // Bound every response before parsing; never retain or surface server text.
     const reader = response.body?.getReader();
     if (!reader) throw failure('invalid_response');
@@ -461,9 +479,11 @@ export function androidTargetDriver(options: AndroidTargetOptions): TargetDriver
     if (!response.ok || !data || !Object.hasOwn(data, 'value') || data.value?.error) {
       const known = ['invalid element state', 'invalid selector', 'no such element', 'stale element reference', 'unknown command', 'unsupported operation', 'timeout', 'unknown error'];
       const code = known.includes(data?.value?.error) ? data.value.error.replaceAll(' ', '_') : 'unknown';
+      if (!probing) commandFailed = true;
       throw failure(`driver_command_failed_${code}`);
     }
     check(c);
+    if (!probing) commandFailed = false;
     return data.value;
   };
   const endpoint = (path: string, c: TargetContext, method = 'GET', body?: unknown, limit?: number) => {
@@ -518,9 +538,26 @@ export function androidTargetDriver(options: AndroidTargetOptions): TargetDriver
     if (!Array.isArray(result) || result.length > 512 || result.some(value => typeof value?.[elementKey] !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(value[elementKey]))) throw failure('invalid_elements');
     return result.map(value => value[elementKey]);
   };
+  // The session asks UiAutomator2 to answer a lookup with each match's
+  // class and rectangle too, so the layer probe knows where a control last
+  // was without another request. Neither is content, and neither leaves
+  // this driver.
+  const shape = (value: any): Seen | undefined => {
+    const r = value?.rect, className = value?.['attribute/className'];
+    return typeof className === 'string' && /^[A-Za-z0-9_.$]{1,128}$/.test(className) &&
+      [r?.x, r?.y, r?.width, r?.height].every(n => Number.isInteger(n) && Math.abs(n) <= 65_535) ? {className, bounds: `[${r.x},${r.y}][${r.x + r.width},${r.y + r.height}]`} : undefined;
+  };
   const matches = async (id: string, c: TargetContext): Promise<string[]> => {
     if (!testIdPattern.test(id)) throw failure('invalid_resource_id');
-    return elements(await endpoint('/elements', c, 'POST', query(id)));
+    let result: unknown;
+    try { result = await endpoint('/elements', c, 'POST', query(id)); } catch (error) { if (!probing) lookupBefore = 'failed'; throw error; }
+    const found = elements(result);
+    if (!probing) {
+      lookupBefore = 'ok';
+      const last = found.length === 1 ? shape((result as unknown[])[0]) : undefined;
+      if (last) { seen.delete(id); seen.set(id, last); if (seen.size > 256) seen.delete(seen.keys().next().value!); }
+    }
+    return found;
   };
   const resolveOne = async (id: string, c: TargetContext) => {
     const result = await matches(id, c);
@@ -681,9 +718,11 @@ export function androidTargetDriver(options: AndroidTargetOptions): TargetDriver
   const close = () => closing ??= (async () => {
     closed = true;
     controller.abort();
+    await treeRead;
     await Promise.all([stop(emulator), stop(server)]);
     await opening?.catch(() => {});
     await cleanup();
+    if (forwardCleanupFailed) throw failure('forward_cleanup_failed');
   })();
   return {
     kind: 'android', appId: options.appId, version: targetVersion, capabilities: targetCapabilities,
@@ -882,6 +921,8 @@ export function androidTargetDriver(options: AndroidTargetOptions): TargetDriver
               'appium:autoGrantPermissions': false,
             } : {}),
             'appium:settings[waitForIdleTimeout]': 1000,
+            // Each lookup answers with the match's class and rectangle as well.
+            'appium:settings[shouldUseCompactResponses]': false, 'appium:settings[elementResponseAttributes]': 'rect,attribute/className',
           }, firstMatch: [{}]}});
           stage = 'session_identity';
           const returnedUDID = value.capabilities?.['appium:udid'] ?? value.capabilities?.udid;
@@ -1100,13 +1141,120 @@ export function androidTargetDriver(options: AndroidTargetOptions): TargetDriver
       const record: TargetDiagnostic = {operation: f.operation, reason: f.reason, elapsedMs: f.elapsedMs, windowsBefore: lastGesture?.windows ?? -1, windowsAfter: -1,
         ...(point ? {x: point.x, y: point.y, point: true as const} : {}), ...(lastGesture ? {focusBefore: lastGesture.focus} : {})};
       if (closed || !session) return record;
+      // Diagnostic reads must not replace the operation's command outcome.
+      const operationFailed = commandFailed;
       try {
         const after = await readWindows(c);
         if (after) { record.windowsAfter = after.windows; record.focusAfter = after.focus; }
         const r = rect(await endpoint('/window/rect', c));
         if (r.width > 0 && r.height > 0) { record.viewportWidth = r.width; record.viewportHeight = r.height; }
       } catch { /* partial record */ }
+      finally { commandFailed = operationFailed; }
       return record;
+    },
+    // Which layer failed: read-only probes after a failed operation, each
+    // bounded and none repeating the operation. The UiAutomator2 server is
+    // asked directly on its forwarded port, so its answer does not depend
+    // on Appium; the control is looked up as every operation looks it up; a
+    // control that is gone is looked for where it last was; the hierarchy
+    // is dumped once and its bytes are dropped unread. Evidence is closed
+    // tokens; the app's tree is compared in memory and never kept.
+    async probe(f, c) {
+      if (!session || closed || probing) return undefined;
+      const result: TargetLayerEvidence = {server: 'unread', agent: 'unread', command: commandFailed ? 'failed' : 'none', lookupBefore,
+        control: f.control === undefined ? 'none' : 'unread', twin: 'unread', snapshot: 'unread', appTree: 'unread', appProcess: 'unread'};
+      const left = () => c.deadlineMs - Date.now();
+      const within = (ms: number): TargetContext => ({signal: c.signal, deadlineMs: Math.min(c.deadlineMs, Date.now() + ms)});
+      // The app's process, asked of the device beside the other probes and
+      // not through the server or the agent: whether the package has one,
+      // and whether it is suspended. What its main thread does is not read
+      // on Android, so a process that exists and is not suspended stays
+      // `unread`.
+      const appState = (async () => {
+        try {
+          const state = await adbRun(shell(`p=$(pidof -s ${options.appPackage}) || { echo gone; exit 0; }; s=$(cat "/proc/$p/stat" 2>/dev/null) || exit 0; s=\${s##*) }; echo "state \${s%% *}"`), within(Math.min(3000, left() - 500)));
+          if (state === 'gone') result.appProcess = 'gone';
+          else if (state === 'state T' || state === 'state t') result.appProcess = 'stopped';
+        } catch { /* unread */ }
+      })();
+      const answers = async (url: string) => {
+        try {
+          const response = await fetch(url, {redirect: 'error', signal: AbortSignal.any([c.signal, controller.signal, AbortSignal.timeout(Math.max(1, Math.min(3000, left())))])});
+          await response.body?.cancel();
+          return response.ok;
+        } catch { return false; }
+      };
+      probing = true;
+      try {
+        const serverUp = !children().some(child => child.exitCode !== null || child.signalCode !== null);
+        const [serverAnswers, agentAnswers] = await Promise.all([serverUp ? answers(`${base}/status`) : false, answers(`http://127.0.0.1:${systemPort}/status`)]);
+        result.server = serverAnswers ? 'alive' : 'unreachable';
+        result.agent = agentAnswers ? 'alive' : 'unreachable';
+        // Everything below goes through both.
+        if (!serverAnswers || !agentAnswers) { await appState; return result; }
+        const id = f.control;
+        if (id !== undefined && left() > 500) {
+          // A lookup the agent refuses is a failed lookup; one that is only
+          // slower than its share of the bound decides nothing.
+          const share = within(3000);
+          try {
+            const now = (await matches(id, share)).length;
+            result.control = now === 0 ? 'absent' : now === 1 ? 'present' : 'ambiguous';
+          } catch { if (Date.now() + 50 < share.deadlineMs && !c.signal.aborted) result.control = 'failed'; }
+        }
+        if (id !== undefined && result.control === 'absent' && left() > 500) {
+          try {
+            const last = seen.get(id);
+            if (!last) result.twin = 'none';
+            else {
+              const there: unknown = await endpoint('/elements', within(2000), 'POST', {using: 'xpath', value: `//*[@package=${xpathLiteral(options.appPackage)}][@bounds="${last.bounds}"]`});
+              elements(there);
+              const shapes = (there as unknown[]).map(shape);
+              result.twin = shapes.length === 0 ? 'none' : shapes.some(found => found?.className === last.className) ? 'same-type' : 'other-type';
+            }
+          } catch { /* unread */ }
+        }
+        const snapshot = async () => {
+          if (left() < 500) return;
+          try {
+            check(c);
+            const response = await fetch(`${base}/session/${session}/source`, {redirect: 'error', signal: AbortSignal.any([c.signal, controller.signal, AbortSignal.timeout(Math.max(1, left() - 250))])});
+            await response.body?.cancel();
+            result.snapshot = response.ok ? 'ok' : 'failed';
+          } catch { if (left() > 250 && !c.signal.aborted) result.snapshot = 'failed'; }
+        };
+        const appTree = async () => {
+          // A control addressed through a `controls` alias is not named by
+          // an identifier the app's tree could hold.
+          if (options.appTree !== 'flutter' || id === undefined || Object.hasOwn(controls, id) || result.control !== 'absent' || left() < 1000) return;
+          result.appTree = 'unavailable';
+          let forwarded = '';
+          try {
+            // The address the engine of this app's running process logged:
+            // the log is read for that process only, so another Flutter
+            // app on the device, or an earlier run of this one, is never
+            // asked for its tree.
+            const address = vmServiceAddress(await adbRun(shell(`p=$(pidof -s ${options.appPackage}) && logcat -d --pid="$p" -s flutter 2>/dev/null | grep -F "Dart VM service is listening on" | tail -n 1 | head -c 512`), within(left() - 500)));
+            if (!address || closed || c.signal.aborted || left() < 500) return;
+            // Learn the allocated port even if close aborts the probe mid-command.
+            forwarded = await adbRun(['forward', 'tcp:0', `tcp:${address.port}`], {
+              signal: new AbortController().signal, deadlineMs: c.deadlineMs - 500,
+            });
+            if (!/^[0-9]{1,5}$/.test(forwarded)) { forwarded = ''; return; }
+            result.appTree = await flutterHasIdentifier(Number(forwarded), address.path, id, {
+              signal: AbortSignal.any([c.signal, controller.signal]), deadlineMs: c.deadlineMs - 500,
+            });
+          } catch { /* unavailable */ } finally {
+            if (forwarded) await adbRun(['forward', '--remove', `tcp:${forwarded}`], {
+              signal: new AbortController().signal, deadlineMs: Date.now() + 5000,
+            }).catch(() => { forwardCleanupFailed = true; });
+          }
+        };
+        if (closed) return;
+        treeRead = appTree();
+        await Promise.all([snapshot(), treeRead, appState]);
+        return result;
+      } finally { probing = false; }
     },
     // Opt-in only. Each item is read once, in memory, within the SDK's
     // bound; one that fails, times out or is too large is left out. Nothing

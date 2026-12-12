@@ -88,6 +88,100 @@ export function validTargetDiagnostic(value: unknown): value is TargetDiagnostic
     windows(d.windowsBefore) && windows(d.windowsAfter) && focus(d.focusBefore) && focus(d.focusAfter);
 }
 
+/** Which layer between the test and its control a failed native operation
+ * stopped at, with what read-only probes observed right after the failure,
+ * while the session was still up. Closed tokens only: no screen content,
+ * hierarchy, text, identifiers or error text. It explains a failure and never
+ * changes its outcome. */
+export const targetLayerType = 'application/vnd.9l.target-layer+json';
+/** `automation`: the tool's server or the device agent did not answer, or
+ * could not read the app's tree, while the app's process ran.
+ * `app-accessibility`: the tree was read, the control is not in it, and the
+ * app's own tree (Flutter semantics) has it. `test`: the control is in the
+ * tree under another type or identifier, or the identifier matches more than
+ * one. `app`: the app's process is gone, stopped, or its main thread did not
+ * run; or every layer answered and the control is there, or neither tree has
+ * it, so the failure is what the app showed (or what the test expected of
+ * it). `unknown`: the probes do not decide. */
+export const failureLayers = ['automation', 'app-accessibility', 'test', 'app', 'unknown'] as const;
+export type FailureLayer = typeof failureLayers[number];
+/** What a driver's probes observed. `unread` everywhere means the probe was
+ * not made (not needed, not declared, or the bound ran out). */
+export const layerEvidence = {
+  /** The tool's own server (Appium) answered its status call. */
+  server: ['alive', 'unreachable', 'unread'],
+  /** The device agent (WebDriverAgent, the UiAutomator2 server) answered its
+   * status call, asked directly, not through the server. */
+  agent: ['alive', 'unreachable', 'unread'],
+  /** Whether the failed operation ended on a command the agent answered
+   * with an error, or did not answer. */
+  command: ['failed', 'none'],
+  /** The last element lookup that completed before the failure. */
+  lookupBefore: ['ok', 'failed', 'none'],
+  /** The control by its identifier, looked up again after the failure;
+   * `none`: the operation addressed no control. */
+  control: ['present', 'absent', 'ambiguous', 'failed', 'unread', 'none'],
+  /** With the control absent: an element where it was last seen, of the same
+   * or another type, or one that carries the identifier as its label. */
+  twin: ['same-type', 'other-type', 'label', 'none', 'unread'],
+  /** A snapshot of the whole tree, taken after the failure. */
+  snapshot: ['ok', 'failed', 'unread'],
+  /** With the control absent, for an app that declares it: the control by
+   * the same identifier in the app's own tree (Flutter semantics);
+   * `unavailable`: declared, but the tree could not be read. */
+  appTree: ['present', 'absent', 'unavailable', 'unread'],
+  /** The app's own process, read from outside the app. `running`: its main
+   * thread reached its event loop's wait while it was watched. `blocked`:
+   * the main thread stayed in one call the whole time. `busy`: it ran the
+   * whole time without reaching the wait. `stopped`: the process is
+   * suspended. `gone`: the app has no process. */
+  appProcess: ['running', 'blocked', 'busy', 'stopped', 'gone', 'unread'],
+} as const;
+export type TargetLayerEvidence = {-readonly [K in keyof typeof layerEvidence]: typeof layerEvidence[K][number]};
+export type TargetLayer = {operation: string; reason: string; layer: FailureLayer; probeMs: number} & TargetLayerEvidence;
+
+/** One rule for every driver, repeated by Go when it validates the record. */
+export function classifyLayer(e: TargetLayerEvidence): FailureLayer {
+  if (e.server === 'unreachable') return 'automation';
+  // An app that does not run its main thread answers nobody: an agent that
+  // waits for the app's tree stops answering too, so the app is read first.
+  if (e.appProcess === 'blocked' || e.appProcess === 'stopped') return 'app';
+  // Without its agent a missing process says nothing: the device may be gone.
+  if (e.appProcess === 'gone' && e.agent === 'alive') return 'app';
+  // A main thread that ran the whole time may be what kept the agent waiting.
+  if (e.agent === 'unreachable' || e.snapshot === 'failed' || e.control === 'failed') return e.appProcess === 'busy' ? 'unknown' : 'automation';
+  // A successful lookup alone cannot rule out a snapshot or command failure.
+  if (e.control === 'present') return e.snapshot === 'ok' && e.command !== 'failed' ? 'app' : 'unknown';
+  if (e.control === 'ambiguous') return 'test';
+  if (e.control !== 'absent') return 'unknown';
+  // The identifier is on screen as a label: the test's address, not the app.
+  if (e.twin === 'label') return 'test';
+  // The app has the control and the OS tree does not carry its identifier,
+  // even where an element still sits in its place.
+  if (e.appTree === 'present') return 'app-accessibility';
+  if (e.appTree === 'absent') return 'app';
+  // Without the app's own tree an element in the control's place is a hint
+  // only: the identifier matched there earlier in this test, and an
+  // unrelated element can have the same place.
+  return 'unknown';
+}
+export function validTargetLayerEvidence(value: unknown): value is TargetLayerEvidence {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const e = value as Record<string, unknown>, keys = Object.keys(layerEvidence) as (keyof typeof layerEvidence)[];
+  return Object.keys(e).length === keys.length && keys.every(key => (layerEvidence[key] as readonly unknown[]).includes(e[key]));
+}
+export function validTargetLayer(value: unknown): value is TargetLayer {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const {operation, reason, layer, probeMs, ...evidence} = value as Record<string, unknown>;
+  return typeof operation === 'string' && /^[a-z-]{1,32}$/.test(operation) && typeof reason === 'string' && /^[a-z_]{1,64}$/.test(reason) &&
+    Number.isInteger(probeMs) && (probeMs as number) >= 0 && (probeMs as number) <= 60_000 &&
+    validTargetLayerEvidence(evidence) && layer === classifyLayer(evidence) &&
+    // A twin or the app's tree is looked for only when the control is absent.
+    (evidence.control === 'absent' || (evidence.twin === 'unread' && evidence.appTree === 'unread'));
+}
+/** The bound on a driver's layer probe, capped by the attempt deadline. */
+export const layerProbeMs = 8_000;
+
 /** Bounds on a failure capture. A screenshot or view tree over its size is
  * dropped; the capture as a whole gets at most `ms`, and at most half the
  * test's own timeout, capped by the attempt deadline. */

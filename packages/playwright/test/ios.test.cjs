@@ -328,7 +328,8 @@ test('owned iOS transport checks build/session identity, rejects ambiguous actio
     assert.equal(iosTargetDriver(opts).biometric,undefined,'no biometrics without the opt-in');
     for (const biometrics of [{enrolled:'yes'},{enrolled:true,face:1},null,[]]) assert.throws(()=>iosTargetDriver({...opts,biometrics}),/invalid_options/);
     bio=true;commands.length=0;grantSessions=[];
-    const notifications=()=>commands.filter(args=>args[1]==='spawn').map(args=>args.slice(3).join(' '));
+    // The job list is read once while the session starts, to warm the host's sampler.
+    const notifications=()=>commands.filter(args=>args[1]==='spawn').map(args=>args.slice(3).join(' ')).filter(text=>text!=='launchctl list');
     const sessionsBefore=requests.filter(r=>r.pathname.endsWith('/session')).length;
     driver=iosTargetDriver({...opts,biometrics:{enrolled:true}});await driver.open(c());
     assert.deepEqual(notifications(),['notifyutil -s com.apple.BiometricKit.enrollmentChanged 1','notifyutil -p com.apple.BiometricKit.enrollmentChanged','launchctl stop com.apple.tccd']);
