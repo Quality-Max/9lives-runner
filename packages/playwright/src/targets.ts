@@ -7,8 +7,10 @@ import {join} from 'node:path';
 import {engineIdentity, selectedTarget, targetStepFile, targetVersion} from './protocol';
 import {validIOSRuntime, iosRuntimeType, type IOSRuntime} from './ios-runtime';
 import {validAndroidRuntime, androidRuntimeType, type AndroidRuntime} from './android-runtime';
-import {TargetSetupError, targetSetupType, validTargetSetup, targetDiagnosticType, validTargetDiagnostic, failureCaptureLimits, failureCaptureAttachments, type TargetSetupRecord, type TargetDiagnostic} from './target-setup';
-export {TargetSetupError, validTargetSetup, validTargetDiagnostic, failureCaptureLimits, failureCaptureAttachments, type TargetSetupRecord, type SetupClassification, type SetupPhase, type TargetDiagnostic, type WindowObservation} from './target-setup';
+import {TargetSetupError, targetSetupType, validTargetSetup, targetDiagnosticType, validTargetDiagnostic, failureCaptureLimits, failureCaptureAttachments,
+  targetLayerType, validTargetLayer, validTargetLayerEvidence, classifyLayer, layerProbeMs, type TargetSetupRecord, type TargetDiagnostic, type TargetLayer, type TargetLayerEvidence} from './target-setup';
+export {TargetSetupError, validTargetSetup, validTargetDiagnostic, failureCaptureLimits, failureCaptureAttachments, validTargetLayer, validTargetLayerEvidence, classifyLayer, failureLayers, layerEvidence,
+  type TargetSetupRecord, type SetupClassification, type SetupPhase, type TargetDiagnostic, type WindowObservation, type TargetLayer, type TargetLayerEvidence, type FailureLayer} from './target-setup';
 
 export const targetCapabilities = ['open', 'reset', 'test-id', 'tap', 'fill', 'visible', 'text', 'state',
   'back', 'keyboard', 'scroll', 'tap-at', 'bounds', 'viewport', 'terminate', 'activate', 'screen-digest',
@@ -121,6 +123,15 @@ export interface TargetDriver extends TargetIdentity {
   /** Opt-in: describe a failed operation as bounded metadata, captured before
    * fixture teardown. Read-only; errors are ignored; one record per test. */
   diagnose?(failure: {operation: string; reason: string; elapsedMs: number; point?: TargetPoint}, context: TargetContext): Promise<TargetDiagnostic | undefined>;
+  /** After a failed operation, while the driver is still open: probe the
+   * layers between the test and the control it addressed (the server, the
+   * device agent, the tree, the control by identifier and by position, the
+   * app's own tree when declared) and answer with what each probe observed.
+   * `control` is the test ID the operation addressed, if any. Read-only and
+   * bounded; it never acts on the app and never repeats the operation. The
+   * SDK derives the layer from the evidence; errors and answers after the
+   * bound are ignored. One record per test. */
+  probe?(failure: {operation: string; reason: string; control?: string}, context: TargetContext): Promise<TargetLayerEvidence | undefined>;
   /** Opt-in (the driver's own option decides; without it, answer undefined
    * and read nothing): after a failed test, while the driver is still open,
    * capture the target display and the view hierarchy once. Read-only; an
@@ -157,9 +168,11 @@ class TargetStopped extends Error {
 }
 const stopped = (reason: string, cause?: unknown, detail?: string) => new TargetStopped(reason, cause, detail);
 const recheckMs = 5_000;
+const probedReasons = ['operation_failed', 'assertion_failed', 'missing_test_id', 'ambiguous_test_id', 'invalid_property', 'operation_timeout'];
 // A closed metadata record; the reporter forwards it as one target_setup frame.
 const attachSetup = (record: TargetSetupRecord) => base.info().attach('9l.target-setup', {body: Buffer.from(JSON.stringify(record)), contentType: targetSetupType});
 const attachDiagnostic = (record: TargetDiagnostic) => base.info().attach('9l.target-diagnostic', {body: Buffer.from(JSON.stringify(record)), contentType: targetDiagnosticType});
+const attachLayer = (record: TargetLayer) => base.info().attach('9l.target-layer', {body: Buffer.from(JSON.stringify(record)), contentType: targetLayerType});
 const boundedText = (value: unknown, max: number): value is string => typeof value === 'string' && Buffer.byteLength(value) <= max;
 const pngSignature = Buffer.from('\x89PNG\r\n\x1a\n', 'latin1');
 const validScreenshot = (value: unknown): value is Uint8Array => value instanceof Uint8Array && value.length > pngSignature.length &&
@@ -181,6 +194,7 @@ export class TargetApp {
   private reason = 'canceled';
   private closing?: Promise<void>;
   private diagnosed = false;
+  private probed = false;
   private captured = false;
   private externalAbort = () => this.stop('canceled');
 
@@ -244,6 +258,36 @@ export class TargetApp {
     } catch { record = undefined; }
     if (record === late) return;
     if (record !== undefined && validTargetDiagnostic(record)) await attachDiagnostic(record);
+  }
+
+  /** Which layer failed: ask a native driver once per test, after the
+   * operation that failed and while the driver is still open, for what its
+   * probes observe, and attach the classified record. A released driver (the
+   * attempt's deadline or a cancellation closed it) has no session left to
+   * probe; an operation that ran out of its own time is probed before its
+   * driver is released. Never changes the outcome. */
+  private async probeLayer(operation: string, reason: string, control?: string) {
+    // Only a failure the device can explain: a call the fixture refused for
+    // its own arguments, or an operation the driver does not have, is the
+    // spec's and needs no probe.
+    if (!probedReasons.includes(reason)) return;
+    if (this.probed || this.closing || this.driver.kind === 'web' || typeof this.driver.probe !== 'function') return;
+    this.probed = true;
+    const started = Date.now(), bound = Math.min(this.options.deadlineMs, started + layerProbeMs);
+    if (bound - started < 1) return;
+    const signal = AbortSignal.timeout(bound - started);
+    const late = Symbol('late');
+    let evidence: unknown;
+    try {
+      evidence = await Promise.race([
+        this.driver.probe({operation, reason, ...(control !== undefined && controlPattern.test(control) ? {control} : {})}, {signal, deadlineMs: bound}),
+        new Promise<typeof late>(resolve => signal.addEventListener('abort', () => resolve(late), {once: true})),
+      ]);
+    } catch { return; }
+    // A settled promise can beat an overdue timer after the event loop stalls.
+    if (evidence === late || signal.aborted || Date.now() >= bound || this.closing || !validTargetLayerEvidence(evidence)) return;
+    const record: TargetLayer = {operation, reason, layer: classifyLayer(evidence), probeMs: Math.min(60_000, Math.max(0, Date.now() - started)), ...evidence};
+    if (validTargetLayer(record)) await attachLayer(record);
   }
 
   // Only the target fixture can reach this, through captureFailureOf below:
@@ -331,10 +375,17 @@ export class TargetApp {
       void work.then(() => { settled = true; }, () => { settled = true; });
       // Abort and reject at the deadline: a late result never succeeds. The
       // native close stops native work; web retains its artifact-preservation grace.
+      // A native operation that ran out of its own time, not the attempt's,
+      // keeps its driver for the layer probe: an app that stopped running
+      // ends as a timeout, and only a live driver can say so. The catch
+      // below probes and then releases it.
+      let held = false;
       const expire = () => {
         this.stop(deadlineMs < this.options.deadlineMs ? deadlineReason() : 'deadline', false);
-        if (this.driver.kind === 'android' || this.driver.kind === 'ios') this.release();
-        else setTimeout(() => { if (!settled) this.release(); }, settleMs);
+        if (this.driver.kind === 'android' || this.driver.kind === 'ios') {
+          held = this.reason === 'operation_timeout' && !this.closing && !this.probed && typeof this.driver.probe === 'function';
+          if (!held) this.release();
+        } else setTimeout(() => { if (!settled) this.release(); }, settleMs);
       };
       const timer = setTimeout(expire, Math.max(0, deadlineMs - Date.now()));
       let abort: () => void = () => {};
@@ -360,6 +411,13 @@ export class TargetApp {
         // or a recheck run, or it would release the driver under them.
         clearTimeout(timer);
         if (signal.aborted) {
+          if (held) {
+            held = false;
+            // The aborted call ends a moment after the abort; the driver
+            // must see it end before it is asked how its last command ended.
+            await Promise.race([work.then(() => {}, () => {}), new Promise(resolve => setTimeout(resolve, 250))]);
+            try { await this.probeLayer(operation, this.reason, control); } finally { this.release(); }
+          }
           // The driver may already be released (an Android deadline closes
           // it); the driver answers with what it still knows, or nothing.
           await this.diagnose(operation, this.reason, startedAt, point);
@@ -374,6 +432,7 @@ export class TargetApp {
         }
         this.stop(error instanceof TargetStopped ? error.reason : 'operation_failed', false);
         await this.diagnose(operation, this.reason, startedAt, point);
+        await this.probeLayer(operation, this.reason, control);
         throw error instanceof TargetStopped ? error : stopped(this.reason, error);
       } finally {
         clearTimeout(timer);

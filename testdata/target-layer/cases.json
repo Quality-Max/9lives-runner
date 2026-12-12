@@ -1,0 +1,789 @@
+{
+ "comment": "Shared by the SDK and the engine: both must classify and validate these alike.",
+ "classified": [
+  {
+   "name": "the control is there and the assertion did not hold",
+   "evidence": {
+    "server": "alive",
+    "agent": "alive",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "present",
+    "twin": "unread",
+    "snapshot": "ok",
+    "appTree": "unread",
+    "appProcess": "running"
+   },
+   "layer": "app"
+  },
+  {
+   "name": "the control is there but the snapshot never answered",
+   "evidence": {
+    "server": "alive",
+    "agent": "alive",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "present",
+    "twin": "unread",
+    "snapshot": "unread",
+    "appTree": "unread",
+    "appProcess": "running"
+   },
+   "layer": "unknown"
+  },
+  {
+   "name": "a command failed on a control that is there",
+   "evidence": {
+    "server": "alive",
+    "agent": "alive",
+    "command": "failed",
+    "lookupBefore": "ok",
+    "control": "present",
+    "twin": "unread",
+    "snapshot": "ok",
+    "appTree": "unread",
+    "appProcess": "running"
+   },
+   "layer": "unknown"
+  },
+  {
+   "name": "the server stopped answering",
+   "evidence": {
+    "server": "unreachable",
+    "agent": "unread",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "unread",
+    "twin": "unread",
+    "snapshot": "unread",
+    "appTree": "unread",
+    "appProcess": "unread"
+   },
+   "layer": "automation"
+  },
+  {
+   "name": "the device agent stopped answering",
+   "evidence": {
+    "server": "alive",
+    "agent": "unreachable",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "unread",
+    "twin": "unread",
+    "snapshot": "unread",
+    "appTree": "unread",
+    "appProcess": "running"
+   },
+   "layer": "automation"
+  },
+  {
+   "name": "the agent is alive and the tree snapshot fails",
+   "evidence": {
+    "server": "alive",
+    "agent": "alive",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "absent",
+    "twin": "none",
+    "snapshot": "failed",
+    "appTree": "unread",
+    "appProcess": "running"
+   },
+   "layer": "automation"
+  },
+  {
+   "name": "the snapshot fails although the control is found",
+   "evidence": {
+    "server": "alive",
+    "agent": "alive",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "present",
+    "twin": "unread",
+    "snapshot": "failed",
+    "appTree": "unread",
+    "appProcess": "running"
+   },
+   "layer": "automation"
+  },
+  {
+   "name": "the lookup itself fails",
+   "evidence": {
+    "server": "alive",
+    "agent": "alive",
+    "command": "failed",
+    "lookupBefore": "failed",
+    "control": "failed",
+    "twin": "unread",
+    "snapshot": "ok",
+    "appTree": "unread",
+    "appProcess": "running"
+   },
+   "layer": "automation"
+  },
+  {
+   "name": "a failed snapshot outranks the app's own tree",
+   "evidence": {
+    "server": "alive",
+    "agent": "alive",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "absent",
+    "twin": "none",
+    "snapshot": "failed",
+    "appTree": "present",
+    "appProcess": "running"
+   },
+   "layer": "automation"
+  },
+  {
+   "name": "two controls carry the identifier",
+   "evidence": {
+    "server": "alive",
+    "agent": "alive",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "ambiguous",
+    "twin": "unread",
+    "snapshot": "ok",
+    "appTree": "unread",
+    "appProcess": "running"
+   },
+   "layer": "test"
+  },
+  {
+   "name": "the identifier is on screen as a label",
+   "evidence": {
+    "server": "alive",
+    "agent": "alive",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "absent",
+    "twin": "label",
+    "snapshot": "ok",
+    "appTree": "unread",
+    "appProcess": "running"
+   },
+   "layer": "test"
+  },
+  {
+   "name": "a label wins over the app's own tree",
+   "evidence": {
+    "server": "alive",
+    "agent": "alive",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "absent",
+    "twin": "label",
+    "snapshot": "ok",
+    "appTree": "present",
+    "appProcess": "running"
+   },
+   "layer": "test"
+  },
+  {
+   "name": "another type sits where the control was: a hint, not a decision",
+   "evidence": {
+    "server": "alive",
+    "agent": "alive",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "absent",
+    "twin": "other-type",
+    "snapshot": "ok",
+    "appTree": "unread",
+    "appProcess": "running"
+   },
+   "layer": "unknown"
+  },
+  {
+   "name": "the same type sits where the control was, without its identifier",
+   "evidence": {
+    "server": "alive",
+    "agent": "alive",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "absent",
+    "twin": "same-type",
+    "snapshot": "ok",
+    "appTree": "unread",
+    "appProcess": "running"
+   },
+   "layer": "unknown"
+  },
+  {
+   "name": "the app's tree has the control and the OS tree does not",
+   "evidence": {
+    "server": "alive",
+    "agent": "alive",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "absent",
+    "twin": "none",
+    "snapshot": "ok",
+    "appTree": "present",
+    "appProcess": "running"
+   },
+   "layer": "app-accessibility"
+  },
+  {
+   "name": "the app's tree has it although an element sits in its place",
+   "evidence": {
+    "server": "alive",
+    "agent": "alive",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "absent",
+    "twin": "same-type",
+    "snapshot": "ok",
+    "appTree": "present",
+    "appProcess": "running"
+   },
+   "layer": "app-accessibility"
+  },
+  {
+   "name": "neither tree has the control",
+   "evidence": {
+    "server": "alive",
+    "agent": "alive",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "absent",
+    "twin": "none",
+    "snapshot": "ok",
+    "appTree": "absent",
+    "appProcess": "running"
+   },
+   "layer": "app"
+  },
+  {
+   "name": "an element in its place and the app's tree without the control",
+   "evidence": {
+    "server": "alive",
+    "agent": "alive",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "absent",
+    "twin": "other-type",
+    "snapshot": "ok",
+    "appTree": "absent",
+    "appProcess": "running"
+   },
+   "layer": "app"
+  },
+  {
+   "name": "absent, and the app declares no tree of its own",
+   "evidence": {
+    "server": "alive",
+    "agent": "alive",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "absent",
+    "twin": "none",
+    "snapshot": "ok",
+    "appTree": "unread",
+    "appProcess": "running"
+   },
+   "layer": "unknown"
+  },
+  {
+   "name": "absent, and the app's tree could not be read",
+   "evidence": {
+    "server": "alive",
+    "agent": "alive",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "absent",
+    "twin": "none",
+    "snapshot": "ok",
+    "appTree": "unavailable",
+    "appProcess": "running"
+   },
+   "layer": "unknown"
+  },
+  {
+   "name": "absent, never seen and the twin lookup did not complete",
+   "evidence": {
+    "server": "alive",
+    "agent": "alive",
+    "command": "none",
+    "lookupBefore": "none",
+    "control": "absent",
+    "twin": "unread",
+    "snapshot": "ok",
+    "appTree": "unread",
+    "appProcess": "running"
+   },
+   "layer": "unknown"
+  },
+  {
+   "name": "an app-level operation with every layer answering",
+   "evidence": {
+    "server": "alive",
+    "agent": "alive",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "none",
+    "twin": "unread",
+    "snapshot": "ok",
+    "appTree": "unread",
+    "appProcess": "running"
+   },
+   "layer": "unknown"
+  },
+  {
+   "name": "the bound ran out before the control was looked up",
+   "evidence": {
+    "server": "alive",
+    "agent": "alive",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "unread",
+    "twin": "unread",
+    "snapshot": "unread",
+    "appTree": "unread",
+    "appProcess": "running"
+   },
+   "layer": "unknown"
+  },
+  {
+   "name": "an app-level operation whose snapshot fails",
+   "evidence": {
+    "server": "alive",
+    "agent": "alive",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "none",
+    "twin": "unread",
+    "snapshot": "failed",
+    "appTree": "unread",
+    "appProcess": "running"
+   },
+   "layer": "automation"
+  },
+  {
+   "name": "the app's main thread is blocked and the agent, waiting for it, does not answer",
+   "evidence": {
+    "server": "alive",
+    "agent": "unreachable",
+    "command": "failed",
+    "lookupBefore": "ok",
+    "control": "unread",
+    "twin": "unread",
+    "snapshot": "unread",
+    "appTree": "unread",
+    "appProcess": "blocked"
+   },
+   "layer": "app"
+  },
+  {
+   "name": "the app's process is suspended and the agent, waiting for it, does not answer",
+   "evidence": {
+    "server": "alive",
+    "agent": "unreachable",
+    "command": "failed",
+    "lookupBefore": "ok",
+    "control": "unread",
+    "twin": "unread",
+    "snapshot": "unread",
+    "appTree": "unread",
+    "appProcess": "stopped"
+   },
+   "layer": "app"
+  },
+  {
+   "name": "a blocked main thread outranks a failed snapshot",
+   "evidence": {
+    "server": "alive",
+    "agent": "alive",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "unread",
+    "twin": "unread",
+    "snapshot": "failed",
+    "appTree": "unread",
+    "appProcess": "blocked"
+   },
+   "layer": "app"
+  },
+  {
+   "name": "the app has no process and the agent answers",
+   "evidence": {
+    "server": "alive",
+    "agent": "alive",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "absent",
+    "twin": "none",
+    "snapshot": "ok",
+    "appTree": "unavailable",
+    "appProcess": "gone"
+   },
+   "layer": "app"
+  },
+  {
+   "name": "no process and no agent: the device may be gone",
+   "evidence": {
+    "server": "alive",
+    "agent": "unreachable",
+    "command": "failed",
+    "lookupBefore": "ok",
+    "control": "unread",
+    "twin": "unread",
+    "snapshot": "unread",
+    "appTree": "unread",
+    "appProcess": "gone"
+   },
+   "layer": "automation"
+  },
+  {
+   "name": "the agent does not answer while the app's main thread is busy",
+   "evidence": {
+    "server": "alive",
+    "agent": "unreachable",
+    "command": "failed",
+    "lookupBefore": "ok",
+    "control": "unread",
+    "twin": "unread",
+    "snapshot": "unread",
+    "appTree": "unread",
+    "appProcess": "busy"
+   },
+   "layer": "unknown"
+  },
+  {
+   "name": "the snapshot fails while the app's main thread is busy",
+   "evidence": {
+    "server": "alive",
+    "agent": "alive",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "absent",
+    "twin": "none",
+    "snapshot": "failed",
+    "appTree": "unread",
+    "appProcess": "busy"
+   },
+   "layer": "unknown"
+  },
+  {
+   "name": "the agent does not answer and the process was not read",
+   "evidence": {
+    "server": "alive",
+    "agent": "unreachable",
+    "command": "failed",
+    "lookupBefore": "ok",
+    "control": "unread",
+    "twin": "unread",
+    "snapshot": "unread",
+    "appTree": "unread",
+    "appProcess": "unread"
+   },
+   "layer": "automation"
+  },
+  {
+   "name": "a server that stopped answering outranks a blocked app",
+   "evidence": {
+    "server": "unreachable",
+    "agent": "unread",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "unread",
+    "twin": "unread",
+    "snapshot": "unread",
+    "appTree": "unread",
+    "appProcess": "blocked"
+   },
+   "layer": "automation"
+  }
+ ],
+ "invalid": [
+  {
+   "name": "a layer that does not follow from the evidence",
+   "record": {
+    "operation": "tap",
+    "reason": "operation_failed",
+    "layer": "automation",
+    "probeMs": 420,
+    "server": "alive",
+    "agent": "alive",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "present",
+    "twin": "unread",
+    "snapshot": "ok",
+    "appTree": "unread",
+    "appProcess": "unread"
+   }
+  },
+  {
+   "name": "an unknown layer",
+   "record": {
+    "operation": "tap",
+    "reason": "operation_failed",
+    "layer": "tool",
+    "probeMs": 420,
+    "server": "alive",
+    "agent": "alive",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "present",
+    "twin": "unread",
+    "snapshot": "ok",
+    "appTree": "unread",
+    "appProcess": "unread"
+   }
+  },
+  {
+   "name": "an unknown evidence token",
+   "record": {
+    "operation": "tap",
+    "reason": "operation_failed",
+    "layer": "automation",
+    "probeMs": 420,
+    "server": "alive",
+    "agent": "dead",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "present",
+    "twin": "unread",
+    "snapshot": "ok",
+    "appTree": "unread",
+    "appProcess": "unread"
+   }
+  },
+  {
+   "name": "free text in an evidence field",
+   "record": {
+    "operation": "tap",
+    "reason": "operation_failed",
+    "layer": "unknown",
+    "probeMs": 420,
+    "server": "alive",
+    "agent": "alive",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "Password field",
+    "twin": "unread",
+    "snapshot": "ok",
+    "appTree": "unread",
+    "appProcess": "unread"
+   }
+  },
+  {
+   "name": "a twin beside a control that is present",
+   "record": {
+    "operation": "tap",
+    "reason": "operation_failed",
+    "layer": "app",
+    "probeMs": 420,
+    "server": "alive",
+    "agent": "alive",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "present",
+    "twin": "none",
+    "snapshot": "ok",
+    "appTree": "unread",
+    "appProcess": "unread"
+   }
+  },
+  {
+   "name": "the app's tree beside a control that is present",
+   "record": {
+    "operation": "tap",
+    "reason": "operation_failed",
+    "layer": "app",
+    "probeMs": 420,
+    "server": "alive",
+    "agent": "alive",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "present",
+    "twin": "unread",
+    "snapshot": "ok",
+    "appTree": "present",
+    "appProcess": "unread"
+   }
+  },
+  {
+   "name": "a missing evidence field",
+   "record": {
+    "operation": "tap",
+    "reason": "operation_failed",
+    "layer": "app",
+    "probeMs": 420,
+    "server": "alive",
+    "agent": "alive",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "present",
+    "twin": "unread",
+    "appTree": "unread",
+    "appProcess": "unread"
+   }
+  },
+  {
+   "name": "an extra field",
+   "record": {
+    "operation": "tap",
+    "reason": "operation_failed",
+    "layer": "app",
+    "probeMs": 420,
+    "server": "alive",
+    "agent": "alive",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "present",
+    "twin": "unread",
+    "snapshot": "ok",
+    "appTree": "unread",
+    "screen": "private",
+    "appProcess": "unread"
+   }
+  },
+  {
+   "name": "an operation that is not a token",
+   "record": {
+    "operation": "tap password",
+    "reason": "operation_failed",
+    "layer": "app",
+    "probeMs": 420,
+    "server": "alive",
+    "agent": "alive",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "present",
+    "twin": "unread",
+    "snapshot": "ok",
+    "appTree": "unread",
+    "appProcess": "unread"
+   }
+  },
+  {
+   "name": "a reason that is not a token",
+   "record": {
+    "operation": "tap",
+    "reason": "Stale element reference",
+    "layer": "app",
+    "probeMs": 420,
+    "server": "alive",
+    "agent": "alive",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "present",
+    "twin": "unread",
+    "snapshot": "ok",
+    "appTree": "unread",
+    "appProcess": "unread"
+   }
+  },
+  {
+   "name": "a negative probe time",
+   "record": {
+    "operation": "tap",
+    "reason": "operation_failed",
+    "layer": "app",
+    "probeMs": -1,
+    "server": "alive",
+    "agent": "alive",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "present",
+    "twin": "unread",
+    "snapshot": "ok",
+    "appTree": "unread",
+    "appProcess": "unread"
+   }
+  },
+  {
+   "name": "a probe time over its bound",
+   "record": {
+    "operation": "tap",
+    "reason": "operation_failed",
+    "layer": "app",
+    "probeMs": 60001,
+    "server": "alive",
+    "agent": "alive",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "present",
+    "twin": "unread",
+    "snapshot": "ok",
+    "appTree": "unread",
+    "appProcess": "unread"
+   }
+  },
+  {
+   "name": "a fractional probe time",
+   "record": {
+    "operation": "tap",
+    "reason": "operation_failed",
+    "layer": "app",
+    "probeMs": 1.5,
+    "server": "alive",
+    "agent": "alive",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "present",
+    "twin": "unread",
+    "snapshot": "ok",
+    "appTree": "unread",
+    "appProcess": "unread"
+   }
+  },
+  {
+   "name": "a null token",
+   "record": {
+    "operation": "tap",
+    "reason": "operation_failed",
+    "layer": "app",
+    "probeMs": 420,
+    "server": null,
+    "agent": "alive",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "present",
+    "twin": "unread",
+    "snapshot": "ok",
+    "appTree": "unread",
+    "appProcess": "unread"
+   }
+  },
+  {
+   "name": "an unknown app process token",
+   "record": {
+    "operation": "tap",
+    "reason": "operation_failed",
+    "layer": "app",
+    "probeMs": 420,
+    "server": "alive",
+    "agent": "alive",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "present",
+    "twin": "unread",
+    "snapshot": "ok",
+    "appTree": "unread",
+    "appProcess": "hung"
+   }
+  },
+  {
+   "name": "a record without the app process",
+   "record": {
+    "operation": "tap",
+    "reason": "operation_failed",
+    "layer": "app",
+    "probeMs": 420,
+    "server": "alive",
+    "agent": "alive",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "present",
+    "twin": "unread",
+    "snapshot": "ok",
+    "appTree": "unread"
+   }
+  }
+ ]
+}

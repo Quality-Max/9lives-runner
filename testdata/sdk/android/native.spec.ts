@@ -183,6 +183,13 @@ test('native transfer has fresh exact text and state', async ({app}) => {
   if (mode === 'misfill') await app.getByTestId('send').fill('5', {timeoutMs: 20000});
   // Strict mutations must reject missing/ambiguous controls before dispatch.
   if (mode === 'missing' || mode === 'ambiguous') await app.getByTestId('send').tap();
+  if (mode === 'agent-lost') {
+    // The UiAutomator2 server is stopped under a live session, from outside
+    // the driver. The next operation cannot reach its control; the receipt
+    // must say that the agent, not the app, stopped answering.
+    await command(resolve(sdk, 'platform-tools/adb'), ['-s', serial, 'shell', 'am', 'force-stop', 'io.appium.uiautomator2.server'], {timeout: 15000, maxBuffer: 16384});
+    await app.getByTestId('send').tap({timeoutMs: 20000});
+  }
   await app.getByTestId('send').toHaveState('enabled', true);
   await app.getByTestId('confirmed').toHaveState('checked', false);
   if (mode === 'cancel') {
