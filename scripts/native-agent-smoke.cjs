@@ -98,9 +98,10 @@ function checkedReceipt(run, platform, mode) {
     `${mode} did not reach a live session (${phase} / ${detail}, ${ms} ms)`);
   assert.equal(runtimes[0].deviceProtocol, '9l.device/1');
   assert.equal(receipt.verifiedAssertions, 0);
-  const healthy = mode === 'healthy';
-  const expected = healthy ? run.status === 0 && data.outcome === 'passed' && data.complete === true
-    : run.status === 1 && data.outcome === 'failed';
+  // Both platforms seed a wrong receipt. Report an early stop with its
+  // cause here, before the step sequence check can obscure it.
+  const expected = mode === 'healthy' ? run.status === 0 && data.outcome === 'passed' && data.complete === true
+    : run.status === 1 && data.outcome === 'failed' && (mode !== 'defect' || failure?.operation === 'assert-text');
   if (!expected) {
     const layer = field(failure?.layer, ['test', 'automation', 'app', 'app-accessibility']);
     const outcome = field(data.outcome, ['passed', 'failed', 'incomplete']);

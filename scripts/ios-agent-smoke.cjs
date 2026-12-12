@@ -84,6 +84,7 @@ for (const mode of cases) {
   const steps = raw.trim().split('\n').map(JSON.parse).filter(f => f.type === 'step_end' && f.operation);
   const expected = ['open'];
   if (fault) expected.push('reset');
+  expected.push('assert-visible');
   if (mode === 'healthy') expected.push('assert-text');
   expected.push('fill');
   if (mode === 'healthy') expected.push('assert-text');
@@ -92,7 +93,7 @@ for (const mode of cases) {
   if (mode === 'healthy' || mode === 'defect') expected.push('tap', 'assert-visible', 'assert-text');
   assert.deepEqual(steps.map(f => f.operation), expected);
   assert(steps.slice(0, -1).every(f => f.status === 'passed'));
-  assert.equal(receipt.targetAssertions ?? 0, {healthy: 5, defect: 2}[mode] ?? (fault ? 1 : 0));
+  assert.equal(receipt.targetAssertions, {healthy: 6, defect: 3}[mode] ?? (fault ? 2 : 1));
   if (mode === 'healthy') {
     assert.equal(steps.at(-1).status, 'passed');
     assert.equal(receipt.targetLayers?.length ?? 0, 0);
