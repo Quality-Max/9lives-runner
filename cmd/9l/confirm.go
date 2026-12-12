@@ -83,6 +83,10 @@ func confirmCommand(args []string, out, errOut io.Writer) int {
 		}
 		return exitUsage
 	}
+	// The project's committed names come first; --pass-env adds to them.
+	if _, ok := applyProjectPassEnv(&passEnv, errOut); !ok {
+		return exitUsage
+	}
 	if fs.NArg() != 1 || (*format != "text" && *format != "json") {
 		fmt.Fprintln(errOut, "9l: confirm requires exactly one reproduction spec and text or json format")
 		return exitUsage

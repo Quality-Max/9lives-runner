@@ -11,6 +11,8 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -105,8 +107,23 @@ func doctorCommand(args []string, out, errOut io.Writer) int {
 		fmt.Fprintln(errOut, "9l: invalid diagnostic result")
 		return 2
 	}
+	project := doctorProjectSettings()
+	if project.Error != "" {
+		report.Ready = false
+	}
 	if *format == "json" {
-		if _, err := fmt.Fprintln(out, string(response.Result)); err != nil {
+		var document map[string]any
+		if json.Unmarshal(response.Result, &document) != nil {
+			fmt.Fprintln(errOut, "9l: invalid diagnostic result")
+			return 2
+		}
+		document["projectSettings"] = project
+		document["ready"] = report.Ready
+		raw, err := json.Marshal(document)
+		if err != nil {
+			return 2
+		}
+		if _, err := fmt.Fprintln(out, string(raw)); err != nil {
 			return 2
 		}
 	} else {
@@ -120,6 +137,7 @@ func doctorCommand(args []string, out, errOut io.Writer) int {
 		for _, check := range report.Unverified {
 			fmt.Fprintf(out, "Unverified: %s\n", check)
 		}
+		printDoctorProjectSettings(out, project)
 		fmt.Fprintln(out, report.Next)
 	}
 	if !report.Ready {
@@ -185,4 +203,61 @@ func sameFile(a, b string) bool {
 		return os.SameFile(infoA, infoB)
 	}
 	return realPath(a) == realPath(b)
+}
+
+// doctorSetting is one effective run option and where its value came from:
+// "file" (the project settings file) or "default" (9l's built-in value).
+type doctorSetting struct {
+	Value  string `json:"value"`
+	Source string `json:"source"`
+}
+
+// doctorProject reports the project settings file in the current directory
+// and the run defaults it leaves in effect. Flags given to a later command
+// override these values; --pass-env adds names.
+type doctorProject struct {
+	Path    string        `json:"path"`
+	Present bool          `json:"present"`
+	SHA256  string        `json:"sha256,omitempty"`
+	Error   string        `json:"error,omitempty"`
+	PassEnv []string      `json:"passEnv"`
+	Workers doctorSetting `json:"workers"`
+	Timeout doctorSetting `json:"timeout"`
+}
+
+func doctorProjectSettings() doctorProject {
+	project := doctorProject{Path: projectSettingsPath, PassEnv: []string{},
+		Workers: doctorSetting{strconv.Itoa(defaultRunWorkers()), "default"}, Timeout: doctorSetting{defaultRunTimeout.String(), "default"}}
+	settings, err := loadProjectSettings()
+	if err != nil {
+		project.Error = err.Error()
+		return project
+	}
+	project.Present, project.SHA256 = settings.Present, settings.SHA256
+	if settings.PassEnv != nil {
+		project.PassEnv = settings.PassEnv
+	}
+	if settings.Workers > 0 {
+		project.Workers = doctorSetting{strconv.Itoa(settings.Workers), "file"}
+	}
+	if settings.Timeout > 0 {
+		project.Timeout = doctorSetting{settings.Timeout.String(), "file"}
+	}
+	return project
+}
+
+func printDoctorProjectSettings(out io.Writer, project doctorProject) {
+	switch {
+	case project.Error != "":
+		fmt.Fprintf(out, "Project settings [fail]: %s\n  Next: fix the file; run, plan, diagnose, heal, prove, confirm and mcp refuse to start until it is valid\n", project.Error)
+		return
+	case project.Present:
+		fmt.Fprintf(out, "Project settings [ok]: %s\n", project.Path)
+	default:
+		fmt.Fprintf(out, "Project settings [ok]: none (%s not found); built-in defaults apply\n", project.Path)
+	}
+	fmt.Fprintf(out, "  run --workers %s (%s), --timeout %s (%s)\n", project.Workers.Value, project.Workers.Source, project.Timeout.Value, project.Timeout.Source)
+	if len(project.PassEnv) > 0 {
+		fmt.Fprintf(out, "  --pass-env from the file: %s\n", strings.Join(project.PassEnv, ", "))
+	}
 }

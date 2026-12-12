@@ -12,7 +12,6 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -758,8 +757,8 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 	format := fs.String("format", "text", "text or json")
 	changedSince := fs.String("changed-since", "", "select changed and untracked Playwright specs against the Git merge base with this ref")
 	maxJobs := fs.Int("max-jobs", 0, "maximum jobs to reserve for this run (0 is unlimited)")
-	workers := fs.Int("workers", min(runtime.GOMAXPROCS(0), 8), "maximum concurrent jobs")
-	timeout := fs.Duration("timeout", 5*time.Minute, "per-job timeout")
+	workers := fs.Int("workers", defaultRunWorkers(), "maximum concurrent jobs (default: the project's "+projectSettingsPath+", else min(CPUs, 8))")
+	timeout := fs.Duration("timeout", defaultRunTimeout, "per-job timeout (default: the project's "+projectSettingsPath+", else 5m)")
 	deadline := fs.Duration("deadline", 0, "shared run deadline (0 is unlimited)")
 	maxAttempts := fs.Int("attempts", 1, "maximum attempts per job: 9l's own retry of the whole job; the project's Playwright retries still apply inside each attempt unless --retries overrides them")
 	retries := fs.Int("retries", -1, "Playwright retries per test inside each attempt, replacing the project's setting; 0 with --attempts lets 9l own all retries (default: the project's setting)")
@@ -846,6 +845,19 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 			return 0
 		}
 		return 2
+	}
+	// The project's committed defaults; a flag on the command line wins, and
+	// --pass-env adds to the file's names.
+	projectSettings, ok := applyProjectPassEnv(&passEnv, errOut)
+	if !ok {
+		return exitUsage
+	}
+	given := setFlags(fs)
+	if projectSettings.Workers > 0 && !given["workers"] {
+		*workers = projectSettings.Workers
+	}
+	if projectSettings.Timeout > 0 && !given["timeout"] {
+		*timeout = projectSettings.Timeout
 	}
 	if err := originFlags.validate(); err != nil {
 		fmt.Fprintln(errOut, "9l:", err)
@@ -1212,6 +1224,7 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 			BeforeJobs:      beforeJobs,
 			AgentProvenance: agentProvenance,
 			TrackJevUsage:   jevGoals != nil,
+			ProjectSettings: projectSettings.reference(),
 			Verifier:        verifierOption(postconditions),
 			Workers:         *workers, Timeout: *timeout, RunDeadline: runDeadline, MaxAttempts: *maxAttempts, MaxOutputBytes: *maxOutputBytes, PassEnv: passEnv, KeepAttachments: *keepAttachments, LiveOutput: liveOutput, ReceiptDir: *receiptDir, Adapters: availableAdapters, Services: services,
 		}
@@ -1487,6 +1500,9 @@ func printResult(w io.Writer, result runner.RunSummary) {
 		fmt.Fprintf(w, ", %d partial", result.Partial)
 	}
 	fmt.Fprintf(w, " (%s)\n", time.Duration(result.DurationMS)*time.Millisecond)
+	if result.ProjectSettings != nil {
+		fmt.Fprintf(w, "  project settings: %s\n", result.ProjectSettings.Path)
+	}
 	printPassEnv(w, result.PassEnv)
 	for _, receipt := range result.Receipts {
 		fmt.Fprintf(w, "  %-8s %s", strings.ToUpper(string(receipt.Status)), receipt.Spec)

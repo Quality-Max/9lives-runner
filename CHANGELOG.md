@@ -6,6 +6,17 @@ SDK versions.
 
 ## Unreleased
 
+### Added
+
+- A project can commit its defaults in `.9lives/config.json`: the
+  environment names its specs read (`passEnv`, used by `run`, `plan`,
+  `diagnose`, `heal`, `prove`, `confirm` and `mcp`) and `run`'s workers and
+  per-job timeout. Flags on the command line win and `--pass-env` adds
+  names. The schema is closed and holds names only; an invalid file stops
+  the command with a usage error. A run records the file's path and SHA-256
+  as `projectSettings`, and `9l doctor` prints the effective values and
+  where each came from (#383).
+
 ### Fixed
 
 - An owned Android emulator boots from macOS's default temporary directory.

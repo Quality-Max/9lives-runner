@@ -624,6 +624,56 @@ The runner classifies handled interruptions and persists terminal receipts.
 When a run is killed, startup cleanup or `9l gc` can mark it interrupted and
 reclaim its private scratch.
 
+## Project settings
+
+A project can commit the options every person and agent would otherwise
+have to repeat, in `.9lives/config.json` in the directory 9l runs from:
+
+```json
+{
+  "version": 1,
+  "passEnv": ["API_PORT", "API_URL", "WEB_URL"],
+  "run": { "workers": 3, "timeout": "25m" }
+}
+```
+
+- `passEnv` lists environment variable names, never values, and applies to
+  `run`, `plan`, `diagnose`, `heal`, `prove`, `confirm` and `mcp`. A
+  `--pass-env` flag adds names to the list; it never removes one. The names
+  are forwarded and reported exactly as if they had been given as
+  `--pass-env`, so a listed variable that is not set is named in the result.
+- `run.workers` (1 to 256) and `run.timeout` (a Go duration such as `25m`,
+  at most `24h`) replace `run`'s and `plan`'s built-in defaults
+  (`min(CPUs, 8)` jobs and `5m` per job). `--workers` and `--timeout` on the
+  command line win. `--headed` still runs one job at a time unless
+  `--workers` is given.
+- The schema is closed and data only: an unknown member (member names are
+  case-sensitive), another `version`, a name with `=`, `,` or whitespace,
+  an out-of-range value, a file over 64 KiB or anything but a regular file
+  stops each of those commands with a usage error (exit 2) naming the
+  problem, so a typo never falls back to a default unnoticed. Nothing in the
+  file runs.
+- A run that read the file records `projectSettings` (`path` and the
+  `sha256` of its bytes) in its result, and the text result prints
+  `project settings: .9lives/config.json`. With `9l mcp`, the names the
+  file adds are part of each call's approval digest like any other
+  `--pass-env` name; the server reads the file once, when it starts.
+- `9l doctor` prints the file it found (or that there is none), the
+  effective `--workers` and `--timeout` with where each came from (`file`
+  or `default`), and the file's names, and fails on an invalid file.
+  `9l doctor --format json` adds the same as `projectSettings`.
+
+The default receipt directory is `.9lives/receipts`. To commit the settings
+file while ignoring everything else 9l writes, ignore the directory's
+contents rather than the directory:
+
+```gitignore
+/.9lives/*
+!/.9lives/config.json
+```
+
+A rule that ignores `/.9lives/` itself hides the settings file from Git.
+
 ## Local dashboard
 
 Run `9l dashboard [--receipt-dir DIR] [--port PORT]` and open the URL
