@@ -1,7 +1,7 @@
 import type {ChildProcess} from 'node:child_process';
 import {createServer} from 'node:net';
 import {once} from 'node:events';
-import {DeviceChannel, type DeviceRequest} from './device-protocol';
+import {DeviceChannel, DeviceReplyError, type DeviceRequest} from './device-protocol';
 import {controlPattern, type TargetContext, type TargetDriver, type TargetHandle, type TargetLayerEvidence} from './targets';
 
 type ProcessProbe = (c: TargetContext) => Promise<TargetLayerEvidence['appProcess']>;
@@ -94,19 +94,37 @@ export function deviceAgentActions(current: () => DeviceChannel, appProcess: Pro
       const state = processState(appProcess, within(7500));
       // A deadline closes the stream to stop a pending input. That result
       // does not independently show that the agent was unreachable.
-      if (!channel.canceled && c.deadlineMs - Date.now() > 250) {
+      const available = () => !c.signal.aborted && !channel.canceled && c.deadlineMs - Date.now() > 250;
+      if (available()) {
         try {
           await channel.call(within(1500), 'ping');
           result.agent = 'alive';
-          if (failure.control !== undefined && controlPattern.test(failure.control)) {
-            const [count] = await channel.call(within(2000), 'count', failure.control);
-            result.control = count === '0' ? 'absent' : count === '1' ? 'present' : 'ambiguous';
-            if (count === '0' && (await channel.call(within(1500), 'label', failure.control))[0] === 'true') result.twin = 'label';
-          }
+        } catch (error) {
+          if (available() && !(error instanceof DeviceReplyError && error.code === 'expired')) result.agent = 'unreachable';
+        }
+      }
+      // An explicit rejection leaves the connection usable for the next
+      // independent observation. A missing or expired reply is inconclusive.
+      const rejected = (error: unknown) => error instanceof DeviceReplyError && error.code !== 'expired';
+      if (result.agent === 'alive' && available() && failure.control !== undefined && controlPattern.test(failure.control)) {
+        try {
+          const [count] = await channel.call(within(2000), 'count', failure.control);
+          result.control = count === '0' ? 'absent' : count === '1' ? 'present' : 'ambiguous';
+        } catch (error) {
+          if (rejected(error)) result.control = 'failed';
+        }
+        if (result.control === 'absent' && available()) {
+          try {
+            if ((await channel.call(within(1500), 'label', failure.control))[0] === 'true') result.twin = 'label';
+          } catch { /* Optional label evidence stays unread. */ }
+        }
+      }
+      if (result.agent === 'alive' && available()) {
+        try {
           const [ok] = await channel.call(within(2250), 'snapshot');
           result.snapshot = ok === 'true' ? 'ok' : 'failed';
-        } catch {
-          if (result.agent === 'unread') result.agent = 'unreachable';
+        } catch (error) {
+          if (rejected(error)) result.snapshot = 'failed';
         }
       }
       result.appProcess = await state;

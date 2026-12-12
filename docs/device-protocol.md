@@ -123,7 +123,8 @@ The worker starts its own read-only emulator, installs both pinned APKs
 and checks the installed files before launching instrumentation. The
 agent runs in a separate package so it can still answer after the app
 exits. A temporary adb reverse route connects a unique abstract device
-socket to the worker. The worker removes the route after the handshake.
+socket to a per-driver Unix socket in the shared attempt directory. The
+worker removes the route after the handshake.
 Reset clears the app's data and checks input focus after relaunch.
 
 `getByTestId('send')` requires exactly one `<appPackage>:id/send` in the
@@ -230,6 +231,10 @@ APK or copied `NineLives.xctest` tree. It does not authenticate the test plan. S
 Only executed assertions count. A failed operation can add read-only probe
 results while the session is live. Server status stays `unread`. A channel
 closed by the worker's own deadline leaves agent health `unread` too.
+After a successful ping, an explicit lookup or snapshot error records
+`failed` for that read. Cancellation and expiry leave the interrupted read
+`unread`. The worker still probes the snapshot after a lookup or label
+error while the connection and time budget allow it.
 
 The first local transfer ran on one arm64 Mac with Xcode 27.1, an iPhone 16
 Simulator and iOS 27.0. This is a UIKit fixture check. Broader compatibility,

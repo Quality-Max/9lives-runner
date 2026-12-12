@@ -14,7 +14,7 @@ export {TargetSetupError, type TargetSetupRecord} from './targets';
 import {deviceProtocol, type DeviceChannel} from './device-protocol';
 import {installedDriver} from './installed-driver';
 import {deviceAgentActions} from './device-agent';
-import {agentPackage, connectAndroidAgent} from './android-agent';
+import {agentPackage, androidAgentSocket, connectAndroidAgent} from './android-agent';
 import {androidVersions, validAndroidRuntime, type AndroidRuntime} from './android-runtime';
 import {androidDefaults, androidToolPaths, androidToolingPaths} from './android-env';
 export {androidVersions, androidRuntimeType, validAndroidRuntime, type AndroidRuntime} from './android-runtime';
@@ -955,7 +955,7 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
             stage = 'agent_install';
             const sockets = process.env.NINELIVES_TARGET_SOCKET_DIR;
             if (!sockets || !isAbsolute(sockets)) throw failure('missing_owned_scratch');
-            const socket = join(sockets, 'agent');
+            const socket = androidAgentSocket(sockets);
             if (Buffer.byteLength(socket) > maxConsoleSocketBytes) throw failure('scratch_path_too_long');
             if (await installOwned(agentAPK, c) !== undefined) throw failure('agent_install_failed');
             for (const [pkg, expected] of [[options.appPackage, expectedDigest], [agentPackage, native.agentSHA256]]) {

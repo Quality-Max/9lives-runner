@@ -166,6 +166,53 @@ test('the agent probe reads only liveness, identifier, label and snapshot status
   }
 });
 
+test('explicit probe errors preserve independent reads and process attribution', async () => {
+  for (const [platform, state, count, snapshot, control, tree, layer] of [
+    ['android', 'unread', ['error','changed'], ['ok','true'], 'failed', 'ok', 'automation'],
+    ['ios', 'running', ['ok','1'], ['error','missing'], 'present', 'failed', 'automation'],
+    ['android', 'unread', ['ok','2'], ['error','changed'], 'ambiguous', 'failed', 'automation'],
+    ['ios', 'busy', ['error','missing'], ['ok','true'], 'failed', 'ok', 'unknown'],
+    ['android', 'gone', ['error','missing'], ['error','missing'], 'failed', 'failed', 'app'],
+    ['ios', 'running', ['ok','0'], ['ok','true'], 'absent', 'ok', 'unknown'],
+    ['ios', 'running', ['error','expired'], ['ok','true'], 'unread', 'ok', 'unknown'],
+    ['android', 'running', ['ok','1'], ['error','expired'], 'present', 'unread', 'unknown'],
+  ]) {
+    const {peer, channel} = await connected();
+    const actions = deviceAgentActions(() => channel, async () => state, platform);
+    peer.write = function(line) {
+      this.sent.push(JSON.parse(line));
+      const replies = {ping: ['ok'], count, label: ['error','changed'], snapshot};
+      this.answer(...replies[this.sent.at(-1)[2]]);
+    };
+    const evidence = await actions.probe({control: 'send'}, context());
+    assert.ok(validTargetLayerEvidence(evidence));
+    assert.deepEqual([evidence.agent, evidence.control, evidence.snapshot], ['alive', control, tree]);
+    assert.equal(classifyLayer(evidence), layer);
+    assert.deepEqual(peer.sent.map(f => f[2]), ['hello','ping','count', ...control === 'absent' ? ['label'] : [], 'snapshot']);
+  }
+});
+
+test('canceling a probe leaves interrupted reads unread and stops further requests', async () => {
+  for (const op of ['ping', 'count', 'snapshot']) {
+    const {peer, channel} = await connected();
+    const ctl = new AbortController();
+    const actions = deviceAgentActions(() => channel, async () => 'running', 'ios');
+    peer.write = function(line) {
+      this.sent.push(JSON.parse(line));
+      const request = this.sent.at(-1)[2];
+      if (request === op) ctl.abort();
+      else if (request === 'ping') this.answer('ok');
+      else this.answer('ok', '1');
+    };
+    const evidence = await actions.probe({control: 'send'}, context(8000, ctl.signal));
+    assert.equal(evidence.agent, op === 'ping' ? 'unread' : 'alive');
+    assert.equal(evidence.control, op === 'snapshot' ? 'present' : 'unread');
+    assert.equal(evidence.snapshot, 'unread');
+    assert.equal(peer.sent.at(-1)[2], op);
+    assert.equal(classifyLayer(evidence), 'unknown');
+  }
+});
+
 test('a stalled process check cannot discard a completed agent probe', async () => {
   const {peer, channel} = await connected();
   peer.write = function(line) {
@@ -273,28 +320,33 @@ test('native Android refuses phone and Appium options and rejects an unpinned ag
   assert.deepEqual(fs.readdirSync(dir), ['fixture.apk']);
 });
 
-test('Android removes only its private reverse route if the agent exits before connecting',
+test('overlapping Android handshakes use private sockets and remove their own routes on exit',
     {skip: process.platform === 'win32'}, async t => {
   const fs = require('node:fs');
-  const {connectAndroidAgent} = require('../dist/android-agent');
+  const {androidAgentSocket, connectAndroidAgent} = require('../dist/android-agent');
   const dir = fs.mkdtempSync('/tmp/9l-android-');
   t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
-  const calls = [];
-  let started;
+  const starts = new Map();
   t.mock.method(require('node:child_process'), 'spawn', (file, args) => {
-    started = [file, ...args];
+    starts.set(args[1], [file, ...args]);
     const child = new EventEmitter();
     process.nextTick(() => child.emit('exit', 1));
     return child;
   });
-  await assert.rejects(connectAndroidAgent(dir + '/agent', 'adb', 'emulator-1234', 'dev.ninelives.fixture', {},
-    context(), async args => { calls.push(args); return ''; }, () => {}), {name:'AbortError'});
-  const route = calls[0][2];
-  assert.match(route, /^localabstract:9l-[0-9a-f-]{36}$/);
-  assert.deepEqual(calls, [['reverse', '--no-rebind', route, 'localfilesystem:' + dir + '/agent'], ['reverse', '--remove', route]]);
-  assert.deepEqual(started.slice(0,7), ['adb','-s','emulator-1234','shell','am','instrument','-w']);
-  assert.ok(started.includes(route.slice('localabstract:'.length)));
-  assert.equal(started.at(-1), 'dev.ninelives.agent/.Agent');
+  const sockets = await Promise.all(['emulator-5554', 'emulator-5556'].map(async serial => {
+    const calls = [], socket = androidAgentSocket(dir);
+    await assert.rejects(connectAndroidAgent(socket, 'adb', serial, 'dev.ninelives.fixture', {},
+      context(), async args => { calls.push(args); return ''; }, () => {}), {name:'AbortError'});
+    const route = calls[0][2];
+    assert.match(route, /^localabstract:9l-[0-9a-f-]{36}$/);
+    assert.deepEqual(calls, [['reverse', '--no-rebind', route, 'localfilesystem:' + socket], ['reverse', '--remove', route]]);
+    const started = starts.get(serial);
+    assert.deepEqual(started.slice(0,7), ['adb','-s',serial,'shell','am','instrument','-w']);
+    assert.ok(started.includes(route.slice('localabstract:'.length)));
+    assert.equal(started.at(-1), 'dev.ninelives.agent/.Agent');
+    return socket;
+  }));
+  assert.notEqual(sockets[0], sockets[1]);
   assert.deepEqual(fs.readdirSync(dir), []);
 });
 

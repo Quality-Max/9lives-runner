@@ -1,13 +1,20 @@
 import {spawn, type ChildProcess} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
+import {join} from 'node:path';
 import {connectDeviceAgent} from './device-agent';
 import type {DeviceChannel} from './device-protocol';
 import type {TargetContext} from './targets';
 
 export const agentPackage = 'dev.ninelives.agent';
 
-// adbd owns the abstract socket on this emulator. The host side is a
-// per-attempt Unix socket. Remove the route as soon as the peer connects.
+// Workers share the attempt directory. Keep each listener private and
+// shorter than the console socket for which the engine reserves space.
+export function androidAgentSocket(directory: string) {
+  return join(directory, `agent-${randomUUID().slice(0, 8)}`);
+}
+
+// adbd owns the abstract socket on this emulator. Remove the route as soon
+// as the peer connects.
 export async function connectAndroidAgent(socket: string, adb: string, serial: string, app: string,
     env: NodeJS.ProcessEnv, c: TargetContext, run: (args: string[], c: TargetContext) => Promise<string>,
     own: (process: ChildProcess) => void) {

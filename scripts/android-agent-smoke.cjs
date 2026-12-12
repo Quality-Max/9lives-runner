@@ -14,7 +14,7 @@ const failures = {
   ambiguous: ['ambiguous_test_id', 'test', 'ambiguous'],
   missing: ['missing_test_id', 'unknown', 'absent'],
   'agent-lost': ['operation_failed', 'automation', 'unread'],
-  'app-gone': ['operation_failed', 'app', 'unread'],
+  'app-gone': ['operation_failed', 'app', 'failed'],
 };
 const cases = smokeCases(process.argv.slice(2), ['healthy', 'defect', 'state-defect'], failures);
 assert(process.env.ANDROID_HOME && process.env.JAVA_HOME, 'set ANDROID_HOME and JAVA_HOME');
@@ -105,7 +105,7 @@ async function main() {
       const [failure] = receipt.failureSummary.tests;
       assert.deepEqual([failure.operation, failure.reason, failure.layer], [layer.operation, layer.reason, layer.layer]);
       assert.equal(layer.agent, mode === 'agent-lost' ? 'unreachable' : 'alive');
-      assert.equal(layer.snapshot, fault ? 'unread' : 'ok');
+      assert.equal(layer.snapshot, mode === 'app-gone' ? 'failed' : fault ? 'unread' : 'ok');
       assert.equal(layer.server, 'unread');
       if (mode === 'app-gone') assert.equal(layer.appProcess, 'gone');
     }
