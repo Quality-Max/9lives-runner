@@ -34,6 +34,28 @@ test('a setup record names a closed open phase only', () => {
     assert.equal(validTargetSetup({...record, ...changes}), false, JSON.stringify(changes));
 });
 
+test('iOS accepts a Flutter-sized app and limits aggregate app bytes', () => {
+  const {iosAppDigest, iosInstalledDigest} = require('../dist/ios');
+  const {createHash} = require('node:crypto');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), '9l-ios-size-'));
+  try {
+    const app = path.join(dir, 'app'), mib = 1024 * 1024;
+    const data = Buffer.alloc(mib + 3, 42);
+    fs.writeFileSync(path.join(dir, 'Info.plist'), 'x');
+    // Keep this chunk-boundary fixture portable. The Unix test below
+    // exercises executable bits, which Windows chmod cannot set.
+    fs.writeFileSync(app, data, {mode: 0o644});
+    assert.equal(iosAppDigest(dir), createHash('sha256')
+      .update('["Info.plist",0,1]\nx["app",0,1048579]\n').update(data).digest('hex'));
+    assert.equal(iosInstalledDigest(dir), createHash('sha256')
+      .update('["Info.plist",1]\nx["app",1048579]\n').update(data).digest('hex'));
+    fs.truncateSync(app, 283 * mib);
+    assert.match(iosAppDigest(dir), /^[a-f0-9]{64}$/);
+    fs.truncateSync(app, 512 * mib);
+    assert.throws(() => iosAppDigest(dir), /app_limit/);
+  } finally { fs.rmSync(dir, {recursive: true, force: true}); }
+});
+
 test('iOS tree digest binds names and contents', () => {
   const {iosAppDigest} = require('../dist/ios');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), '9l-ios-digest-'));
@@ -292,6 +314,15 @@ test('owned iOS transport checks build/session identity, rejects ambiguous actio
     driver=iosTargetDriver({...opts,wdaProducts});
     await assert.rejects(driver.open(c()),e=>e.record?.classification==='unknown'&&e.record.reason==='device-state-unknown'&&e.record.phase==='wda'&&e.cause?.message==='9lives iOS: open_wda');
     await driver.close();fs.rmSync(link);assert.equal(commands.some(args=>args[1]==='create'),false);
+    // The larger app budget does not apply to prebuilt WebDriverAgent products.
+    const largeProduct = path.join(wdaProducts, 'product');
+    fs.writeFileSync(largeProduct, '');
+    fs.truncateSync(largeProduct, 256 * 1024 * 1024);
+    driver = iosTargetDriver({...opts, wdaProducts});
+    await assert.rejects(driver.open(c()), e => e.record?.phase === 'wda' && e.record.classification === 'unknown');
+    await driver.close();
+    fs.rmSync(largeProduct);
+    assert.equal(commands.some(args => args[1] === 'create'), false);
     assert.deepEqual(records(),[]);
     assert.throws(()=>iosTargetDriver({...opts,wdaProducts:'relative/Products'}),/invalid_options/);
     // Keyboard and system alerts: Return submits once; the keyboard is read
@@ -393,4 +424,28 @@ test('iOS reporter emits bounded metadata only for the matching target', () => {
     for(const key of keys) { if(saved[key]===undefined) delete process.env[key];else process.env[key]=saved[key]; }
     fs.rmSync(dir,{recursive:true,force:true});
   }
+});
+
+test('owned XCTest runtime requires an exact protocol and digest, with no Appium attribution', () => {
+  const {appium, xcuitest, ...common} = runtime;
+  const native = {...common, deviceProtocol:'9l.device/1', agentSHA256:'c'.repeat(64)};
+  assert.equal(validIOSRuntime(native), true);
+  for (const changes of [{appium}, {xcuitest}, {deviceProtocol:'9l.device/2'}, {agentSHA256:'bad'}, {agentSHA256:null}]) {
+    assert.equal(validIOSRuntime({...native, ...changes}), false);
+  }
+});
+
+test('native iOS requires local agent products and exposes only supported actions', () => {
+  const {nativeIOSTargetDriver, iosTargetDriver} = require('../dist/ios');
+  const {appSHA256, bundleId, runtime: os, deviceType} = runtime;
+  const options = {appId:'finance', app:'Finance.app', appSHA256, bundleId, runtime:os, deviceType, agentProducts:path.resolve('Products')};
+  for (const changes of [{agentProducts:undefined}, {agentProducts:'relative'}, {wdaProducts:path.resolve('wda')},
+    {toolsRoot:path.resolve('tools')}, {biometrics:{enrolled:true}}, {appTree:'flutter'}]) {
+    assert.throws(() => nativeIOSTargetDriver({...options, ...changes}), /invalid_options/);
+  }
+  assert.throws(() => iosTargetDriver(options), /invalid_options/);
+  const driver = nativeIOSTargetDriver(options);
+  assert.equal(typeof driver.keyboardShown, 'function');
+  assert.equal(driver.answerAlert, undefined);
+  assert.equal(driver.hideKeyboard, undefined);
 });

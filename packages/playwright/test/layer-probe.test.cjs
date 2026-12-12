@@ -132,12 +132,14 @@ async function withAndroidProbe(check, gestures = false) {
       const command = args.slice(2), script = command[1] === 'sh' ? command[3] : '';
       commands.push(command);
       if (state.remove && command[0] === 'forward' && command[1] === '--remove') {
-        state.remove(options.signal, callback);
+        state.remove(options.signal, callback, command[2]);
         return new EventEmitter();
       }
       let result = '';
       if (command[0] === 'get-state') result = 'device';
-      else if (command[0] === 'forward') result = command[1] === '--remove' ? '' : '40123';
+      else if (command[0] === 'forward' && command[1] === '--list') {
+        result = `other tcp:40222 tcp:38211\n${serial} tcp:40223 tcp:38211\n${serial} tcp:40123 tcp:38211`;
+      } else if (command[0] === 'forward') result = command[1] === '--remove' ? '' : '40123';
       else if (script.includes('logcat')) result = state.logcat;
       else if (script.includes('/proc/$p/stat')) result = state.process;
       else if (command[1] === 'getprop') result = ({'ro.kernel.qemu': '', 'ro.build.version.sdk': '37', 'ro.build.version.release': '17', 'ro.product.cpu.abi': 'arm64-v8a'})[command[2]];
@@ -608,3 +610,26 @@ test('late native probe evidence is rejected even before the abort timer runs', 
     assert.deepEqual(attachments, ['9l.target-layer']);
   }
 });
+
+test('Android close retries failed Flutter cleanup only for its own mapping', {timeout: 5000}, () =>
+  withAndroidProbe(async ({driver, state, amount}) => {
+    state.logcat = 'The Dart VM service is listening on http://127.0.0.1:38211/';
+    state.matches = 0;
+    const silent = vmService({silent: true});
+    const reading = new Promise(resolve => {
+      global.WebSocket = class extends silent.Socket {
+        send(data) { super.send(data); resolve(); }
+      };
+    });
+    const pending = driver.probe(amount, context(2000));
+    await Promise.race([reading, pending.then(() => assert.fail('Flutter read did not start'))]);
+    const removals = [];
+    state.remove = (signal, callback, local) => {
+      removals.push([local, signal.aborted]);
+      setImmediate(() => callback(removals.length === 1 ? new Error('adb failed') : null, ''));
+    };
+    await driver.close();
+    assert.deepEqual(removals, [['tcp:40123', false], ['tcp:40123', false]]);
+    assert.deepEqual(silent.calls.at(-1), {closed: true});
+    await pending;
+  }));

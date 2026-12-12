@@ -174,7 +174,7 @@ export function validTargetLayer(value: unknown): value is TargetLayer {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const {operation, reason, layer, probeMs, ...evidence} = value as Record<string, unknown>;
   return typeof operation === 'string' && /^[a-z-]{1,32}$/.test(operation) && typeof reason === 'string' && /^[a-z_]{1,64}$/.test(reason) &&
-    Number.isInteger(probeMs) && (probeMs as number) >= 0 && (probeMs as number) <= 60_000 &&
+    Number.isInteger(probeMs) && (probeMs as number) >= 0 && (probeMs as number) <= layerProbeMs &&
     validTargetLayerEvidence(evidence) && layer === classifyLayer(evidence) &&
     // A twin or the app's tree is looked for only when the control is absent.
     (evidence.control === 'absent' || (evidence.twin === 'unread' && evidence.appTree === 'unread'));

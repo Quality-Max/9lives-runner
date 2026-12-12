@@ -39,6 +39,16 @@ platform); as with any SDK skip, the run is complete only with a matching
 
 ## API
 
+The mobile examples on this page use Appium. From a source checkout,
+`nativeIOSTargetDriver` and `nativeAndroidTargetDriver` use the same
+`ios:<alias>` and `android:<alias>` targets through the
+[9lives device agents](device-protocol.md). Use `9l driver install android`
+or `9l driver install ios` before the first run. Both support open, reset, exact
+identifier lookup, tap, plain text fill, keyboard observation, visibility,
+text and enabled state. Android also exposes checked state. Its fill requests
+focus and sets text through accessibility without simulating touch or typing.
+See the agent guide for limits.
+
 `createTargetTest({web, native})` returns a Playwright test with an `app` fixture.
 The fixture exposes `open({timeoutMs}?)`, `reset({timeoutMs}?)`, `cancel()` and
 `getByTestId(id)`. Observed controls expose `tap({timeoutMs}?)`,
@@ -179,7 +189,9 @@ states, driver versions and capabilities fail the test.
 
 An operation receives an abort signal and absolute deadline. Operations and
 assertions default to 5 seconds and accept up to 60 seconds on the web and
-up to 180 seconds on Android, always capped by Go's worker deadline. Android
+up to 180 seconds on Android and iOS, always capped by Go's worker deadline.
+iOS `open` defaults to 300 seconds and accepts an explicit timeout up to
+420 seconds for a cold Simulator. iOS `reset` defaults to 60 seconds. Android
 `open` defaults to 180 seconds, and Android `reset`, `terminate` and
 `activate` default to 60 seconds, since an emulator relaunches or clears an
 app in tens of seconds. A timeout outside the accepted range stops the
@@ -335,7 +347,7 @@ web target.
 | Evidence | Tokens | What was asked |
 | --- | --- | --- |
 | `server` | `alive`, `unreachable`, `unread` | The tool's own server (Appium): its status call. |
-| `agent` | `alive`, `unreachable`, `unread` | The agent on the device (WebDriverAgent, the UiAutomator2 server): its status call, sent to the agent's own port, not through the server. |
+| `agent` | `alive`, `unreachable`, `unread` | Direct status call to WebDriverAgent or UiAutomator2, or a ping over the 9lives agent socket. The socket driver always leaves `server` unread. |
 | `command` | `failed`, `none` | Whether the failed operation ended on a command the agent answered with an error or did not answer. |
 | `lookupBefore` | `ok`, `failed`, `none` | The last element lookup that completed before the failure. |
 | `control` | `present`, `absent`, `ambiguous`, `failed`, `unread`, `none` | The control by its identifier, looked up again as every operation looks it up. `none`: the operation addressed no control, or one whose test ID is not an identifier (`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$`). |
@@ -352,16 +364,16 @@ rejects a record whose layer its evidence does not give:
 | Layer | When |
 | --- | --- |
 | `automation` | The server did not answer; or the agent did not answer, the lookup itself failed or the tree could not be snapshotted, and the app's process was not seen stalled. |
-| `app` | The app's process is suspended or its main thread stayed in one call, whatever the agent answered; the app has no process and the agent answers; every layer answered and the control is there (the failure is what the app showed, or what the test expected of it); or neither the OS tree nor the app's own tree has the control. |
+| `app` | The process is suspended, its main thread stayed in one call, or the agent answers and the app has no process. A present control points to the app only when the snapshot succeeded and no command failed. A control missing from both the OS and app trees also points to the app. |
 | `test` | The identifier matches two controls, or is on screen only as a label. |
 | `app-accessibility` | The app's own tree has the control and the OS tree does not carry it under its identifier. |
-| `unknown` | The probes do not decide: a command failed on a control that is there; the control is absent and the app declares no tree of its own, or that tree could not be read; the agent did not get the app's tree while the app's main thread worked without a pause; or the bound ran out. |
+| `unknown` | The control is present but the command failed or the snapshot is unread. Other inconclusive cases include an absent control with no app tree to check, a busy main thread while the agent failed to get the tree, and probes that ran out of time. |
 
 An element found where the control last was (`twin`) is recorded and decides
 nothing. The identifier matched there earlier in the same test, so the test's
 address is not simply wrong, and an unrelated element can have the same
-place after a navigation. `unknown` with `agent alive` and `snapshot ok`
-still rules the automation out.
+place after a navigation. Even a successful snapshot cannot explain why a
+command failed on a control that is still present.
 
 The app's process is read because an agent reads the app's tree through the
 app's main thread: an app that stops running takes the agent's answers with

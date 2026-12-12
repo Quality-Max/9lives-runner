@@ -126,3 +126,41 @@ func TestPhysicalAndroidRuntimeIsClosedAndBound(t *testing.T) {
 		})
 	}
 }
+
+func TestAndroidAgentAttribution(t *testing.T) {
+	identity := owner
+	identity.Target = "android:finance"
+	native := func() []map[string]any {
+		f := androidFrames()
+		rt := f[4]["runtime"].(map[string]any)
+		delete(rt, "appium")
+		delete(rt, "uiautomator2")
+		rt["deviceProtocol"] = "9l.device/1"
+		rt["agentSHA256"] = strings.Repeat("c", 64)
+		return f
+	}
+	v, err := New().ValidateAttempt(stream(native()), identity)
+	if err != nil || len(v.AndroidRuntimes) != 1 || v.AndroidRuntimes[0].DeviceProtocol != "9l.device/1" ||
+		v.AndroidRuntimes[0].AgentSHA256 != strings.Repeat("c", 64) || v.AndroidRuntimes[0].Appium != "" {
+		t.Fatal("missing bound native runtime")
+	}
+	for name, change := range map[string]func(map[string]any){
+		"mixed":     func(r map[string]any) { r["appium"] = "3.8.0" },
+		"missing":   func(r map[string]any) { delete(r, "agentSHA256") },
+		"null":      func(r map[string]any) { r["deviceProtocol"] = nil },
+		"foreign":   func(r map[string]any) { r["deviceProtocol"] = "9l.device/2" },
+		"malformed": func(r map[string]any) { r["agentSHA256"] = "invalid" },
+		"phone": func(r map[string]any) {
+			delete(r, "emulator")
+			r["device"], r["deviceHash"] = "physical", strings.Repeat("d", 64)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := native()
+			change(f[4]["runtime"].(map[string]any))
+			if _, err := New().ValidateAttempt(stream(f), identity); err == nil {
+				t.Fatal("invalid agent evidence accepted")
+			}
+		})
+	}
+}

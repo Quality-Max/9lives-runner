@@ -1,6 +1,6 @@
 import {execFile, spawn, type ChildProcess} from 'node:child_process';
 import {createHash, randomUUID} from 'node:crypto';
-import {lstatSync, readdirSync, readFileSync} from 'node:fs';
+import {closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readSync} from 'node:fs';
 import {mkdir, mkdtemp, readFile, writeFile, symlink, copyFile, chmod, rm} from 'node:fs/promises';
 import {join, resolve, isAbsolute} from 'node:path';
 import {homedir} from 'node:os';
@@ -9,6 +9,10 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {targetVersion} from './protocol';
 import {TargetSetupError, targetCapabilities, type SetupPhase, controlPattern, type TargetContext, type TargetDriver, type TargetHandle, type BiometricOutcome, type TargetLayerEvidence} from './targets';
 import {vmServiceAddress, flutterHasIdentifier} from './flutter-semantics';
+import {deviceProtocol, maxDeviceRequestMs, type DeviceChannel} from './device-protocol';
+import {connectIOSAgent} from './ios-agent';
+import {installedDriver} from './installed-driver';
+import {deviceAgentActions} from './device-agent';
 import {iosVersions, validIOSRuntime, type IOSRuntime} from './ios-runtime';
 export {iosVersions, validIOSRuntime, iosRuntimeType, type IOSRuntime} from './ios-runtime';
 
@@ -72,7 +76,9 @@ const milliseconds = (c: TargetContext) => {
 
 // A canonical bounded tree hash, including relative names and executable modes.
 // Installed and source trees use the same algorithm; no app bytes enter evidence.
-function treeFiles(directory: string, check = () => {}) {
+const maxAppBytes = 512 * 1024 * 1024;
+const maxAgentBytes = 256 * 1024 * 1024;
+function treeFiles(directory: string, maxBytes: number, check = () => {}) {
   const files: string[] = []; let bytes = 0, entries = 0;
   const walk = (relative: string) => {
     check();
@@ -84,7 +90,7 @@ function treeFiles(directory: string, check = () => {}) {
       for (const name of names) walk(join(relative, name));
     } else if (stat.isFile()) {
       bytes += stat.size;
-      if (bytes > 256 * 1024 * 1024 || relative.length > 512) throw fail('app_limit');
+      if (bytes > maxBytes || relative.length > 512) throw fail('app_limit');
       files.push(relative);
     } else throw fail('unsupported_app_tree');
   };
@@ -93,7 +99,7 @@ function treeFiles(directory: string, check = () => {}) {
   return files;
 }
 function appFiles(directory: string, check = () => {}) {
-  const files = treeFiles(directory, check);
+  const files = treeFiles(directory, maxAppBytes, check);
   if (!files.includes('Info.plist')) throw fail('invalid_app');
   return files;
 }
@@ -105,13 +111,31 @@ async function copyTree(source: string, destination: string, files: string[]) {
 }
 // One pass yields both digests from the same file reads: the declared,
 // mode-bound digest and the names-and-bytes digest of exactly those bytes.
-function treeDigests(directory: string): {declared: string; content: string} {
+function treeDigests(directory: string, products = false): {declared: string; content: string} {
   const declared = createHash('sha256'), content = createHash('sha256');
-  for (const file of appFiles(directory)) {
-    const full = join(directory, file), info = lstatSync(full), bytes = readFileSync(full);
-    if (bytes.length !== info.size) throw fail('app_changed');
-    declared.update(JSON.stringify([file, info.mode & 0o111, bytes.length]) + '\n').update(bytes);
-    content.update(JSON.stringify([file, bytes.length]) + '\n').update(bytes);
+  // Debug builds can have large kernel and framework files. Hash in fixed
+  // chunks and enforce the tree limit again on the opened files.
+  const buffer = Buffer.allocUnsafe(1024 * 1024);
+  let total = 0;
+  for (const file of products ? treeFiles(directory, maxAgentBytes) : appFiles(directory)) {
+    const fd = openSync(join(directory, file), constants.O_RDONLY | constants.O_NOFOLLOW);
+    try {
+      const info = fstatSync(fd);
+      total += info.size;
+      if (!info.isFile() || total > (products ? maxAgentBytes : maxAppBytes)) throw fail('app_changed');
+      declared.update(JSON.stringify([file, info.mode & 0o111, info.size]) + '\n');
+      content.update(JSON.stringify([file, info.size]) + '\n');
+      let remaining = info.size;
+      while (remaining > 0) {
+        const n = readSync(fd, buffer, 0, Math.min(buffer.length, remaining), null);
+        if (!n) throw fail('app_changed');
+        const chunk = buffer.subarray(0, n);
+        declared.update(chunk);
+        content.update(chunk);
+        remaining -= n;
+      }
+      if (readSync(fd, buffer, 0, 1, null)) throw fail('app_changed');
+    } finally { closeSync(fd); }
   }
   return {declared: declared.digest('hex'), content: content.digest('hex')};
 }
@@ -162,6 +186,25 @@ async function freePort() {
  * Shared TargetApp owns assertion polling. This driver dispatches mutations
  * once, re-observes identifiers, and never substitutes labels or coordinates. */
 export function iosTargetDriver(options: IOSTargetOptions): TargetDriver {
+  if ('agentProducts' in options) throw fail('invalid_options');
+  return createIOSDriver(options);
+}
+
+export type NativeIOSTargetOptions = Pick<IOSTargetOptions, 'appId' | 'app' | 'appSHA256' | 'bundleId' | 'runtime' | 'deviceType'> & {
+  /** Omit to use the installed driver, or supply an absolute Build/Products directory. */
+  agentProducts?: string;
+};
+
+/** Experimental owned XCTest agent. Never starts or falls back to Appium. */
+export function nativeIOSTargetDriver(options: NativeIOSTargetOptions): TargetDriver {
+  if (('agentProducts' in options && (typeof options.agentProducts !== 'string' || !isAbsolute(options.agentProducts) || options.agentProducts.length > 1024)) ||
+      ['toolsRoot', 'wdaProducts', 'biometrics', 'appTree'].some(key => key in options)) throw fail('invalid_options');
+  if (options.agentProducts) return createIOSDriver(options, options.agentProducts);
+  const installed = installedDriver('ios');
+  return createIOSDriver(options, installed.path, installed);
+}
+
+function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, installed?: ReturnType<typeof installedDriver>): TargetDriver {
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(options.appId) || !/^[a-f0-9]{64}$/.test(options.appSHA256) ||
       !/^[A-Za-z][A-Za-z0-9-]*(\.[A-Za-z0-9-]+)+$/.test(options.bundleId) || options.bundleId.length > 200 ||
       !/^com\.apple\.CoreSimulator\.SimRuntime\.iOS-[0-9]{1,3}(-[0-9]{1,5}){1,2}$/.test(options.runtime) ||
@@ -175,6 +218,11 @@ export function iosTargetDriver(options: IOSTargetOptions): TargetDriver {
   const env: NodeJS.ProcessEnv = {};
   for (const key of ['PATH', 'HOME', 'USER', 'LOGNAME', 'LANG', 'LC_ALL', 'DEVELOPER_DIR']) if (process.env[key]) env[key] = process.env[key];
   let directory = '', app = '', udid = '', session = '', base = '', ownership = '';
+  let agent: DeviceChannel | undefined;
+  const currentAgent = () => {
+    if (!agent || closed) throw fail('session_unavailable');
+    return agent;
+  };
   let server: ChildProcess | undefined, serverFailed = false;
   let opening: Promise<void> | undefined, closing: Promise<void> | undefined, closed = false;
   let evidence: IOSRuntime | undefined, creationStarted = false;
@@ -424,14 +472,38 @@ export function iosTargetDriver(options: IOSTargetOptions): TargetDriver {
           if (process.platform !== 'darwin') throw fail('requires_macos');
           const scratch = process.env.NINELIVES_TARGET_SCRATCH_DIR;
           if (!scratch || !isAbsolute(scratch)) throw fail('missing_owned_scratch');
-          for (const [name, version] of [['appium', iosVersions.appium], ['appium-xcuitest-driver', iosVersions.xcuitest]]) {
-            if (JSON.parse(await readFile(join(tools, 'node_modules', name, 'package.json'), 'utf8')).version !== version) throw fail('tool_version_mismatch');
-          }
           directory = await mkdtemp(join(scratch, 'ios-'));
-          env.APPIUM_HOME = directory; env.TMPDIR = directory;
-          await mkdir(join(directory, 'node_modules'));
-          for (const name of ['appium', 'appium-xcuitest-driver']) await symlink(join(tools, 'node_modules', name), join(directory, 'node_modules', name), 'dir');
-          await writeFile(join(directory, 'package.json'), JSON.stringify({private: true, dependencies: {appium: iosVersions.appium, 'appium-xcuitest-driver': iosVersions.xcuitest}}));
+          env.TMPDIR = directory;
+          let socket = '', plan = '', agentSHA256 = '';
+          if (agentProducts) {
+            const sockets = process.env.NINELIVES_TARGET_SOCKET_DIR;
+            if (!sockets || !isAbsolute(sockets)) throw fail('missing_owned_scratch');
+            socket = join(sockets, `ios-${randomUUID().slice(0, 8)}`);
+            if (Buffer.byteLength(socket) > 102) throw fail('socket_path_limit');
+            const products = join(directory, 'agent');
+            await copyTree(agentProducts, products, treeFiles(agentProducts, maxAgentBytes, () => check(c)));
+            if (installed && treeDigests(products, true).declared !== installed.sha256) throw fail('agent_digest_mismatch');
+            const plans = readdirSync(products).filter(name => name.endsWith('.xctestrun'));
+            if (plans.length !== 1 || !plans[0].startsWith('NineLives_')) throw fail('invalid_agent');
+            plan = join(products, plans[0]);
+            const target = 'TestConfigurations.0.TestTargets.0';
+            const field = (key: string) => command('/usr/bin/plutil', ['-extract', `${target}.${key}`, 'raw', '-o', '-', plan], c, env);
+            const host = 'Debug-iphonesimulator/NineLives-Runner.app', plugin = 'PlugIns/NineLives.xctest';
+            if (await field('TestHostBundleIdentifier') !== 'dev.ninelives.Agent.xctrunner' ||
+                await field('TestHostPath') !== `__TESTROOT__/${host}` || await field('TestBundlePath') !== `__TESTHOST__/${plugin}`) throw fail('invalid_agent');
+            agentSHA256 = iosAppDigest(join(products, host, plugin));
+            for (const [key, value] of [['NINELIVES_SOCKET', socket], ['NINELIVES_BUNDLE', options.bundleId]]) {
+              await command('/usr/bin/plutil', ['-insert', `${target}.EnvironmentVariables.${key}`, '-string', value, plan], c, env);
+            }
+          } else {
+            for (const [name, version] of [['appium', iosVersions.appium], ['appium-xcuitest-driver', iosVersions.xcuitest]]) {
+              if (JSON.parse(await readFile(join(tools, 'node_modules', name, 'package.json'), 'utf8')).version !== version) throw fail('tool_version_mismatch');
+            }
+            env.APPIUM_HOME = directory;
+            await mkdir(join(directory, 'node_modules'));
+            for (const name of ['appium', 'appium-xcuitest-driver']) await symlink(join(tools, 'node_modules', name), join(directory, 'node_modules', name), 'dir');
+            await writeFile(join(directory, 'package.json'), JSON.stringify({private: true, dependencies: {appium: iosVersions.appium, 'appium-xcuitest-driver': iosVersions.xcuitest}}));
+          }
           phase = 'artifact';
           app = join(directory, 'App.app'); await mkdir(app);
           const source = resolve(options.app);
@@ -451,10 +523,12 @@ export function iosTargetDriver(options: IOSTargetOptions): TargetDriver {
             phase = 'wda';
             const wdaPlist = (key: string) => command('/usr/libexec/PlistBuddy', ['-c', `Print :${key}`, join(options.wdaProducts!, wdaRunner, 'Info.plist')], c, env);
             if (await wdaPlist('CFBundleIdentifier') !== wdaBundleId || await wdaPlist('DTPlatformName') !== 'iphonesimulator') throw fail('wda_platform_or_bundle_mismatch');
-            await copyTree(options.wdaProducts, join(directory, 'wda/Build/Products'), treeFiles(options.wdaProducts, () => check(c)));
+            await copyTree(options.wdaProducts, join(directory, 'wda/Build/Products'), treeFiles(options.wdaProducts, maxAgentBytes, () => check(c)));
           }
           phase = 'runtime';
-          const xcode = /^Xcode ([0-9.]+)\n/.exec(await command('/usr/bin/xcodebuild', ['-version'], c, env))?.[1] ?? '';
+          const xcodeInfo = await command('/usr/bin/xcodebuild', ['-version'], c, env);
+          if (installed && /^Build version ([a-zA-Z0-9]+)$/m.exec(xcodeInfo)?.[1] !== installed.xcodeBuild) throw fail('xcode_build_mismatch');
+          const xcode = /^Xcode ([0-9.]+)\n/.exec(xcodeInfo)?.[1] ?? '';
           const runtimes = JSON.parse(await simctl(['list', 'runtimes', '-j'], c)).runtimes;
           const runtime = Array.isArray(runtimes) ? runtimes.filter(r => r.identifier === options.runtime && r.isAvailable === true) : [];
           if (runtime.length !== 1 || typeof runtime[0].version !== 'string') throw fail('runtime_unavailable');
@@ -484,6 +558,23 @@ export function iosTargetDriver(options: IOSTargetOptions): TargetDriver {
           phase = 'install';
           await install(c);
           await prepareBiometrics(c);
+          const metadata = {bundleId: options.bundleId, appSHA256: options.appSHA256, version, build, runtime: options.runtime,
+            deviceType: options.deviceType, os: runtime[0].version, architecture, xcode, worker: createHash('sha256').update(owner).digest('hex')};
+          if (agentProducts) {
+            phase = 'session';
+            const derived = join(directory, 'derived');
+            await mkdir(derived);
+            // Extra time for a cold boot must never extend the wire deadline.
+            const session = {...c, deadlineMs: Math.min(c.deadlineMs, Date.now() + maxDeviceRequestMs)};
+            agent = await connectIOSAgent(socket, plan, derived, udid, options.bundleId, env, session, child => { server = child; });
+            await simctl(['launch', udid, options.bundleId], session);
+            const [viewportWidth, viewportHeight] = await agent.call(session, 'viewport');
+            phase = 'metadata';
+            evidence = {...metadata, deviceProtocol, agentSHA256, viewportWidth, viewportHeight};
+            if (!validIOSRuntime(evidence)) throw fail('invalid_runtime_metadata');
+            check(c);
+            return;
+          }
           const appiumPort = await freePort(), mjpegPort = await freePort();
           wdaPort = await freePort();
           check(c);
@@ -525,9 +616,8 @@ export function iosTargetDriver(options: IOSTargetOptions): TargetDriver {
           await endpoint('/timeouts', c, 'POST', {implicit: 0});
           // The pinned server answers only the W3C rect; the legacy size route is gone.
           const viewport = await endpoint('/window/rect', c);
-          evidence = {bundleId: options.bundleId, appSHA256: options.appSHA256, version, build, runtime: options.runtime, deviceType: options.deviceType,
-            os: runtime[0].version, architecture, xcode, appium: iosVersions.appium, xcuitest: iosVersions.xcuitest,
-            worker: createHash('sha256').update(owner).digest('hex'), viewportWidth: String(viewport?.width), viewportHeight: String(viewport?.height)};
+          evidence = {...metadata, appium: iosVersions.appium, xcuitest: iosVersions.xcuitest,
+            viewportWidth: String(viewport?.width), viewportHeight: String(viewport?.height)};
           if (!validIOSRuntime(evidence)) throw fail('invalid_runtime_metadata');
           check(c);
         } catch (error) {
@@ -545,11 +635,15 @@ export function iosTargetDriver(options: IOSTargetOptions): TargetDriver {
     },
     runtime: () => evidence,
     async reset(c) {
-      await appCommand('terminateApp', c);
+      if (agentProducts) await currentAgent().call(c, 'terminate');
+      else await appCommand('terminateApp', c);
       await simctl(['uninstall', udid, options.bundleId], c);
       await install(c);
       await prepareBiometrics(c);
-      await appCommand('activateApp', c);
+      if (agentProducts) {
+        await simctl(['launch', udid, options.bundleId], c);
+        await currentAgent().call(c, 'viewport');
+      } else await appCommand('activateApp', c);
     },
     async observeTestId(id, c) {
       const matches = await find(id, c);
@@ -719,11 +813,15 @@ export function iosTargetDriver(options: IOSTargetOptions): TargetDriver {
     }} : {}),
     async close() {
       if (!closing) {
-        closed = true; controller.abort();
+        closed = true; controller.abort(); agent?.close();
         closing = (async () => { await opening?.catch(() => {}); await cleanup(); })();
       }
       return closing;
     },
   };
+  if (agentProducts) {
+    const {kind, appId, version, capabilities, open, close, runtime, reset} = driver;
+    return {kind, appId, version, capabilities, open, close, runtime, reset, ...deviceAgentActions(currentAgent, appProcess, 'ios')};
+  }
   return driver;
 }

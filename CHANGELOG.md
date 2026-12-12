@@ -11,8 +11,17 @@ SDK versions.
 - `9l driver install android`, `ios` or `--all` builds and caches the
   [experimental device agents](docs/device-protocol.md#install-and-check-drivers).
   `9l driver list` checks installed files and `9l driver doctor` checks the
-  host.
+  host. The native SDK factories discover matching installations automatically.
 
+- An opt-in [Android instrumentation agent](docs/device-protocol.md#android-instrumentation)
+  uses the same device protocol on a disposable emulator. It checks both
+  installed APK digests, targets exact resource IDs and reads checked state.
+  Run `npm run smoke:android-agent` with an installed AVD to exercise it.
+- An opt-in [9lives XCTest agent for iOS Simulator](docs/device-protocol.md).
+  The SDK can now drive a transfer over a private device socket, check the
+  receipt and probe failures without installing Appium. The runtime record
+  includes the device protocol version and test bundle digest. Use the CLI
+  and SDK from the same checkout. Older CLIs reject the new runtime fields.
 - A failed operation on a native target now says which layer it stopped at.
   While the session is still up, the iOS and Android drivers ask the
   automation server and the device agent for their status, look the control
@@ -81,6 +90,9 @@ SDK versions.
   its evidence is validated after the run, so it ends incomplete, never
   green. Receipt, run result and run status stay version 2 and gain the
   optional `targetLayers` and `failureSummary.tests[].layer`.
+- The iOS Simulator driver accepts unpacked apps up to 512 MiB so larger
+  Flutter debug builds can run. Both build digests read files in 1 MiB
+  chunks. Prebuilt WebDriverAgent products keep their 256 MiB limit (#392).
 - iOS and Android sessions ask the device agent to answer each element
   lookup with the match's type (class) and rectangle
   (`shouldUseCompactResponses: false`). The drivers use them only to find

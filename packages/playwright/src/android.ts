@@ -1,7 +1,7 @@
 import {spawn, type ChildProcess, execFile} from 'node:child_process';
 import {createHash, randomUUID} from 'node:crypto';
 import {mkdir, mkdtemp, readFile, rm, symlink, writeFile, stat} from 'node:fs/promises';
-import {dirname, join, resolve} from 'node:path';
+import {dirname, isAbsolute, join, resolve} from 'node:path';
 import {homedir} from 'node:os';
 import {createServer} from 'node:net';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -11,7 +11,11 @@ import {vmServiceAddress, flutterHasIdentifier} from './flutter-semantics';
 import {activeDisplay, deviceStatePattern, emulatorVersion, displayPattern, imePattern, inputFocusPattern, launchReported, packagePattern, parseDeviceState, parseDisplays, parseIme, parseInputFocus, parseLogicalDisplays, parsePackageVersion, parsePosture, parseSigner, parseWindows, posturePattern, windowPattern, type DisplayInfo, type InputFocus, type Posture} from './android-device';
 export {TargetSetupError, type TargetSetupRecord} from './targets';
 
-import {androidVersions, type AndroidRuntime} from './android-runtime';
+import {deviceProtocol, type DeviceChannel} from './device-protocol';
+import {installedDriver} from './installed-driver';
+import {deviceAgentActions} from './device-agent';
+import {agentPackage, androidAgentSocket, connectAndroidAgent} from './android-agent';
+import {androidVersions, validAndroidRuntime, type AndroidRuntime} from './android-runtime';
 import {androidDefaults, androidToolPaths, androidToolingPaths} from './android-env';
 export {androidVersions, androidRuntimeType, validAndroidRuntime, type AndroidRuntime} from './android-runtime';
 export {androidDefaults, androidSdkCandidates, androidSdkVariables, androidToolPaths, androidToolingPaths, androidToolsInstall, androidBuildTools, type AndroidDefaults, type AndroidSource} from './android-env';
@@ -217,6 +221,35 @@ async function stop(child?: ChildProcess) {
  * Go still owns scheduling/deadlines/receipts and this worker owns all handles.
  * No emulator, server, action or assertion is retried. */
 export function androidTargetDriver(options: AndroidTargetOptions): TargetDriver {
+  if ('agentAPK' in options || 'agentSHA256' in options) throw failure('invalid_configuration');
+  return createAndroidDriver(options);
+}
+
+export type NativeAndroidTargetOptions = Pick<AndroidTargetOptions,
+  'appId' | 'sdkRoot' | 'appPackage' | 'activity' | 'expected' | 'requires' | 'headless'> & {
+  avd: string; apk: string; apkSHA256: string;
+} & (
+  // Omit both to use the driver installed by the matching CLI.
+  {agentAPK: string; agentSHA256: string} | {agentAPK?: never; agentSHA256?: never}
+);
+
+/** Experimental self-instrumentation, only on an owned read-only emulator. */
+export function nativeAndroidTargetDriver(options: NativeAndroidTargetOptions): TargetDriver {
+  const allowed = ['appId', 'sdkRoot', 'appPackage', 'activity', 'expected', 'requires', 'headless',
+    'avd', 'apk', 'apkSHA256', 'agentAPK', 'agentSHA256'];
+  if (Object.keys(options).some(key => !allowed.includes(key)) || typeof options.avd !== 'string' ||
+      !options.apk || !options.apkSHA256 || options.appPackage === agentPackage) throw failure('invalid_configuration');
+  if (!('agentAPK' in options) && !('agentSHA256' in options)) {
+    const installed = installedDriver('android');
+    return createAndroidDriver(options, {agentAPK: installed.path, agentSHA256: installed.sha256});
+  }
+  if (typeof options.agentAPK !== 'string' || !isAbsolute(options.agentAPK) ||
+      typeof options.agentSHA256 !== 'string' || !/^[a-f0-9]{64}$/.test(options.agentSHA256)) throw failure('invalid_configuration');
+  const {agentAPK, agentSHA256, ...emulator} = options;
+  return createAndroidDriver(emulator, {agentAPK, agentSHA256});
+}
+
+function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: string; agentSHA256: string}): TargetDriver {
   const physical = options.deviceSerial !== undefined;
   const controls = structuredClone(options.controls ?? {});
   if (!/^[a-zA-Z0-9_-]{1,64}$/.test(options.appId) ||
@@ -267,8 +300,8 @@ export function androidTargetDriver(options: AndroidTargetOptions): TargetDriver
   const defaults = options.sdkRoot === undefined || options.toolsRoot === undefined ? androidDefaults() : {};
   const sdkRoot = options.sdkRoot ?? defaults.sdkRoot, toolsRoot = options.toolsRoot ?? defaults.toolsRoot;
   if (!sdkRoot) throw failure('sdk_not_found');
-  if (!toolsRoot) throw failure('tools_not_found');
-  const sdk = resolve(sdkRoot), tools = resolve(toolsRoot);
+  if (!native && !toolsRoot) throw failure('tools_not_found');
+  const sdk = resolve(sdkRoot), tools = toolsRoot ? resolve(toolsRoot) : '';
   const sdkTools = androidToolPaths(sdk), tooling = androidToolingPaths(tools);
   const adb = sdkTools.adb, emulatorPath = sdkTools.emulator;
   // Explicit environment allowlist: no application/provider credentials reach
@@ -278,6 +311,7 @@ export function androidTargetDriver(options: AndroidTargetOptions): TargetDriver
   // them an emulator whose AVDs live outside ~/.android/avd is not found.
   for (const key of ['PATH', 'HOME', 'TMPDIR', 'JAVA_HOME', 'SYSTEMROOT', 'ANDROID_AVD_HOME', 'ANDROID_USER_HOME', 'ANDROID_EMULATOR_HOME']) if (process.env[key]) env[key] = process.env[key];
   env.ANDROID_HOME = sdk; env.ANDROID_SDK_ROOT = sdk;
+  let agent: DeviceChannel | undefined;
   let emulator: ChildProcess | undefined, server: ChildProcess | undefined;
   let directory: string | undefined, consoleDirectory: string | undefined, serial = '', base = '', session = '';
   let closing: Promise<void> | undefined, opening: Promise<void> | undefined, closed = false, evidence: AndroidRuntime | undefined;
@@ -394,8 +428,8 @@ export function androidTargetDriver(options: AndroidTargetOptions): TargetDriver
   }));
   // The digest's PNG stays in memory and leaves only as its SHA-256.
   const screenDigest = async (c: TargetContext) => createHash('sha256').update(await screencap(c, 64 * 1024 * 1024)).digest('hex');
-  const installedPath = async (c: TargetContext) => {
-    const path = await adbRun(['shell', 'pm', 'path', options.appPackage], c);
+  const installedPath = async (c: TargetContext, pkg = options.appPackage) => {
+    const path = await adbRun(['shell', 'pm', 'path', pkg], c);
     // Split builds require a digest of the entire installation; fail closed.
     if (!/^package:(\/data\/app\/[A-Za-z0-9_./=+~\-]+\/base\.apk)$/.test(path)) throw failure('unsupported_installed_build');
     return path.slice(8);
@@ -449,10 +483,9 @@ export function androidTargetDriver(options: AndroidTargetOptions): TargetDriver
   const adbRun = (args: string[], c: TargetContext) => command(adb, ['-s', serial, ...args], c, env);
   // For the layer probe: how the last lookup and the last command ended, and
   // the class and bounds each control last had. Driver memory only.
+  let flutterRead: Promise<void> | undefined;
+  let flutterForward: {local: string; remote: string} | undefined;
   let probing = false, commandFailed = false, lookupBefore: TargetLayerEvidence['lookupBefore'] = 'none';
-  // The driver owns a Flutter forward until its bounded removal settles.
-  let treeRead: Promise<void> | undefined;
-  let forwardCleanupFailed = false;
   type Seen = {className: string; bounds: string};
   const seen = new Map<string, Seen>();
   const request = async (path: string, c: TargetContext, method = 'GET', body?: unknown, limit = 64 * 1024): Promise<any> => {
@@ -680,6 +713,7 @@ export function androidTargetDriver(options: AndroidTargetOptions): TargetDriver
   const appCommand = (script: 'mobile: activateApp', c: TargetContext) =>
     endpoint('/execute/sync', c, 'POST', {script, args: [{appId: options.appPackage}]});
   const cleanup = async () => {
+    agent?.close();
     await Promise.all([stop(emulator), stop(server)]);
     // Aborting HTTP alone cannot stop an already dispatched native action.
     // Only the exclusively leased automation helper is stopped on a phone.
@@ -692,10 +726,16 @@ export function androidTargetDriver(options: AndroidTargetOptions): TargetDriver
         const alive = await adbRun(['shell', 'sh', '-c', "'pidof io.appium.uiautomator2.server io.appium.uiautomator2.server.test || true'"], c);
         if (alive) throw failure('helper_cleanup_failed');
         // Removing only our own forward never touches another device/session.
-        if (systemPort) {
+        if (systemPort || flutterForward) {
           const forwards = await adbRun(['forward', '--list'], c);
-          if (forwards.split('\n').some(line => line.split(/\s+/)[0] === serial && line.split(/\s+/)[1] === `tcp:${systemPort}`)) {
-            await adbRun(['forward', '--remove', `tcp:${systemPort}`], c);
+          for (const line of forwards.split('\n')) {
+            const [device, local, remote] = line.split(/\s+/);
+            if (device !== serial) continue;
+            // Retry a failed Flutter cleanup only if both ends still match.
+            if ((systemPort && local === `tcp:${systemPort}`) ||
+                (flutterForward && local === flutterForward.local && remote === flutterForward.remote)) {
+              await adbRun(['forward', '--remove', local], c);
+            }
           }
         }
         if (mockPermission) await adbRun(['shell', 'appops', 'set', 'io.appium.settings', 'android:mock_location', mockPermission], c);
@@ -717,14 +757,22 @@ export function androidTargetDriver(options: AndroidTargetOptions): TargetDriver
   };
   const close = () => closing ??= (async () => {
     closed = true;
-    controller.abort();
-    await treeRead;
-    await Promise.all([stop(emulator), stop(server)]);
+    controller.abort(); agent?.close();
+    await Promise.all([stop(emulator), stop(server), flutterRead]);
     await opening?.catch(() => {});
     await cleanup();
-    if (forwardCleanupFailed) throw failure('forward_cleanup_failed');
   })();
-  return {
+  // Independent of either agent. A running process alone says nothing
+  // about main-thread health, so only report a stopped or missing app.
+  const appProcess = async (c: TargetContext): Promise<TargetLayerEvidence['appProcess']> => {
+    try {
+      const state = await adbRun(shell(`p=$(pidof -s ${options.appPackage}) || { echo gone; exit 0; }; s=$(cat "/proc/$p/stat" 2>/dev/null) || exit 0; s=\${s##*) }; echo "state \${s%% *}"`), c);
+      if (state === 'gone') return 'gone';
+      if (state === 'state T' || state === 'state t') return 'stopped';
+    } catch { /* unread */ }
+    return 'unread';
+  };
+  const driver: TargetDriver = {
     kind: 'android', appId: options.appId, version: targetVersion, capabilities: targetCapabilities,
     runtime: () => evidence,
     open(context) {
@@ -751,17 +799,31 @@ export function androidTargetDriver(options: AndroidTargetOptions): TargetDriver
             apkBytes = await readFile(apk);
             if (createHash('sha256').update(apkBytes).digest('hex') !== expectedDigest) throw new TargetSetupError({classification: 'mismatch', reason: 'build-digest', stage: 'open'});
           }
-          const appiumPkg = JSON.parse(await readFile(tooling.appium, 'utf8'));
-          const driverPkg = JSON.parse(await readFile(tooling.uiautomator2, 'utf8'));
-          if (appiumPkg.version !== androidVersions.appium || driverPkg.version !== androidVersions.uiautomator2) throw failure('driver_version_mismatch');
           const scratch = process.env.NINELIVES_TARGET_SCRATCH_DIR;
           if (!scratch) throw failure('missing_owned_scratch');
           directory = await mkdtemp(join(scratch, 'android-'));
           check(c);
-          env.APPIUM_HOME = directory;
           env.TMPDIR = directory;
-          await mkdir(join(directory, 'node_modules'));
-          for (const pkg of ['appium', 'appium-uiautomator2-driver']) await symlink(join(tools, 'node_modules', pkg), join(directory, 'node_modules', pkg), 'dir');
+          const agentAPK = join(directory, 'agent.apk');
+          if (native) {
+            stage = 'agent_artifact';
+            const info = await stat(native.agentAPK);
+            if (!info.isFile() || info.size > 8 * 1024 * 1024) throw failure('invalid_agent');
+            const bytes = await readFile(native.agentAPK);
+            if (createHash('sha256').update(bytes).digest('hex') !== native.agentSHA256) throw failure('agent_digest_mismatch');
+            await writeFile(agentAPK, bytes, {mode: 0o400});
+            const badging = await command(sdkTools.aapt2, ['dump', 'badging', agentAPK], c, env);
+            if (/^package: name='([^']+)'/.exec(badging)?.[1] !== agentPackage) throw failure('agent_package_mismatch');
+            stage = 'configuration';
+          } else {
+            const appiumPkg = JSON.parse(await readFile(tooling.appium, 'utf8'));
+            const driverPkg = JSON.parse(await readFile(tooling.uiautomator2, 'utf8'));
+            if (appiumPkg.version !== androidVersions.appium || driverPkg.version !== androidVersions.uiautomator2) throw failure('driver_version_mismatch');
+            env.APPIUM_HOME = directory;
+            await mkdir(join(directory, 'node_modules'));
+            for (const pkg of ['appium', 'appium-uiautomator2-driver']) await symlink(join(tools, 'node_modules', pkg), join(directory, 'node_modules', pkg), 'dir');
+            await writeFile(join(directory, 'package.json'), JSON.stringify({private: true, dependencies: {appium: androidVersions.appium, 'appium-uiautomator2-driver': androidVersions.uiautomator2}}));
+          }
           const installedAPK = join(directory, 'fixture.apk');
           if (apkBytes) {
             await writeFile(installedAPK, apkBytes, {mode: 0o400});
@@ -775,7 +837,6 @@ export function androidTargetDriver(options: AndroidTargetOptions): TargetDriver
             apkNeeds = {minSdk: minSdk === undefined ? 1 : Number(minSdk),
               abis: [...(/^native-code:(.*)$/m.exec(badging)?.[1] ?? '').matchAll(/'([a-z0-9_-]{1,32})'/g)].map(m => m[1])};
           }
-          await writeFile(join(directory, 'package.json'), JSON.stringify({private: true, dependencies: {appium: androidVersions.appium, 'appium-uiautomator2-driver': androidVersions.uiautomator2}}));
           // The emulator atomically reserves its own available console port.
           // Its private handshake binds the reported adb serial to this child.
           check(c);
@@ -890,45 +951,64 @@ export function androidTargetDriver(options: AndroidTargetOptions): TargetDriver
             stage = 'build_identity';
             await buildIdentity(c, installedAPK);
           }
-          const appiumPort = await freePort();
-          base = `http://127.0.0.1:${appiumPort}/${owner}`;
-          check(c);
-          stage = 'server_start';
-          server = spawn(process.execPath, [tooling.appiumEntry, '--address', '127.0.0.1', '--port', String(appiumPort), '--base-path', `/${owner}`, '--use-drivers', 'uiautomator2', '--log-level', 'error', '--log-no-colors'], {env, cwd: directory, stdio: 'ignore'});
-          server.on('error', () => {});
-          for (;;) {
+          if (native) {
+            stage = 'agent_install';
+            const sockets = process.env.NINELIVES_TARGET_SOCKET_DIR;
+            if (!sockets || !isAbsolute(sockets)) throw failure('missing_owned_scratch');
+            const socket = androidAgentSocket(sockets);
+            if (Buffer.byteLength(socket) > maxConsoleSocketBytes) throw failure('scratch_path_too_long');
+            if (await installOwned(agentAPK, c) !== undefined) throw failure('agent_install_failed');
+            for (const [pkg, expected] of [[options.appPackage, expectedDigest], [agentPackage, native.agentSHA256]]) {
+              const digest = await adbRun(['shell', 'sha256sum', await installedPath(c, pkg)], c);
+              if (digest.split(/\s+/)[0] !== expected) throw failure('installed_digest_mismatch');
+            }
+            stage = 'agent_start';
+            agent = await connectAndroidAgent(socket, adb, serial, options.appPackage, env, c, adbRun, child => { server = child; });
             check(c);
-            try { if ((await request('/status', c)).ready === true) break; } catch { check(c); }
-            await delay(100, undefined, {signal: c.signal});
+            stage = 'app_launch';
+            if (!launchReported(await adbRun(launch, c))) throw failure('launch_failed');
+            await untilInputFocus(c);
+          } else {
+            const appiumPort = await freePort();
+            base = `http://127.0.0.1:${appiumPort}/${owner}`;
+            check(c);
+            stage = 'server_start';
+            server = spawn(process.execPath, [tooling.appiumEntry, '--address', '127.0.0.1', '--port', String(appiumPort), '--base-path', `/${owner}`, '--use-drivers', 'uiautomator2', '--log-level', 'error', '--log-no-colors'], {env, cwd: directory, stdio: 'ignore'});
+            server.on('error', () => {});
+            for (;;) {
+              check(c);
+              try { if ((await request('/status', c)).ready === true) break; } catch { check(c); }
+              await delay(100, undefined, {signal: c.signal});
+            }
+            stage = 'session_start';
+            systemPort = await freePort();
+            helperOwned = physical;
+            const value = await request('/session', c, 'POST', {capabilities: {alwaysMatch: {
+              platformName: 'Android', 'appium:automationName': 'UiAutomator2',
+              'appium:udid': serial, 'appium:appPackage': options.appPackage, 'appium:appActivity': options.activity,
+              'appium:systemPort': systemPort, 'appium:noReset': true, 'appium:autoLaunch': true,
+              'appium:printPageSourceOnFindFailure': false, 'appium:skipLogcatCapture': true,
+              'appium:newCommandTimeout': 60, 'appium:uiautomator2ServerReadTimeout': 15000,
+              'appium:showChromedriverLog': false, 'appium:suppressKillServer': true,
+              // A deterministic synthetic fixture uses UiAutomator2's empty IME.
+              // This does not qualify software-keyboard interaction or layout.
+              ...(!physical ? {'appium:hideKeyboard': true} : {}),
+              ...(physical ? {
+                'appium:fullReset': false, 'appium:dontStopAppOnReset': true,
+                'appium:forceAppLaunch': false, 'appium:shouldTerminateApp': false,
+                'appium:skipDeviceInitialization': true, 'appium:skipUnlock': true,
+                'appium:autoGrantPermissions': false,
+              } : {}),
+              'appium:settings[waitForIdleTimeout]': 1000,
+              // Each lookup answers with the match's class and rectangle as well.
+              'appium:settings[shouldUseCompactResponses]': false, 'appium:settings[elementResponseAttributes]': 'rect,attribute/className',
+            }, firstMatch: [{}]}});
+            stage = 'session_identity';
+            const returnedUDID = value.capabilities?.['appium:udid'] ?? value.capabilities?.udid;
+            if (value.capabilities?.['appium:udid'] !== undefined && value.capabilities?.udid !== undefined && value.capabilities['appium:udid'] !== value.capabilities.udid) throw failure('foreign_session');
+            if (typeof value.sessionId !== 'string' || !/^[a-zA-Z0-9-]{1,128}$/.test(value.sessionId) || returnedUDID !== serial) throw failure('foreign_session');
+            session = value.sessionId;
           }
-          stage = 'session_start';
-          systemPort = await freePort();
-          helperOwned = physical;
-          const value = await request('/session', c, 'POST', {capabilities: {alwaysMatch: {
-            platformName: 'Android', 'appium:automationName': 'UiAutomator2',
-            'appium:udid': serial, 'appium:appPackage': options.appPackage, 'appium:appActivity': options.activity,
-            'appium:systemPort': systemPort, 'appium:noReset': true, 'appium:autoLaunch': true,
-            'appium:printPageSourceOnFindFailure': false, 'appium:skipLogcatCapture': true,
-            'appium:newCommandTimeout': 60, 'appium:uiautomator2ServerReadTimeout': 15000,
-            'appium:showChromedriverLog': false, 'appium:suppressKillServer': true,
-            // A deterministic synthetic fixture uses UiAutomator2's empty IME.
-            // This does not qualify software-keyboard interaction or layout.
-            ...(!physical ? {'appium:hideKeyboard': true} : {}),
-            ...(physical ? {
-              'appium:fullReset': false, 'appium:dontStopAppOnReset': true,
-              'appium:forceAppLaunch': false, 'appium:shouldTerminateApp': false,
-              'appium:skipDeviceInitialization': true, 'appium:skipUnlock': true,
-              'appium:autoGrantPermissions': false,
-            } : {}),
-            'appium:settings[waitForIdleTimeout]': 1000,
-            // Each lookup answers with the match's class and rectangle as well.
-            'appium:settings[shouldUseCompactResponses]': false, 'appium:settings[elementResponseAttributes]': 'rect,attribute/className',
-          }, firstMatch: [{}]}});
-          stage = 'session_identity';
-          const returnedUDID = value.capabilities?.['appium:udid'] ?? value.capabilities?.udid;
-          if (value.capabilities?.['appium:udid'] !== undefined && value.capabilities?.udid !== undefined && value.capabilities['appium:udid'] !== value.capabilities.udid) throw failure('foreign_session');
-          if (typeof value.sessionId !== 'string' || !/^[a-zA-Z0-9-]{1,128}$/.test(value.sessionId) || returnedUDID !== serial) throw failure('foreign_session');
-          session = value.sessionId;
           stage = 'runtime_identity';
           let identity: {emulator: string} | {device: 'physical'; deviceHash: string};
           if (physical) {
@@ -972,14 +1052,20 @@ export function androidTargetDriver(options: AndroidTargetOptions): TargetDriver
             if (!version) throw failure('unknown_emulator_version');
             identity = {emulator: version};
           }
-          evidence = {
+          const metadata = {
             appPackage: options.appPackage, apkSHA256: expectedDigest, versionCode, versionName, signer,
             api: await adbRun(['shell', 'getprop', 'ro.build.version.sdk'], c),
             release: await adbRun(['shell', 'getprop', 'ro.build.version.release'], c),
             abi: await adbRun(['shell', 'getprop', 'ro.product.cpu.abi'], c),
             display: display?.id ?? 'unknown', displayWidth: String(display?.width ?? 0), displayHeight: String(display?.height ?? 0), density: String(display?.density ?? 0), posture,
-            ...identity, ...androidVersions, worker: createHash('sha256').update(`${owner}:${process.pid}`).digest('hex'),
+            worker: createHash('sha256').update(`${owner}:${process.pid}`).digest('hex'),
           };
+          if (native) {
+            if (!('emulator' in identity)) throw failure('foreign_session');
+            evidence = {...metadata, emulator: identity.emulator, deviceProtocol, agentSHA256: native.agentSHA256};
+            if (!validAndroidRuntime(evidence)) throw failure('invalid_runtime_metadata');
+            check(c);
+          } else evidence = {...metadata, ...identity, ...androidVersions};
         } catch (error) {
           closed = true; await cleanup();
           if (error instanceof TargetSetupError) throw error;
@@ -997,7 +1083,7 @@ export function androidTargetDriver(options: AndroidTargetOptions): TargetDriver
       disarm();
       if (physical) throw failure('reset_unsupported_on_attached_device');
       check(c);
-      if (!session) throw failure('session_unavailable');
+      if (!session && !agent) throw failure('session_unavailable');
       await adbRun(['shell', 'am', 'force-stop', options.appPackage], c);
       if (await adbRun(['shell', 'pm', 'clear', options.appPackage], c) !== 'Success') throw failure('reset_failed');
       // The relaunch must be reported and must reach input focus: on a slow
@@ -1161,22 +1247,12 @@ export function androidTargetDriver(options: AndroidTargetOptions): TargetDriver
     // tokens; the app's tree is compared in memory and never kept.
     async probe(f, c) {
       if (!session || closed || probing) return undefined;
+      const signal = AbortSignal.any([c.signal, controller.signal]);
       const result: TargetLayerEvidence = {server: 'unread', agent: 'unread', command: commandFailed ? 'failed' : 'none', lookupBefore,
         control: f.control === undefined ? 'none' : 'unread', twin: 'unread', snapshot: 'unread', appTree: 'unread', appProcess: 'unread'};
       const left = () => c.deadlineMs - Date.now();
-      const within = (ms: number): TargetContext => ({signal: c.signal, deadlineMs: Math.min(c.deadlineMs, Date.now() + ms)});
-      // The app's process, asked of the device beside the other probes and
-      // not through the server or the agent: whether the package has one,
-      // and whether it is suspended. What its main thread does is not read
-      // on Android, so a process that exists and is not suspended stays
-      // `unread`.
-      const appState = (async () => {
-        try {
-          const state = await adbRun(shell(`p=$(pidof -s ${options.appPackage}) || { echo gone; exit 0; }; s=$(cat "/proc/$p/stat" 2>/dev/null) || exit 0; s=\${s##*) }; echo "state \${s%% *}"`), within(Math.min(3000, left() - 500)));
-          if (state === 'gone') result.appProcess = 'gone';
-          else if (state === 'state T' || state === 'state t') result.appProcess = 'stopped';
-        } catch { /* unread */ }
-      })();
+      const within = (ms: number): TargetContext => ({signal, deadlineMs: Math.min(c.deadlineMs, Date.now() + ms)});
+      const appState = appProcess(within(Math.min(3000, left() - 500))).then(state => { result.appProcess = state; });
       const answers = async (url: string) => {
         try {
           const response = await fetch(url, {redirect: 'error', signal: AbortSignal.any([c.signal, controller.signal, AbortSignal.timeout(Math.max(1, Math.min(3000, left())))])});
@@ -1226,33 +1302,35 @@ export function androidTargetDriver(options: AndroidTargetOptions): TargetDriver
         const appTree = async () => {
           // A control addressed through a `controls` alias is not named by
           // an identifier the app's tree could hold.
-          if (options.appTree !== 'flutter' || id === undefined || Object.hasOwn(controls, id) || result.control !== 'absent' || left() < 1000) return;
+          if (signal.aborted || flutterForward || options.appTree !== 'flutter' || id === undefined || Object.hasOwn(controls, id) || result.control !== 'absent' || left() < 1000) return;
           result.appTree = 'unavailable';
-          let forwarded = '';
           try {
             // The address the engine of this app's running process logged:
             // the log is read for that process only, so another Flutter
             // app on the device, or an earlier run of this one, is never
             // asked for its tree.
             const address = vmServiceAddress(await adbRun(shell(`p=$(pidof -s ${options.appPackage}) && logcat -d --pid="$p" -s flutter 2>/dev/null | grep -F "Dart VM service is listening on" | tail -n 1 | head -c 512`), within(left() - 500)));
-            if (!address || closed || c.signal.aborted || left() < 500) return;
-            // Learn the allocated port even if close aborts the probe mid-command.
-            forwarded = await adbRun(['forward', 'tcp:0', `tcp:${address.port}`], {
-              signal: new AbortController().signal, deadlineMs: c.deadlineMs - 500,
+            if (!address || signal.aborted || left() < 500) return;
+            // Once adb starts, let it report the allocated port even if close
+            // aborts the read. Cleanup owns its own deadline for the same reason.
+            const remote = `tcp:${address.port}`;
+            const forwarded = await adbRun(['forward', 'tcp:0', remote], {
+              signal: new AbortController().signal, deadlineMs: Math.min(c.deadlineMs - 500, Date.now() + 2000),
             });
-            if (!/^[0-9]{1,5}$/.test(forwarded)) { forwarded = ''; return; }
-            result.appTree = await flutterHasIdentifier(Number(forwarded), address.path, id, {
-              signal: AbortSignal.any([c.signal, controller.signal]), deadlineMs: c.deadlineMs - 500,
-            });
+            if (!/^[0-9]{1,5}$/.test(forwarded)) return;
+            flutterForward = {local: `tcp:${forwarded}`, remote};
+            result.appTree = await flutterHasIdentifier(Number(forwarded), address.path, id, within(left() - 500));
           } catch { /* unavailable */ } finally {
-            if (forwarded) await adbRun(['forward', '--remove', `tcp:${forwarded}`], {
-              signal: new AbortController().signal, deadlineMs: Date.now() + 5000,
-            }).catch(() => { forwardCleanupFailed = true; });
+            if (flutterForward) {
+              try {
+                await adbRun(['forward', '--remove', flutterForward.local], {signal: new AbortController().signal, deadlineMs: Date.now() + 5000});
+                flutterForward = undefined;
+              } catch { /* phone cleanup checks the mapping before releasing the lease */ }
+            }
           }
         };
-        if (closed) return;
-        treeRead = appTree();
-        await Promise.all([snapshot(), treeRead, appState]);
+        flutterRead = appTree();
+        await Promise.all([snapshot(), flutterRead, appState]);
         return result;
       } finally { probing = false; }
     },
@@ -1268,6 +1346,15 @@ export function androidTargetDriver(options: AndroidTargetOptions): TargetDriver
     },
     close,
   };
+  if (!native) return driver;
+  const {kind, appId, version, capabilities, open, reset, runtime} = driver;
+  const current = () => {
+    if (!agent || closed) throw failure('session_unavailable');
+    return agent;
+  };
+  return {kind, appId, version, capabilities, open, reset, runtime, close,
+    deviceSerial: () => agent && !closed ? serial : undefined,
+    ...deviceAgentActions(current, appProcess, 'android')};
 }
 
 const maxApkBytes = 256 * 1024 * 1024;

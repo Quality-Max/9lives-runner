@@ -18,10 +18,8 @@ const blocked = async (context: TargetContext): Promise<string> => {
   return 'late';
 };
 
-// Cold hosted Simulators consumed 175 seconds before Appium startup. Opening
-// iOS gets five minutes, still capped by the caller's attempt deadline.
-for (const requested of [undefined, 300000]) {
-  test(`iOS open allows five minutes with timeout ${requested ?? 'default'}`, async () => {
+for (const requested of [undefined, 300000, 420000]) {
+  test(`iOS open observes timeout ${requested ?? 'default'}`, async () => {
     const started = Date.now();
     let observed = 0;
     const driver: TargetDriver = {
@@ -29,11 +27,12 @@ for (const requested of [undefined, 300000]) {
       open: async context => { observed = context.deadlineMs; throw new Error('probe'); },
       reset: async () => {}, close: async () => {}, observeTestId: async () => [],
     };
-    const app = new TargetApp(driver, driver, {deadlineMs: started + 400000});
+    const app = new TargetApp(driver, driver, {deadlineMs: started + 500000});
     try {
       await expect(app.open({timeoutMs: requested})).rejects.toThrow('operation_failed');
-      expect(observed - started).toBeGreaterThanOrEqual(300000);
-      expect(observed).toBeLessThanOrEqual(Date.now() + 300000);
+      const expected = requested ?? 300000;
+      expect(observed - started).toBeGreaterThanOrEqual(expected);
+      expect(observed).toBeLessThanOrEqual(Date.now() + expected);
     } finally { await app.close(); }
   });
 }
@@ -48,13 +47,13 @@ test('iOS startup remains capped by the attempt deadline', async () => {
   };
   const app = new TargetApp(driver, driver, {deadlineMs});
   try {
-    await expect(app.open()).rejects.toThrow('operation_failed');
+    await expect(app.open({timeoutMs: 420000})).rejects.toThrow('operation_failed');
     expect(observed).toBe(deadlineMs);
   } finally { await app.close(); }
 });
 
 for (const [kind, operation, timeoutMs] of [
-  ['ios', 'open', 300001], ['ios', 'reset', 180001], ['android', 'open', 180001],
+  ['ios', 'open', 420001], ['ios', 'reset', 180001], ['android', 'open', 180001],
 ] as const) {
   test(`${kind} ${operation} rejects timeout ${timeoutMs} before dispatch`, async () => {
     let dispatches = 0;
@@ -77,6 +76,35 @@ test('a completed false observation rejects the assertion at its polling bound',
   try {
     await expect(app.getByTestId('receipt').toHaveText('wanted', 100)).rejects.toThrow('assertion_failed');
     expect(reads).toBeGreaterThan(1);
+  } finally { await app.close(); }
+});
+
+test('a stalled read after a mismatch keeps the native assertion probe before close', async () => {
+  const events: string[] = [];
+  let reads = 0;
+  const driver: TargetDriver = {
+    kind: 'ios', appId: 'assertion', version: '9l.target/7', capabilities: targetCapabilities,
+    open: async () => {}, reset: async () => {}, close: async () => { events.push('close'); },
+    observeTestId: async () => [{
+      tap: async () => {}, fill: async () => {}, visible: async () => true, state: async () => true,
+      text: async c => ++reads === 1 ? 'wrong' : blocked(c),
+    }],
+    probe: async failure => {
+      events.push(failure.reason);
+      return {server: 'unread', agent: 'unread', command: 'failed', lookupBefore: 'ok', control: 'unread',
+        twin: 'unread', snapshot: 'unread', appTree: 'unread', appProcess: 'running'};
+    },
+  };
+  const app = new TargetApp(driver, driver, {deadlineMs: Date.now() + 3000});
+  try {
+    await expect(app.getByTestId('receipt').toHaveText('wanted', 400)).rejects.toThrow('assertion_failed');
+    expect(reads).toBe(2);
+    expect(events).toEqual(['assertion_failed', 'close']);
+    const layers = test.info().attachments.filter(a => a.name === '9l.target-layer');
+    expect(layers).toHaveLength(1);
+    expect(JSON.parse(layers[0].body!.toString())).toMatchObject({
+      operation: 'assert-text', reason: 'assertion_failed', layer: 'unknown', agent: 'unread',
+    });
   } finally { await app.close(); }
 });
 
@@ -165,16 +193,56 @@ for (const kind of ['android', 'ios'] as const) {
         }),
         fill: async () => {}, visible: async () => true, state: async () => true, text: async () => '',
       }],
-      // No record: only the order and the question are checked here.
-      probe: async failure => { events.push(`probe ${failure.operation} ${failure.reason} ${failure.control}`); return undefined; },
+      probe: async failure => {
+        events.push(`probe ${failure.operation} ${failure.reason} ${failure.control}`);
+        return {server: 'alive', agent: 'unreachable', command: 'failed', lookupBefore: 'ok',
+          control: 'unread', twin: 'unread', snapshot: 'unread', appTree: 'unread', appProcess: 'stopped'};
+      },
     };
     const app = new TargetApp(driver, driver, {deadlineMs: Date.now() + 5000});
     try {
       await expect(app.getByTestId('send').tap({timeoutMs: 50})).rejects.toThrow('operation_timeout');
       expect(events).toEqual(['probe tap operation_timeout send', 'close']);
+      const layers = test.info().attachments.filter(a => a.name === '9l.target-layer');
+      expect(layers).toHaveLength(1);
+      expect(JSON.parse(layers[0].body!.toString())).toMatchObject({
+        operation: 'tap', reason: 'operation_timeout', layer: 'app', appProcess: 'stopped', agent: 'unreachable',
+      });
       // The session is over: nothing runs after it, and nothing is probed twice.
       await expect(app.getByTestId('send').tap({timeoutMs: 50})).rejects.toThrow('operation_timeout');
       expect(events).toEqual(['probe tap operation_timeout send', 'close']);
+    } finally { await app.close(); }
+  });
+}
+
+for (const late of [false, true]) {
+  test(late ? 'a probe that blocks past the attempt deadline cannot attach evidence' :
+    'a successful diagnostic read cannot erase the failed command from the layer record', async () => {
+    let command: 'none' | 'failed' = 'none';
+    const driver: TargetDriver = {
+      kind: 'android', appId: 'assertion', version: '9l.target/7', capabilities: targetCapabilities,
+      open: async () => {}, reset: async () => {}, close: async () => {},
+      observeTestId: async () => [{
+        tap: async () => { command = 'failed'; throw new Error('tap failed'); },
+        fill: async () => {}, visible: async () => true, state: async () => true, text: async () => '',
+      }],
+      diagnose: async () => { command = 'none'; return undefined; },
+      probe: async (_, context) => {
+        // Hold the event loop so the overdue timer loses the promise race.
+        if (late) while (Date.now() <= context.deadlineMs) {}
+        return {server: 'alive', agent: 'alive', command, lookupBefore: 'ok', control: 'present',
+          twin: 'unread', snapshot: 'ok', appTree: 'unread', appProcess: 'unread'};
+      },
+    };
+    const app = new TargetApp(driver, driver, {deadlineMs: Date.now() + (late ? 200 : 2000)});
+    try {
+      await expect(app.getByTestId('send').tap({timeoutMs: 1000})).rejects.toThrow('operation_failed');
+      const layers = test.info().attachments.filter(a => a.name === '9l.target-layer');
+      expect(layers).toHaveLength(late ? 0 : 1);
+      if (!late) {
+        expect(command).toBe('none');
+        expect(JSON.parse(layers[0].body!.toString())).toMatchObject({command: 'failed', layer: 'unknown'});
+      }
     } finally { await app.close(); }
   });
 }

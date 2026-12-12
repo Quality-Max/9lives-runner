@@ -614,6 +614,9 @@ func TestPrintResultNamesTheFailedLayer(t *testing.T) {
 		{func(l *runner.TargetLayer) {
 			l.Command, l.Control, l.Twin, l.AppTree = "failed", "present", "unread", "unread"
 		}, "layer unknown (fill missing_test_id): the control is there and the command failed: the agent's error or the control's state; server alive, agent alive, the operation ended on a failed command, last lookup before the failure ok, control present, tree snapshot ok"},
+		{func(l *runner.TargetLayer) {
+			l.Control, l.Twin, l.AppTree, l.Snapshot = "present", "unread", "unread", "unread"
+		}, "layer unknown (fill missing_test_id): the control is there but the tree snapshot was unavailable; server alive, agent alive, last lookup before the failure ok, control present, tree snapshot unread"},
 		// An app that does not run is read before the agent that waits for it.
 		{func(l *runner.TargetLayer) {
 			l.Agent, l.Command, l.Control, l.Twin, l.Snapshot, l.AppTree, l.AppProcess = "unreachable", "failed", "unread", "unread", "unread", "unread", "blocked"

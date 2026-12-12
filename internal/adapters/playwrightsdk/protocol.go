@@ -699,8 +699,16 @@ func decodeEvent(raw []byte) (event, error) {
 	// Artifact objects are a closed metadata schema too.
 	if value := values["iosRuntime"]; value != nil {
 		var runtime map[string]json.RawMessage
-		keys := []string{"bundleId", "appSHA256", "version", "build", "runtime", "deviceType", "os", "architecture", "xcode", "appium", "xcuitest", "worker", "viewportWidth", "viewportHeight"}
-		if json.Unmarshal(value, &runtime) != nil || len(runtime) != len(keys) {
+		keys := []string{"bundleId", "appSHA256", "version", "build", "runtime", "deviceType", "os", "architecture", "xcode", "worker", "viewportWidth", "viewportHeight"}
+		if json.Unmarshal(value, &runtime) != nil {
+			return frame, fmt.Errorf("invalid iOS runtime")
+		}
+		if runtime["deviceProtocol"] != nil {
+			keys = append(keys, "deviceProtocol", "agentSHA256")
+		} else {
+			keys = append(keys, "appium", "xcuitest")
+		}
+		if len(runtime) != len(keys) {
 			return frame, fmt.Errorf("invalid iOS runtime")
 		}
 		for _, key := range keys {
@@ -711,12 +719,16 @@ func decodeEvent(raw []byte) (event, error) {
 	}
 	if value := values["runtime"]; value != nil {
 		var runtime map[string]json.RawMessage
-		keys := []string{"appPackage", "apkSHA256", "api", "release", "abi", "emulator", "appium", "uiautomator2", "worker", "display", "displayWidth", "displayHeight", "density", "posture", "versionCode", "versionName", "signer"}
+		keys := []string{"appPackage", "apkSHA256", "api", "release", "abi", "worker", "display", "displayWidth", "displayHeight", "density", "posture", "versionCode", "versionName", "signer"}
 		if json.Unmarshal(value, &runtime) != nil {
 			return frame, fmt.Errorf("invalid runtime")
 		}
 		if string(runtime["device"]) == `"physical"` {
-			keys = []string{"appPackage", "apkSHA256", "api", "release", "abi", "device", "deviceHash", "appium", "uiautomator2", "worker", "display", "displayWidth", "displayHeight", "density", "posture", "versionCode", "versionName", "signer"}
+			keys = append(keys, "device", "deviceHash", "appium", "uiautomator2")
+		} else if runtime["deviceProtocol"] != nil {
+			keys = append(keys, "emulator", "deviceProtocol", "agentSHA256")
+		} else {
+			keys = append(keys, "emulator", "appium", "uiautomator2")
 		}
 		if len(runtime) != len(keys) {
 			return frame, fmt.Errorf("invalid runtime")
@@ -835,7 +847,7 @@ func validTargetLayer(l runner.TargetLayer) bool {
 		}
 	}
 	return l.TestID == "" && (oneOf(l.Operation, targetActions...) || oneOf(l.Operation, targetAssertions...)) && stopReason.MatchString(l.Reason) &&
-		l.ProbeMS >= 0 && l.ProbeMS <= 60_000 && l.Layer == runner.ClassifyLayer(l) &&
+		l.ProbeMS >= 0 && l.ProbeMS <= 8_000 && l.Layer == runner.ClassifyLayer(l) &&
 		(l.Control == "absent" || (l.Twin == "unread" && l.AppTree == "unread"))
 }
 
@@ -870,11 +882,13 @@ var androidVersion = regexp.MustCompile(`^[0-9]{1,3}(\.[0-9]{1,5}){0,3}$`)
 var iosAppVersion = regexp.MustCompile(`^[0-9]{1,10}(\.[0-9]{1,10}){0,3}$`)
 
 func validAndroidRuntime(r runner.AndroidRuntime) bool {
+	appium := r.Appium == "3.8.0" && r.UIAutomator2 == "8.7.0" && r.DeviceProtocol == "" && r.AgentSHA256 == ""
+	native := r.Device == "" && r.Appium == "" && r.UIAutomator2 == "" && r.DeviceProtocol == "9l.device/1" && testID.MatchString(r.AgentSHA256)
 	return len(r.AppPackage) <= 200 && androidPackage.MatchString(r.AppPackage) && testID.MatchString(r.APKSHA256) && testID.MatchString(r.Worker) && r.TestID == "" &&
 		regexp.MustCompile(`^[0-9]{1,3}$`).MatchString(r.API) && androidVersion.MatchString(r.Release) &&
 		((r.Device == "" && r.DeviceHash == "" && androidVersion.MatchString(r.Emulator)) ||
 			(r.Device == "physical" && r.Emulator == "" && testID.MatchString(r.DeviceHash))) &&
-		r.Appium == "3.8.0" && r.UIAutomator2 == "8.7.0" && oneOf(r.ABI, "arm64-v8a", "x86_64") &&
+		(appium || native) && oneOf(r.ABI, "arm64-v8a", "x86_64") &&
 		(r.Display == "unknown" || displayID.MatchString(r.Display)) && pixels.MatchString(r.DisplayWidth) && pixels.MatchString(r.DisplayHeight) && regexp.MustCompile(`^[0-9]{1,4}$`).MatchString(r.Density) &&
 		oneOf(r.Posture, "opened", "half-opened", "closed", "flat", "unknown") &&
 		(r.VersionCode == "unknown" || regexp.MustCompile(`^[0-9]{1,10}$`).MatchString(r.VersionCode)) &&
@@ -942,9 +956,11 @@ func Assertions(raw []byte) (AssertionFacts, error) {
 }
 
 func validIOSRuntime(r runner.IOSRuntime) bool {
+	appium := r.Appium == "3.8.0" && r.XCUITest == "10.43.1" && r.DeviceProtocol == "" && r.AgentSHA256 == ""
+	native := r.Appium == "" && r.XCUITest == "" && r.DeviceProtocol == "9l.device/1" && testID.MatchString(r.AgentSHA256)
 	return r.TestID == "" && len(r.BundleID) <= 200 && regexp.MustCompile(`^[A-Za-z][A-Za-z0-9-]*(\.[A-Za-z0-9-]+)+$`).MatchString(r.BundleID) &&
 		testID.MatchString(r.AppSHA256) && testID.MatchString(r.Worker) && iosAppVersion.MatchString(r.Version) && iosAppVersion.MatchString(r.Build) && androidVersion.MatchString(r.OS) && androidVersion.MatchString(r.Xcode) &&
 		regexp.MustCompile(`^com\.apple\.CoreSimulator\.SimRuntime\.iOS-[0-9]{1,3}(-[0-9]{1,5}){1,2}$`).MatchString(r.Runtime) && r.Runtime == "com.apple.CoreSimulator.SimRuntime.iOS-"+strings.ReplaceAll(r.OS, ".", "-") &&
 		regexp.MustCompile(`^com\.apple\.CoreSimulator\.SimDeviceType\.[A-Za-z0-9-]{1,80}$`).MatchString(r.DeviceType) && oneOf(r.Architecture, "arm64", "x86_64") &&
-		r.Appium == "3.8.0" && r.XCUITest == "10.43.1" && regexp.MustCompile(`^[1-9][0-9]{0,4}$`).MatchString(r.ViewportWidth) && regexp.MustCompile(`^[1-9][0-9]{0,4}$`).MatchString(r.ViewportHeight)
+		(appium || native) && regexp.MustCompile(`^[1-9][0-9]{0,4}$`).MatchString(r.ViewportWidth) && regexp.MustCompile(`^[1-9][0-9]{0,4}$`).MatchString(r.ViewportHeight)
 }

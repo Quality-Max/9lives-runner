@@ -67,6 +67,16 @@
   self.receipt = [[UILabel alloc] initWithFrame:CGRectMake(30,260,300,50)];
   self.receipt.accessibilityIdentifier = @"receipt"; self.receipt.text = @"Pending";
   [self.view addSubview:self.receipt];
+  if ([FIXTURE_MODE isEqual:@"healthy"]) {
+    UITextView *message = [[UITextView alloc] initWithFrame:CGRectMake(30,320,300,70)];
+    message.accessibilityIdentifier = @"message"; message.accessibilityLabel = @"Message";
+    message.text = @"Hello";
+    [self.view addSubview:message];
+    UITextField *prefilled = [[UITextField alloc] initWithFrame:CGRectMake(30,400,300,50)];
+    prefilled.accessibilityIdentifier = @"prefilled";
+    prefilled.placeholder = @"Amount"; prefilled.text = @"Amount";
+    [self.view addSubview:prefilled];
+  }
   if ([FIXTURE_MODE isEqual:@"login"]) {
     // A password login with AutoFill content types, which is what makes iOS
     // offer to save the password once the login screen goes away.
@@ -124,12 +134,18 @@
 }
 @end
 @interface AppDelegate : UIResponder <UIApplicationDelegate>
-@property(nonatomic, strong) UIWindow *window;
 @end
 @implementation AppDelegate
-- (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)options {
-  self.window = [[UIWindow alloc] initWithFrame:UIScreen.mainScreen.bounds];
-  self.window.rootViewController = [Finance new]; [self.window makeKeyAndVisible]; return YES;
+@end
+
+@interface SceneDelegate : UIResponder <UIWindowSceneDelegate>
+@property(nonatomic, strong) UIWindow *window;
+@end
+@implementation SceneDelegate
+- (void)scene:(UIScene *)scene willConnectToSession:(UISceneSession *)session options:(UISceneConnectionOptions *)options {
+  self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
+  self.window.rootViewController = [Finance new];
+  [self.window makeKeyAndVisible];
 }
 @end
 int main(int argc, char **argv) { @autoreleasepool { return UIApplicationMain(argc,argv,nil,NSStringFromClass(AppDelegate.class)); } }

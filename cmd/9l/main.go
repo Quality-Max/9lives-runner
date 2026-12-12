@@ -2023,6 +2023,8 @@ func layerSummary(l runner.TargetLayer) string {
 		switch {
 		case l.AppProcess == "busy" && (l.Agent == "unreachable" || l.Snapshot == "failed" || l.Control == "failed"):
 			meaning = "the app's main thread ran the whole time it was watched and the automation did not get its tree: the app's work or the agent"
+		case l.Control == "present" && l.Snapshot == "unread":
+			meaning = "the control is there but the tree snapshot was unavailable"
 		case l.Control == "present":
 			meaning = "the control is there and the command failed: the agent's error or the control's state"
 		case l.Control == "absent":

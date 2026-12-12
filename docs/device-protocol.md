@@ -1,8 +1,12 @@
 # 9lives device protocol for Android and iOS
 
-The experimental Android instrumentation and iOS XCTest agents use
-`9l.device/1`. Installation builds the agents on the local host. The SDK
-integration and its execution checks follow separately.
+The experimental [Android instrumentation agent](../native/android/Agent.java)
+and [Swift XCTest runner](../native/ios/Agent.swift) share the
+[worker channel](../packages/playwright/src/device-protocol.ts), the
+[target API](targets.md), assertion polling and failure classification.
+Each uses the device lifecycle of its platform driver. Select a native
+factory explicitly. Existing specs keep their current driver. A failed
+native session ends the test without switching drivers.
 
 ## Text operations
 
@@ -20,8 +24,8 @@ read or filled.
 
 ## Install and check drivers
 
-Use the CLI built from this branch. In the repository root, run
-`go build -o 9l ./cmd/9l`, then use `./9l`
+Use the CLI and SDK built from this branch. In the repository root, run
+`npm ci`, `npm run build` and `go build -o 9l ./cmd/9l`, then use `./9l`
 for the commands below.
 
 The CLI embeds the native sources. Once built, it can install the agents
@@ -54,7 +58,9 @@ commands for the platform you need.
 ### Cache and command results
 
 The default directory is `~/.9lives/drivers/<platform>/<CLI version>/`.
-Use a private absolute `NINELIVES_DRIVER_DIR` to override the root.
+Use a private absolute `NINELIVES_DRIVER_DIR` to override the root. When
+using that override, include `--pass-env NINELIVES_DRIVER_DIR` on `9l run`.
+Pass any custom platform tool locations the same way.
 
 `list` reads only the cache for the current CLI. An entry can be
 `installed`, `missing`, `corrupt`, `incompatible` or `unavailable`.
@@ -69,6 +75,187 @@ All three commands accept `--paths` to show installed artifacts and
 `--format json` for a [versioned report](contracts/driver.schema.json).
 Each driver has a cache status. Failed checks include a suggested fix.
 The Android SHA-256 covers the APK. The iOS SHA-256 covers all products
-including the launch plan. Exit 0 means the request completed successfully. A list
+including the launch plan, while the execution receipt identifies the
+test plug-in. Exit 0 means the request completed successfully. A list
 can succeed with missing or damaged entries. Failed checks or installation
 return 1, and invalid arguments return 2.
+
+### Testing the installers from source
+
+Both smoke scripts need a branch checkout, Go, Node and local platform
+tools. They build the CLI and SDK together, install into a private
+test cache, compare the digests from `install`, `list` and `doctor`, then
+check the recorded agent digest against that installation.
+Run one smoke at a time in a given checkout because the fixture build
+directories are shared.
+
+## Android instrumentation
+
+Use a JDK 17 or newer, Android SDK Platform 35, Build Tools 35.0.0, adb,
+the emulator and an installed API 35 AVD. Set `JAVA_HOME` and
+`ANDROID_HOME`. Replace the AVD name below with one from the list.
+
+```sh
+npm ci
+"$ANDROID_HOME/emulator/emulator" -list-avds
+export NINELIVES_ANDROID_AVD=NineLivesAgent35
+npm run smoke:android-agent
+npm run smoke:android-agent -- ambiguous missing agent-lost app-gone
+```
+
+The [transfer spec](../testdata/sdk/android/agent.spec.ts) opens and
+resets a local fixture, fills a recipient and amount, checks the initial
+unchecked state, taps Send once, then checks receipt visibility, exact text
+and the final checked state. The healthy case also checks that leaving the
+recipient field ran validation, for five target assertions in total.
+The two defective builds must fail at the wrong receipt
+text and missing confirmation respectively. The smoke also checks the
+device inventory after each run and requires one attempt even when three
+are requested.
+
+| Optional case | What the smoke requires |
+| --- | --- |
+| `ambiguous` | A duplicate resource ID stops the tap before input. The test needs a unique target. |
+| `missing` | An absent ID stops the tap. Without independent evidence of the intended control, the cause stays unknown. |
+| `agent-lost` | The spec stops the agent before the tap. The worker reports an unreachable agent and an automation failure. |
+| `app-gone` | The spec stops the app. A live agent and a missing app process together point to the app. |
+
+Configure the `android:<alias>` project as in the [Android guide](android-driver.md).
+Supply the app APK and its expected digest. To use a custom agent, pass both
+the absolute `agentAPK` path and its trusted `agentSHA256`. The factory rejects
+a partial override.
+
+```ts
+import {createTargetTest} from '@9l/playwright';
+import {nativeAndroidTargetDriver} from '@9l/playwright/android';
+
+const test = createTargetTest({native: target => nativeAndroidTargetDriver({
+  appId: target.appId, avd, apk, apkSHA256, appPackage, activity,
+})});
+```
+
+The worker starts its own read-only emulator, installs both pinned APKs
+and checks the installed files before launching instrumentation. The
+agent runs in a separate package so it can still answer after the app
+exits. A temporary adb reverse route connects a unique abstract device
+socket to a per-driver Unix socket in the shared attempt directory. The
+worker removes the route after the handshake.
+Reset clears the app's data and checks input focus after relaunch.
+
+`getByTestId('send')` requires exactly one `<appPackage>:id/send` in the
+active app's accessibility tree. Input uses `ACTION_CLICK`, `ACTION_FOCUS`
+and `ACTION_SET_TEXT` on visible, enabled nodes. The agent refreshes the
+field and checks the resulting value. These semantic actions do not test
+touch hit areas, occlusion or keyboard events. Text
+labels never authorize input. Only the local Android Views fixture on
+Android 15 (API 35, arm64-v8a) on one Mac has been exercised. Attached
+phones, Flutter semantics, Compose, split APKs and hosted CI are unqualified.
+
+## iOS Simulator
+
+Use full Xcode and an installed iOS 27.0
+Simulator runtime with iPhone 16 support. Point `DEVELOPER_DIR` at Xcode's
+`Contents/Developer` if Command Line Tools is the active developer directory.
+
+```sh
+npm ci
+npm run smoke:ios-agent
+npm run smoke:ios-agent -- ambiguous label-only agent-lost app-stopped
+```
+
+The script builds the SDK, Go CLI, local UIKit fixtures and XCTest agent.
+It allows up to seven minutes for a fresh Simulator to boot, install the
+app and open a session. The SDK still defaults to five minutes for iOS
+`open`. A single device request remains limited to five minutes.
+The [transfer spec](../testdata/sdk/ios/agent.spec.ts) enters an amount,
+checks that Send is enabled, taps once, then checks receipt visibility and
+the exact amount. The healthy case also checks a text view's contents and
+the preserved field value after a rejected clear, for five target assertions.
+Separate protocol checks require `unsupported` for ambiguous placeholder
+reads and writes. The smoke also requires a failed text assertion attributed to the app
+when the fixture returns the wrong amount. Each run checks the Simulator
+inventory after teardown.
+
+| Optional case | What the smoke requires |
+| --- | --- |
+| `ambiguous` | Two controls share an identifier. The test stops before tapping. |
+| `label-only` | The identifier appears only as a label. The test stops before tapping. |
+| `agent-lost` | After reset and a successful state check, the fixture terminates the agent. The tap fails in the automation layer. |
+| `app-stopped` | The same test suspends the app instead. The host observes the stopped process and attributes the failure to the app. |
+
+Supply a trusted Simulator `.app` and its declared `iosAppDigest`. To use
+a custom XCTest build, pass its absolute `Build/Products` directory as
+`agentProducts`. The worker copies the products into private scratch
+before editing the `.xctestrun` file. For managed installs it verifies the
+entire copy and requires the same Xcode build used by the installer.
+
+```ts
+import {createTargetTest} from '@9l/playwright';
+import {nativeIOSTargetDriver} from '@9l/playwright/ios';
+
+const test = createTargetTest({native: target => nativeIOSTargetDriver({
+  appId: target.appId, app, appSHA256, bundleId,
+  runtime: 'com.apple.CoreSimulator.SimRuntime.iOS-27-0',
+  deviceType: 'com.apple.CoreSimulator.SimDeviceType.iPhone-16',
+})});
+```
+
+## Wire contract
+
+The [worker channel](../packages/playwright/src/device-protocol.ts) accepts
+one connection per session over a private Unix socket. The worker sends one
+request at a time. Both directions use UTF-8 JSON arrays of strings, each
+ending in LF and limited to 32,768 bytes including the LF. A request carries
+the version, consecutive decimal sequence starting at 1, operation, absolute
+Unix deadline in milliseconds and positional arguments. The reply echoes
+the first three fields followed by `ok` and the result, or `error` and a
+single code.
+
+```text
+["9l.device/1","2","count","<deadlineMs>","send"]
+["9l.device/1","2","count","ok","1"]
+```
+
+| Request | Successful result |
+| --- | --- |
+| `hello` (first request only) | Simulator UDID and bundle ID on iOS, per-attempt session ID and app package on Android. Both fields must match. |
+| `clock` | Android only. Current Unix time in milliseconds. After the handshake the worker uses one sample to translate subsequent deadlines into emulator time. An offset over five seconds in either direction stops setup. The host deadline is unchanged. |
+| `ping` | No fields. Tests the agent independently of the app. |
+| `viewport` | iOS only. Width and height in points after the app reaches the foreground. |
+| `terminate` | iOS only. No fields. Used during reset before reinstalling the checked app. |
+| `count id` | `0`, `1` or `2` (two or more) matches by exact iOS accessibility identifier or Android resource ID. |
+| `tap id`, `fill id value` | No fields. Recheck uniqueness and platform action preconditions. Fill verifies the resulting value. |
+| `text id` | iOS label, plain text field or text view value, or Android node text, up to 4,096 UTF-8 bytes. |
+| `enabled id`, `visible id`, `keyboard` | `true` or `false`. iOS checks frame intersection. Android uses visibility reported by accessibility. Neither establishes that the control is unobstructed. |
+| `checked id` | Android only. A boolean for a checkable node. Other nodes return `unsupported`. |
+| `label id`, `snapshot` | Diagnostic booleans. A label match never authorizes an action. The tree stays on the device. |
+
+Error codes are `invalid`, `expired`, `missing`, `ambiguous`, `unsupported`,
+`notHittable` and `changed`. There is no version downgrade, reconnect or
+mutation retry. A malformed response, wrong sequence, wrong operation or
+interrupted frame closes the channel. The worker closes an in-flight call
+on cancellation or deadline. Each agent checks the deadline and peer before
+each input. Input already delivered to the app cannot be undone.
+
+## Evidence and limits
+
+Go accepts either `deviceProtocol` and `agentSHA256` or the two Appium tool
+versions in the SDK runtime frame. Mixed frames are rejected. Version 2
+CLI receipts keep the required `appium` and platform driver version strings
+empty for native runs. The digest identifies the installed Android agent
+APK or copied `NineLives.xctest` tree. It does not authenticate the test plan. See the
+[trust boundaries](security-threat-model.md#assets-and-trust-boundaries).
+Only executed assertions count. A failed operation can add read-only probe
+results while the session is live. Server status stays `unread`. A channel
+closed by the worker's own deadline leaves agent health `unread` too.
+After a successful ping, an explicit lookup or snapshot error records
+`failed` for that read. Cancellation and expiry leave the interrupted read
+`unread`. The worker still probes the snapshot after a lookup or label
+error while the connection and time budget allow it.
+
+The first local transfer ran on one arm64 Mac with Xcode 27.1, an iPhone 16
+Simulator and iOS 27.0. This is a UIKit fixture check. Broader compatibility,
+real devices and hosted CI remain unqualified. Fill accepts a plain text
+field and control-free text up to 4,096 UTF-8 bytes. Secure fields, Return
+submission, keyboard dismissal, alerts, biometrics, Flutter semantics and
+physical devices are outside this first implementation.
