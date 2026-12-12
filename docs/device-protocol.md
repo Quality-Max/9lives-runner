@@ -75,6 +75,28 @@ check the recorded agent digest against that installation.
 Run one smoke at a time in a given checkout because the fixture build
 directories are shared.
 
+### Native driver CI
+
+The [Native drivers workflow](../.github/workflows/native-drivers.yml)
+runs both jobs for changes to the drivers, runner, SDK or smoke fixtures
+on pull requests and pushes to `main`. Neither job needs Appium.
+
+| Job | Pull requests and main | Additional cases nightly and on manual dispatch |
+| --- | --- | --- |
+| Android API 35, x86_64 emulator on Ubuntu 24.04 | Healthy transfer, wrong amount, wrong checked state | Ambiguous ID, missing ID, agent loss, app exit |
+| iPhone 16 Simulator, iOS 18.5 on [macOS 15](https://github.com/actions/runner-images/blob/main/images/macos/macos-15-arm64-Readme.md) with Xcode 16.4 | Healthy transfer, wrong amount | Ambiguous ID, label without ID, agent loss, suspended app |
+
+Use the platform setup below and run `npm run smoke:android-agent -- --all`
+or `npm run smoke:ios-agent -- --all` to reproduce a full job. For iOS,
+set `NINELIVES_IOS_OS=18.5` to select the CI runtime on a Mac that has it.
+
+Every case must reach a live session, produce one validated receipt on
+the first attempt and restore the device inventory. A seeded failure must
+stop at the expected operation with the expected reason and layer. A boot
+timeout fails the job. The workflow leaves raw receipts and device files
+on the ephemeral runner. Hosted runs are experimental and separate from
+the Appium qualification matrix and release checks.
+
 ## Android instrumentation
 
 Use a JDK 17 or newer, Android SDK Platform 35, Build Tools 35.0.0, adb,
