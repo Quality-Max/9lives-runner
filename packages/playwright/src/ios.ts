@@ -67,6 +67,29 @@ const wdaRunner = 'Debug-iphonesimulator/WebDriverAgentRunner-Runner.app';
 // Cleanup bounds each command on its own. A shared budget let one slow
 // inventory on a loaded host consume the time reserved for deletion.
 const cleanupShutdownMs = 15_000, cleanupDeleteMs = 30_000, cleanupInventoryMs = 30_000;
+
+async function stopServerGroup(pid: number) {
+  // On macOS escalation can return EPERM while the group is exiting.
+  // Only ESRCH confirms absence. The leader can exit before its children.
+  const signalGroup = (signal: 'SIGTERM' | 'SIGKILL' | 0) => {
+    try { process.kill(-pid, signal); }
+    catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === 'ESRCH') return 'gone';
+      if (code !== 'EPERM') throw error;
+    }
+    return 'unconfirmed';
+  };
+  if (signalGroup('SIGTERM') === 'gone') return;
+  await delay(250);
+  if (signalGroup(0) === 'gone' || signalGroup('SIGKILL') === 'gone') return;
+  for (let i = 0; i < 20; i++) {
+    await delay(100);
+    if (signalGroup(0) === 'gone') return;
+  }
+  throw fail('cleanup_failed');
+}
+
 const milliseconds = (c: TargetContext) => {
   c.signal.throwIfAborted();
   const remaining = c.deadlineMs - Date.now();
@@ -419,10 +442,7 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
     // server's process group, then shut down and delete only our simulator.
     let failed = false;
     if (server?.pid) {
-      for (const signal of ['SIGTERM', 'SIGKILL'] as const) {
-        try { process.kill(-server.pid, signal); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ESRCH') failed = true; }
-        if (signal === 'SIGTERM') await delay(250);
-      }
+      try { await stopServerGroup(server.pid); } catch { failed = true; }
     }
     if (creationStarted) {
       const bounded = (ms: number): TargetContext => ({signal: AbortSignal.timeout(ms), deadlineMs: Date.now() + ms});

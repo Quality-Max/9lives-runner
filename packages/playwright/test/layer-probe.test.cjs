@@ -361,7 +361,7 @@ test('iOS probe: read-only, asks WebDriverAgent directly, and tells a renamed co
       return new EventEmitter();
     };
     cp.spawn = () => Object.assign(new EventEmitter(), {pid: 2147483647, exitCode: null, signalCode: null});
-    process.kill = () => true;
+    process.kill = () => { throw Object.assign(Error('no such group'), {code: 'ESRCH'}); };
     let serverPort = 0, agentPort = 0;
     global.fetch = async (input, init = {}) => {
       const url = new URL(String(input)), body = init.body ? JSON.parse(init.body) : undefined;

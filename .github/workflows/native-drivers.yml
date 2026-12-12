@@ -1,0 +1,81 @@
+name: Native drivers
+
+on:
+  pull_request:
+    paths: &driver-paths
+      - '.github/workflows/native-drivers.yml'
+      - '.github/scripts/setup-android-emulator.sh'
+      - 'cmd/9l/**'
+      - 'internal/adapters/playwrightsdk/**'
+      - 'internal/runner/**'
+      - 'native/**'
+      - 'go.mod'
+      - 'go.sum'
+      - 'package*.json'
+      - 'packages/playwright/package.json'
+      - 'packages/playwright/tsconfig*.json'
+      - 'packages/playwright/src/**'
+      - 'scripts/*-agent-smoke.cjs'
+      - 'scripts/build-android-fixture.cjs'
+      - 'scripts/build-ios-fixture.cjs'
+      - 'scripts/smoke-branch.cjs'
+      - 'testdata/android/**'
+      - 'testdata/ios/**'
+      - 'testdata/sdk/package.json'
+      - 'testdata/sdk/android*'
+      - 'testdata/sdk/android/**'
+      - 'testdata/sdk/ios*'
+      - 'testdata/sdk/ios/**'
+  push:
+    branches: [main]
+    paths: *driver-paths
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-drivers-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  smoke:
+    name: ${{ matrix.platform }} native driver
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: android
+            runner: ubuntu-24.04
+          - platform: ios
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 80
+    env:
+      NINELIVES_ANDROID_AVD: QualityMax_API_35
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      # Creation provenance needs a named branch, including on PR merge commits.
+      - run: git switch -c native-qualification
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: 1.27.3
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+      - run: npm ci
+      - name: Prepare JDK 21, KVM and the API 35 emulator
+        if: matrix.platform == 'android'
+        run: bash .github/scripts/setup-android-emulator.sh
+      - name: Select Xcode and the iPhone 16 Simulator runtime
+        if: matrix.platform == 'ios'
+        run: |
+          echo 'DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer' >> "$GITHUB_ENV"
+          echo 'NINELIVES_IOS_OS=18.5' >> "$GITHUB_ENV"
+      # Every case gets a new device. Include fault injection nightly and on demand.
+      - name: Check driver installation, run transfers and verify receipts
+        run: npm run smoke:${{ matrix.platform }}-agent -- ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '--all' || '' }}

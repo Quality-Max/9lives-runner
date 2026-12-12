@@ -8,6 +8,9 @@ SDK versions.
 
 ### Added
 
+- [Native driver CI](docs/device-protocol.md#native-driver-ci) exercises
+  Android instrumentation and iOS XCTest on relevant pull requests and
+  pushes to main. Nightly and manual runs add fault injection.
 - `9l driver install android`, `ios` or `--all` builds and caches the
   [experimental device agents](docs/device-protocol.md#install-and-check-drivers).
   `9l driver list` checks installed files and `9l driver doctor` checks the

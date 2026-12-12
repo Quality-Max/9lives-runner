@@ -7,8 +7,9 @@ the qualification evidence and the attached-device mode.
 This guide covers the Appium driver. With `9l driver install android`,
 `nativeAndroidTargetDriver` runs a smaller set of operations through the
 [9lives instrumentation agent](device-protocol.md#android-instrumentation).
-That path has only been exercised on an arm64 API 35 emulator on one Mac.
-It does not accept an attached device.
+Local runs used an arm64 API 35 emulator on one Mac. The separate
+[native driver CI](device-protocol.md#native-driver-ci) targets an x86_64
+emulator. The native driver does not accept an attached device.
 
 ## Quickstart
 

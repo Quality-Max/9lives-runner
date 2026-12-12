@@ -1,4 +1,8 @@
 const assert = require('node:assert/strict');
+const {createHash} = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const {test} = require('node:test');
 const {smokeCases, installDriver, checkedReceipt} = require('./native-agent-smoke.cjs');
 
@@ -27,6 +31,70 @@ test('a different cached driver or a missing device check fails before opening a
   assert.throws(() => prepare((driver, command) => {
     if (command === 'doctor') driver.checks = [];
   }), /doctor did not check avd/);
+});
+
+test('a failed live transfer reports only bounded diagnostic fields', () => {
+  const unexpected = (failure, stop = 'test_failed') => {
+    const receipt = {
+      attempt: 1, validated: true, agentProvenance: {status: 'matched'}, verifiedAssertions: 0,
+      iosRuntimes: [{deviceProtocol: '9l.device/1'}], durationMs: 412000, failureSummary: {stop, tests: [failure]},
+    };
+    checkedReceipt({status: 1, stdout: JSON.stringify({outcome: 'failed', receipts: [receipt]})}, 'ios', 'healthy');
+  };
+  assert.throws(() => unexpected({operation: 'fill', reason: 'operation_timeout', layer: 'automation'}),
+    /healthy unexpected result \(fill \/ operation_timeout \/ automation, 412000 ms\)/);
+  assert.throws(() => unexpected({operation: 'field contents', reason: 'untrusted text', layer: 'other',
+    class: 'private-class', step: 'private-step', status: 'private-status'}, 'private-stop'),
+    error => {
+      assert.match(error.message, /healthy unexpected result \(unknown \/ unknown \/ unknown, 412000 ms\)/);
+      assert.match(error.message, /stop=unknown class=unknown status=unknown step=unknown assertions=0 last=unavailable/);
+      assert.doesNotMatch(error.message, /field contents|untrusted text|other|private-/);
+      return true;
+    });
+});
+
+test('a fixture failure after the transfer identifies the last target step without printing evidence', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'native-smoke-'));
+  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  const stdoutPath = path.join(dir, 'private-path');
+  const raw = [
+    {type: 'step_end', operation: 'assert-state', status: 'passed'},
+    {type: 'step_end', operation: 'tap', status: 'passed'},
+    {type: 'step_end', operation: 'assert-visible', status: 'passed'},
+    {type: 'step_end', operation: 'assert-text', status: 'passed', control: 'private-control'},
+    {type: 'step_end', category: 'fixture', status: 'failed'},
+    {type: 'test_end', status: 'failed'},
+  ].map(frame => JSON.stringify(frame)).join('\n') + '\n';
+  fs.writeFileSync(stdoutPath, raw);
+  const evidence = {stdoutPath, stdoutSha256: createHash('sha256').update(raw).digest('hex')};
+  const receipt = {
+    attempt: 1, validated: true, agentProvenance: {status: 'matched'}, verifiedAssertions: 0,
+    iosRuntimes: [{deviceProtocol: '9l.device/1'}], targetAssertions: 3, evidence,
+    failureSummary: {stop: 'test_failed', tests: [{class: 'other', status: 'failed', step: 'fixture'}]},
+  };
+  const check = () => checkedReceipt({status: 1, stdout: JSON.stringify({outcome: 'failed', receipts: [receipt]})}, 'ios', 'healthy');
+  assert.throws(check, error => {
+    assert.match(error.message, /stop=test_failed class=other status=failed step=fixture assertions=3 last=assert-text\/passed/);
+    assert.doesNotMatch(error.message, /private-/);
+    return true;
+  });
+  fs.appendFileSync(stdoutPath, '{"type":"step_end","operation":"fill","status":"passed"}\n');
+  assert.throws(check, /step=fixture assertions=3 last=unavailable/);
+  fs.unlinkSync(stdoutPath);
+  assert.throws(check, /step=fixture assertions=3 last=unavailable/);
+});
+
+test('a process failure without a failed test still reports the runner stop and rejects an incomplete pass', () => {
+  const receipt = {
+    attempt: 1, validated: true, agentProvenance: {status: 'matched'}, verifiedAssertions: 0,
+    androidRuntimes: [{deviceProtocol: '9l.device/1'}], targetAssertions: 4,
+    failureSummary: {stop: 'exit_without_failure'},
+  };
+  const check = (status, outcome) => checkedReceipt({status, stdout: JSON.stringify({outcome, complete: false,
+    receipts: [receipt]})}, 'android', 'healthy');
+  assert.throws(() => check(2, 'incomplete'), /exit=2 outcome=incomplete complete=false stop=exit_without_failure/);
+  delete receipt.failureSummary;
+  assert.throws(() => check(0, 'passed'), /exit=0 outcome=passed complete=false/);
 });
 
 test('a seeded defect requires a first-attempt failure in a live session', () => {

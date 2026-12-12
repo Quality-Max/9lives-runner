@@ -2,7 +2,8 @@
 
 This page describes the Appium driver, `iosTargetDriver`. A separate
 [9lives XCTest agent](device-protocol.md) uses `9l driver install ios` and
-`nativeIOSTargetDriver`. It has its own smoke tests and a smaller set of operations.
+`nativeIOSTargetDriver`. It has its own [native driver CI](device-protocol.md#native-driver-ci)
+and a smaller set of operations.
 The qualification results below apply to Appium.
 
 A deterministic iOS driver, first released in 0.7.0-beta.1 and included since
