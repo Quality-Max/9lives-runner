@@ -383,6 +383,15 @@
   fragments for individual jobs, attempts, and tests. The static export
   and dashboard use the same fragments for the same saved run. The static
   file uses same-document links and loads no scripts or external resources.
+  A failed test's attachment that `--keep-attachments` copied is a
+  download link when the page is written inside the receipt directory or
+  in a directory that contains it, such as the project root; the link is
+  relative, so it works while the page stays beside the receipts. A page
+  written anywhere else names the copy as text. When the file a receipt
+  names no longer exists as the page is drawn, the page says so. A
+  framework file the project's next run deleted, or rewrote at the same
+  path after the attempt finished, reads "not kept; rerun with
+  --keep-attachments" instead of a path to a file that is not this run's.
   All text comes from the saved result, plan and events, is
   redacted again (test titles follow the title rule above), stripped of terminal escapes and control characters,
   shortened and escaped; paths below the working directory are relative to
@@ -644,8 +653,18 @@ their plan and result files are unchanged. The index skips finalized
 runs' event histories. The dashboard reads plans and event logs up to 8 MiB
 each and results up to 32 MiB.
 
+A failed test's attachment that `--keep-attachments` copied into the
+receipt directory is a link on the run page. The dashboard serves it below
+the run's address as a download (`Content-Disposition: attachment`), only
+when the attempt's receipt lists it as kept and the copy still has the
+recorded size and SHA-256 digest. Nothing else under the receipt
+directory is served. Attachments that were not kept are named as text, or
+as not kept once the project's next run deleted them.
+
 The dashboard is read-only and binds to `127.0.0.1`. Its URL grants access
-to the reports until you stop the command with Ctrl+C. Keep the URL private.
+to the reports, and to the kept attachments, which can hold page content
+such as traces and screenshots, until you stop the command with Ctrl+C.
+Keep the URL private.
 Use `--view FILE` for a standalone HTML export or
 `9l result <run-id> --format json` for machine-readable results.
 

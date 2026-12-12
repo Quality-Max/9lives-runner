@@ -103,7 +103,7 @@
           <div class="title"><a href="#{{.Anchor}}">{{if .Title}}{{.Title}}{{else}}Failed test{{end}}</a></div>
           <div class="muted mono">{{.Location}}{{if .Kind}} · {{.Kind}}{{end}}</div>
           {{if .Message}}<pre>{{.Message}}</pre>{{end}}
-          {{range .Attachments}}<div class="muted mono">attachment {{.Name}}: {{.Value}}</div>{{end}}
+          {{range .Attachments}}<div class="muted mono">attachment {{.Name}}: {{if .Href}}<a href="{{.Href}}" download>{{.Value}}</a>{{else}}{{.Value}}{{end}}</div>{{end}}
         </div>
         {{end}}
         {{end}}

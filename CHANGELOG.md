@@ -6,8 +6,19 @@ SDK versions.
 
 ## Unreleased
 
+### Added
+
+- Run pages link a failed test's kept attachments. `9l dashboard` serves a
+  copy `--keep-attachments` made as a download below the run's address,
+  only while the receipt lists it and its size and SHA-256 still match.
+  A page from `--view` links it relatively when written inside the receipt
+  directory or a directory containing it (#387).
+
 ### Fixed
 
+- A run page no longer names an attachment file the project's next run
+  deleted or rewrote as if it were still the run's own: it says the
+  attachment was not kept and to rerun with `--keep-attachments` (#387).
 - An owned Android emulator boots from macOS's default temporary directory.
   The emulator's console socket path there was 103 bytes, which Node binds
   but the emulator cannot connect to, so `open()` failed every time with

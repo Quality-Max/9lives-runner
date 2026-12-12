@@ -54,6 +54,10 @@ type Input struct {
 	// Notes holds, per attempt ID, the lines the text result prints below
 	// that attempt, so the page and the terminal say the same things.
 	Notes map[string][]string
+	// Attachments says, per AttachmentKey, what the caller found for one
+	// failed test's attachment: a link to it, or that its file is gone. The
+	// page itself reads no file and checks no link.
+	Attachments map[string]Attachment
 	// Sentence is the text result's closing line about an outcome that is
 	// not a pass, and empty for a pass.
 	Sentence string
@@ -122,6 +126,22 @@ type count struct {
 
 type fact struct{ Name, Value string }
 
+// Attachment is what the caller found for one attachment of a failed test.
+// Href is a relative link to the file, empty for none. Gone says the file
+// the receipt names no longer exists.
+type Attachment struct {
+	Href string
+	Gone bool
+}
+
+// AttachmentKey names the attachment at index in runner.KeptAttachments of
+// the attempt.
+func AttachmentKey(attemptID string, index int) string {
+	return attemptID + "/" + strconv.Itoa(index)
+}
+
+type attachmentRow struct{ Name, Value, Href string }
+
 type lane struct {
 	Label, Status, Class string
 	Anchor               string
@@ -160,7 +180,7 @@ type test struct{ Name, Status, Class, Kind, Duration, Anchor string }
 
 type failure struct {
 	Title, Location, Kind, Message, Anchor string
-	Attachments                            []fact
+	Attachments                            []attachmentRow
 }
 
 type failureLink struct {
@@ -341,7 +361,7 @@ func Render(in Input) ([]byte, error) {
 			addFailureLink(failureLink{Anchor: entry.Anchor, Label: label(entry), Status: entry.Status, Class: entry.Class})
 		}
 		for index, receipt := range receipts {
-			drawn := drawAttempt(receipt, in.Notes[receipt.AttemptID], anchors, entry.Anchor)
+			drawn := drawAttempt(receipt, in.Notes[receipt.AttemptID], in.Attachments, anchors, entry.Anchor)
 			drawn.Open = receipt.Status != runner.StatusPassed
 			entry.Attempts = append(entry.Attempts, drawn)
 			if index == len(receipts)-1 {
@@ -510,7 +530,7 @@ func RenderIndex(in Index) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
-func drawAttempt(receipt runner.Receipt, notes []string, anchors pageAnchors, jobAnchor string) attempt {
+func drawAttempt(receipt runner.Receipt, notes []string, files map[string]Attachment, anchors pageAnchors, jobAnchor string) attempt {
 	drawn := attempt{ID: clean(receipt.AttemptID, maxTextRunes), Number: receipt.Attempt, Error: clean(receipt.Error, maxNoteRunes)}
 	drawn.Anchor = anchors.add("attempt", jobAnchor, drawn.ID, strconv.Itoa(drawn.Number))
 	drawn.Status, drawn.Class = status(string(receipt.Status))
@@ -569,16 +589,29 @@ func drawAttempt(receipt runner.Receipt, notes []string, anchors pageAnchors, jo
 	}
 	drawn.TestsTruncated, drawn.TestsTotal = receipt.TestsTruncated, len(receipt.Tests)
 
+	position := 0
 	for _, item := range receipt.Failures {
 		shown := failure{Title: cleanTitle(item.Title), Location: clean(item.Location, maxTextRunes),
 			Kind: kind(item.Class), Message: cleanBlock(item.Message, maxBodyRunes)}
 		shown.Anchor = anchors.add("failure", drawn.Anchor, shown.Title)
 		for _, attachment := range item.Attachments {
-			where := "the test framework's own file"
-			if attachment.Retained {
-				where = "kept in the receipt directory"
+			found := files[AttachmentKey(receipt.AttemptID, position)]
+			position++
+			row := attachmentRow{Name: clean(attachment.Name, maxTextRunes)}
+			path := clean(attachment.Path, maxTextRunes)
+			switch {
+			case attachment.Retained && found.Gone:
+				row.Value = path + " (kept in the receipt directory; the copy no longer exists)"
+			case attachment.Retained:
+				row.Value, row.Href = path+" (kept in the receipt directory)", linkHref(found.Href)
+			case found.Gone:
+				// The project's next run deleted the framework's file; a dead
+				// path would only mislead.
+				row.Value = "not kept; rerun with --keep-attachments"
+			default:
+				row.Value = path + " (the test framework's own file; the project's next run may delete it)"
 			}
-			shown.Attachments = append(shown.Attachments, fact{clean(attachment.Name, maxTextRunes), clean(attachment.Path, maxTextRunes) + " (" + where + ")"})
+			shown.Attachments = append(shown.Attachments, row)
 		}
 		drawn.Failures = append(drawn.Failures, shown)
 	}
@@ -633,6 +666,21 @@ func attemptFailureLinks(at attempt, context string) []failureLink {
 		links = append(links, failureLink{Anchor: at.Anchor, Label: context, Status: at.Status, Class: at.Class})
 	}
 	return links
+}
+
+// linkHref keeps a link only when it is relative, below or beside the page:
+// no scheme, host, query, fragment or absolute path, and no control or
+// space characters. The page links to nothing else.
+func linkHref(href string) string {
+	if href == "" || len(href) > 2048 || strings.HasPrefix(href, "/") || strings.ContainsAny(href, ":?#\\") {
+		return ""
+	}
+	for _, char := range href {
+		if char <= ' ' || char == 0x7f {
+			return ""
+		}
+	}
+	return href
 }
 
 // sentence is the text result's closing line without its leading outcome
