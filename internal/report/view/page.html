@@ -35,7 +35,7 @@
   {{if .HistoryMissing}}<p class="error">Part of the saved attempt history was missing or invalid.</p>{{end}}
 </header>
 
-{{$hasNavigation := or .FailureLinks .Skipped (and (not .Live) (ne .Outcome "PASSED"))}}
+{{$hasNavigation := or .FailureLinks .Skipped (and (not .Live) (ne .Outcome "PASSED") (ne .Outcome "EMPTY"))}}
 {{if $hasNavigation}}
 <nav class="failure-nav" id="failures" aria-labelledby="failures-heading" tabindex="-1">
   <h2 id="failures-heading">Failure navigation</h2>
@@ -156,6 +156,19 @@
     <table>
       <tr><th>Input</th><th>Reason</th></tr>
       {{range .Skipped}}<tr><td class="mono">{{.Input}}</td><td>{{.Reason}}</td></tr>{{end}}
+    </table>
+  </div>
+</section>
+{{end}}
+
+{{if .NotSelected}}
+<section id="not-selected" tabindex="-1">
+  <h2>Changed specs that were not selected</h2>
+  <div class="panel scroll">
+    <p>--changed-since chose these specs, and none of their tests was selected: the spec was deleted, or the Playwright config and its projects select no test in it. They prove nothing and do not make the run incomplete.</p>
+    <table>
+      <tr><th>Spec</th><th>Reason</th></tr>
+      {{range .NotSelected}}<tr><td class="mono">{{.Input}}</td><td>{{.Reason}}</td></tr>{{end}}
     </table>
   </div>
 </section>

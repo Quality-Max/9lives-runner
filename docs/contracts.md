@@ -36,7 +36,8 @@ its one-line text output.
 
 | Code | Outcome | Meaning |
 | --- | --- | --- |
-| 0 | `passed` | Every planned job has a validated passing receipt |
+| 0 | `passed` | Every planned job has a validated passing receipt, apart from jobs that ended `not_selected` |
+| 0 | `empty` | Only with `--changed-since` and `--allow-empty`: no spec was selected to run, and nothing was skipped or interrupted. No test ran; it is not a pass |
 | 1 | `failed` | Every planned job ran to a validated receipt and at least one reported a test failure |
 | 2 | — | Usage or setup error before execution: invalid flags, no specs, an unavailable provider, invalid provenance, provenance selecting several specs, or an invalid/over-budget supplied plan |
 | 3 | `incomplete` | The run proves neither: author-marked partial results without a failure, skipped inputs, cancellation, run or job timeouts, infrastructure errors, missing or invalid evidence, provenance drift, a goal that did not complete, or a `--wait-for` target not ready (each job's receipt is an error reading `not started: --wait-for target not ready (environment): …`) |
@@ -86,8 +87,27 @@ destination. A deleted spec or a spec renamed away from a supported path
 appears in `skipped`. Unrunnable specs and specs beyond the job limit use the
 same skip accounting. Paths outside the adapter's spec extensions are out
 of scope. Invalid refs, missing merge bases and positional inputs combined
-with the flag are usage errors (exit 2). A valid selection with zero jobs
-produces a valid plan and an incomplete run (exit 3).
+with the flag are usage errors (exit 2).
+
+A spec deleted from the working tree appears in the plan's and the run
+result's `notSelected` (input and reason, reason starting `deleted:`)
+instead of `skipped`, and does not make the run incomplete. Every job the
+flag selects carries `changed: true`. When such a job has no `selection`
+and its Playwright report shows that no test was found in the spec and no
+error loading it, its receipt status is `not_selected` instead of `error`:
+the receipt keeps the reason in `error`, has no failure summary, is not
+retried, and is also listed in the result's `notSelected`. Receipts with
+`not_selected` are not counted in `passed`, `failed` or `errors`, and do
+not affect `outcome`. With the `playwright-sdk` adapter (`--sdk`), such a
+spec remains an error.
+
+A selection with zero jobs, or whose jobs all ended `not_selected`,
+produces a valid plan and an incomplete run (exit 3). With `--allow-empty`
+the plan and result carry `allowEmpty: true` and that run ends with
+`outcome: "empty"`, `complete: false` and exit 0. Skipped inputs,
+interruption and a missing receipt still make it incomplete.
+`--allow-empty` without `--changed-since`, or with `--repeat` or
+`--verify`, is a usage error (exit 2).
 
 ## Live progress
 
@@ -116,8 +136,11 @@ With the default output mode, `9l run --format json` writes one run result
 to stdout. `9l result <run-id> --format json` reads the same object back.
 The cancel hint goes to stderr.
 
-- `outcome` (`passed`, `failed`, `incomplete`) is the normative
-  classification. The exit code is derived from it.
+- `outcome` (`passed`, `failed`, `incomplete`, `empty`) is the normative
+  classification. The exit code is derived from it. `empty` occurs only
+  with `--changed-since --allow-empty` (see
+  [changed-spec selection](#changed-spec-selection)); it exits 0 but is not
+  a pass.
 - `complete` is kept for compatibility. It is true only when `outcome` is
   `passed`, so it cannot separate a failure from an incomplete run.
 - `plannedJobs` and `skippedInputs` come from the plan. A run with skipped
@@ -233,6 +256,11 @@ and the exit code. What a consumer can rely on:
 - A run whose `outcome` is `incomplete` always contains at least one
   `<error>`; a run whose `outcome` is `passed` contains none, and no
   `<failure>`.
+- A spec `--changed-since` did not select is a `<skipped>` testcase whose
+  message starts `not selected:`: in its own testsuite when its job ran,
+  and in a `9l not selected` testsuite when it was deleted. A run whose
+  `outcome` is `empty` contains no `<error>` and no `<failure>`; when
+  nothing else is listed, it holds one skipped `run outcome` testcase.
 - The file is replaced atomically. A path that cannot be used exits 2
   before any test process starts. A report that cannot be written after the
   run turns exit 0 into 3 and leaves exit 1, 2 and 3 as they are;

@@ -98,7 +98,7 @@ const defaultReceiptDir = ".9lives/receipts"
 
 func Execute(ctx context.Context, plan Plan, opts ExecuteOptions) (RunSummary, error) {
 	started := time.Now().UTC()
-	summary := RunSummary{Version: RunSummaryVersion, Outcome: OutcomeIncomplete, RunID: plan.RunID, StartedAt: started, Complete: len(plan.Jobs) > 0 && len(plan.Skipped) == 0, PlannedJobs: len(plan.Jobs), SkippedInputs: len(plan.Skipped), Skipped: plan.Skipped, Receipts: []Receipt{}}
+	summary := RunSummary{Version: RunSummaryVersion, Outcome: OutcomeIncomplete, RunID: plan.RunID, StartedAt: started, Complete: len(plan.Jobs) > 0 && len(plan.Skipped) == 0, PlannedJobs: len(plan.Jobs), SkippedInputs: len(plan.Skipped), Skipped: plan.Skipped, NotSelected: plan.NotSelected, AllowEmpty: plan.AllowEmpty, Receipts: []Receipt{}}
 	if err := validateRunID(plan.RunID); err != nil {
 		summary.Complete = false
 		return summary, SetupError{err}
@@ -309,6 +309,7 @@ func Execute(ctx context.Context, plan Plan, opts ExecuteOptions) (RunSummary, e
 	}
 
 	sort.Slice(summary.Receipts, func(i, j int) bool { return summary.Receipts[i].JobID < summary.Receipts[j].JobID })
+	selected := 0
 	for _, receipt := range summary.Receipts {
 		switch receipt.Status {
 		case StatusPassed:
@@ -323,12 +324,18 @@ func Execute(ctx context.Context, plan Plan, opts ExecuteOptions) (RunSummary, e
 			summary.TimedOut++
 		case StatusError:
 			summary.Errors++
+		case StatusNotSelected:
+			// The job's own run showed that nothing in the spec is
+			// selected; list it beside the plan's not-selected inputs.
+			summary.NotSelected = append(summary.NotSelected, Skipped{Input: receipt.Spec, Reason: receipt.Error})
+			continue
 		}
+		selected++
 		if receipt.Status != StatusPassed {
 			summary.Complete = false
 		}
 	}
-	if len(summary.Receipts) != len(plan.Jobs) {
+	if len(summary.Receipts) != len(plan.Jobs) || selected == 0 {
 		summary.Complete = false
 	}
 	// All reserved jobs have settled. Join the watcher before finalization
@@ -338,7 +345,7 @@ func Execute(ctx context.Context, plan Plan, opts ExecuteOptions) (RunSummary, e
 	runErr := runCtx.Err()
 	summary.FinishedAt = time.Now().UTC()
 	summary.DurationMS = summary.FinishedAt.Sub(started).Milliseconds()
-	summary.Outcome = classifyRun(summary, runErr != nil)
+	summary.Outcome = classifyRun(summary, runErr != nil || notStarted != "")
 	summary.JevUsage = usage.Summary()
 	if opts.passEnvReport != nil {
 		summary.PassEnv = opts.passEnvReport.summary()
@@ -660,7 +667,14 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 			if validationErr != nil && job.Selection != "" && strings.Contains(validationErr.Error(), "found no tests") {
 				validationErr = fmt.Errorf("%w; the test selection (%s) may match none of its tests", validationErr, job.Selection)
 			}
-			if validationErr != nil {
+			var noTests NoTestsInSpecError
+			if validationErr != nil && job.Changed && !job.TestFiltered && errors.As(validationErr, &noTests) {
+				// --changed-since chose the spec, but the config or its projects
+				// select no test in it, and nothing failed to load. That is a
+				// selection fact, not a failure to run (#385). A title filter
+				// that matches nothing stays an error: it is never green.
+				receipt.Status, receipt.Error, receipt.Validation = StatusNotSelected, validationErr.Error(), "no test in the changed spec is selected"
+			} else if validationErr != nil {
 				receipt.Status, receipt.Error, receipt.Validation = StatusError, validationErr.Error(), invalidReport
 			} else if err := validateValidation(validation); err != nil {
 				receipt.Status, receipt.Error, receipt.Validation = StatusError, err.Error(), invalidReport
@@ -811,8 +825,9 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 	for _, cleanup := range receipt.TargetCleanup {
 		if cleanup.Outcome != "removed" && cleanup.Outcome != "absent" {
 			// The resource may still exist. Keep a cancellation, timeout or
-			// proven failure as it is, but never report such an attempt passed.
-			if receipt.Status == StatusPassed {
+			// proven failure as it is, but never report such an attempt passed
+			// or merely not selected.
+			if receipt.Status == StatusPassed || receipt.Status == StatusNotSelected {
 				receipt.Status = StatusError
 			}
 			receipt.Error = joinError(receipt.Error, "an owned native target could not be confirmed removed")
@@ -870,12 +885,19 @@ func runnerErrorLine(stderr []byte) string {
 // demonstrated by the engine itself. A passed receipt with a check that is
 // not verified is never a pass.
 func classifyRun(summary RunSummary, interrupted bool) RunOutcome {
-	if interrupted || summary.PlannedJobs == 0 || summary.SkippedInputs > 0 || len(summary.Receipts) != summary.PlannedJobs {
+	if interrupted || summary.SkippedInputs > 0 || len(summary.Receipts) != summary.PlannedJobs {
 		return OutcomeIncomplete
 	}
 	outcome := OutcomePassed
 	partial := false
+	selected := 0
 	for _, receipt := range summary.Receipts {
+		// Only a job --changed-since chose ends not_selected: its run found
+		// no test selected in the spec and nothing that failed to load.
+		if receipt.Status == StatusNotSelected {
+			continue
+		}
+		selected++
 		failures := receipt.FailureCount
 		if receipt.GoalFailed {
 			failures = receipt.NonGoalFailureCount
@@ -892,6 +914,14 @@ func classifyRun(summary RunSummary, interrupted bool) RunOutcome {
 		case receipt.Status != StatusPassed:
 			return OutcomeIncomplete
 		}
+	}
+	// Nothing selected proves nothing. Only a --changed-since run that asked
+	// for it with --allow-empty says so with its own outcome.
+	if selected == 0 {
+		if summary.AllowEmpty {
+			return OutcomeEmpty
+		}
+		return OutcomeIncomplete
 	}
 	if partial && outcome == OutcomePassed {
 		return OutcomeIncomplete

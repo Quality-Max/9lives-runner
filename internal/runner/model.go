@@ -13,7 +13,14 @@ type Plan struct {
 	CreatedAt time.Time `json:"createdAt"`
 	Jobs      []Job     `json:"jobs"`
 	Skipped   []Skipped `json:"skipped"`
-	Limits    Limits    `json:"limits"`
+	// NotSelected lists what --changed-since considered and left out for a
+	// reason that is not a failure to run, such as a deleted spec. Unlike
+	// Skipped, it does not make the run incomplete.
+	NotSelected []Skipped `json:"notSelected,omitempty"`
+	// AllowEmpty makes a --changed-since run that selected nothing end with
+	// the empty outcome instead of incomplete.
+	AllowEmpty bool   `json:"allowEmpty,omitempty"`
+	Limits     Limits `json:"limits"`
 }
 
 type Limits struct {
@@ -35,9 +42,13 @@ type Job struct {
 	Command   []string          `json:"command"`
 	Env       map[string]string `json:"-"`
 	DependsOn []string          `json:"dependsOn"`
-	// Selection describes a test filter narrowing the spec, such as
-	// `line 12` or `--grep login`; empty runs every test in it.
+	// Selection describes config, project, line and title choices for display.
 	Selection string `json:"selection,omitempty"`
+	// TestFiltered distinguishes a line or title filter from config/project
+	// choices. A filter that matches no tests is always an error.
+	TestFiltered bool `json:"testFiltered,omitempty"`
+	// Changed marks a job selected by --changed-since.
+	Changed bool `json:"changed,omitempty"`
 }
 
 type Skipped struct {
@@ -54,6 +65,11 @@ const (
 	StatusCanceled ReceiptStatus = "canceled"
 	StatusTimedOut ReceiptStatus = "timed_out"
 	StatusError    ReceiptStatus = "error"
+	// StatusNotSelected: a job chosen by --changed-since, without a title or
+	// line filter, whose own run showed that the Playwright config and its
+	// projects select no test in the spec. It proves nothing and does not
+	// count against the run (#385).
+	StatusNotSelected ReceiptStatus = "not_selected"
 )
 
 // ExecutionApproval records the mechanism used to authorize local execution.
@@ -589,6 +605,10 @@ const (
 	// timeouts, infrastructure errors, missing or invalid evidence). The run
 	// proves neither a pass nor a failure.
 	OutcomeIncomplete RunOutcome = "incomplete"
+	// OutcomeEmpty: with --changed-since and --allow-empty, nothing was
+	// selected to run and nothing failed to run. No test ran, so it is not
+	// a pass; the exit code is 0 because the caller asked for that.
+	OutcomeEmpty RunOutcome = "empty"
 )
 
 type RunSummary struct {
@@ -604,7 +624,13 @@ type RunSummary struct {
 	PlannedJobs   int `json:"plannedJobs"`
 	SkippedInputs int `json:"skippedInputs"`
 	// Skipped explains each skipped input, as in the plan.
-	Skipped            []Skipped           `json:"skipped,omitempty"`
+	Skipped []Skipped `json:"skipped,omitempty"`
+	// NotSelected repeats the plan's not-selected inputs; a job that ran and
+	// was not selected is a receipt with status not_selected.
+	NotSelected []Skipped `json:"notSelected,omitempty"`
+	// AllowEmpty repeats the plan's: a run that selected nothing ends with
+	// the empty outcome instead of incomplete.
+	AllowEmpty         bool                `json:"allowEmpty,omitempty"`
 	Passed             int                 `json:"passed"`
 	Partial            int                 `json:"partial,omitempty"`
 	Failed             int                 `json:"failed"`

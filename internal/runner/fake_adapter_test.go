@@ -35,6 +35,9 @@ func (fakeAdapter) Validate(stdout []byte) (Validation, error) {
 	if !result.Artifact {
 		return Validation{}, errors.New("required fake artifact is missing")
 	}
+	if result.Outcome == "none" {
+		return Validation{}, NoTestsInSpecError{Reason: "fake report found no tests in this spec"}
+	}
 	if result.Outcome == "failed" {
 		return Validation{FailureCount: 1, ExecutedTests: 1, VerifiedAssertions: result.Assertions, AssertionCoverage: "known", Description: "fake report"}, nil
 	}
@@ -412,6 +415,9 @@ func TestRunnerHelperProcess(t *testing.T) {
 	case "infrastructure":
 		fmt.Fprint(os.Stderr, "executor unavailable")
 		os.Exit(2)
+	case "no-tests":
+		fmt.Print(`{"outcome":"none","artifact":true}`)
+		os.Exit(1)
 	case "infra-json":
 		fmt.Print(`{"outcome":"passed","assertions":0,"artifact":true}`)
 		os.Exit(2)

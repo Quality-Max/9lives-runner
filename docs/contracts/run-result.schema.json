@@ -877,7 +877,8 @@
             "canceled",
             "timed_out",
             "error",
-            "partial"
+            "partial",
+            "not_selected"
           ],
           "type": "string"
         },
@@ -1289,6 +1290,9 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "Terminal run result. outcome is the normative classification; the run exit code is derived from it.",
   "properties": {
+    "allowEmpty": {
+      "type": "boolean"
+    },
     "canceled": {
       "type": "integer"
     },
@@ -1314,11 +1318,18 @@
     "jevUsage": {
       "$ref": "#/$defs/Summary"
     },
+    "notSelected": {
+      "items": {
+        "$ref": "#/$defs/Skipped"
+      },
+      "type": "array"
+    },
     "outcome": {
       "enum": [
         "passed",
         "failed",
-        "incomplete"
+        "incomplete",
+        "empty"
       ],
       "type": "string"
     },
