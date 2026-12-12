@@ -49,10 +49,14 @@ function checkedReceipt(run, platform, mode) {
   assert.equal(receipt.agentProvenance.status, 'matched');
   assert.equal(receipt.targetCleanup, undefined, 'worker should remove the device');
   const runtimes = receipt[platform + 'Runtimes'];
-  // Only print the closed setup fields. A cold boot or install timeout must
-  // be distinguishable from a fixture defect without uploading raw evidence.
+  // The operation timer can fire before the driver reports a setup phase.
+  // Keep the diagnostic bounded even when the receipt has no setup record.
   const setup = receipt.targetSetup?.[0];
-  assert.equal(runtimes?.length, 1, `${mode} did not reach a live session (${setup?.phase ?? 'unknown'} / ${setup?.reason ?? 'unknown'})`);
+  const reason = receipt.failureSummary?.tests?.[0]?.reason;
+  const stop = ['operation_timeout', 'deadline', 'operation_failed', 'missing_ios_runtime', 'missing_android_runtime'].includes(reason) ? reason : 'unknown';
+  const ms = Number.isSafeInteger(receipt.durationMs) ? receipt.durationMs : 'unknown';
+  assert.equal(runtimes?.length, 1,
+    `${mode} did not reach a live session (${setup?.phase ?? 'unknown'} / ${setup?.reason ?? stop}, ${ms} ms)`);
   assert.equal(runtimes[0].deviceProtocol, '9l.device/1');
   assert.equal(receipt.verifiedAssertions, 0);
   const healthy = mode === 'healthy';

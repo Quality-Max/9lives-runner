@@ -42,4 +42,9 @@ test('a seeded defect requires a first-attempt failure in a live session', () =>
   assert.throws(() => check(1, [receipt, receipt]), /no retries/);
   assert.throws(() => check(1, [{...receipt, iosRuntimes: [], targetSetup: [{phase: 'bootstatus', reason: 'device-state-unknown'}]}]),
     /bootstatus \/ device-state-unknown/);
+  const stopped = {...receipt, iosRuntimes: [], durationMs: 317000};
+  assert.throws(() => check(1, [{...stopped, failureSummary: {tests: [{reason: 'operation_timeout'}]}}]),
+    /unknown \/ operation_timeout, 317000 ms/);
+  assert.throws(() => check(1, [{...stopped, failureSummary: {tests: [{reason: 'arbitrary text'}]}}]),
+    /unknown \/ unknown, 317000 ms/);
 });

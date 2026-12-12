@@ -170,6 +170,9 @@ npm run smoke:ios-agent -- ambiguous label-only agent-lost app-stopped
 ```
 
 The script builds the SDK, Go CLI, local UIKit fixtures and XCTest agent.
+It allows up to seven minutes for a fresh Simulator to boot, install the
+app and open a session. The SDK still defaults to five minutes for iOS
+`open`. A single device request remains limited to five minutes.
 The [transfer spec](../testdata/sdk/ios/agent.spec.ts) enters an amount,
 checks that Send is enabled, taps once, then checks receipt visibility and
 the exact amount. The default smoke requires three target assertions on the

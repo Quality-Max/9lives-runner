@@ -18,10 +18,8 @@ const blocked = async (context: TargetContext): Promise<string> => {
   return 'late';
 };
 
-// Cold hosted Simulators consumed 175 seconds before Appium startup. Opening
-// iOS gets five minutes, still capped by the caller's attempt deadline.
-for (const requested of [undefined, 300000]) {
-  test(`iOS open allows five minutes with timeout ${requested ?? 'default'}`, async () => {
+for (const requested of [undefined, 300000, 420000]) {
+  test(`iOS open observes timeout ${requested ?? 'default'}`, async () => {
     const started = Date.now();
     let observed = 0;
     const driver: TargetDriver = {
@@ -29,11 +27,12 @@ for (const requested of [undefined, 300000]) {
       open: async context => { observed = context.deadlineMs; throw new Error('probe'); },
       reset: async () => {}, close: async () => {}, observeTestId: async () => [],
     };
-    const app = new TargetApp(driver, driver, {deadlineMs: started + 400000});
+    const app = new TargetApp(driver, driver, {deadlineMs: started + 500000});
     try {
       await expect(app.open({timeoutMs: requested})).rejects.toThrow('operation_failed');
-      expect(observed - started).toBeGreaterThanOrEqual(300000);
-      expect(observed).toBeLessThanOrEqual(Date.now() + 300000);
+      const expected = requested ?? 300000;
+      expect(observed - started).toBeGreaterThanOrEqual(expected);
+      expect(observed).toBeLessThanOrEqual(Date.now() + expected);
     } finally { await app.close(); }
   });
 }
@@ -48,13 +47,13 @@ test('iOS startup remains capped by the attempt deadline', async () => {
   };
   const app = new TargetApp(driver, driver, {deadlineMs});
   try {
-    await expect(app.open()).rejects.toThrow('operation_failed');
+    await expect(app.open({timeoutMs: 420000})).rejects.toThrow('operation_failed');
     expect(observed).toBe(deadlineMs);
   } finally { await app.close(); }
 });
 
 for (const [kind, operation, timeoutMs] of [
-  ['ios', 'open', 300001], ['ios', 'reset', 180001], ['android', 'open', 180001],
+  ['ios', 'open', 420001], ['ios', 'reset', 180001], ['android', 'open', 180001],
 ] as const) {
   test(`${kind} ${operation} rejects timeout ${timeoutMs} before dispatch`, async () => {
     let dispatches = 0;
