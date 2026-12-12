@@ -82,6 +82,7 @@ type ExecuteOptions struct {
 	// TrackJevUsage collects usage across every provider call in this run.
 	TrackJevUsage bool
 
+	concurrency   *attemptConcurrency
 	passEnvReport *passEnvReport
 	isolation     *isolationRun
 }
@@ -235,6 +236,7 @@ func Execute(ctx context.Context, plan Plan, opts ExecuteOptions) (RunSummary, e
 			}
 		}
 	}()
+	opts.concurrency = &attemptConcurrency{}
 	notStarted := ""
 	if opts.BeforeJobs != nil {
 		if err := opts.BeforeJobs(runCtx); err != nil && runCtx.Err() == nil {
@@ -339,6 +341,7 @@ func Execute(ctx context.Context, plan Plan, opts ExecuteOptions) (RunSummary, e
 	summary.FinishedAt = time.Now().UTC()
 	summary.DurationMS = summary.FinishedAt.Sub(started).Milliseconds()
 	summary.Outcome = classifyRun(summary, runErr != nil)
+	summary.ParallelTimeouts = parallelTimeouts(summary.Receipts, opts.concurrency.peak)
 	summary.JevUsage = usage.Summary()
 	if opts.passEnvReport != nil {
 		summary.PassEnv = opts.passEnvReport.summary()
@@ -449,6 +452,8 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 		receipt.Termination = terminationFor(parent.Err())
 		return persistAttempt(receipt, store, nil, nil)
 	}
+	opts.concurrency.start()
+	defer opts.concurrency.finish()
 	_ = store.AppendEvent(ProgressEvent{Type: "attempt_started", JobID: job.ID, AttemptID: receipt.AttemptID})
 	// Infrastructure that fails before the worker starts is an error, never a
 	// test verdict, and still closes the attempt in the event log.

@@ -298,6 +298,8 @@ const (
 // TestFailure is one failed test in a validated report. At most
 // MaxReportedFailures are kept per attempt.
 type TestFailure struct {
+	// TestID joins an unambiguous diagnostic to engine evidence in memory.
+	TestID string `json:"-"`
 	// Title is the test's describe path and name, prefixed by its project in
 	// brackets when the report names one.
 	Title string `json:"title"`
@@ -308,6 +310,8 @@ type TestFailure struct {
 	// most MaxFailureMessageBytes and redacted. A test that was expected to
 	// fail and passed has no error; its message says so.
 	Message string `json:"message,omitempty"`
+	// AssertionTimedOut preserves a wait marker beyond the message limit.
+	AssertionTimedOut bool `json:"assertionTimedOut,omitempty"`
 	// ExpectedStatus and Status are the framework's expected status for the
 	// test and the status of its last completed attempt. A failure with
 	// expectedStatus "failed" and status "passed" is a test.fail() pin whose
@@ -617,6 +621,9 @@ type RunSummary struct {
 	// PassEnv describes how the runner prepared the listed --pass-env names.
 	// Absent if no names were listed or no worker environment was prepared.
 	PassEnv *PassedEnvironment `json:"passEnv,omitempty"`
+	// ParallelTimeouts is present when most failed tests ran out of time
+	// while attempts ran at the same time; it changes no outcome.
+	ParallelTimeouts *ParallelTimeouts `json:"parallelTimeouts,omitempty"`
 }
 
 // MaxPassEnvNames bounds the names a PassedEnvironment reports; the rest are

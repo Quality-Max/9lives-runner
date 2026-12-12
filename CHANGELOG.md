@@ -6,6 +6,15 @@ SDK versions.
 
 ## Unreleased
 
+### Added
+
+- A run whose failed tests mostly ran out of time while jobs ran at once
+  says so: the text result adds `Load: N of M failed test(s) ran out of time
+  while K jobs ran at once` with the advice to rerun them with `--workers 1`
+  or `--isolation-check`, and the JSON result carries `parallelTimeouts`.
+  Test, action and navigation timeouts and retrying assertions that ran out
+  count; the verdict and exit code are unchanged (#381).
+
 ### Fixed
 
 - An owned Android emulator boots from macOS's default temporary directory.

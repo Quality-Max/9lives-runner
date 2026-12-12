@@ -560,3 +560,22 @@ func TestPrintResultExplainsObserverClassificationAndDiagnostics(t *testing.T) {
 		t.Fatalf("unexpected minimal summary: %s", got)
 	}
 }
+
+// A run whose failures mostly ran out of time while jobs ran at once says so
+// beside its verdict, which stays FAILED (#381).
+func TestPrintResultNamesParallelTimeouts(t *testing.T) {
+	var out bytes.Buffer
+	failed := runner.RunSummary{Outcome: runner.OutcomeFailed, Failed: 2}
+	printResult(&out, failed)
+	if strings.Contains(out.String(), "ran out of time") {
+		t.Fatalf("hint without the record:\n%s", out.String())
+	}
+	out.Reset()
+	failed.ParallelTimeouts = &runner.ParallelTimeouts{FailedTests: 9, TimedOut: 9, ParallelJobs: 8}
+	printResult(&out, failed)
+	text := out.String()
+	if !strings.Contains(text, "Load: 9 of 9 failed test(s) ran out of time while 8 jobs ran at once. Rerun the failed specs with --workers 1 or --isolation-check") ||
+		!strings.Contains(text, "FAILED: every planned job ran and at least one test failed") {
+		t.Fatalf("result:\n%s", text)
+	}
+}
