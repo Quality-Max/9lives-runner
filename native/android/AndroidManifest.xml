@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.ninelives.agent" android:versionCode="1" android:versionName="1">
+    <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="35" />
+    <application android:allowBackup="false" android:label="9lives agent" />
+    <instrumentation android:name=".Agent" android:targetPackage="dev.ninelives.agent" />
+</manifest>

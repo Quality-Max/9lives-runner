@@ -28,6 +28,7 @@ type VersionInfo struct {
 
 // Contracts lists the version of each machine-readable output.
 type Contracts struct {
+	Driver           int    `json:"driver,omitempty"`
 	Plan             int    `json:"plan"`
 	RunResult        int    `json:"runResult"`
 	RunStatus        int    `json:"runStatus"`
@@ -40,13 +41,14 @@ type Contracts struct {
 	Engine           string `json:"engine"`
 }
 
-var commands = []string{"plan", "run", "status", "result", "cancel", "assess", "provenance", "prove", "confirm", "tier1", "heal-native", "heal", "mcp", "scan", "inspect", "doctor", "version", "update", "star"}
+var commands = []string{"plan", "run", "status", "result", "cancel", "assess", "provenance", "prove", "confirm", "tier1", "heal-native", "heal", "mcp", "scan", "inspect", "doctor", "driver", "version", "update", "star"}
 
 func versionInfo() VersionInfo {
 	return VersionInfo{
 		Version: VersionInfoVersion, Name: "9l", Implementation: "go-runner", CLIVersion: version,
 		Contracts: Contracts{
-			Plan: runner.PlanVersion, RunResult: runner.RunSummaryVersion, RunStatus: runner.RunStatusVersion,
+			Driver: driverReportVersion,
+			Plan:   runner.PlanVersion, RunResult: runner.RunSummaryVersion, RunStatus: runner.RunStatusVersion,
 			Receipt: runner.ReceiptVersion, ProgressEvent: runner.ProgressEventVersion,
 			Assess: assessment.ReportVersion, AssessSuite: assessment.SuiteVersion, RunRepeat: RepeatSummaryVersion,
 			ExecutionReceipt: runner.CanonicalReceiptSchema, Engine: playwrightsdk.Version,

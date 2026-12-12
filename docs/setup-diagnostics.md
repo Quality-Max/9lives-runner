@@ -1,5 +1,9 @@
 # First-run diagnostics
 
+For the experimental native agents, use [`9l driver doctor android` or
+`9l driver doctor ios`](device-protocol.md#install-and-check-drivers).
+The existing `9l doctor --android` checks Appium tooling.
+
 `9l doctor` is available from CLI v0.4.8. Run it from your application
 project:
 

@@ -462,6 +462,11 @@
   incomplete. The JSON `outcome` field carries the same classification. See
   the [machine-readable contract](contracts.md) for hosts, schemas and
   `9l version --format json`.
+- `9l driver install android` or `9l driver install ios` builds an experimental
+  agent with your local tools. Use `--all` for both. `9l driver list` checks
+  the installed files and `9l driver doctor` also checks host prerequisites.
+  Both accept an optional platform. All three support `--format json` and
+  `--paths`. See [driver setup and exit codes](device-protocol.md#install-and-check-drivers).
 - `9l star`: print the GitHub repository URL and, in an interactive terminal,
   open it in the browser. `9l star --gh` stars `Quality-Max/9lives-runner`
   through the GitHub CLI's own login (`gh api --method PUT /user/starred/...`); nothing else in 9l stars or calls GitHub

@@ -54,6 +54,8 @@ func run(args []string, out, errOut io.Writer) int {
 	switch args[0] {
 	case "update":
 		return updateCommand(args[1:], out, errOut)
+	case "driver":
+		return driverCommand(args[1:], out, errOut)
 	case "doctor":
 		return doctorCommand(args[1:], out, errOut)
 	case "plan", "run":
@@ -146,6 +148,8 @@ Usage:
   9l confirm <spec> --unfixed-env FILE --fixed-env FILE [--finding-id ID] [--format text|json]
           # experimental: does a reproduction spec fail before a fix and pass after it? needs @9l/playwright
   9l provenance <spec> --agent <id> [--include <workspace-relative file> ...]
+  9l driver install <android|ios|--all> [--paths] [--format text|json]  # build experimental native agents locally
+  9l driver list|doctor [android|ios] [--paths] [--format text|json]
   9l doctor [--sdk [spec]] [--android] [--paths] [--format text|json]  # read-only local prerequisite checks
   9l doctor --jev[=false] [--jev-model MODEL] [--jev-images off|synthetic|masked] [--format text|json]  # local Jev configuration; no API request
   9l version [--format text|json]  # json: contract versions for host integrations

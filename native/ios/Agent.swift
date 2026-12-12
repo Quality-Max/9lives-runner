@@ -1,0 +1,144 @@
+import Darwin
+import Foundation
+import XCTest
+
+// A single connection to the worker in the engine's private socket directory.
+// No listening port, reconnect, request queue or retry of an interrupted action.
+private let protocolVersion = "9l.device/1"
+private let maxBytes = 32768
+private enum Failure: String, Error {
+    case invalid, expired, missing, ambiguous, unsupported, notHittable, changed
+}
+
+private func connectWorker(_ path: String) throws -> FileHandle {
+    var address = sockaddr_un()
+    address.sun_family = sa_family_t(AF_UNIX)
+    address.sun_len = UInt8(MemoryLayout<sockaddr_un>.size)
+    guard path.hasPrefix("/"), path.utf8.count <= 102 else { throw Failure.invalid }
+    withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: path.utf8) }
+    let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+    guard fd >= 0 else { throw Failure.invalid }
+    let file = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    var one: Int32 = 1
+    let size = socklen_t(address.sun_len)
+    guard setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, 4) == 0,
+          withUnsafePointer(to: &address, { ptr in
+              ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, size) }
+          }) == 0 else { throw Failure.invalid }
+    return file
+}
+
+final class Agent: XCTestCase {
+    @MainActor func testSession() throws {
+        continueAfterFailure = false
+        let environment = ProcessInfo.processInfo.environment
+        guard let path = environment["NINELIVES_SOCKET"], let bundle = environment["NINELIVES_BUNDLE"],
+              let device = environment["SIMULATOR_UDID"] else { throw Failure.invalid }
+        let worker = try connectWorker(path)
+        defer { try? worker.close() }
+        let app = XCUIApplication(bundleIdentifier: bundle)
+        var sequence = 0
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 4096)
+        while true {
+            let count = read(worker.fileDescriptor, &buffer, buffer.count)
+            if count == 0 { return }
+            if count < 0 && errno == EINTR { continue }
+            guard count > 0, data.count + count <= maxBytes else { throw Failure.invalid }
+            data.append(contentsOf: buffer.prefix(count))
+            guard data.last == 10 else { continue }
+            guard data.dropLast().firstIndex(of: 10) == nil else { throw Failure.invalid }
+            let frame = try JSONDecoder().decode([String].self, from: data)
+            data.removeAll(keepingCapacity: true)
+            sequence += 1
+            guard (4...6).contains(frame.count), frame[0] == protocolVersion, frame[1] == String(sequence),
+                  let deadline = Int64(frame[3]), (sequence == 1) == (frame[2] == "hello") else { throw Failure.invalid }
+            var reply = Array(frame.prefix(3))
+            do {
+                // Check again immediately before each input event, including after a
+                // potentially blocking XCTest query. An expired action is never replayed.
+                func check() throws {
+                    guard Int64(Date().timeIntervalSince1970 * 1000) < deadline else { throw Failure.expired }
+                    var pollState = pollfd(fd: worker.fileDescriptor, events: Int16(POLLIN), revents: 0)
+                    guard poll(&pollState, 1, 0) == 0 else { throw Failure.invalid }
+                }
+                try check()
+                let result = try perform(frame[2], Array(frame.dropFirst(4)), app, device, bundle, check)
+                reply += ["ok"] + result
+            } catch let failure as Failure {
+                reply += ["error", failure.rawValue]
+            }
+            var bytes = try JSONEncoder().encode(reply)
+            bytes.append(10)
+            guard bytes.count <= maxBytes else { throw Failure.invalid }
+            try worker.write(contentsOf: bytes)
+        }
+    }
+
+    @MainActor private func perform(_ op: String, _ args: [String], _ app: XCUIApplication,
+                                    _ device: String, _ bundle: String, _ check: () throws -> Void) throws -> [String] {
+        switch (op, args.count) {
+        case ("hello", 0): return [device, bundle]
+        case ("viewport", 0):
+            guard app.wait(for: .runningForeground, timeout: 15) else { throw Failure.missing }
+            let size = app.frame.size
+            return [String(Int(size.width)), String(Int(size.height))]
+        case ("terminate", 0): try check(); app.terminate(); return []
+        case ("ping", 0): return []
+        default: break
+        }
+        // An unavailable app cannot prove absence, even for a negative assertion.
+        guard app.state == .runningForeground else { throw Failure.missing }
+        switch (op, args.count) {
+        case ("keyboard", 0): return [String(app.keyboards.count > 0)]
+        case ("snapshot", 0):
+            // Only the success bit leaves XCTest. Never export the tree or error text.
+            return [String((try? app.snapshot()) != nil)]
+        case ("label", 1), ("count", 1), ("tap", 1), ("visible", 1), ("text", 1), ("enabled", 1), ("fill", 2): break
+        default: throw Failure.invalid
+        }
+        let id = args[0]
+        guard id.range(of: #"\A[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}\z"#, options: .regularExpression) != nil else { throw Failure.invalid }
+        if op == "label" {
+            let matches = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", id))
+            return [String(matches.count > 0)]
+        }
+        // A named query also matches labels. Only the raw identifier is authoritative.
+        let query = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@", id))
+        let count = query.count
+        if op == "count" { return [String(min(2, count))] }
+        guard count == 1 else { throw count == 0 ? Failure.missing : Failure.ambiguous }
+        let element = query.element
+        guard element.identifier == id else { throw Failure.changed }
+        switch op {
+        case "tap":
+            guard element.isEnabled, element.isHittable else { throw Failure.notHittable }
+            try check()
+            element.tap()
+        case "fill":
+            let value = args[1]
+            guard element.elementType == .textField, value.utf8.count <= 4096,
+                  !value.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else { throw Failure.unsupported }
+            guard element.isEnabled, element.isHittable else { throw Failure.notHittable }
+            try check()
+            element.tap()
+            try check()
+            element.typeKey("a", modifierFlags: .command)
+            try check()
+            if value.isEmpty { element.typeKey(.delete, modifierFlags: []) }
+            else { element.typeText(value) }
+            guard let actual = element.value as? String, actual == value else { throw Failure.changed }
+        case "visible":
+            let rect = element.frame
+            return [String(element.exists && !rect.isEmpty && app.frame.intersects(rect))]
+        case "enabled": return [String(element.isEnabled)]
+        case "text":
+            guard element.elementType != .secureTextField else { throw Failure.unsupported }
+            let result = element.elementType == .textField ? element.value as? String : element.label
+            guard let text = result, text.utf8.count <= 4096 else { throw Failure.unsupported }
+            return [text]
+        default: throw Failure.invalid
+        }
+        return []
+    }
+}
