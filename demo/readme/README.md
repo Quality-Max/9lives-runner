@@ -24,7 +24,7 @@ node demo/readme/record-hunt.cjs
 one test that fails its assertion while a shared `afterEach` hook calls
 `test.fail()`.
 
-1. On Playwright 1.61.1 through 1.65.1, `npx playwright test` marks the test
+1. On Playwright 1.61.1 through 1.66.0, `npx playwright test` marks the test
    failed, then reports `1 passed` and exits 0
    ([microsoft/playwright#43738](https://github.com/microsoft/playwright/issues/43738)).
 2. Before the run, `9l assess` flags the `test.fail()` in the after hook.

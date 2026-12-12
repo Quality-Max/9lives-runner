@@ -40,7 +40,7 @@ func TestNativeHealingCompetitionChromium(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("package.json", `{"devDependencies":{"@playwright/test":"1.65.1"}}`)
+	write("package.json", `{"devDependencies":{"@playwright/test":"1.66.0"}}`)
 	write("playwright.config.ts", "import { defineConfig } from '@playwright/test'; export default defineConfig({ retries: 0, workers: 1, timeout: 20000, expect: { timeout: 10000 } });")
 	const first = `<button id="save-a" data-choice="a" onclick="document.querySelector('output').textContent='saved'">Save</button>`
 	const second = `<button id="save-b" onclick="document.querySelector('output').textContent='saved'">Save</button>`

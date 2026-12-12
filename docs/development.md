@@ -2,10 +2,10 @@
 
 Use Go 1.27.3 or newer, Node 24, and Chromium. Node 22 is the SDK minimum;
 Node 24 is the CI-qualified runtime. CI pins Go 1.27.3, and the workspace pins
-Playwright 1.65.1. The `playwright-compat` CI job repeats the unit, assessment,
+Playwright 1.66.0. The `playwright-compat` CI job repeats the unit, assessment,
 browser and packed-consumer checks on 1.61.1, 1.62.0, 1.62.1, 1.63.0, 1.64.0,
-1.64.1, 1.65.0 and 1.65.2. The version selector updates the workspace and test fixtures
-and verifies the installed versions of `@playwright/test`, `playwright` and
+1.64.1, 1.65.0, 1.65.1 and 1.65.2. The version selector updates the workspace
+and test fixtures. It verifies the installed versions of `@playwright/test`, `playwright` and
 `playwright-core` from each consumer. To check another version in a scratch checkout:
 
 ```sh

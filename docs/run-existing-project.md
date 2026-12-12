@@ -7,8 +7,8 @@ configuration. Neither step needs the SDK, a model key or a QualityMax account.
 ## 1. Check prerequisites
 
 - Use Node 24 (Node 22 minimum) and your project's installed Playwright.
-  Check the [compatibility matrix](compatibility.md) for your CLI pairing. To use
-  Playwright 1.65.0 or 1.65.1 with doctor, build the CLI from this checkout.
+  Check the [compatibility matrix](compatibility.md) for your CLI pairing.
+  For `9l doctor` with Playwright 1.66.0, [build the CLI from this checkout](install.md#cli-and-sdk-from-this-checkout).
 - Install your application's dependencies using its existing lockfile and setup
   instructions. Start its local or approved staging server, or let its existing
   Playwright `webServer` configuration start it.

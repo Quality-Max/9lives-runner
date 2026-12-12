@@ -18,9 +18,10 @@ bounded row-header or accessible label. Missing context is reported as
 `unavailable`. A successful action can be observed even if a later
 assertion fails.
 
-Capture is qualified for the installed Playwright 1.65.1 in-process Chromium
-pointer-action hook. It requires a successful, non-forced, non-trial action
-with a single matching invocation and input hook. Other transports,
+The CLI built from this checkout can capture the in-process Chromium
+pointer-action hook on Playwright 1.65.1 and 1.66.0. Capture requires a
+successful, non-forced, non-trial action with a single matching invocation
+and input hook. Other transports,
 unsupported actions or versions, repeated actions, and missing or rejected
 records may report `unavailable`. Review evidence leaves the verification
 verdict and approval rules alone.

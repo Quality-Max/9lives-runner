@@ -28,7 +28,7 @@ the run and by `9l run --sdk` after it. The recording is reproducible from
 Playwright's exit code reports Playwright's verdict. When an agent wrote the
 test, that verdict can be wrong in ways you will not see:
 
-- **A failing run can report green.** On Playwright 1.61.1 through 1.65.2,
+- **A failing run can report green.** On Playwright 1.61.1 through 1.66.0,
   `test.fail()` in an after hook turns a failed test into an expected
   failure, so the summary says it passed and the process exits 0, and
   `test.skip()` in an after hook reports a test that ran and passed as
@@ -166,6 +166,7 @@ shows recorded before/after receipts on one synthetic app.
 | --- | --- |
 | CLI and `@9l/playwright` | 0.8.6, released together; install matching versions |
 | `@playwright/test` | 1.61.1 through 1.65.2 with 0.8.6 |
+| `@playwright/test` 1.66.0 | [Build the CLI and SDK from this checkout](docs/install.md#cli-and-sdk-from-this-checkout) |
 | Browser | Chromium; other engines are unqualified |
 | Node | 24 (22 minimum) |
 | Platforms | macOS, Linux and Windows on amd64 and arm64 |
