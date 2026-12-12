@@ -59,6 +59,13 @@ SDK versions.
   (`shouldUseCompactResponses: false`). The drivers use them only to find
   where a control last was; neither is kept or sent anywhere.
 
+### Compatibility
+
+- Playwright 1.66.0 is the workspace default. `9l doctor` recognizes its
+  Chromium builds, and `9l heal` can capture the target of a repaired
+  pointer action. CI still checks Playwright 1.65.1 alongside the other
+  supported versions.
+
 ### Fixed
 
 - An owned Android emulator boots from macOS's default temporary directory.

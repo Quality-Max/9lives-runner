@@ -196,6 +196,18 @@ public final class Agent extends Instrumentation {
                 if (!node.isEditable() || node.isPassword() || value.getBytes(StandardCharsets.UTF_8).length > 4096 ||
                         value.matches("(?s).*\\p{Cc}.*")) throw new Failure("unsupported");
                 if (!node.isVisibleToUser() || !node.isEnabled()) throw new Failure("notHittable");
+                // Focus may run validation or replace the control. Never retarget the write.
+                check();
+                if (!node.isFocused() && !node.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
+                    throw new Failure("changed");
+                check();
+                if (!ui.clearCache() || !node.refresh() || !owned(node) || !resource.equals(node.getViewIdResourceName()) ||
+                        !node.isFocused() || !node.isVisibleToUser() || !node.isEnabled() || !node.isEditable() || node.isPassword())
+                    throw new Failure("changed");
+                root = ui.getRootInActiveWindow();
+                if (!owned(root)) throw new Failure("changed");
+                matches = root.findAccessibilityNodeInfosByViewId(resource);
+                if (matches.size() != 1 || !node.equals(matches.get(0))) throw new Failure("changed");
                 Bundle input = new Bundle();
                 input.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value);
                 check();

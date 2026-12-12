@@ -4,6 +4,20 @@ The experimental Android instrumentation and iOS XCTest agents use
 `9l.device/1`. Installation builds the agents on the local host. The SDK
 integration and its execution checks follow separately.
 
+## Text operations
+
+Android fill requests input focus, then checks that the original control
+is still focused, unique and editable before setting text once. This can
+trigger focus-loss validation on the previous field. It does not simulate
+individual keystrokes or guarantee that the keyboard opens.
+
+iOS reads text fields and text views through their string value. XCTest
+can report a placeholder as the value of an empty field. When the value
+matches a nonempty hint, the agent returns `unsupported` even if someone
+typed that exact text. Fill rejects clearing a field with a nonempty hint
+or entering the hint itself before sending input. Secure fields cannot be
+read or filled.
+
 ## Install and check drivers
 
 Use the CLI built from this branch. In the repository root, run
