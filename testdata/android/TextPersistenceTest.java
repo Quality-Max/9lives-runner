@@ -3,7 +3,7 @@ package dev.ninelives.agent;
 // Drive the production polling loop with a virtual clock. No UI, timers or writes.
 public final class TextPersistenceTest {
     private static void expect(boolean flutter, boolean expected, long[] times, boolean... observations) throws Exception {
-        class Script implements Agent.Observation, Agent.Pause {
+        class Script extends Agent.Observation {
             int reads;
             long now;
             public boolean matches() {
@@ -13,7 +13,7 @@ public final class TextPersistenceTest {
             public void sleep(long ms) { now += ms; }
         }
         Script script = new Script();
-        boolean actual = Agent.textPersists(flutter, script, script);
+        boolean actual = Agent.textPersists(flutter, script);
         if (actual != expected || script.reads != times.length) throw new AssertionError("wrong result or missing read");
     }
 
