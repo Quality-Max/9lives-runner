@@ -204,6 +204,23 @@ public final class Agent extends Instrumentation {
         return found;
     }
 
+    interface Observation { boolean matches() throws Exception; }
+    interface Pause { void sleep(long ms) throws InterruptedException; }
+
+    // Flutter can echo a value before the input method overwrites it.
+    // Once matched, read exactly once more. Never retry a lost value or a write.
+    static boolean textPersists(boolean flutter, Observation read, Pause pause) throws Exception {
+        if (!flutter) return read.matches();
+        for (int i = 0; i <= 20; i++) {
+            if (read.matches()) {
+                pause.sleep(500);
+                return read.matches();
+            }
+            if (i < 20) pause.sleep(100);
+        }
+        return false;
+    }
+
     // What a field shows. A password field shows its mask: only the length is comparable.
     private static boolean shows(AccessibilityNodeInfo field, String value) {
         CharSequence shown = field.getText() == null || field.isShowingHintText() ? "" : field.getText();
@@ -381,19 +398,13 @@ public final class Agent extends Instrumentation {
                 input.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value);
                 check();
                 if (!field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, input)) throw new Failure("changed");
-                // Flutter can echo the value for one frame before the input
-                // method overwrites it. Verify again, never replay the write.
-                boolean seen = false;
-                for (int i = 0; ; i++) {
+                boolean persisted = textPersists(bare, () -> {
                     check();
                     if (!ui.clearCache() || !field.refresh() || !owned(field) || field.isPassword() != secret ||
                             !field.isEditable() || (!bare && !resource.equals(field.getViewIdResourceName()))) throw new Failure("changed");
-                    if (shows(field, value)) {
-                        if (!bare || seen) break;
-                        seen = true;
-                    } else if (seen || !bare || i == 20) throw new Failure("changed");
-                    Thread.sleep(seen ? 500 : 100);
-                }
+                    return shows(field, value);
+                }, Thread::sleep);
+                if (!persisted) throw new Failure("changed");
                 return new String[0];
             default: throw new Failure("invalid");
         }

@@ -86,9 +86,9 @@ test('iOS dispatches fill with Return once and answers only explicitly requested
     assert.deepEqual(peer.sent.at(-1).slice(4), ['username', 'example']);
     peer.answer('error', 'changed');
     await assert.rejects(submit, {code: 'changed'});
-    for (const label of ['', ' ', '\n', 'x'.repeat(65)]) await assert.rejects(actions.answerAlert(label, context()), /invalid_value/);
-    const answer = actions.answerAlert('Not Now', context());
-    assert.deepEqual(peer.sent.at(-1).slice(4), ['Not Now']);
+    for (const label of ['', ' ', '\n', '\u0085control', 'x'.repeat(65)]) await assert.rejects(actions.answerAlert(label, context()), /invalid_value/);
+    const answer = actions.answerAlert('Not Now 👩‍💻', context());
+    assert.deepEqual(peer.sent.at(-1).slice(4), ['Not Now 👩‍💻']);
     peer.answer('error', 'ambiguous');
     await assert.rejects(answer, {code: 'ambiguous'});
   }
