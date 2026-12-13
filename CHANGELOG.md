@@ -123,6 +123,9 @@ version 2.
 
 ### Fixed
 
+- After observing a hidden or absent control, `isVisible({timeoutMs})`
+  leaves time to return `false` and keep the session open. A failed or
+  stalled read still stops the session.
 - The native Android driver isolates concurrent listeners and rechecks
   focus before filling a field. XCTest rejects ambiguous placeholder
   values before typing. The iOS driver checks whether the server group

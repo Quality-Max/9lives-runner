@@ -496,8 +496,14 @@ export class TargetApp {
    * last failed read, if any); failed reads alone throw their own error, and
    * a bound reached before any completed read is a deadline. Ambiguity,
    * invalid input and cancellation are never transient. */
-  private async poll(context: TargetContext, attempt: (context: TargetContext) => Promise<boolean>, timeoutMs: number, observations = maxObservations, falseSeen = () => {}, strict = false): Promise<{held: boolean; last?: unknown}> {
+  private async poll(context: TargetContext, attempt: (context: TargetContext) => Promise<boolean>, timeoutMs: number,
+      observations = maxObservations, falseSeen = () => {}, mode: 'assertion' | 'lookup' | 'visibility' = 'assertion'): Promise<{held: boolean; last?: unknown}> {
     const interval = Math.max(25, Math.ceil(timeoutMs / maxObservations));
+    // Even an instant negative read can leave the next timer racing the
+    // operation timeout. Leave up to 25 ms for a visibility query to return.
+    // Native assertions need more room since an abort closes the stream.
+    const native = this.driver.kind === 'android' || this.driver.kind === 'ios';
+    const margin = mode === 'visibility' ? 25 : mode === 'assertion' && native ? 250 : 0;
     let last: unknown, slowest = 0, observedFalse = false;
     for (let poll = 0; poll < observations; poll++) {
       context.signal.throwIfAborted();
@@ -508,15 +514,11 @@ export class TargetApp {
       } catch (error) {
         // A query answers only from reads that completed: any failed read
         // (a lost transport, a driver-level ambiguity) ends it.
-        if (strict || error instanceof TargetStopped || context.signal.aborted) throw error;
+        if (mode !== 'assertion' || error instanceof TargetStopped || context.signal.aborted) throw error;
         last = error;
       }
-      // An interrupted device request closes the stream. After an actual
-      // mismatch, allow for jitter even when all prior native reads were
-      // fast. Keep short assertions polling and leave strict queries alone.
       slowest = Math.max(slowest, Date.now() - started);
-      const native = this.driver.kind === 'android' || this.driver.kind === 'ios';
-      const reserve = native && observedFalse && !strict ? Math.min(250, timeoutMs / 10) : 0;
+      const reserve = observedFalse ? Math.min(margin, timeoutMs / 10) : 0;
       if (poll + 1 >= observations || Date.now() + interval + Math.max(reserve, slowest * 1.5) >= context.deadlineMs) break;
       await delay(interval, undefined, {signal: context.signal});
       if (reserve && Date.now() + reserve >= context.deadlineMs) break;
@@ -702,7 +704,7 @@ export class TargetApp {
       const result = await this.poll(context, async context => {
         found = await observe(context);
         return found !== undefined;
-      }, Math.max(1, context.deadlineMs - Date.now()), maxObservations, () => {}, true);
+      }, Math.max(1, context.deadlineMs - Date.now()), maxObservations, () => {}, 'lookup');
       if (!result.held || !found) throw stopped(context.deadlineMs >= this.options.deadlineMs ? 'deadline' : 'missing_test_id');
       return found;
     };
@@ -757,7 +759,7 @@ export class TargetApp {
           const result = await this.poll(context, async context => {
             const handle = await observe(context);
             return handle ? visibility(handle, context) : false;
-          }, bound, polling ? maxObservations : 1, () => {}, true);
+          }, bound, polling ? maxObservations : 1, () => {}, 'visibility');
           // A poll that Go's worker deadline cut short has not answered:
           // the requested wait never ran to its end.
           if (!result.held && polling && context.deadlineMs >= this.options.deadlineMs) throw stopped('deadline');
@@ -778,7 +780,7 @@ export class TargetApp {
         const result = await this.poll(context, async context => {
           found = await observe(context);
           return found !== undefined && await visibility(found, context);
-        }, Math.max(1, context.deadlineMs - Date.now()), maxObservations, () => {}, true);
+        }, Math.max(1, context.deadlineMs - Date.now()), maxObservations, () => {}, 'lookup');
         if (!result.held || !found) throw stopped(context.deadlineMs >= this.options.deadlineMs ? 'deadline' : 'missing_test_id');
         const value: unknown = found.readText ? await found.readText(context) : await found.text(context);
         if (!boundedText(value, 4096)) throw stopped('invalid_property');
