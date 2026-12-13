@@ -14,7 +14,7 @@ export {TargetSetupError, type TargetSetupRecord} from './targets';
 import {deviceProtocol, type DeviceChannel} from './device-protocol';
 import {installedDriver} from './installed-driver';
 import {deviceAgentActions} from './device-agent';
-import {agentPackage, androidAgentSocket, connectAndroidAgent} from './android-agent';
+import {agentPackage, androidAgentSocket, connectAndroidAgent, waitForHostGateway} from './android-agent';
 import {androidVersions, validAndroidRuntime, type AndroidRuntime} from './android-runtime';
 import {androidDefaults, androidToolPaths, androidToolingPaths} from './android-env';
 export {androidVersions, androidRuntimeType, validAndroidRuntime, type AndroidRuntime} from './android-runtime';
@@ -230,6 +230,8 @@ export type NativeAndroidTargetOptions = Pick<AndroidTargetOptions,
   avd: string; apk: string; apkSHA256: string;
   /** Test ID aliases for exact accessible button labels. No implicit fallback. */
   buttonLabels?: Record<string, string>;
+  /** Require an ICMP reply from the emulator's host alias before the first launch. */
+  requireHostGateway?: boolean;
 } & (
   // Omit both to use the driver installed by the matching CLI.
   {agentAPK: string; agentSHA256: string} | {agentAPK?: never; agentSHA256?: never}
@@ -238,20 +240,21 @@ export type NativeAndroidTargetOptions = Pick<AndroidTargetOptions,
 /** Experimental self-instrumentation, only on an owned read-only emulator. */
 export function nativeAndroidTargetDriver(options: NativeAndroidTargetOptions): TargetDriver {
   const allowed = ['appId', 'sdkRoot', 'appPackage', 'activity', 'expected', 'requires', 'headless',
-    'avd', 'apk', 'apkSHA256', 'agentAPK', 'agentSHA256', 'buttonLabels'];
+    'avd', 'apk', 'apkSHA256', 'agentAPK', 'agentSHA256', 'buttonLabels', 'requireHostGateway'];
   if (Object.keys(options).some(key => !allowed.includes(key)) || typeof options.avd !== 'string' ||
+      (options.requireHostGateway !== undefined && typeof options.requireHostGateway !== 'boolean') ||
       !options.apk || !options.apkSHA256 || options.appPackage === agentPackage) throw failure('invalid_configuration');
   if (!('agentAPK' in options) && !('agentSHA256' in options)) {
     const installed = installedDriver('android');
-    return createAndroidDriver(options, {agentAPK: installed.path, agentSHA256: installed.sha256, buttonLabels: options.buttonLabels});
+    return createAndroidDriver(options, {agentAPK: installed.path, agentSHA256: installed.sha256, buttonLabels: options.buttonLabels, requireHostGateway: options.requireHostGateway});
   }
   if (typeof options.agentAPK !== 'string' || !isAbsolute(options.agentAPK) ||
       typeof options.agentSHA256 !== 'string' || !/^[a-f0-9]{64}$/.test(options.agentSHA256)) throw failure('invalid_configuration');
-  const {agentAPK, agentSHA256, buttonLabels, ...emulator} = options;
-  return createAndroidDriver(emulator, {agentAPK, agentSHA256, buttonLabels});
+  const {agentAPK, agentSHA256, buttonLabels, requireHostGateway, ...emulator} = options;
+  return createAndroidDriver(emulator, {agentAPK, agentSHA256, buttonLabels, requireHostGateway});
 }
 
-function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: string; agentSHA256: string; buttonLabels?: Record<string, string>}): TargetDriver {
+function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: string; agentSHA256: string; buttonLabels?: Record<string, string>; requireHostGateway?: boolean}): TargetDriver {
   const physical = options.deviceSerial !== undefined;
   const controls = structuredClone(options.controls ?? {});
   if (!/^[a-zA-Z0-9_-]{1,64}$/.test(options.appId) ||
@@ -963,6 +966,14 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
             for (const [pkg, expected] of [[options.appPackage, expectedDigest], [agentPackage, native.agentSHA256]]) {
               const digest = await adbRun(['shell', 'sha256sum', await installedPath(c, pkg)], c);
               if (digest.split(/\s+/)[0] !== expected) throw failure('installed_digest_mismatch');
+            }
+            if (native.requireHostGateway) {
+              stage = 'host_gateway';
+              await waitForHostGateway(c, async budget => {
+                check(budget);
+                return adbRun(shell('ping -c 1 -W 1 10.0.2.2 >/dev/null 2>&1; case $? in 0) echo ready;; 1) echo no-reply;; *) echo unknown;; esac'), budget);
+              });
+              check(c);
             }
             stage = 'agent_start';
             agent = await connectAndroidAgent(socket, adb, serial, options.appPackage, env, c, adbRun, child => { server = child; });

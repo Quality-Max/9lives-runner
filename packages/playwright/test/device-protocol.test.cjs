@@ -26,6 +26,32 @@ async function connected() {
   return {peer, channel};
 }
 
+test('an opted-in emulator waits for a host reply within one fixed startup budget', async () => {
+  const {waitForHostGateway} = require('../dist/android-agent');
+  const c = context(120000);
+  const calls = [];
+  const start = Date.now();
+  await waitForHostGateway(c, async budget => {
+    calls.push(budget);
+    return calls.length === 1 ? 'no-reply' : 'ready';
+  });
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].signal, c.signal);
+  assert.equal(calls[0].deadlineMs, calls[1].deadlineMs);
+  assert.ok(calls[0].deadlineMs >= start + 30000 && calls[0].deadlineMs < c.deadlineMs);
+  await assert.rejects(waitForHostGateway(context(1500), async () => 'no-reply'), {
+    record: {classification: 'blocked', stage: 'open', phase: 'boot', reason: 'host-gateway-unreachable'},
+  });
+  await assert.rejects(waitForHostGateway(context(), async () => 'unknown'), /gateway_probe_failed/);
+  await assert.rejects(waitForHostGateway(context(), async () => { throw Error('adb failed'); }), /adb failed/);
+  await assert.rejects(waitForHostGateway(context(-1), async () => assert.fail('expired probe')), /gateway_deadline/);
+  const controller = new AbortController();
+  await assert.rejects(waitForHostGateway(context(5000, controller.signal), async () => {
+    controller.abort();
+    return 'ready';
+  }), {name: 'AbortError'});
+});
+
 test('explicit button labels are bounded, isolated from test IDs and never replay a tap', async () => {
   for (const platform of ['android', 'ios']) {
     const {peer, channel} = await connected();

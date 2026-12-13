@@ -46,6 +46,22 @@ func TestSetupClassificationIsBoundAndKeepsTheTestFailed(t *testing.T) {
 	}
 }
 
+func TestHostGatewayFailureIsBoundToBoot(t *testing.T) {
+	identity := owner
+	identity.Target = "android:finance"
+	s := map[string]any{"classification": "blocked", "reason": "host-gateway-unreachable", "stage": "open", "phase": "boot"}
+	v, err := New().ValidateAttempt(stream(setupFrames(identity.Target, s)), identity)
+	if err != nil || len(v.TargetSetup) != 1 || v.TargetSetup[0].Reason != s["reason"] || v.FailureCount != 1 {
+		t.Fatalf("expected failed setup, got %+v %v", v, err)
+	}
+	for _, phase := range []string{"", "metadata"} {
+		s["phase"] = phase
+		if _, err := New().ValidateAttempt(stream(setupFrames(identity.Target, s)), identity); err == nil {
+			t.Fatalf("accepted host gateway failure in phase %q", phase)
+		}
+	}
+}
+
 func TestSetupClassificationRejectsPassingTestsUnlessRecovered(t *testing.T) {
 	identity := owner
 	identity.Target = "android-fake:finance"
