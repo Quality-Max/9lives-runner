@@ -266,6 +266,8 @@ data on reset. Each check gets up to 30 seconds within its caller's deadline.
 A completed series of negative probes blocks setup with
 `host-gateway-unreachable` in phase `boot`. An interrupted probe, ADB
 failure or unsupported ping result cannot establish an unreachable host.
+A local read error can share the exit code for a missing reply. The worker
+checks bounded diagnostics on the emulator and receives only the outcome.
 The probe does not test DNS, a service port, the Internet or continued
 availability after a check. A failure during reset stops the operation
 before it clears app data. Leave it off (the default) for offline tests
