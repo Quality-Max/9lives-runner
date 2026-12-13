@@ -5,11 +5,11 @@ import './globals.css';
 export const metadata: Metadata = {
   metadataBase: new URL('https://9lives.run'),
   title: '9lives by QualityMax | Open-source testing framework',
-  description: 'Open-source testing for coding agents: Playwright, experimental Android/Appium, MCP tools and execution receipts. Run locally or with QualityMax Cloud.',
+  description: 'Open-source testing for coding agents: Playwright, experimental Android and iOS Simulator, MCP tools and execution receipts. Run locally or with QualityMax Cloud.',
   alternates: { canonical: '/' },
   openGraph: {
     title: '9lives by QualityMax | Open-source testing framework',
-    description: 'Run your Playwright tests, connect your coding agent, and inspect the evidence. Experimental Android/Appium support and an optional QualityMax Cloud workflow.',
+    description: 'Run your Playwright tests, connect your coding agent, and inspect the evidence. Experimental Android and iOS Simulator support and an optional QualityMax Cloud workflow.',
     url: 'https://9lives.run',
     siteName: '9Lives',
     type: 'website',
@@ -18,7 +18,7 @@ export const metadata: Metadata = {
   twitter: {
     card: 'summary_large_image',
     title: '9lives by QualityMax | Open-source testing framework',
-    description: 'Open-source testing framework by QualityMax. Playwright, experimental Android/Appium, MCP tools and attributable execution receipts.',
+    description: 'Open-source testing framework by QualityMax. Playwright, experimental Android and iOS Simulator, MCP tools and attributable execution receipts.',
     images: ['/og.png'],
   },
   icons: {

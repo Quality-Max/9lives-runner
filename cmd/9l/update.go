@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Quality-Max/9lives-runner/internal/selfupdate"
+	"github.com/Quality-Max/9lives-runner/native"
 )
 
 type updateService interface {
@@ -102,7 +103,18 @@ func installUpdate(ctx context.Context, release selfupdate.Release, options upda
 	fmt.Fprintf(out, "Installed 9l %s. The next invocation uses the new version.\n", installed.Version)
 	fmt.Fprintf(out, "License and dependency notices: %s\n", installed.NoticesDirectory)
 	fmt.Fprintf(out, "For projects using the SDK: npm install --save-dev @9l/playwright@%s\n", installed.Version)
+	// This process still has the old CLI's embedded sources. Check its
+	// versioned cache offline, without building agents or probing devices.
+	for _, platform := range []string{"android", "ios"} {
+		printDriverUpgrade(out, native.Manage(ctx, "list", platform, release.Current, false))
+	}
 	return 0
+}
+
+func printDriverUpgrade(out io.Writer, driver native.Result) {
+	if driver.Status == "installed" {
+		fmt.Fprintf(out, "Refresh the native %s driver with the new CLI: 9l driver install %s && 9l driver doctor %s\n", driver.Platform, driver.Platform, driver.Platform)
+	}
 }
 
 // Automatic checks are a terminal-only follow-up, after owned test processes

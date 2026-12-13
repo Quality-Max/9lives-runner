@@ -1,12 +1,12 @@
 # 9lives
 
-> 9lives by QualityMax is an open-source (Apache-2.0) testing framework for coding agents. It runs your existing Playwright tests with attributable execution receipts, gives agents MCP tools to run, assess, heal and confirm tests, and adds experimental Android execution through Appium and UiAutomator2. It runs locally or in CI without an account.
+> 9lives by QualityMax is an open-source (Apache-2.0) testing framework for coding agents. It runs your existing Playwright tests with attributable execution receipts, gives agents MCP tools to run, assess, heal and confirm tests, and includes experimental native drivers for Android emulators and iOS Simulator. It runs locally or in CI without an account.
 
 This file follows the proposed llms.txt convention and does not guarantee how any crawler or agent will use it.
 
 What a result means: a passing receipt means the test's assertions passed and its execution report was validated. It does not prove that the assertions cover the requirements. Missing, interrupted or invalid evidence never produces a pass. Goal completion and model output are never treated as a passing test.
 
-Status: Playwright execution is qualified with Chromium; other browser engines are unqualified. Healing, fault testing (`9l prove`) and fix confirmation (`9l confirm`) are experimental. Android is experimental and qualified only on the emulators and phone listed in the Android guide. Independent behavioral verification has an experimental first slice only: `9l run --verify` has the engine check HTTP postconditions declared outside the spec. iOS, broader independent verification and verified replay are planned, not shipped.
+Status: Playwright execution is qualified with Chromium; other browser engines are unqualified. Healing, fault testing (`9l prove`) and fix confirmation (`9l confirm`) are experimental. Native Android and iOS Simulator drivers are experimental. Evidence is limited to the documented emulator and Simulator fixtures. Appium has separate setup and qualification limits. Independent behavioral verification has an experimental first slice only: `9l run --verify` has the engine check HTTP postconditions declared outside the spec. Broader independent verification and verified replay are planned.
 
 Fetching the site root without `Accept: text/html` returns the installer script instead of the homepage. Documentation links below point to raw Markdown in the repository. Versions are not repeated here; the repository and its releases are authoritative.
 
@@ -41,6 +41,8 @@ The Python `9lives` package also installs a `9l` command. If both are installed,
 9l doctor --android                        # also check the optional Android target
 9l update --check                          # show the latest stable release; do not install
 ```
+
+For an approved upgrade, run `9l update` for the standalone CLI or change the project pin. Verify `9l --version`, then install the matching SDK in SDK projects using the npm command printed by the updater. Reinstall selected native drivers, refresh copied QA skills from the matching release, restart MCP and rerun a known test. The CLI update leaves those steps to you.
 
 ### Run an existing Playwright spec
 
@@ -336,6 +338,36 @@ test('application opens its login form', async ({page, n9l}) => {
 
 Goals act only on observed controls through typed actions, within the budgets you set. Goal completion is unverified; keep explicit assertions after every goal. The `anthropic` provider requires `ANTHROPIC_API_KEY` in the environment of `9l`; `openai` requires `OPENAI_API_KEY`. The `claude`, `codex` and `opencode` providers use the corresponding CLI's own login. Live providers may incur usage. Keep provider credentials out of `--pass-env`; forward only the application settings the test needs, such as `QA_BASE_URL`.
 
+### Native Android and iOS Simulator (experimental)
+
+Use the [native driver guide](https://raw.githubusercontent.com/Quality-Max/9lives-runner/main/docs/device-protocol.md) for tool versions, trusted build digests and fixtures. The CLI builds embedded sources locally without Appium. Use the shell for these commands. MCP `run_test` cannot select a mobile target.
+
+```sh
+9l version --format json
+9l doctor --sdk --format json
+9l driver list --format json
+```
+
+Choose the block for the project's target. Install with approval. Replace the spec, config and alias with the project's values. Pass only required settings with `--pass-env`, including `NINELIVES_DRIVER_DIR` if you override the cache.
+
+Android requires a JDK, Android SDK and configured AVD. Use `createTargetTest` with `nativeAndroidTargetDriver` from `@9l/playwright/android`.
+
+```sh
+9l driver install android --format json
+9l driver doctor android --format json
+9l run tests/transfer.spec.ts --sdk --config mobile.config.ts --target android:finance --pass-env ANDROID_HOME,JAVA_HOME --timeout 5m --attempts 1 --format json
+```
+
+iOS requires Apple silicon, full Xcode and a compatible Simulator runtime. Use `nativeIOSTargetDriver` from `@9l/playwright/ios`. Reinstall after an Xcode build change.
+
+```sh
+9l driver install ios --format json
+9l driver doctor ios --format json
+9l run tests/transfer.spec.ts --sdk --config mobile.config.ts --target ios:finance --timeout 13m --attempts 1 --format json
+```
+
+List verifies only the current CLI's cache offline. Check `drivers[].status` for `installed` even on exit zero. Require a successful driver doctor before running. Only a validated receipt with executed assertions supports a pass. Inspect `targetAssertions`, the runtime's `deviceProtocol` and `agentSHA256`. On failure read `targetLayers` and `failureSummary.tests[].layer`. Keep unknown causes unresolved.
+
 ### Android with Appium and UiAutomator2 (experimental)
 
 Install the pinned Appium tooling once, outside your project, as the Android guide describes. Then check the host:
@@ -394,7 +426,7 @@ test('a transfer shows its receipt', async ({app}) => {
   --pass-env ANDROID_HOME,JAVA_HOME,NINELIVES_ANDROID_TOOLS
 ```
 
-Android is qualified only on the documented API 35 emulators and one Android 17 phone. Other devices, Android versions and iOS are unqualified. A device that is locked or left in a previous test's state is reported as a setup classification, not an application failure.
+The Android Appium driver is qualified only on the documented API 35 emulators and one Android 17 phone. A device that is locked or left in a previous test's state is reported as a setup classification, not an application failure.
 
 ### Runnable examples in the repository
 

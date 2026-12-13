@@ -31,6 +31,19 @@ The skill can use additional QA skills when installed; this repository does
 not install them automatically. Live goals require a separately configured
 provider. The local demo and ordinary assertion execution do not.
 
+## Native Android and iOS Simulator
+
+Give the agent shell access to the project for these experimental targets.
+The MCP `run_test` tool has no `--target` option. Use the CLI for target
+selection and driver management. Start with `9l version --format json`,
+`9l doctor --sdk --format json` and `9l driver list --format json`.
+Follow the [native setup guide](device-protocol.md#install-and-check-drivers)
+for the selected platform, then use the [mobile prompts](agent-prompts.md#native-mobile-tests).
+
+On upgrades, [refresh the matching SDK, drivers and copied skills](install.md#upgrade-a-project).
+An agent can check with `9l update --check` without installing anything.
+Have it report proposed changes before modifying a pinned project.
+
 ## QualityMax-connected projects
 
 For tests managed in QualityMax, use the

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Quality-Max/9lives-runner/internal/selfupdate"
+	"github.com/Quality-Max/9lives-runner/native"
 )
 
 type fakeUpdater struct {
@@ -36,6 +37,7 @@ func (u *fakeUpdater) Install(_ context.Context, _ selfupdate.Release, target st
 }
 
 func TestUpdateCommandRequiresConsentAndCheckNeverInstalls(t *testing.T) {
+	t.Setenv("NINELIVES_DRIVER_DIR", t.TempDir())
 	for _, tc := range []struct {
 		name           string
 		args           []string
@@ -66,10 +68,30 @@ func TestUpdateCommandRequiresConsentAndCheckNeverInstalls(t *testing.T) {
 			if tc.installs == 1 && !strings.Contains(stdout.String(), "npm install --save-dev @9l/playwright@0.5.4") {
 				t.Fatal("separate SDK upgrade command missing")
 			}
+			if strings.Contains(stdout.String(), "9l driver") {
+				t.Fatal("suggested a driver without an installation")
+			}
 			if len(tc.args) > 0 && tc.args[0] == "--check" && strings.Contains(stderr.String(), "[y/N]") {
 				t.Fatal("check prompted")
 			}
 		})
+	}
+}
+
+func TestUpdateRecommendsOnlyVerifiedDrivers(t *testing.T) {
+	for _, platform := range []string{"android", "ios"} {
+		var out bytes.Buffer
+		for _, status := range []string{"missing", "corrupt", "incompatible", "unavailable"} {
+			printDriverUpgrade(&out, native.Result{Platform: platform, Status: status})
+		}
+		if out.Len() != 0 {
+			t.Fatal("suggested a driver without a verified installation")
+		}
+		printDriverUpgrade(&out, native.Result{Platform: platform, Status: "installed", Path: "private-path"})
+		if !strings.Contains(out.String(), "9l driver install "+platform+" && 9l driver doctor "+platform) ||
+			strings.Contains(out.String(), "private-path") {
+			t.Fatal("expected only platform-specific upgrade commands without cache paths")
+		}
 	}
 }
 

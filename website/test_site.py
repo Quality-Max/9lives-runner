@@ -69,7 +69,7 @@ RAW_PREFIX = "https://raw.githubusercontent.com/Quality-Max/9lives-runner/main/"
 # The subcommands `cmd/9l` dispatches; an example naming anything else is wrong.
 CLI_COMMANDS = {
     "plan", "run", "status", "result", "dashboard", "cancel", "heal", "heal-native", "mcp", "tier1", "assess",
-    "provenance", "prove", "confirm", "scan", "inspect", "doctor", "update", "star", "version", "help",
+    "provenance", "prove", "confirm", "scan", "inspect", "doctor", "driver", "update", "star", "version", "help",
 }
 
 
@@ -86,7 +86,8 @@ def test_llms_txt_follows_the_convention_and_states_what_a_result_means():
     assert content.startswith("# 9lives\n\n> ")
     preamble = content.split("\n## ", 1)[0]
     assert "does not prove that the assertions cover the requirements" in preamble
-    assert "Android is experimental" in preamble and "iOS" in preamble and "planned, not shipped" in preamble
+    assert "Native Android and iOS Simulator drivers are experimental" in preamble
+    assert "verified replay are planned" in preamble
     assert "without `Accept: text/html` returns the installer script" in preamble
     assert list(_llms_sections())[:2] == ["Start here", "Examples"]
     assert list(_llms_sections())[-1] == "Optional"
@@ -120,6 +121,19 @@ def test_llms_txt_examples_use_real_commands_tools_and_no_release_versions():
     # The homepage names no version so a release needs no site change; so does this file.
     assert not re.search(r"\b\d+\.\d+\.\d+\b", content)
     assert "@9l/playwright@" not in content
+
+
+def test_llms_txt_covers_both_native_drivers_and_upgrades():
+    examples = _llms_sections()["Examples"]
+    assert "9l update --check" in examples and "matching SDK" in examples
+    assert "9l driver list --format json" in examples
+    assert "docs/device-protocol.md" in examples
+    for platform, factory in (("android", "nativeAndroidTargetDriver"), ("ios", "nativeIOSTargetDriver")):
+        assert factory in examples
+        assert f"9l driver install {platform}" in examples
+        assert f"9l driver doctor {platform}" in examples
+        assert f"--target {platform}:" in examples
+    assert "targetAssertions" in examples and "targetLayers" in examples
 
 
 def test_llms_txt_advertises_the_complete_documented_mcp_tool_set():

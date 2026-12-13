@@ -263,6 +263,49 @@ The command updates only the Go runner. For a project using the SDK, install
 its matching version separately with the npm command printed after updating;
 Playwright configuration and project dependencies are not edited automatically.
 
+### Upgrade a project
+
+1. Run `9l --version` and `9l update --check`. If `9l driver --help` is
+   available, record the platforms marked `installed` by
+   `9l driver list --format json`. Older CLIs without this command need a
+   first install for each desired native platform.
+2. With approval, run `9l update` for a standalone installation. For a
+   [pinned launcher](#version-pinned-launcher), change the pin instead.
+   [Verify the selected CLI](#verify-the-selected-cli) in a new invocation.
+   Check any explicit CI and MCP binary paths too.
+3. In each SDK project, run the matching npm command printed by the updater
+   or use the selected CLI's version below (POSIX shell with `jq`). Review
+   the dependency and lockfile changes. Keep ordinary Playwright projects
+   without the SDK as they are.
+
+   ```sh
+   version=$(9l version --format json | jq -er '.cliVersion') &&
+     npm install --save-dev "@9l/playwright@$version" &&
+     9l doctor --sdk --format json
+   ```
+
+4. Native drivers are built from the new CLI's embedded sources into a
+   separate version directory. Use the same cache root and run only the
+   lines for platforms you use. Starting with the updater in 0.9.0,
+   successful updates suggest these commands for verified installations
+   of the outgoing CLI. The updater never runs them for you.
+
+   ```sh
+   9l driver install android && 9l driver doctor android
+   9l driver install ios && 9l driver doctor ios
+   9l driver list --format json
+   ```
+
+   Check each selected platform's `drivers[].status` for `installed`.
+   Repeat the iOS install after changing Xcode builds. See
+   [driver prerequisites and cache recovery](device-protocol.md#install-and-check-drivers).
+5. If you copied the [QA skill](agent-setup.md), refresh the whole
+   `skills/9lives-qa/` directory from the matching release tag, preserving
+   local edits. Restart any running MCP server. Run a known spec on each
+   selected target and check the receipt and expected assertions. Use the
+   [native agent prompts](agent-prompts.md#native-mobile-tests) for a
+   repeatable check. Report anything you could not verify.
+
 ## Verify the selected CLI
 
 After installing or upgrading, check which `9l` your shell selects. On macOS
