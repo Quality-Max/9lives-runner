@@ -143,7 +143,9 @@ version 2.
   forwarding to close during cleanup.
 - iOS startup timeouts now keep the active phase in the receipt. The native
   smoke test allows up to ten minutes for a cold Simulator to start, install
-  the app and open a session. The SDK default remains five minutes.
+  the app and open a session. The SDK default remains five minutes. Native
+  iOS distinguishes XCTest connection, app launch and viewport failures.
+  Extended CI runs start at most two Simulators per Mac.
 - The iOS transfer smoke uses `toHaveText` with `{poll: false}` to check
   the synchronous receipt once and keep the agent available for diagnosis.
   Native probe reads share the existing eight-second deadline. When the

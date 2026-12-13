@@ -98,15 +98,21 @@ on pull requests and pushes to `main`. Neither job needs Appium.
 | iPhone 16 Simulator, iOS 18.5 on [macOS 15](https://github.com/actions/runner-images/blob/main/images/macos/macos-15-arm64-Readme.md) with Xcode 16.4 | Healthy transfer, wrong amount | Ambiguous ID, label without ID, agent loss, suspended app |
 
 Use the platform setup below and run `npm run smoke:android-agent -- --all`
-or `npm run smoke:ios-agent -- --all` to reproduce a full job. For iOS,
+or `npm run smoke:ios-agent -- --all` for full coverage. For iOS,
 set `NINELIVES_IOS_OS=18.5` to select the CI runtime on a Mac that has it.
+Extended CI runs use a fresh Mac for each pair of Simulators. Reproduce
+the transfer job with `npm run smoke:ios-agent`, the controls job with
+`npm run smoke:ios-agent -- ambiguous label-only`, and the fault injection
+job with `npm run smoke:ios-agent -- agent-lost app-stopped`.
 
 Every case must reach a live session, produce one validated receipt on
 the first attempt and restore the device inventory. A seeded failure must
 stop at the expected operation with the expected reason and layer. A boot
 timeout fails the job. If iOS startup times out, the smoke reports the
-last known phase, timeout reason and elapsed attempt time. If a live
-transfer exits unexpectedly, including a wrong-amount case that stops
+last known phase, timeout reason and elapsed attempt time. On native iOS,
+`server` covers the XCTest connection and identity check, `session` covers
+the app launch, and `metadata` covers the viewport read and validation.
+If a live transfer exits unexpectedly, including a wrong-amount case that stops
 before its text assertion, the smoke reports the runner stop,
 the first failed test's classification and step,
 and the number of successful target assertions. It reports the last target

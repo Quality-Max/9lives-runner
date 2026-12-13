@@ -98,7 +98,7 @@ test('iOS installed digest ignores the installer mode rewrite but binds names an
 
 // Synthetic transport coverage only. Real XCTest behavior is qualified by
 // scripts/ios-smoke.cjs on macOS, including a deliberately broken native app.
-test('owned iOS transport checks build/session identity, rejects ambiguous actions and cleans cancellation', async () => {
+test('owned iOS transport checks build/session identity, rejects ambiguous actions and cleans cancellation', async t => {
   const cp = require('node:child_process');
   const {EventEmitter} = require('node:events');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(),'9l-ios-transport-'));
@@ -248,6 +248,46 @@ test('owned iOS transport checks build/session identity, rejects ambiguous actio
     assert.deepEqual(records(),[]);
     assert.equal(commands.some(args=>args.includes('all')),false);
     assert.equal(fs.existsSync(path.dirname(staged)),false);
+    await t.test('native startup reports the failed XCTest connection, launch or viewport read', async t => {
+      const {nativeIOSTargetDriver} = require('../dist/ios');
+      const {toolsRoot, ...options} = opts;
+      const agentProducts = path.join(dir, 'AgentProducts');
+      const host = 'Debug-iphonesimulator/NineLives-Runner.app', plugin = 'PlugIns/NineLives.xctest';
+      fs.mkdirSync(path.join(agentProducts, host, plugin), {recursive:true});
+      fs.writeFileSync(path.join(agentProducts, host, plugin, 'Info.plist'), 'fixture');
+      fs.writeFileSync(path.join(agentProducts, 'NineLives_fixture.xctestrun'), 'plan');
+      const sockets = process.env.NINELIVES_TARGET_SOCKET_DIR;
+      process.env.NINELIVES_TARGET_SOCKET_DIR = path.parse(dir).root;
+      t.after(() => {
+        if (sockets === undefined) delete process.env.NINELIVES_TARGET_SOCKET_DIR;
+        else process.env.NINELIVES_TARGET_SOCKET_DIR = sockets;
+      });
+      let fault;
+      const exec = cp.execFile;
+      t.mock.method(cp, 'execFile', (file, args, options, done) => {
+        if (args[1] === 'Print :CFBundleExecutable') return done(null, 'Fixture');
+        if (file.endsWith('plutil')) {
+          const fields = {TestHostBundleIdentifier:'dev.ninelives.Agent.xctrunner',
+            TestHostPath:'__TESTROOT__/' + host, TestBundlePath:'__TESTHOST__/' + plugin};
+          return done(null, fields[args[1].split('.').at(-1)] || '');
+        }
+        if (args[1] === 'launch' && fault === 'session') return done(Error('launch failed'));
+        return exec(file, args, options, done);
+      });
+      t.mock.method(require('../dist/ios-agent'), 'connectIOSAgent', async () => {
+        if (fault === 'server') throw Error('agent unavailable');
+        return {close() {}, async call() { throw Error('viewport unavailable'); }};
+      });
+      for (fault of ['server', 'session', 'metadata']) {
+        const native = nativeIOSTargetDriver({...options, agentProducts});
+        try {
+          await assert.rejects(native.open(c()), error => error.record?.phase === fault && validTargetSetup(error.record));
+          assert.equal(native.setup().phase, fault);
+          assert.equal(native.runtime(), undefined);
+        } finally { await native.close(); }
+        assert.equal(owned, undefined);
+      }
+    });
     // macOS can deny escalation while the group is exiting. Only a later
     // ESRCH confirms that no member is left, including after the leader exits.
     for (const disappears of [true, false]) {

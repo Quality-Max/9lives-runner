@@ -605,15 +605,16 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
           const metadata = {bundleId: options.bundleId, appSHA256: options.appSHA256, version, build, runtime: options.runtime,
             deviceType: options.deviceType, os: runtime[0].version, architecture, xcode, worker: createHash('sha256').update(owner).digest('hex')};
           if (agentProducts) {
-            phase = 'session';
+            phase = 'server';
             const derived = join(directory, 'derived');
             await mkdir(derived);
             // Extra time for a cold boot must never extend the wire deadline.
             const session = {...c, deadlineMs: Math.min(c.deadlineMs, Date.now() + maxDeviceRequestMs)};
             agent = await connectIOSAgent(socket, plan, derived, udid, options.bundleId, env, session, child => { server = child; });
+            phase = 'session';
             await launchNative(session);
-            const [viewportWidth, viewportHeight] = await agent.call(session, 'viewport');
             phase = 'metadata';
+            const [viewportWidth, viewportHeight] = await agent.call(session, 'viewport');
             evidence = {...metadata, deviceProtocol, agentSHA256, viewportWidth, viewportHeight};
             if (!validIOSRuntime(evidence)) throw fail('invalid_runtime_metadata');
             check(c);
