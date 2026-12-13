@@ -63,8 +63,8 @@ function Recording({ name }: { name: 'healthy' | 'defect' }) {
     </video>
     <figcaption id={`${name}-caption`}>
       {healthy
-        ? 'One spec sends $5. Chromium, Android and iOS each show $5 and pass the receipt check.'
-        : 'The same spec sends $5. Web and Android show $6. iOS shows $999. All three assertions fail.'}
+        ? 'Send $5. All three apps display $5 and pass the receipt check.'
+        : 'Send $5 again. Chromium and Android display $6. iOS displays $999. All three assertions fail.'}
       {' '}<a href={transferGuide}>Run the example →</a>
     </figcaption>
   </figure>;
@@ -83,32 +83,32 @@ export default function Home() {
         <div className="hero-content">
           <p className="eyebrow">Open-source testing for coding agents</p>
           <h1 id="hero-title">One test framework for <span>web, Android and iOS.</span></h1>
-          <p className="hero-copy">Give your agent one CLI to run Playwright tests and native mobile tests. Share a scenario across platforms and get a validated execution receipt for each target.</p>
+          <p className="hero-copy">Your coding agent can run the same TypeScript test in a browser and two native apps. One CLI returns a JSON receipt for each platform.</p>
           <div className="actions"><a className="button primary" href="#start">Run it yourself <span aria-hidden="true">↓</span></a><a className="button secondary" href={`${repository}/blob/main/docs/agent-setup.md`}>Connect your agent ↗</a></div>
           <p className="small-note">Local execution · No account required · Apache-2.0</p>
-          <p className="small-note">Native Android emulator and iOS Simulator drivers are experimental.</p>
+          <p className="small-note">Both native drivers are experimental. Use an Android emulator or iOS Simulator.</p>
         </div>
         <Recording name="healthy" />
       </section>
       <div className="principles wrap"><span>Existing Playwright specs</span><span>Shared TypeScript fixture</span><span>Explicit assertions</span><span>JSON receipts</span></div>
 
       <section className="section wrap" id="framework" aria-labelledby="framework-heading">
-        <div className="section-heading"><p className="eyebrow">One spec, three targets</p><h2 id="framework-heading">Check the same outcome on every platform.</h2><p>Keep existing browser tests. For a shared journey, use <code>createTargetTest</code> from <code>@9l/playwright</code>. Map test IDs to controls in each app, then use the same <code>app</code> fixture to fill, tap and assert.</p></div>
+        <div className="section-heading"><p className="eyebrow">One spec, three targets</p><h2 id="framework-heading">How does one test drive three apps?</h2><p>Use <code>createTargetTest</code> from <code>@9l/playwright</code> to map each test ID to a control on each platform. The shared <code>app</code> fixture fills in the amount, taps Send and checks the result.</p></div>
         <div className="status-grid">
-          <article><span className="badge">Web</span><h3>Playwright in Chromium</h3><p>Run a spec with your existing configuration. Connect your coding agent through MCP to inspect a page, assess a test and reproduce a failure.</p><a className="text-link" href={documentation}>Run a Playwright project →</a></article>
-          <article><span className="badge">Android / experimental</span><h3>Android emulator</h3><p>Build the native driver locally with a JDK and Android SDK. Run a trusted APK on a configured emulator and check its native controls.</p><code>9l driver install android</code></article>
-          <article><span className="badge">iOS / experimental</span><h3>iOS Simulator</h3><p>Use Xcode on macOS to build the native driver and exercise a trusted Simulator app. The driver uses XCTest to interact with the app.</p><code>9l driver install ios</code></article>
+          <article><span className="badge">Web</span><h3>Playwright in Chromium</h3><p>Keep your existing specs and Playwright configuration. Your agent can also inspect pages and reproduce browser failures via MCP.</p><a className="text-link" href={documentation}>Run a Playwright project →</a></article>
+          <article><span className="badge">Android / experimental</span><h3>Android emulator</h3><p>Build the driver with the Android SDK and a JDK. Use a trusted APK to test native controls on an emulator.</p><code>9l driver install android</code></article>
+          <article><span className="badge">iOS / experimental</span><h3>iOS Simulator</h3><p>On a Mac with Xcode, build the XCTest driver and run your test against a trusted Simulator build.</p><code>9l driver install ios</code></article>
         </div>
-        <div className="boundary"><strong>Give the agent the right commands.</strong><p>Use the shell for <code>9l driver list</code>, <code>9l driver doctor</code> and <code>9l run --sdk --target</code>. MCP’s <code>run_test</code> cannot select mobile targets. Request JSON with <code>--format json</code> and check every job before reporting success.</p><a href={`${repository}/blob/main/docs/device-protocol.md#install-and-check-drivers`}>Driver setup →</a> · <a href={`${repository}/blob/main/docs/agent-prompts.md#native-mobile-tests`}>Agent prompts →</a> · <a href={`${repository}/blob/main/docs/compatibility.md`}>Compatibility →</a></div>
+        <div className="boundary"><strong>How agents run mobile tests</strong><p>MCP’s <code>run_test</code> cannot select mobile targets. In a shell, check the drivers with <code>9l driver list</code> and <code>9l driver doctor</code>. Pick a target with <code>9l run --sdk --target</code>. Add <code>--format json</code> to inspect the outcome of every job.</p><a href={`${repository}/blob/main/docs/device-protocol.md#install-and-check-drivers`}>Driver setup →</a> · <a href={`${repository}/blob/main/docs/agent-prompts.md#native-mobile-tests`}>Agent prompts →</a> · <a href={`${repository}/blob/main/docs/compatibility.md`}>Compatibility →</a></div>
       </section>
 
       <section className="section wrap" id="failure" aria-labelledby="failure-heading">
         <div className="dashboard-grid">
           <div className="section-heading">
             <p className="eyebrow">Recorded with 9lives 0.9.0</p>
-            <h2 id="failure-heading">The transfer went through. Was the amount right?</h2>
-            <p>We planted a wrong amount in each demo app. Every tap succeeded. The final text assertion caught the error on all three targets.</p>
-            <p>The clips align screenshots from real runs by test step. The apps use simulated transfers.</p>
+            <h2 id="failure-heading">What if the app sends too much?</h2>
+            <p>We changed each app to display the wrong amount. The Send button still worked. Only the final text assertion caught the bug.</p>
+            <p>Both videos show real screenshots grouped by test step. The transfers are simulated.</p>
             <a className="text-link" href={`${repository}/blob/main/demo/transfer/transfer.spec.ts`}>Read the shared spec →</a>
           </div>
           <Recording name="defect" />
@@ -137,9 +137,9 @@ export default function Home() {
       </section>
 
       <section className="section wrap" id="demo" aria-labelledby="demo-heading">
-        <div className="section-heading"><p className="eyebrow">Browser examples</p><h2 id="demo-heading">See what a test actually catches.</h2><p>Follow a locator repair, find a missing assertion, or inspect a real agent run and checked application fix. Choose where to begin.</p></div>
+        <div className="section-heading"><p className="eyebrow">Browser examples</p><h2 id="demo-heading">See what a test actually catches.</h2><p>Follow a locator repair, spot a missing assertion or review how an agent verified a fix.</p></div>
         <div className="story-grid">{stories.map(story => <a className="story-card" key={story.id} href={`/demo.html#${story.id}`}><span className="story-number">{story.number} <span aria-hidden="true">↗</span></span><h3>{story.title}</h3><p>{story.copy}</p><span className="story-label">{story.label}</span></a>)}</div>
-        <p className="section-note">Seven Chromium executions on a synthetic profile app show how the fix was checked. Opening the demo does not run an agent. <a href="/demo.html#proof">Inspect a real test run →</a> The first three tabs explain the workflow. The last two show recorded execution. Full traces scroll, highlights stay easy to find, and evidence extracts are downloadable.</p>
+        <p className="section-note">Seven Chromium executions on a synthetic profile app show how the fix was checked. Opening the demo does not run an agent. <a href="/demo.html#proof">Inspect a real test run →</a> The last two tabs include recorded runs, traces and downloadable evidence.</p>
       </section>
 
       <div className="wrap">
@@ -154,15 +154,15 @@ export default function Home() {
       </div>
 
       <section className="section wrap" id="workflow" aria-labelledby="workflow-heading">
-        <div className="section-heading"><p className="eyebrow">Browser tools for coding agents</p><h2 id="workflow-heading">Reproduce a failure. Check the fix.</h2><p>9lives gives a coding agent execution tools. Your reviewed tests decide which behavior matters.</p></div>
+        <div className="section-heading"><p className="eyebrow">Browser tools for coding agents</p><h2 id="workflow-heading">Reproduce a failure. Check the fix.</h2><p>An agent can compare two revisions using a test you review.</p></div>
         <div className="workflow-grid">{workflow.map(step => <article key={step.number}><span className="step-number">{step.number}</span><h3>{step.title}</h3><p>{step.copy}</p><code>{step.tool}</code></article>)}</div>
         <div className="boundary"><strong>A pass has a precise meaning.</strong><p>A passing receipt means the test’s assertions passed and the execution report was validated. Confirmation shows the test distinguishes two revisions. A caught fault means an assertion failed under that fault. None establishes full requirement coverage.</p><a href={`${repository}/blob/main/docs/README.md`}>Read the contracts and limits →</a></div>
       </section>
 
       <section className="section wrap start-section" id="start" aria-labelledby="start-heading">
-        <div className="section-heading"><p className="eyebrow">Start locally</p><h2 id="start-heading">Run your first spec.</h2><p>The Go runner uses your project’s installed Playwright and configuration. The SDK is optional for browser tests. For native targets, install the matching SDK and follow the <a href={transferGuide}>shared test guide</a>. You can run ordinary specs without an AI model or QualityMax account.</p><p className="small-note">Native CLI · x64 &amp; ARM64 · Chromium qualified · Experimental Android &amp; iOS Simulator</p></div>
+        <div className="section-heading"><p className="eyebrow">Start locally</p><h2 id="start-heading">Run your first spec.</h2><p>The CLI uses your local Playwright installation. The SDK is optional for browser tests. For mobile tests, install the matching SDK and follow the <a href={transferGuide}>shared test guide</a>. Ordinary specs run without an AI model.</p><p className="small-note">Native CLI · x64 &amp; ARM64 · Chromium qualified · Experimental Android &amp; iOS Simulator</p></div>
         <div className="command-stack"><Command label="01 / Install the CLI on macOS or Linux" value={installCommand} /><Command label="02 / Add the binary to PATH" value={pathCommand} /><Command label="03 / Run one existing Playwright spec" value={runCommand} /><p className="small-note">Replace the spec path with your own. Your project needs Playwright dependencies and browsers. <a href={`${repository}/blob/main/docs/install.md#windows`}>Windows ZIP installation</a> · <a href={`${repository}/blob/main/docs/run-existing-project.md`}>Quickstart</a> · <a href={`${repository}/blob/main/demo/first-run/README.md`}>Runnable example</a></p></div>
-        <div className="agent-card"><div><p className="eyebrow">Inside your coding agent</p><h3>Connect the tools through MCP.</h3><p>The 9lives MCP server exposes run, assess, heal, confirm, page inspection, and reproduction tools. Start a page check with <code>scan_url</code>. Use the QA skill for requirements and source provenance. Codex and Claude setup live in the agent guide.</p><a className="text-link" href={`${repository}/blob/main/docs/agent-setup.md`}>Set up your agent →</a></div><div><Command label="Example / Claude Code" value={mcpCommand} /><p className="small-note">Optional SDK: named steps and bounded goals. Goals still need explicit assertions; goal completion is unverified.</p><a className="text-link" href={`${repository}/blob/main/docs/goals.md`}>Read goal contracts →</a></div></div>
+        <div className="agent-card"><div><p className="eyebrow">Inside your coding agent</p><h3>Connect the tools through MCP.</h3><p>Try <code>scan_url</code> to inspect a page. The MCP server also lets your agent run a browser test, assess its assertions and compare revisions. The agent guide covers MCP and the QA skill.</p><a className="text-link" href={`${repository}/blob/main/docs/agent-setup.md`}>Set up your agent →</a></div><div><Command label="Example / Claude Code" value={mcpCommand} /><p className="small-note">The SDK adds named steps and bounded goals. Keep explicit assertions because goal completion is unverified.</p><a className="text-link" href={`${repository}/blob/main/docs/goals.md`}>Read goal contracts →</a></div></div>
       </section>
 
       <section className="section wrap" id="page-checks" aria-labelledby="page-checks-heading">
@@ -174,7 +174,7 @@ export default function Home() {
 
       <section className="section wrap" id="status" aria-labelledby="status-heading">
         <div className="section-heading"><p className="eyebrow">Current capabilities</p><h2 id="status-heading">Choose a qualified starting point.</h2></div>
-        <div className="status-grid"><article><span className="badge">Available</span><h3>Local execution &amp; assessment</h3><p>Plans, bounded runs, cancellation, terminal receipts, advisory static assessment, page checks, and a built-in MCP server. Existing Playwright specs stay usable.</p></article><article><span className="badge">Experimental</span><h3>Healing, confirmation, fault testing &amp; mobile</h3><p>Supported locator repairs are verified in isolation. Confirmation compares revisions. Fault testing challenges fetch/XHR paths. Native driver checks cover the documented Android emulator and iOS Simulator fixtures.</p></article><article><span className="badge">Planned</span><h3>Broader behavioral verification</h3><p>Independent verification currently covers HTTP postconditions. Broader checks, verified replay and wider mobile qualification are planned. Other browser engines are unqualified.</p></article></div>
+        <div className="status-grid"><article><span className="badge">Available</span><h3>Local execution &amp; assessment</h3><p>Run Playwright specs, inspect receipts, assess tests and check pages locally. Agents can use the CLI or the built-in MCP server for browser work.</p></article><article><span className="badge">Experimental</span><h3>Healing, confirmation, fault testing &amp; mobile</h3><p>Verify a locator repair in isolation, compare revisions or inject faults into fetch and XHR requests. Native tests cover the documented emulator and Simulator fixtures.</p></article><article><span className="badge">Planned</span><h3>Broader behavioral verification</h3><p>Independent checks currently cover HTTP postconditions. More checks, verified replay and support for more devices are planned. Chromium is the only qualified browser.</p></article></div>
         <details className="legacy-note"><summary>Using the original Python package?</summary><p>Python remains in maintenance mode for existing workflows, with no removal date set. Use Go for new Playwright projects. Check <code>9l --version</code> when both distributions are installed.</p><code>uv tool install 9lives</code><p><a href={migrationGuide}>Read the migration guide</a> · <a href="https://github.com/Quality-Max/9lives">Python source</a></p></details>
       </section>
 
@@ -190,7 +190,7 @@ export default function Home() {
         <a className="rethera-radar" href="https://tech.rethera.de/">
           <Image className="brand-dark" src="/brand/rethera-dark.svg" alt="" width={97} height={24} unoptimized />
           <Image className="brand-light" src="/brand/rethera-light.svg" alt="" width={97} height={24} unoptimized />
-          <span>Rethera lists 9lives in the Trial ring of its Tech Radar.</span>
+          <span>Rethera lists 9lives runner in the Trial ring of its Tech Radar.</span>
         </a>
       </div>
     </main>
