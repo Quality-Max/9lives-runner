@@ -88,10 +88,10 @@ for (const mode of cases) {
     for (const value of ['Allow', 'Turn on notifications', 'Notifications on', 'ada@example.com', 'correct-horse']) {
       assert(!raw.includes(value) && !run.stdout.includes(value), 'login or alert content in evidence');
     }
-    assert.deepEqual(steps.map(f => f.operation), ['open', 'fill', 'fill', 'assert-visible', 'assert-keyboard',
-      'tap', 'answer-alert', 'assert-text']);
+    assert.deepEqual(steps.map(f => f.operation), ['open', 'fill', 'assert-visible', 'fill', 'assert-hidden',
+      'assert-visible', 'assert-keyboard', 'tap', 'answer-alert', 'assert-text']);
     assert(steps.every(f => f.status === 'passed'));
-    assert.equal(receipt.targetAssertions, 3);
+    assert.equal(receipt.targetAssertions, 5);
     console.log(`login passed smoke checks on Xcode ${xcode}, iOS ${os}`);
     continue;
   }

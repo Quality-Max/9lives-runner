@@ -196,8 +196,9 @@ final class Agent: XCTestCase {
                   !hasControl(label) else { throw Failure.invalid }
             let buttons = app.buttons.matching(NSPredicate(format: "label == %@", label))
             let count = buttons.count
+            if count == 0, app.state != .runningForeground { throw Failure.missing }
             if op == "button-count" { return [String(min(2, count))] }
-            if op == "button-visible", count == 0, app.state == .runningForeground { return ["false"] }
+            if op == "button-visible", count == 0 { return ["false"] }
             guard count == 1 else { throw count == 0 ? Failure.missing : Failure.ambiguous }
             if op == "button-tap" {
                 let button = try ready(buttons, label, buttonLabel: true, check)
@@ -227,12 +228,20 @@ final class Agent: XCTestCase {
         // A named query also matches labels. Only the raw identifier is authoritative.
         let query = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@", id))
         let count = query.count
+        // A zero count can satisfy a hidden assertion without a visibility call.
+        if count == 0, app.state != .runningForeground { throw Failure.missing }
         if op == "count" { return [String(min(2, count))] }
-        // The control may disappear after count. Only a fresh, successful
-        // read in the foreground app can establish that it is absent.
-        if op == "visible", count == 0, app.state == .runningForeground { return ["false"] }
+        if op == "visible", count == 0 { return ["false"] }
         guard count == 1 else { throw count == 0 ? Failure.missing : Failure.ambiguous }
         let element = query.element
+        if op == "visible" {
+            // Live property reads resolve the query again and can abort XCTest
+            // if navigation removed the control. A throwing snapshot keeps the
+            // session alive. Only a successful observation can establish absence.
+            guard let item = try? element.snapshot(), item.identifier == id,
+                  app.state == .runningForeground else { throw Failure.changed }
+            return [String(!item.frame.isEmpty && app.frame.intersects(item.frame))]
+        }
         guard element.identifier == id else { throw Failure.changed }
         switch op {
         case "tap":
@@ -276,9 +285,6 @@ final class Agent: XCTestCase {
             if op == "fill-submit" {
                 try focusedField().typeText("\n")
             }
-        case "visible":
-            let rect = element.frame
-            return [String(element.exists && !rect.isEmpty && app.frame.intersects(rect))]
         case "enabled": return [String(element.isEnabled)]
         case "text": return [try text(element, id)]
         default: throw Failure.invalid

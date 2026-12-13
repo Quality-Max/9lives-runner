@@ -466,6 +466,13 @@ A control can disappear between `count` and `visible`. Both agents answer
 app, failed lookup or ambiguous result still fails the operation. This
 distinction matters for both visibility queries and hidden assertions.
 
+On iOS the agent reads the identifier and frame from one XCTest snapshot.
+If the control disappears while XCTest resolves it, the agent returns
+`changed`. A polling assertion can make a fresh observation within its
+original deadline. The failed snapshot alone cannot satisfy `toBeHidden`.
+If the channel closes, assertion polling stops immediately. An earlier
+completed mismatch still counts as a failed assertion.
+
 ## Evidence and limits
 
 Go accepts either `deviceProtocol` and `agentSHA256` or the two Appium tool
