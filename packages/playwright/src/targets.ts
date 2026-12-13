@@ -112,8 +112,8 @@ export interface TargetDriver extends TargetIdentity {
   activate?(context: TargetContext): Promise<void>;
   close(): Promise<void>;
   runtime?(): AndroidRuntime | IOSRuntime | undefined;
-  /** After a successful open: the setup record of a declared recovery that
-   * restored the baseline, so the receipt shows the test ran from it. */
+  /** During iOS startup, the active open phase if interrupted. After a
+   * successful open, only a declared recovery that restored the baseline. */
   setup?(): TargetSetupRecord | undefined;
   /** After a completed assertion failure, while the driver is still open:
    * classify the device state (a locked phone, for example) so the failure
@@ -151,7 +151,7 @@ const nativeMaxMs = 180_000;
 // Cold Simulator boot and installation can take five minutes on hosted Macs.
 // Only an explicit open timeout opts in to more time. The attempt still wins.
 const iosOpenMs = 300_000;
-const iosOpenMaxMs = 420_000;
+const iosOpenMaxMs = 600_000;
 const maxObservations = 200;
 // An operation is aborted and rejected at its deadline. If it is still pending
 // after this grace, the session closes its driver to cancel it.
@@ -237,6 +237,15 @@ export class TargetApp {
 
   /** Permanently stop this session, including a pending mutation. */
   cancel() { this.stop('canceled'); }
+
+  private interruptedSetup(operation: string): TargetSetupRecord | undefined {
+    if (operation !== 'open' || this.driver.kind !== 'ios' ||
+        (this.reason !== 'operation_timeout' && this.reason !== 'deadline')) return;
+    try {
+      const setup = this.driver.setup?.();
+      if (validTargetSetup(setup) && setup.classification === 'unknown' && setup.phase) return {...setup};
+    } catch { /* a missing diagnostic must not mask the timeout */ }
+  }
 
   /** Opt-in failure diagnostics: ask the driver once per test, while it is
    * still open, and attach only a validated record. Never changes the outcome. */
@@ -395,12 +404,17 @@ export class TargetApp {
         } else setTimeout(() => { if (!settled) this.release(); }, settleMs);
       };
       const timer = setTimeout(expire, Math.max(0, deadlineMs - Date.now()));
+      let interruptedSetup: TargetSetupRecord | undefined;
       let abort: () => void = () => {};
       try {
         const result = await Promise.race([
           work,
           new Promise<never>((_, reject) => {
-            abort = () => reject(stopped(this.reason));
+            abort = () => {
+              reject(stopped(this.reason));
+              // Both timers abort here, before teardown can clear the phase.
+              interruptedSetup = this.interruptedSetup(operation);
+            };
             signal.addEventListener('abort', abort, {once: true});
             if (signal.aborted) abort();
           }),
@@ -426,6 +440,7 @@ export class TargetApp {
             await Promise.race([work.then(() => {}, () => {}), new Promise(resolve => setTimeout(resolve, 250))]);
             try { await this.probeLayer(operation, this.reason, control); } finally { this.release(); }
           }
+          if (interruptedSetup) await attachSetup(interruptedSetup);
           // The driver may already be released (an Android deadline closes
           // it); the driver answers with what it still knows, or nothing.
           await this.diagnose(operation, this.reason, elapsedMs, point);

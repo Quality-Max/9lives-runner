@@ -53,11 +53,14 @@ function injectFault() {
   process.kill(Number(jobs[0][0]), 'SIGSTOP');
 }
 
-// Allow a slow first Simulator boot without extending any UI operation.
-test.describe.configure({timeout: 540000});
+// Bound the whole case, including a slow first Simulator boot.
+test.describe.configure({timeout: 720000});
 test('9lives XCTest agent transfers the entered amount', async ({app}) => {
-  await app.open({timeoutMs: 420000});
+  await app.open({timeoutMs: 600000});
   if (fault) await app.reset();
+  // A foreground app can still be laying out the form. Wait for the
+  // field before starting the single fill and its first keyboard launch.
+  await app.getByTestId('amount').toBeVisible(60000);
   if (mode === 'healthy') {
     await app.getByTestId('message').toHaveText('Hello');
     const blank = await field('amount'), prefilled = await field('prefilled');
@@ -65,7 +68,7 @@ test('9lives XCTest agent transfers the entered amount', async ({app}) => {
     await assert.rejects(prefilled.text(context()), {code: 'unsupported'});
     await assert.rejects(blank.fill('Amount', context()), {code: 'unsupported'});
   }
-  await app.getByTestId('amount').fill('5', {timeoutMs: 20000});
+  await app.getByTestId('amount').fill('5', {timeoutMs: 60000});
   if (mode === 'healthy') {
     const amount = await field('amount');
     await assert.rejects(amount.fill('', context()), {code: 'unsupported'});

@@ -170,7 +170,10 @@ open Simulator window to close when a test starts. WebDriverAgent listens on
   inventory locates the device only when that identifier was lost. A cleanup
   failure fails the test; it cannot produce a passing receipt.
 - A failed open records which phase failed in the receipt's `targetSetup`
-  (`phase`, e.g. `install` or `session`). A rejected app reads as `mismatch`
+  (`phase`, e.g. `install` or `session`). When an SDK timer interrupts
+  startup, the driver reports the active phase with classification `unknown`.
+  The failed operation keeps its `operation_timeout` or `deadline` reason.
+  A rejected app reads as `mismatch`
   with a closed reason: `build-digest` (the copy differs from `appSHA256`),
   `build-installed` (the installed tree's names or bytes differ from that
   copy), `build-tree` (unsupported entries or over the 4,096-entry/512 MiB

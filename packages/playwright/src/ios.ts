@@ -248,6 +248,7 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
   };
   let server: ChildProcess | undefined, serverFailed = false;
   let opening: Promise<void> | undefined, closing: Promise<void> | undefined, closed = false;
+  let phase: SetupPhase = 'tools';
   let evidence: IOSRuntime | undefined, creationStarted = false;
   // For the layer probe: the agent's own port, the app's process name, when
   // the session started, how the last lookup and the last command ended, and
@@ -486,7 +487,6 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
       if (opening || closed) return Promise.reject(fail('already_open_or_closed'));
       const c = {...context, signal: AbortSignal.any([context.signal, controller.signal])};
       opening = (async () => {
-        let phase: SetupPhase = 'tools';
         try {
           check(c);
           if (process.platform !== 'darwin') throw fail('requires_macos');
@@ -653,6 +653,9 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
       })();
       return opening;
     },
+    // The operation timer can win the race with open's TargetSetupError.
+    setup: () => opening && !evidence
+      ? {stage: 'open', phase, classification: 'unknown', reason: 'device-state-unknown'} : undefined,
     runtime: () => evidence,
     async reset(c) {
       if (agentProducts) await currentAgent().call(c, 'terminate');
@@ -840,8 +843,8 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
     },
   };
   if (agentProducts) {
-    const {kind, appId, version, capabilities, open, close, runtime, reset} = driver;
-    return {kind, appId, version, capabilities, open, close, runtime, reset, ...deviceAgentActions(currentAgent, appProcess, 'ios')};
+    const {kind, appId, version, capabilities, open, close, runtime, setup, reset} = driver;
+    return {kind, appId, version, capabilities, open, close, runtime, setup, reset, ...deviceAgentActions(currentAgent, appProcess, 'ios')};
   }
   return driver;
 }

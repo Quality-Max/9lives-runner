@@ -107,8 +107,11 @@ set `NINELIVES_IOS_OS=18.5` to select the CI runtime on a Mac that has it.
 Every case must reach a live session, produce one validated receipt on
 the first attempt and restore the device inventory. A seeded failure must
 stop at the expected operation with the expected reason and layer. A boot
-timeout fails the job. If a live transfer exits unexpectedly, the smoke
-reports the runner stop, the first failed test's classification and step,
+timeout fails the job. If iOS startup times out, the smoke reports the
+last known phase, timeout reason and elapsed attempt time. If a live
+transfer exits unexpectedly, including a wrong-amount case that stops
+before its text assertion, the smoke reports the runner stop,
+the first failed test's classification and step,
 and the number of successful target assertions. It reports the last target
 operation and its status only when the evidence matches the receipt digest.
 The workflow leaves raw receipts and device files on the ephemeral runner.
@@ -190,13 +193,15 @@ npm run smoke:ios-agent -- ambiguous label-only agent-lost app-stopped
 ```
 
 The script builds the SDK, Go CLI, local UIKit fixtures and XCTest agent.
-It allows up to seven minutes for a fresh Simulator to boot, install the
+It allows up to ten minutes for a fresh Simulator to boot, install the
 app and open a session. The SDK still defaults to five minutes for iOS
 `open`. A single device request remains limited to five minutes.
-The [transfer spec](../testdata/sdk/ios/agent.spec.ts) enters an amount,
-checks that Send is enabled, taps once, then checks receipt visibility and
-the exact amount. The healthy case also checks a text view's contents and
-the preserved field value after a rejected clear, for five target assertions.
+The [transfer spec](../testdata/sdk/ios/agent.spec.ts) waits up to a minute
+for the amount field to be visible and allows a minute for a single fill
+including keyboard startup. It checks that Send is enabled, taps once,
+then checks receipt visibility and the exact amount. The healthy case
+also checks a text view's contents and
+the preserved field value after a rejected clear, for six target assertions.
 Separate protocol checks require `unsupported` for ambiguous placeholder
 reads and writes. The smoke also requires a failed text assertion attributed to the app
 when the fixture returns the wrong amount. Each run checks the Simulator

@@ -228,6 +228,7 @@ test('owned iOS transport checks build/session identity, rejects ambiguous actio
     const records=()=>fs.readdirSync(dir).filter(name=>name.endsWith('.owned.json'));
     let driver=iosTargetDriver(opts);
     await driver.open(c());assert.equal(validIOSRuntime(driver.runtime()),true);assert.equal(driver.runtime().architecture,'arm64');
+    assert.equal(driver.setup(), undefined, 'successful open has no interrupted phase');
     assert.equal(records().length,1);assert.match(records()[0],/^9l-ios-[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.owned\.json$/);
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir,records()[0]),'utf8')),
       {version:1,name:records()[0].replace('.owned.json',''),runtime:runtime.runtime,deviceType:runtime.deviceType});
@@ -475,7 +476,7 @@ test('owned XCTest runtime requires an exact protocol and digest, with no Appium
   }
 });
 
-test('native iOS requires local agent products and exposes only supported actions', () => {
+test('native iOS requires local agent products and exposes only supported actions', async () => {
   const {nativeIOSTargetDriver, iosTargetDriver} = require('../dist/ios');
   const {appSHA256, bundleId, runtime: os, deviceType} = runtime;
   const options = {appId:'finance', app:'Finance.app', appSHA256, bundleId, runtime:os, deviceType, agentProducts:path.resolve('Products')};
@@ -488,4 +489,9 @@ test('native iOS requires local agent products and exposes only supported action
   assert.equal(typeof driver.keyboardShown, 'function');
   assert.equal(driver.answerAlert, undefined);
   assert.equal(driver.hideKeyboard, undefined);
+  assert.equal(driver.setup(), undefined);
+  const opening = driver.open({signal: AbortSignal.abort(), deadlineMs: Date.now() + 1000});
+  assert.deepEqual(driver.setup(), {stage: 'open', phase: 'tools', classification: 'unknown', reason: 'device-state-unknown'});
+  await assert.rejects(opening, error => error.record?.phase === 'tools');
+  await driver.close();
 });

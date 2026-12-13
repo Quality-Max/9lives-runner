@@ -115,6 +115,9 @@ SDK versions.
 
 ### Fixed
 
+- iOS startup timeouts now keep the active phase in the receipt. The native
+  smoke test allows up to ten minutes for a cold Simulator to start, install
+  the app and open a session. The SDK default remains five minutes.
 - A run page no longer names an attachment file the project's next run
   deleted or rewrote as if it were still the run's own: it says the
   attachment was not kept and to rerun with `--keep-attachments` (#387).

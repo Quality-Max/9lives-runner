@@ -60,9 +60,9 @@ for (const mode of cases) {
   console.log(`Running iOS ${mode}`);
   const before = inventory();
   const run = command(engine, ['run', spec, '--sdk', '--config', 'testdata/sdk/ios.config.ts', '--target', 'ios:finance',
-    '--agent-provenance', provenance, '--timeout', '10m', '--deadline', '11m', '--attempts', '3',
+    '--agent-provenance', provenance, '--timeout', '13m', '--deadline', '14m', '--attempts', '3',
     '--receipt-dir', path.join(work, mode), '--format', 'json', '--pass-env', 'NINELIVES_DRIVER_DIR,NINELIVES_IOS_CASE,NINELIVES_IOS_OS,DEVELOPER_DIR'],
-    {timeout: 720000, env: {...process.env, NINELIVES_IOS_CASE: mode, NINELIVES_IOS_OS: os}});
+    {timeout: 900000, env: {...process.env, NINELIVES_IOS_CASE: mode, NINELIVES_IOS_OS: os}});
   fs.writeFileSync(path.join(work, mode + '.json'), run.stdout, {mode: 0o600});
   assert(inventory() === before, 'Simulator set or state changed');
   const receipt = checkedReceipt(run, 'ios', mode);
@@ -84,6 +84,7 @@ for (const mode of cases) {
   const steps = raw.trim().split('\n').map(JSON.parse).filter(f => f.type === 'step_end' && f.operation);
   const expected = ['open'];
   if (fault) expected.push('reset');
+  expected.push('assert-visible');
   if (mode === 'healthy') expected.push('assert-text');
   expected.push('fill');
   if (mode === 'healthy') expected.push('assert-text');
@@ -92,7 +93,7 @@ for (const mode of cases) {
   if (mode === 'healthy' || mode === 'defect') expected.push('tap', 'assert-visible', 'assert-text');
   assert.deepEqual(steps.map(f => f.operation), expected);
   assert(steps.slice(0, -1).every(f => f.status === 'passed'));
-  assert.equal(receipt.targetAssertions ?? 0, {healthy: 5, defect: 2}[mode] ?? (fault ? 1 : 0));
+  assert.equal(receipt.targetAssertions, {healthy: 6, defect: 3}[mode] ?? (fault ? 2 : 1));
   if (mode === 'healthy') {
     assert.equal(steps.at(-1).status, 'passed');
     assert.equal(receipt.targetLayers?.length ?? 0, 0);

@@ -100,17 +100,28 @@ test('a process failure without a failed test still reports the runner stop and 
 test('a seeded defect requires a first-attempt failure in a live session', () => {
   const receipt = {
     attempt: 1, validated: true, agentProvenance: {status: 'matched'}, verifiedAssertions: 0,
-    iosRuntimes: [{deviceProtocol: '9l.device/1'}],
+    iosRuntimes: [{deviceProtocol: '9l.device/1'}], durationMs: 412000,
+    failureSummary: {tests: [{operation: 'assert-text', reason: 'assertion_failed', layer: 'app'}]},
   };
   const check = (status, receipts, outcome = 'failed') =>
     checkedReceipt({status, stdout: JSON.stringify({outcome, receipts})}, 'ios', 'defect');
   assert.deepEqual(check(1, [receipt]), receipt);
+  const early = {operation: 'fill', reason: 'operation_timeout', layer: 'automation'};
+  assert.throws(() => check(1, [{...receipt, failureSummary: {tests: [early]}}]),
+    /defect unexpected result \(fill \/ operation_timeout \/ automation, 412000 ms\)/);
   assert.throws(() => check(2, [receipt]), assert.AssertionError);
   assert.throws(() => check(1, [receipt], 'cancelled'), assert.AssertionError);
   assert.throws(() => check(1, [receipt, receipt]), /no retries/);
   assert.throws(() => check(1, [{...receipt, iosRuntimes: [], targetSetup: [{phase: 'bootstatus', reason: 'device-state-unknown'}]}]),
     /bootstatus \/ device-state-unknown/);
   const stopped = {...receipt, iosRuntimes: [], durationMs: 317000};
+  for (const reason of ['operation_timeout', 'deadline']) {
+    const timedOut = {...stopped, targetSetup: [{phase: 'session', reason: 'device-state-unknown'}],
+      failureSummary: {tests: [{reason}]}};
+    assert.throws(() => check(1, [timedOut]), new RegExp(`session / ${reason}, 317000 ms`));
+  }
+  assert.throws(() => check(1, [{...stopped, targetSetup: [{phase: 'arbitrary text', reason: 'arbitrary text'}]}]),
+    /unknown \/ unknown, 317000 ms/);
   assert.throws(() => check(1, [{...stopped, failureSummary: {tests: [{reason: 'operation_timeout'}]}}]),
     /unknown \/ operation_timeout, 317000 ms/);
   assert.throws(() => check(1, [{...stopped, failureSummary: {tests: [{reason: 'arbitrary text'}]}}]),
