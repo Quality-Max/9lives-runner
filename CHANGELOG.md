@@ -4,6 +4,14 @@ From 0.2.0 the CLI and `@9l/playwright` share one version and are released
 together by one `v<version>` tag. Earlier entries keep their separate CLI and
 SDK versions.
 
+## Unreleased
+
+### Added
+
+- The [shared transfer example](demo/transfer/README.md) shows one test passing
+  on Chromium, Android and iOS Simulator, then catching a wrong amount on all
+  three targets. The README and website include recordings from 0.9.0.
+
 ## 0.9.0 — 2026-12-13
 
 9lives adds experimental native Android and iOS Simulator drivers, reports

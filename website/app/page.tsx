@@ -95,7 +95,7 @@ export default function Home() {
       <section className="section wrap" id="framework" aria-labelledby="framework-heading">
         <div className="section-heading"><p className="eyebrow">One spec, three targets</p><h2 id="framework-heading">Check the same outcome on every platform.</h2><p>Keep existing browser tests. For a shared journey, use <code>createTargetTest</code> from <code>@9l/playwright</code>. Map test IDs to controls in each app, then use the same <code>app</code> fixture to fill, tap and assert.</p></div>
         <div className="status-grid">
-          <article><span className="badge">Web</span><h3>Playwright in Chromium</h3><p>Run a spec with your existing configuration. Connect Codex or Claude Code through MCP to inspect a page, assess a test and reproduce a failure.</p><a className="text-link" href={documentation}>Run a Playwright project →</a></article>
+          <article><span className="badge">Web</span><h3>Playwright in Chromium</h3><p>Run a spec with your existing configuration. Connect your coding agent through MCP to inspect a page, assess a test and reproduce a failure.</p><a className="text-link" href={documentation}>Run a Playwright project →</a></article>
           <article><span className="badge">Android / experimental</span><h3>Android emulator</h3><p>Build the native driver locally with a JDK and Android SDK. Run a trusted APK on a configured emulator and check its native controls.</p><code>9l driver install android</code></article>
           <article><span className="badge">iOS / experimental</span><h3>iOS Simulator</h3><p>Use Xcode on macOS to build the native driver and exercise a trusted Simulator app. The driver uses XCTest to interact with the app.</p><code>9l driver install ios</code></article>
         </div>
@@ -147,7 +147,7 @@ export default function Home() {
           <Image src="/hunt/replays/cats-healthy/frame-0.png" alt="" width={850} height={600} unoptimized />
           <div className="hunt-banner-copy">
             <strong>The Great Little Hunt</strong>
-            <p id="hunt-banner-description">Find the hidden cats and see how 9lives and Jev catch a scoring bug.</p>
+            <p id="hunt-banner-description">Find the hidden cats. See which assertion catches a scoring bug.</p>
           </div>
           <span className="hunt-banner-cta">Play <span aria-hidden="true">→</span></span>
         </a>
