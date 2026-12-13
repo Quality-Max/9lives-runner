@@ -10,6 +10,12 @@ private enum Failure: String, Error {
     case invalid, expired, missing, ambiguous, unsupported, notHittable, changed
 }
 
+// Match the SDK and Android Cc check. Format characters such as the
+// zero-width joiner in an emoji sequence are part of the exact string.
+private func hasControl(_ text: String) -> Bool {
+    text.unicodeScalars.contains { $0.properties.generalCategory == .control }
+}
+
 private func connectWorker(_ path: String) throws -> FileHandle {
     var address = sockaddr_un()
     address.sun_family = sa_family_t(AF_UNIX)
@@ -154,7 +160,7 @@ final class Agent: XCTestCase {
         case ("button-count", 1), ("button-visible", 1), ("button-enabled", 1), ("button-tap", 1):
             let label = args[0]
             guard !label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, label.utf8.count <= 256,
-                  !label.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else { throw Failure.invalid }
+                  !hasControl(label) else { throw Failure.invalid }
             let buttons = app.buttons.matching(NSPredicate(format: "label == %@", label))
             let count = buttons.count
             if op == "button-count" { return [String(min(2, count))] }
@@ -201,7 +207,7 @@ final class Agent: XCTestCase {
             let value = args[1]
             let kind = element.elementType
             guard kind == .textField || kind == .secureTextField, value.utf8.count <= 4096,
-                  !value.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else { throw Failure.unsupported }
+                  !hasControl(value) else { throw Failure.unsupported }
             if kind == .textField, let hint = element.placeholderValue, !hint.isEmpty, value.isEmpty || value == hint {
                 throw Failure.unsupported
             }

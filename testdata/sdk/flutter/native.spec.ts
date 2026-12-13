@@ -16,7 +16,7 @@ const fixture = (platform: string) => JSON.parse(readFileSync(resolve(context, `
 const os = process.env.NINELIVES_IOS_OS ?? '18.6';
 if (!/^[0-9]{1,3}(\.[0-9]{1,5}){1,2}$/.test(os)) throw new Error('invalid NINELIVES_IOS_OS');
 
-const buttonLabels = {dismiss: 'Close ✓', duplicate: 'Duplicate', partial: 'Close'};
+const buttonLabels = {dismiss: 'Close ✓ 👩‍💻', duplicate: 'Duplicate', partial: 'Close'};
 let driver: ReturnType<typeof nativeIOSTargetDriver> | ReturnType<typeof nativeAndroidTargetDriver>;
 const test = createTargetTest({native: target => {
   if (target.kind === 'ios') {
