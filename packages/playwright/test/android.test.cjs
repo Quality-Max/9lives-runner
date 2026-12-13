@@ -1409,8 +1409,8 @@ test('owned emulator checks the APK against the device, replaces a blocking inst
         [true, 'Success', 'f'.repeat(64), 'agent_install', 0, 0],
         [true, 'Failed', apkSHA256, 'clear_app_data', 1, 0],
         [true, '', apkSHA256, 'clear_app_data', 1, 0],
-        [true, 'Success', apkSHA256, 'clear_app_barrier', 1, 0, ''],
-        [true, 'Success', apkSHA256, 'clear_app_barrier', 1, 0, 'Unknown command'],
+        [true, 'Success', apkSHA256, 'clear_app_data', 1, 0, ''],
+        [true, 'Success', apkSHA256, 'clear_app_data', 1, 0, 'Unknown command'],
         [true, 'Success', apkSHA256, 'app_launch', 1, 1],
         [false, 'Failed', apkSHA256, 'app_launch', 0, 1],
       ]) {

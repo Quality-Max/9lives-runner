@@ -370,8 +370,11 @@ emulator. Close aborts transports and stops its emulator/server. Go also stops
 the worker process group on outer cancellation/deadline and removes temporary
 native output after the worker exits. The shared adb daemon is preserved.
 
-Reset force-stops the app, requires `pm clear` to report success and relaunches
-it. The relaunch must be reported by `am start -W` (`Status: ok`) and must reach
+Reset force-stops the app and requires `pm clear` to report success. Like a
+clean first launch, it waits for Android's broadcast barrier before starting
+the app. A pending clear can otherwise stop the new process. If the barrier
+is not confirmed, the driver skips the launch and fails the operation.
+The relaunch must be reported by `am start -W` (`Status: ok`) and must reach
 input focus: reset returns once the input dispatcher focuses the app's window
 (`dumpsys input`). Otherwise it fails within its bound as `relaunch_failed`
 when the launch was not reported, or as `relaunch_focus_other`,

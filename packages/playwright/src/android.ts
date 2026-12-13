@@ -777,6 +777,11 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
   const clearAppData = async (c: TargetContext) => {
     if (await adbRun(['shell', 'pm', 'clear', options.appPackage], c) !== 'Success') throw failure('reset_failed');
     check(c);
+    // A queued data-clear broadcast can force-stop a just-launched app
+    // even after pm reports Success. Drain it before any am start.
+    const barrier = await adbRun(['shell', 'am', 'wait-for-broadcast-barrier', '--flush-broadcast-loopers'], c);
+    if (barrier.split(/\r?\n/).at(-1) !== 'Test barrier passed') throw failure('clear_barrier_failed');
+    check(c);
   };
   const driver = {
     kind: 'android', appId: options.appId, version: targetVersion, capabilities: targetCapabilities,
@@ -976,12 +981,6 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
             if (clean) {
               stage = 'clear_app_data';
               await clearAppData(c);
-              // A queued data-clear broadcast can force-stop a just-launched
-              // app even after pm reports Success. Drain it before am start.
-              stage = 'clear_app_barrier';
-              const barrier = await adbRun(['shell', 'am', 'wait-for-broadcast-barrier', '--flush-broadcast-loopers'], c);
-              if (barrier.split(/\r?\n/).at(-1) !== 'Test barrier passed') throw failure('clear_barrier_failed');
-              check(c);
             }
             stage = 'app_launch';
             if (!launchReported(await adbRun(launch, c))) throw failure('launch_failed');
