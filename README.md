@@ -171,14 +171,22 @@ shows recorded before/after receipts on one synthetic app.
 
 | Component | Qualified |
 | --- | --- |
-| CLI and `@9l/playwright` | 0.9.0, released together; install matching versions |
+| CLI and `@9l/playwright` | 0.9.0, released together. Install matching versions |
 | `@playwright/test` | 1.61.1 through 1.66.0 with 0.9.0 |
-| Browser | Chromium; other engines are unqualified |
-| Node | 24 (22 minimum) |
-| Platforms | macOS, Linux and Windows on amd64 and arm64 |
+| Browser | Chromium only |
+| Node | 24 tested, 22 minimum |
+| CLI platforms | macOS, Linux and Windows on amd64 and arm64 |
 
-The full matrix, the native targets and the SDK handshake are in
-[compatibility](docs/compatibility.md).
+Mobile drivers are experimental and opt-in. The table shows where each driver
+has run the test fixtures.
+
+| Target | [9lives native drivers](docs/device-protocol.md) | Appium drivers |
+| --- | --- | --- |
+| Android | Android Views on API 35 emulators on macOS and Linux | [API 35 emulators and one attached Android 17 foldable](docs/android-driver.md) |
+| iOS | UIKit on iPhone 16 Simulator with iOS 18.5 in CI and 27.0 locally | [iPhone 16 Simulator with iOS 18.6 on one Mac](docs/ios-driver.md) |
+
+See the [full compatibility matrix](docs/compatibility.md) for exact versions,
+device limits and the SDK handshake.
 
 ## More
 
