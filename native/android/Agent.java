@@ -285,13 +285,14 @@ public final class Agent extends Instrumentation {
                     Thread.sleep(100);
                     if (!ui.clearCache()) continue;
                     root = ui.getRootInActiveWindow();
-                    if (!owned(root)) continue;
+                    if (!owned(root) || root.getWindowId() != node.getWindowId()) throw new Failure("changed");
                     matches = named(root, resource, id);
-                    if (matches.size() != 1) continue;
+                    if (matches.size() > 1) throw new Failure("ambiguous");
+                    if (matches.isEmpty() || !id.equals(matches.get(0).getViewIdResourceName())) throw new Failure("changed");
                     node = matches.get(0);
                     button = acting(node, true, CLICK);
                 }
-                if (button == null || !node.isVisibleToUser() || !node.isEnabled() || !button.isEnabled()) throw new Failure("notHittable");
+                if (button == null || !node.isVisibleToUser() || !node.isEnabled() || !button.isVisibleToUser() || !button.isEnabled()) throw new Failure("notHittable");
                 check();
                 if (!button.performAction(AccessibilityNodeInfo.ACTION_CLICK)) throw new Failure("changed");
                 return new String[0];
@@ -307,8 +308,11 @@ public final class Agent extends Instrumentation {
                 check();
                 // A Flutter field has no focus action: it takes the input focus
                 // through its click, and shows it with a later frame (3 s at most).
-                if (!field.isFocused() && !field.performAction(AccessibilityNodeInfo.ACTION_FOCUS) &&
-                        !(bare && field.performAction(AccessibilityNodeInfo.ACTION_CLICK))) throw new Failure("changed");
+                boolean focusing = !field.isFocused();
+                if (focusing && !field.performAction(AccessibilityNodeInfo.ACTION_FOCUS)) {
+                    check();
+                    if (!bare || !field.performAction(AccessibilityNodeInfo.ACTION_CLICK)) throw new Failure("changed");
+                }
                 for (int i = 0; ; i++) {
                     check();
                     if (ui.clearCache() && field.refresh() && field.isFocused()) break;

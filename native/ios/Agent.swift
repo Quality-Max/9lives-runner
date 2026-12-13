@@ -164,10 +164,15 @@ final class Agent: XCTestCase {
             // the focus. Every later step resolves the identifier again, and
             // only one field under it, plain or secure, is typed into.
             try check()
-            guard query.count == 1, element.identifier == id,
-                  element.elementType == .textField || element.elementType == .secureTextField else { throw Failure.changed }
-            element.typeKey("a", modifierFlags: .command)
-            try check()
+            func focusedField() throws -> XCUIElement {
+                guard query.count == 1, let item = try? query.element.snapshot(), item.identifier == id,
+                      item.isEnabled, item.elementType == kind || (kind == .textField && item.elementType == .secureTextField)
+                      else { throw Failure.changed }
+                try check()
+                return query.element
+            }
+            try focusedField().typeKey("a", modifierFlags: .command)
+            let element = try focusedField()
             if value.isEmpty { element.typeKey(.delete, modifierFlags: []) }
             else { element.typeText(value) }
             guard try shows(element, id, value) else { throw Failure.changed }
