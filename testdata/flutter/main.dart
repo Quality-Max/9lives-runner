@@ -109,8 +109,8 @@ class _HomePageState extends State<HomePage> {
               if (opened) ...[
                 // Only one button carries this label. A static text twin
                 // must never become an action target.
-                const Text('Close ✓'),
-                ElevatedButton(onPressed: () => setState(() => opened = false), child: const Text('Close ✓')),
+                const Text('Close ✓ 👩‍💻'),
+                ElevatedButton(onPressed: () => setState(() => opened = false), child: const Text('Close ✓ 👩‍💻')),
                 for (var i = 0; i < 2; i++)
                   TextButton(onPressed: () => setState(() => opened = false), child: const Text('Duplicate')),
               ],

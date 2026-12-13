@@ -66,6 +66,8 @@ if (mode === 'login') {
     await app.getByTestId('notify').tap({timeoutMs: 15000});
     // A real button on the underlying screen cannot answer the alert.
     await assert.rejects(driver.answerAlert!('Turn on notifications', context()), {code: 'missing'});
+    // Joined emoji must reach the exact-label lookup, even for an absent choice.
+    await assert.rejects(driver.answerAlert!('Not Now 👩‍💻', context()), {code: 'missing'});
     await app.answerAlert('Allow', {timeoutMs: 15000});
     // @9l-outcome notifications-allowed
     await app.getByTestId('home.status').toHaveText('Notifications on', 15000);
