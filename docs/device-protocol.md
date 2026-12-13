@@ -114,6 +114,8 @@ before its text assertion, the smoke reports the runner stop,
 the first failed test's classification and step,
 and the number of successful target assertions. It reports the last target
 operation and its status only when the evidence matches the receipt digest.
+For a failed iOS operation, the smoke prints the validated probe duration,
+agent, command, lookup, control, snapshot and process states.
 The workflow leaves raw receipts and device files on the ephemeral runner.
 Hosted runs are experimental and separate from
 the Appium qualification matrix and release checks.
@@ -199,7 +201,10 @@ app and open a session. The SDK still defaults to five minutes for iOS
 The [transfer spec](../testdata/sdk/ios/agent.spec.ts) waits up to a minute
 for the amount field to be visible and allows a minute for a single fill
 including keyboard startup. It checks that Send is enabled, taps once,
-then checks receipt visibility and the exact amount. The healthy case
+then checks receipt visibility and the exact amount. The tap handler sets
+the receipt synchronously, so the spec compares the text once. Repeating
+a mismatched read until timeout could close the channel needed to diagnose
+the failure. The healthy case
 also checks a text view's contents and
 the preserved field value after a rejected clear, for six target assertions.
 Separate protocol checks require `unsupported` for ambiguous placeholder
@@ -283,6 +288,8 @@ After a successful ping, an explicit lookup or snapshot error records
 `failed` for that read. Cancellation and expiry leave the interrupted read
 `unread`. The worker still probes the snapshot after a lookup or label
 error while the connection and time budget allow it.
+These serial reads share the remaining eight-second probe budget, capped
+by the attempt deadline, with 250 ms reserved to report the result.
 
 The first local transfer ran on one arm64 Mac with Xcode 27.1, an iPhone 16
 Simulator and iOS 27.0. This is a UIKit fixture check. Broader compatibility,

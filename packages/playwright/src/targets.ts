@@ -532,11 +532,11 @@ export class TargetApp {
    * failure even if a later read stalls; a bound reached before any completed
    * check is a deadline; failed reads alone keep their own operation error.
    * After a completed failure, the driver may reclassify the device state. */
-  private async assertLoop(operation: string, attempt: (context: TargetContext) => Promise<boolean>, timeoutMs = defaultAssertionMs, control?: string) {
+  private async assertLoop(operation: string, attempt: (context: TargetContext) => Promise<boolean>, timeoutMs = defaultAssertionMs, control?: string, observations = maxObservations) {
     let observedFalse = false;
     try {
       return await this.perform(operation, async context => {
-        const result = await this.poll(context, attempt, timeoutMs, maxObservations, () => { observedFalse = true; });
+        const result = await this.poll(context, attempt, timeoutMs, observations, () => { observedFalse = true; });
         if (!result.held) throw stopped('assertion_failed', result.last);
       }, timeoutMs, this.maxMs, () => observedFalse ? 'assertion_failed' : 'operation_timeout', undefined, control);
     } catch (error) {
@@ -711,11 +711,12 @@ export class TargetApp {
     // Every operation on this control names it.
     const step = <T>(operation: string, body: (context: TargetContext) => Promise<T>, timeoutMs?: number) =>
       this.perform(operation, body, timeoutMs, undefined, undefined, undefined, id);
-    const assertion = (operation: string, check: (handle: TargetHandle, context: TargetContext) => Promise<boolean>, timeoutMs?: number, absent = false) =>
+    const assertion = (operation: string, check: (handle: TargetHandle, context: TargetContext) => Promise<boolean>,
+        timeoutMs?: number, {absent = false, poll = true}: {absent?: boolean; poll?: boolean} = {}) =>
       this.assertLoop(operation, async context => {
         const handle = await observe(context);
         return handle ? check(handle, context) : absent;
-      }, timeoutMs, id);
+      }, timeoutMs, id, poll === false ? 1 : maxObservations);
     return {
       tap: (options: TargetOperationOptions = {}) => step('tap', async context => (await required(context)).tap(context), options.timeoutMs),
       /** Focus the field, replace its text and, with `submit`, press the
@@ -785,13 +786,15 @@ export class TargetApp {
       }, options.timeoutMs),
       toBeVisible: (timeoutMs?: number) => assertion('assert-visible', async (handle, context) => await visibility(handle, context), timeoutMs),
       /** Passes when the control is absent or not displayed. */
-      toBeHidden: (timeoutMs?: number) => assertion('assert-hidden', async (handle, context) => !await visibility(handle, context), timeoutMs, true),
-      toHaveText: (value: string, timeoutMs?: number) => {
+      toBeHidden: (timeoutMs?: number) => assertion('assert-hidden', async (handle, context) => !await visibility(handle, context), timeoutMs, {absent: true}),
+      /** For a synchronous result, poll: false makes one bounded observation.
+       * A missing control or a mismatch fails that assertion immediately. */
+      toHaveText: (value: string, timeoutMs?: number, options?: {poll?: boolean}) => {
         if (!boundedText(value, 4096)) return assertion('assert-text', async () => { throw stopped('invalid_value'); }, timeoutMs);
         return assertion('assert-text', async (handle, context) => {
           const actual = await handle.text(context);
           return boundedText(actual, 4096) && actual === value;
-        }, timeoutMs);
+        }, timeoutMs, {poll: options?.poll});
       },
       /** Passes when the control reports exactly this validation error, such
        * as a field's "Enter an email address". Compared by the driver; only

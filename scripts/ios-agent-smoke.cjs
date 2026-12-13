@@ -6,6 +6,7 @@ const {spawnSync} = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const {iosAppDigest} = require('../packages/playwright/dist/ios');
+const {validTargetLayer} = require('../packages/playwright/dist/target-setup');
 const {requireBranch, provenanceFailure} = require('./smoke-branch.cjs');
 const {smokeCases, installDriver, checkedReceipt} = require('./native-agent-smoke.cjs');
 
@@ -100,7 +101,10 @@ for (const mode of cases) {
   } else {
     assert.equal(steps.at(-1).status, 'failed');
     assert.equal(receipt.targetLayers?.length, 1);
-    const [layer] = receipt.targetLayers;
+    const [{testId, ...layer}] = receipt.targetLayers;
+    assert(validTargetLayer(layer), 'invalid target layer');
+    console.log(`${mode} probe (${layer.probeMs} ms) agent=${layer.agent} command=${layer.command} ` +
+      `lookup=${layer.lookupBefore} control=${layer.control} snapshot=${layer.snapshot} process=${layer.appProcess}`);
     assert.equal(layer.operation, steps.at(-1).operation);
     assert.deepEqual([layer.reason, layer.layer, layer.control], failures[mode]);
     const [failure] = receipt.failureSummary.tests;

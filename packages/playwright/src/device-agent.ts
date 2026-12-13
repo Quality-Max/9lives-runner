@@ -89,15 +89,17 @@ export function deviceAgentActions(current: () => DeviceChannel, appProcess: Pro
       const result: TargetLayerEvidence = {server: 'unread', agent: 'unread', command: failed ? 'failed' : 'none',
         lookupBefore, control: failure.control === undefined ? 'none' : 'unread', twin: 'unread',
         snapshot: 'unread', appTree: 'unread', appProcess: 'unread'};
-      const within = (ms: number) => ({signal: c.signal, deadlineMs: Math.min(c.deadlineMs - 250, Date.now() + ms)});
+      // These reads are serial. A local timeout closes the only stream, so
+      // let each read use the remaining probe budget, reserving time to report.
+      const request = {signal: c.signal, deadlineMs: c.deadlineMs - 250};
       const channel = current();
-      const state = processState(appProcess, within(7500));
+      const state = processState(appProcess, {signal: c.signal, deadlineMs: Math.min(request.deadlineMs, Date.now() + 7500)});
       // A deadline closes the stream to stop a pending input. That result
       // does not independently show that the agent was unreachable.
-      const available = () => !c.signal.aborted && !channel.canceled && c.deadlineMs - Date.now() > 250;
+      const available = () => !c.signal.aborted && !channel.canceled && Date.now() < request.deadlineMs;
       if (available()) {
         try {
-          await channel.call(within(1500), 'ping');
+          await channel.call(request, 'ping');
           result.agent = 'alive';
         } catch (error) {
           if (available() && !(error instanceof DeviceReplyError && error.code === 'expired')) result.agent = 'unreachable';
@@ -108,20 +110,20 @@ export function deviceAgentActions(current: () => DeviceChannel, appProcess: Pro
       const rejected = (error: unknown) => error instanceof DeviceReplyError && error.code !== 'expired';
       if (result.agent === 'alive' && available() && failure.control !== undefined && controlPattern.test(failure.control)) {
         try {
-          const [count] = await channel.call(within(2000), 'count', failure.control);
+          const [count] = await channel.call(request, 'count', failure.control);
           result.control = count === '0' ? 'absent' : count === '1' ? 'present' : 'ambiguous';
         } catch (error) {
           if (rejected(error)) result.control = 'failed';
         }
         if (result.control === 'absent' && available()) {
           try {
-            if ((await channel.call(within(1500), 'label', failure.control))[0] === 'true') result.twin = 'label';
+            if ((await channel.call(request, 'label', failure.control))[0] === 'true') result.twin = 'label';
           } catch { /* Optional label evidence stays unread. */ }
         }
       }
       if (result.agent === 'alive' && available()) {
         try {
-          const [ok] = await channel.call(within(2250), 'snapshot');
+          const [ok] = await channel.call(request, 'snapshot');
           result.snapshot = ok === 'true' ? 'ok' : 'failed';
         } catch (error) {
           if (rejected(error)) result.snapshot = 'failed';

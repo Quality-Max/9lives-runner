@@ -78,5 +78,7 @@ test('9lives XCTest agent transfers the entered amount', async ({app}) => {
   if (fault) injectFault();
   await app.getByTestId('send').tap({timeoutMs: 15000});
   await app.getByTestId('receipt').toBeVisible(10000);
-  await app.getByTestId('receipt').toHaveText('Sent $5', 5000);
+  // Finance sets the receipt synchronously in send:. Polling a known
+  // mismatch can interrupt a later XCTest read and close the probe socket.
+  await app.getByTestId('receipt').toHaveText('Sent $5', 15000, {poll: false});
 });
