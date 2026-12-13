@@ -386,6 +386,35 @@ test('a polled query whose own bound ends answers false and keeps the session', 
   } finally { await app.close(); }
 });
 
+test('a visibility poll leaves room to return a completed negative read', async () => {
+  let reads = 0, shown = false;
+  const app = appWithVisibility(async context => {
+    reads++;
+    // A final transport request with almost no time left would stall.
+    if (context.deadlineMs - Date.now() <= 20) await blocked(context);
+    return shown;
+  });
+  try {
+    const banner = app.getByTestId('banner');
+    expect(await banner.isVisible({timeoutMs: 265})).toBe(false);
+    expect(reads).toBeGreaterThan(1);
+    shown = true;
+    expect(await banner.isVisible()).toBe(true);
+  } finally { await app.close(); }
+});
+
+test('a stalled visibility read after a negative read still times out', async () => {
+  let reads = 0;
+  const app = appWithVisibility(async context => {
+    if (++reads > 1) await blocked(context);
+    return false;
+  });
+  try {
+    await expect(app.getByTestId('banner').isVisible({timeoutMs: 200})).rejects.toThrow('operation_timeout');
+    expect(reads).toBe(2);
+  } finally { await app.close(); }
+});
+
 test('a failed read after a false observation ends the query', async () => {
   let reads = 0;
   const app = appWithVisibility(async () => { if (++reads === 1) return false; throw new Error('transport down'); });
