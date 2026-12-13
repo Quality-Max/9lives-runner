@@ -98,21 +98,27 @@ on pull requests and pushes to `main`. Neither job needs Appium.
 | iPhone 16 Simulator, iOS 18.5 on [macOS 15](https://github.com/actions/runner-images/blob/main/images/macos/macos-15-arm64-Readme.md) with Xcode 16.4 | Healthy transfer, wrong amount | Ambiguous ID, label without ID, agent loss, suspended app |
 
 Use the platform setup below and run `npm run smoke:android-agent -- --all`
-or `npm run smoke:ios-agent -- --all` to reproduce a full job. For iOS,
+or `npm run smoke:ios-agent -- --all` for full coverage. For iOS,
 set `NINELIVES_IOS_OS=18.5` to select the CI runtime on a Mac that has it.
+Extended CI runs use a fresh Mac for each pair of Simulators. Reproduce
+the transfer job with `npm run smoke:ios-agent`, the controls job with
+`npm run smoke:ios-agent -- ambiguous label-only`, and the fault injection
+job with `npm run smoke:ios-agent -- agent-lost app-stopped`.
 
 Every case must reach a live session, produce one validated receipt on
 the first attempt and restore the device inventory. A seeded failure must
 stop at the expected operation with the expected reason and layer. A boot
 timeout fails the job. If iOS startup times out, the smoke reports the
-last known phase, timeout reason and elapsed attempt time. If a live
-transfer exits unexpectedly, including a wrong-amount case that stops
+last known phase, timeout reason and elapsed attempt time. On native iOS,
+`server` covers the XCTest connection and identity check, `session` covers
+the app launch, and `metadata` covers the viewport read and validation.
+If a live transfer exits unexpectedly, including a wrong-amount case that stops
 before its text assertion, the smoke reports the runner stop,
 the first failed test's classification and step,
 and the number of successful target assertions. It reports the last target
 operation and its status only when the evidence matches the receipt digest.
-For a failed iOS operation, the smoke prints the validated probe duration,
-agent, command, lookup, control, snapshot and process states.
+When checking a seeded failure, both smokes print the validated probe
+duration, agent, command, lookup, control, snapshot and process states.
 The workflow leaves raw receipts and device files on the ephemeral runner.
 Hosted runs are experimental and separate from
 the Appium qualification matrix and release checks.
@@ -137,9 +143,12 @@ unchecked state, taps Send once, then checks receipt visibility, exact text
 and the final checked state. The healthy case also checks that leaving the
 recipient field ran validation, for five target assertions in total.
 The two defective builds must fail at the wrong receipt
-text and missing confirmation respectively. The smoke also checks the
-device inventory after each run and requires one attempt even when three
-are requested.
+text and missing confirmation respectively. The wrong-amount build sets
+the checkbox after writing the receipt. The spec waits for that change
+and compares the final text once. The probe must show a successful lookup,
+no failed command, a present control and a readable snapshot.
+The smoke also checks the device inventory after each run and requires
+one attempt even when three are requested.
 
 | Optional case | What the smoke requires |
 | --- | --- |
@@ -170,6 +179,12 @@ socket to a per-driver Unix socket in the shared attempt directory. The
 worker removes the route after the handshake.
 Reset clears the app's data and checks input focus after relaunch.
 
+If a child disappears during an Android diagnostic tree walk, the agent
+discards the partial tree. It can start one fresh walk of the same app
+window under the original deadline and shared 2,048-node limit. A second
+incomplete tree, changed window or exhausted node limit fails the snapshot.
+No node data leaves the device.
+
 `getByTestId('send')` requires exactly one `<appPackage>:id/send` in the
 active app's accessibility tree. Input uses `ACTION_CLICK`, `ACTION_FOCUS`
 and `ACTION_SET_TEXT` on visible, enabled nodes. The agent refreshes the
@@ -194,7 +209,9 @@ npm run smoke:ios-agent -- ambiguous label-only agent-lost app-stopped
 The script builds the SDK, Go CLI, local UIKit fixtures and XCTest agent.
 It allows up to ten minutes for a fresh Simulator to boot, install the
 app and open a session. The SDK still defaults to five minutes for iOS
-`open`. A single device request remains limited to five minutes.
+`open`. Waiting for XCTest to connect and launching the app use the time
+left in `open`. Each device request, including the identity check and
+viewport read, gets at most five minutes and cannot outlive `open` during setup.
 The [transfer spec](../testdata/sdk/ios/agent.spec.ts) waits up to a minute
 for the amount field to be visible and allows a minute for a single fill
 including keyboard startup. It checks that Send is enabled, taps once,
@@ -215,6 +232,12 @@ inventory after teardown.
 | `label-only` | The identifier appears only as a label. The test stops before tapping. |
 | `agent-lost` | After reset and a successful state check, the fixture terminates the agent. The tap fails in the automation layer. |
 | `app-stopped` | The same test suspends the app instead. The host observes the stopped process and attributes the failure to the app. |
+
+For a native launch, the driver first checks the process ID returned by
+the Simulator against the Mac's process table. A stop requires a live
+stopped state and the exact executable path in the verified installation.
+Reset discards the old launch. If the check is inconclusive, the driver
+uses the Simulator's job list within the same probe deadline.
 
 Supply a trusted Simulator `.app` and its declared `iosAppDigest`. To use
 a custom XCTest build, pass its absolute `Build/Products` directory as
@@ -288,12 +311,15 @@ error while the connection and time budget allow it.
 These serial reads share the remaining eight-second probe budget, capped
 by the attempt deadline, with 250 ms reserved to report the result.
 
-For an iOS assertion mismatch after a successful lookup and command, the
+For a native assertion mismatch after a successful lookup and command, the
 driver checks the live agent first. If the control is still present and
 the snapshot succeeds, the layer is `app` for every possible process
 state. The driver reports `appProcess: unread` immediately. Otherwise it
 uses the remaining time to sample the process. Timeouts and failed commands
-still start the process check in parallel with the agent reads.
+still start the process check in parallel with the agent reads. The macOS
+process check gets up to five seconds from the start of the probe. A late
+sample leaves the process state `unread` so completed XCTest observations
+can still be reported within the eight-second limit.
 
 The first local transfer ran on one arm64 Mac with Xcode 27.1, an iPhone 16
 Simulator and iOS 27.0. This is a UIKit fixture check. Broader compatibility,

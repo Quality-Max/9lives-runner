@@ -1,7 +1,7 @@
 import type {ChildProcess} from 'node:child_process';
 import {createServer} from 'node:net';
 import {once} from 'node:events';
-import {DeviceChannel, DeviceReplyError, type DeviceRequest} from './device-protocol';
+import {DeviceChannel, DeviceReplyError, deviceRequestContext, type DeviceRequest} from './device-protocol';
 import {controlPattern, type TargetContext, type TargetDriver, type TargetHandle, type TargetLayerEvidence} from './targets';
 
 type ProcessProbe = (c: TargetContext) => Promise<TargetLayerEvidence['appProcess']>;
@@ -44,7 +44,7 @@ export async function connectDeviceAgent(socket: string, identity: string, app: 
     child.once('exit', stop);
     const [peer] = await once(listener, 'connection', {signal});
     channel = new DeviceChannel(peer);
-    const [device, bundle] = await channel.call({...c, signal}, 'hello');
+    const [device, bundle] = await channel.call(deviceRequestContext({...c, signal}), 'hello');
     if (device !== identity || bundle !== app) throw fail('foreign_session');
     return channel;
   } catch (error) {
@@ -93,12 +93,13 @@ export function deviceAgentActions(current: () => DeviceChannel, appProcess: Pro
       // let each read use the remaining probe budget, reserving time to report.
       const request = {signal: c.signal, deadlineMs: c.deadlineMs - 250};
       const channel = current();
-      // Sampling a Simulator process can consume the whole probe window.
+      // macOS symbol resolution can stall past the sample timeout. Leave
+      // room to return a completed XCTest probe even on a loaded host.
+      const sampleDeadline = Math.min(request.deadlineMs, Date.now() + (platform === 'ios' ? 5000 : 7500));
+      const sample = () => processState(appProcess, {signal: c.signal, deadlineMs: sampleDeadline});
       // For a completed comparison, check the live agent first. Timeouts
       // and failed commands still need the independent host read in parallel.
-      const sampleDeadline = Math.min(request.deadlineMs, Date.now() + 7500);
-      const sample = () => processState(appProcess, {signal: c.signal, deadlineMs: sampleDeadline});
-      const deferSample = platform === 'ios' && failure.reason === 'assertion_failed' && !failed && lookupBefore === 'ok';
+      const deferSample = failure.reason === 'assertion_failed' && !failed && lookupBefore === 'ok';
       const state = deferSample ? undefined : sample();
       // A deadline closes the stream to stop a pending input. That result
       // does not independently show that the agent was unreachable.

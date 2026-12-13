@@ -42,18 +42,17 @@ concurrency:
 
 jobs:
   smoke:
-    name: ${{ matrix.platform }} native driver
+    name: ${{ matrix.suite }} native driver
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - platform: android
-            runner: ubuntu-24.04
-          - platform: ios
-            runner: macos-15
-    runs-on: ${{ matrix.runner }}
-    # Six fresh Simulators on full runs, up to 15 minutes each including cleanup.
-    timeout-minutes: ${{ matrix.platform == 'ios' && 100 || 80 }}
+        # Bound cold boots to two per Mac, including on extended runs.
+        suite: >-
+          ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+            && '["android","ios","ios-controls","ios-faults"]' || '["android","ios"]') }}
+    runs-on: ${{ matrix.suite == 'android' && 'ubuntu-24.04' || 'macos-15' }}
+    # Allow 15 minutes per Simulator including cleanup, plus setup.
+    timeout-minutes: ${{ matrix.suite == 'android' && 80 || 45 }}
     env:
       NINELIVES_ANDROID_AVD: QualityMax_API_35
     steps:
@@ -70,13 +69,20 @@ jobs:
           node-version: '24'
       - run: npm ci
       - name: Prepare JDK 21, KVM and the API 35 emulator
-        if: matrix.platform == 'android'
+        if: matrix.suite == 'android'
         run: bash .github/scripts/setup-android-emulator.sh
       - name: Select Xcode and the iPhone 16 Simulator runtime
-        if: matrix.platform == 'ios'
+        if: matrix.suite != 'android'
         run: |
           echo 'DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer' >> "$GITHUB_ENV"
           echo 'NINELIVES_IOS_OS=18.5' >> "$GITHUB_ENV"
       # Every case gets a new device. Include fault injection nightly and on demand.
       - name: Check driver installation, run transfers and verify receipts
-        run: npm run smoke:${{ matrix.platform }}-agent -- ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '--all' || '' }}
+        run: |
+          case "${{ matrix.suite }}" in
+            android) npm run smoke:android-agent -- ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '--all' || '' }} ;;
+            ios) npm run smoke:ios-agent ;;
+            ios-controls) npm run smoke:ios-agent -- ambiguous label-only ;;
+            ios-faults) npm run smoke:ios-agent -- agent-lost app-stopped ;;
+            *) exit 1 ;;
+          esac

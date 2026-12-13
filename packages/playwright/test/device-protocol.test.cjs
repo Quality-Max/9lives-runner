@@ -39,7 +39,7 @@ test('the first connection must identify the owned Simulator and app before any 
     const dir = fs.mkdtempSync('/tmp/9l-agent-');
     t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
     const socket = path.join(dir, 'agent');
-    const seen = [];
+    const seen = [], deadlines = [];
     let response, owned;
     t.mock.method(require('node:child_process'), 'spawn', () => {
       const child = new EventEmitter();
@@ -49,24 +49,31 @@ test('the first connection must identify the owned Simulator and app before any 
         const peer = require('node:net').createConnection(socket);
         t.after(() => peer.destroy());
         peer.on('data', data => {
-          const [version, seq, op] = JSON.parse(data);
+          const [version, seq, op, deadline] = JSON.parse(data);
           seen.push(op);
+          deadlines.push(Number(deadline));
           peer.write(JSON.stringify([version, seq, op, 'ok', ...response]) + '\n');
         });
       }
       return child;
     });
-    const start = () => connectIOSAgent(socket, 'plan', dir, 'owned', 'app', {}, context(), child => { owned = child; });
+    const start = (c = context()) => connectIOSAgent(socket, 'plan', dir, 'owned', 'app', {}, c, child => { owned = child; });
     for (response of [['foreign', 'app'], ['owned', 'foreign'], undefined]) {
       await assert.rejects(start(), response ? /foreign_session/ : {name: 'AbortError'});
       assert.equal(fs.existsSync(socket), false);
     }
     response = ['owned', 'app'];
-    const channel = await start();
-    assert.deepEqual(seen, ['hello', 'hello', 'hello']);
-    assert.equal(fs.existsSync(socket), false);
-    owned.emit('exit', 1);
-    await assert.rejects(channel.call(context(), 'tap', 'send'), /unavailable/);
+    for (const ms of [8000, 600000]) {
+      const c = context(ms);
+      const channel = await start(c);
+      const deadline = deadlines.at(-1);
+      assert.ok(deadline >= c.deadlineMs - ms + Math.min(ms, 300000));
+      assert.ok(deadline <= Math.min(c.deadlineMs, Date.now() + 300000));
+      assert.equal(fs.existsSync(socket), false);
+      owned.emit('exit', 1);
+      await assert.rejects(channel.call(context(), 'tap', 'send'), /unavailable/);
+    }
+    assert.deepEqual(seen, ['hello', 'hello', 'hello', 'hello']);
   });
 
 test('a handle rejects invalid input locally and propagates lost uniqueness without another tap', async () => {
@@ -231,7 +238,7 @@ test('canceling a probe leaves interrupted reads unread and stops further reques
   }
 });
 
-test('a confirmed iOS mismatch needs no process sample but an inconclusive snapshot still does', async () => {
+for (const platform of ['ios', 'android']) test(`a confirmed ${platform} mismatch needs no process sample but an inconclusive snapshot still does`, async () => {
   for (const snapshot of ['true', 'false']) {
     const {peer, channel} = await connected();
     peer.write = function(line) {
@@ -240,18 +247,40 @@ test('a confirmed iOS mismatch needs no process sample but an inconclusive snaps
       this.answer('ok', ...reply[this.sent.at(-1)[2]]);
     };
     let samples = 0;
-    const actions = deviceAgentActions(() => channel, async () => { samples++; return 'blocked'; }, 'ios');
+    const actions = deviceAgentActions(() => channel, async () => { samples++; return 'stopped'; }, platform);
     const [handle] = await actions.observeTestId('receipt', context());
     assert.equal(await handle.text(context()), 'wrong');
     const evidence = await actions.probe({operation: 'assert-text', reason: 'assertion_failed', control: 'receipt'}, context());
     assert.equal(samples, snapshot === 'true' ? 0 : 1);
-    assert.equal(evidence.appProcess, snapshot === 'true' ? 'unread' : 'blocked');
+    assert.equal(evidence.appProcess, snapshot === 'true' ? 'unread' : 'stopped');
     if (snapshot === 'true') {
       for (const appProcess of layerEvidence.appProcess) assert.equal(classifyLayer({...evidence, appProcess}), 'app');
     }
     assert.equal(classifyLayer(evidence), 'app');
     assert.deepEqual(peer.sent.map(f => f[2]), ['hello', 'count', 'text', 'ping', 'count', 'snapshot']);
   }
+});
+
+test('a late macOS sample leaves time to report an ambiguous control', async t => {
+  const {peer, channel} = await connected();
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const actions = deviceAgentActions(() => channel, ({deadlineMs}) => new Promise(resolve => {
+    // Simulate a loaded Mac resuming a second after the sampler timed out.
+    setImmediate(() => { now = deadlineMs + 1000; resolve('running'); });
+  }), 'ios');
+  peer.write = function(line) {
+    const frame = JSON.parse(line);
+    this.sent.push(frame);
+    this.answer('ok', ...{ping: [], count: ['2'], snapshot: ['true']}[frame[2]]);
+  };
+  const c = context();
+  const evidence = await actions.probe({operation: 'assert-state', reason: 'ambiguous_test_id', control: 'send'}, c);
+  assert.ok(Date.now() < c.deadlineMs);
+  assert.equal(evidence.appProcess, 'unread');
+  assert.equal(evidence.control, 'ambiguous');
+  assert.equal(evidence.snapshot, 'ok');
+  assert.equal(classifyLayer(evidence), 'test');
 });
 
 test('a stalled process check cannot discard a completed agent probe', async () => {

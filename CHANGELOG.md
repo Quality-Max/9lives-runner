@@ -125,8 +125,12 @@ version 2.
 
 - Android qualification checks the live diagnostic record after a blocked
   tap times out. The transfer fixture allows the full native reset timeout
-  for the app to regain input focus. The wrong-amount cases wait for transfer
-  confirmation and compare the final receipt once to preserve diagnostics.
+  for the app to regain input focus. Both Android drivers' wrong-amount
+  cases wait for confirmation and compare the final receipt once. The native
+  Android and iOS checks report validated probe details on failure.
+- Native Android diagnostics can discard an incomplete accessibility tree
+  and read the same window once more within the original time and node
+  limits. A confirmed mismatch no longer needs a concurrent adb process check.
 - After observing a hidden or absent control, `isVisible({timeoutMs})`
   leaves time to return `false` and keep the session open. A failed or
   stalled read still stops the session.
@@ -139,13 +143,22 @@ version 2.
   forwarding to close during cleanup.
 - iOS startup timeouts now keep the active phase in the receipt. The native
   smoke test allows up to ten minutes for a cold Simulator to start, install
-  the app and open a session. The SDK default remains five minutes.
+  the app and open a session. The SDK default remains five minutes. Native
+  iOS distinguishes XCTest connection, app launch and viewport failures.
+  XCTest can use the remaining startup time to connect. Each device
+  request still has a five-minute limit.
+  Extended CI runs start at most two Simulators per Mac.
 - The iOS transfer smoke uses `toHaveText` with `{poll: false}` to check
   the synchronous receipt once and keep the agent available for diagnosis.
-  Native probe reads share the existing eight-second deadline. When the
-  live agent confirms an iOS mismatch, the driver returns the evidence
+  Native probe reads share the existing eight-second deadline. The macOS
+  process check gets five seconds to leave time to report the agent's
+  observations. When the live agent confirms an iOS mismatch, the driver
+  returns the evidence
   without waiting for a macOS process sample. The native smoke checks
   report the probe count if a receipt is missing evidence.
+- The native iOS driver can confirm a stopped app directly on the Mac
+  when the Simulator's job list is slow. It checks the current process
+  state and the executable path for the verified installation together.
 - A run page no longer names an attachment file the project's next run
   deleted or rewrote as if it were still the run's own: it says the
   attachment was not kept and to rerun with `--keep-attachments` (#387).
