@@ -25,6 +25,7 @@ read or filled.
 ## Install and check drivers
 
 [Install the matching CLI and SDK](install.md) for `9l.target/7`.
+For an existing project, follow the [upgrade checklist](install.md#upgrade-a-project).
 The CLI embeds the native sources and can install the agents
 from any directory without a repository checkout, Appium, a platform
 account or an artifact download. You supply the platform tools. Run the
@@ -190,9 +191,9 @@ active app's accessibility tree. Input uses `ACTION_CLICK`, `ACTION_FOCUS`
 and `ACTION_SET_TEXT` on visible, enabled nodes. The agent refreshes the
 field and checks the resulting value. These semantic actions do not test
 touch hit areas, occlusion or keyboard events. Text
-labels never authorize input. Only the local Android Views fixture on
-Android 15 (API 35, arm64-v8a) on one Mac has been exercised. Attached
-phones, Flutter semantics, Compose, split APKs and hosted CI are unqualified.
+labels never authorize input. The Android Views fixture has run on Android
+15 (API 35, arm64-v8a) on one Mac and on the [CI emulator](#native-driver-ci).
+Attached phones, Flutter semantics, Compose and split APKs are unqualified.
 
 ## iOS Simulator
 
@@ -322,8 +323,9 @@ sample leaves the process state `unread` so completed XCTest observations
 can still be reported within the eight-second limit.
 
 The first local transfer ran on one arm64 Mac with Xcode 27.1, an iPhone 16
-Simulator and iOS 27.0. This is a UIKit fixture check. Broader compatibility,
-real devices and hosted CI remain unqualified. Fill accepts a plain text
+Simulator and iOS 27.0. The [CI Simulator](#native-driver-ci) runs the same
+UIKit fixture. Broader compatibility and real devices remain unqualified.
+Fill accepts a plain text
 field and control-free text up to 4,096 UTF-8 bytes. Secure fields, Return
 submission, keyboard dismissal, alerts, biometrics, Flutter semantics and
 physical devices are outside this first implementation.

@@ -15,6 +15,9 @@ version 2.
 
 ### Added
 
+- After a successful CLI update, `9l update` suggests how to
+  [refresh the SDK and native drivers](docs/install.md#upgrade-a-project)
+  for platforms installed with the previous CLI. These steps remain opt-in.
 - [Native driver CI](docs/device-protocol.md#native-driver-ci) exercises
   Android instrumentation and iOS XCTest on relevant pull requests and
   pushes to main. Nightly and manual runs add fault injection.

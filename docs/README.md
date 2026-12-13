@@ -52,10 +52,10 @@ with a maintainer status note. They describe the release the reviewer used.
 - **Page observations:** `9l scan` runs nine check categories; `9l inspect` ranks controls and locators.
 - **Optional SDK:** named steps and bounded goals alongside explicit Playwright assertions. Goal completion is unverified.
 - **Experimental:** supported locator healing, revision confirmation, fetch/XHR fault testing, and failed-step diagnosis (`9l diagnose`, optionally with one bounded Jev request that never changes the result). The demo qualifies one synthetic app in Chromium.
-- **Android (experimental)** supports Appium and UiAutomator2 on the [documented emulators and phone](android-driver.md). The separate [instrumentation agent](device-protocol.md#android-instrumentation) has been exercised on an API 35 emulator with a local fixture.
-- **iOS Simulator (experimental)** has an [Appium driver](ios-driver.md) qualified on one Mac. The separate [XCTest agent](device-protocol.md) has only been exercised on the local UIKit fixture.
+- **Android (experimental)** supports Appium and UiAutomator2 on the [documented emulators and phone](android-driver.md). The separate [instrumentation agent](device-protocol.md#android-instrumentation) runs the Android Views fixture on API 35 emulators locally and in CI.
+- **iOS Simulator (experimental)** has an [Appium driver](ios-driver.md) qualified on one Mac. The separate [XCTest agent](device-protocol.md#native-driver-ci) runs the UIKit fixture locally and in CI.
 - **Independent postcondition checks (experimental):** `9l run <spec> --verify <checks.json>` has the engine probe HTTP postconditions declared outside the spec after the test process has stopped; a contradicted check fails a test that reported itself passed. It covers only state reachable by HTTP `GET` or `HEAD`; see the [verify guide](verify.md).
-- **Planned:** broader independent behavioral verification, verified replay, iOS qualification on hosted CI and real iPhones, and broader Android device qualification.
+- **Planned:** broader independent behavioral verification, verified replay, real iPhones and wider mobile qualification.
 
 ## Capabilities and their boundaries
 

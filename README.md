@@ -69,6 +69,8 @@ Playwright, browsers and configuration; the optional SDK is
 [`@9l/playwright`](packages/playwright/README.md). Windows ZIPs, `go install`
 and `9l update` are in the [install guide](docs/install.md); prerequisites and
 troubleshooting are in the [quickstart](docs/run-existing-project.md).
+When changing versions, [upgrade the CLI, SDK, native drivers and agent
+instructions together](docs/install.md#upgrade-a-project).
 
 ## Watch runs in the local dashboard
 

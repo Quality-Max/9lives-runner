@@ -2,14 +2,15 @@
 
 Copy-paste prompts for Claude Code, Codex and other MCP hosts that have
 `9l mcp` connected (see [MCP server](mcp.md) and [agent setup](agent-setup.md)).
+The [native mobile prompts](#native-mobile-tests) use a shell with the CLI.
 Replace the `{placeholders}`. Each prompt names the tools it expects, asks for
 evidence instead of a summary, and closes the usual ways an agent turns a
 weak result into a green one.
 
 Every prompt relies on the same three rules, so keep them when you edit one:
 
-- Only `run_test` status `passed` is a pass. `incomplete` and `failed` are
-  not, and neither is an agent saying it is done.
+- Require a validated passing result from `run_test` or the selected CLI
+  run. Report failed and incomplete results separately.
 - An assertion failure may be a real bug. The agent shows it to you; it does
   not weaken the assertion, add a retry or skip the test to make it pass.
 - A pass shows the assertions passed. It does not show they cover the
@@ -36,6 +37,50 @@ the test done unless run_test returned status passed.
 
 Add `requirements: "{requirements.json}"` to the `assess_test` step when the
 project keeps a [requirements contract](test-assessment.md).
+
+## Native mobile tests
+
+These [experimental drivers](device-protocol.md) run on an Android emulator
+or an iOS Simulator. Replace `{platform}` with `android` or `ios` and
+`{target}` with the exact Playwright project, such as `ios:finance`.
+
+### Write a native test
+
+```text
+Use the 9lives CLI and matching SDK for {target}. Read {requirement}
+and the project's trusted app build, recorded digest and target fixture.
+Reuse createTargetTest with nativeAndroidTargetDriver or nativeIOSTargetDriver.
+If the project uses Appium, leave it intact and ask before adding a target.
+Write {spec} using unique app test IDs. Map each outcome to an awaited
+assertion on observable state. Preserve the existing setup and time limits.
+Record creation provenance and list anything you could not assert.
+```
+
+### Run a native spec
+
+```text
+Check 9l --version, 9l doctor --sdk --format json and 9l driver list --format json.
+If needed and approved, run 9l driver install {platform} --format json.
+Require installed status and a successful 9l driver doctor {platform} --format json.
+Use the project's device startup budget and pass only required tool/cache
+settings with --pass-env. Include the creation record if available.
+9l run {spec} --sdk --config {config} --target {target} --attempts 1 --format json
+Report the exact target, status, receipt, runtime deviceProtocol, agentSHA256,
+targetAssertions and any gaps in the expected outcomes. Treat missing evidence
+as unverified. Never substitute a browser run for a mobile result.
+```
+
+### Diagnose a mobile failure
+
+```text
+Investigate {receipt} for {target} without rerunning the action. Check the
+selected build and driver version. Separate setup failures from failed
+assertions. Compare failureSummary.tests[].layer with the relevant targetLayers
+probes and identify the first failed step. Keep unknown or unread observations
+explicit. Report evidence for the likely cause and the smallest next check.
+Preserve the original result, assertions and retry policy. Omit private paths,
+raw device logs, app content and credentials.
+```
 
 ## Review an existing suite without changing it
 

@@ -1,6 +1,6 @@
 ---
 name: 9lives-qa
-description: Assess, create or repair Playwright tests with 9lives, combining requirement mapping, local execution receipts, branch provenance and available QA skills. Use for test intent or quality work in a 9lives project, not unrelated website audits.
+description: Assess, create or repair Playwright tests with 9lives, including experimental native Android and iOS Simulator targets. Use for test intent, driver setup, upgrades and receipt-based diagnosis in a 9lives project.
 ---
 
 For QualityMax-managed projects or cloud-run links, use the
@@ -102,6 +102,48 @@ lockfile before and after execution; `dependencyChanges` names a changed
 helper. It does not follow package or path-alias imports, and cannot prove
 authorship, observe a transient switch that is reversed, or fingerprint the
 entire dirty application. Without a creation record, provenance is unknown.
+
+### Native Android and iOS Simulator
+
+Use the CLI for these experimental targets. MCP `run_test` cannot select
+`--target`. Verify `9l version --format json` lists `driver`, the SDK matches
+`cliVersion` and `9l doctor --sdk --format json` succeeds. See the
+[native guide](https://github.com/Quality-Max/9lives-runner/blob/main/docs/device-protocol.md)
+for platform prerequisites. Use an Android emulator or iOS Simulator only.
+
+1. Read `9l driver list --format json`. Check the selected platform's
+   `drivers[].status`, since missing entries can still exit zero.
+   For a managed installation, run the appropriate pair with approval.
+
+   ```sh
+   9l driver install android && 9l driver doctor android --format json
+   9l driver install ios && 9l driver doctor ios --format json
+   ```
+
+2. Reuse the project's `createTargetTest` fixture with
+   `nativeAndroidTargetDriver` or `nativeIOSTargetDriver`, a trusted app
+   build and recorded digest. Preserve Appium projects. Use unique test IDs
+   and assert the resulting state. Select the matching target, for example
+   `9l run tests/transfer.spec.ts --sdk --config mobile.config.ts --target ios:finance --attempts 1 --format json`
+   or use `--target android:finance`. Keep the project's startup budget and
+   provenance flags. Forward only required tool settings and any custom
+   `NINELIVES_DRIVER_DIR` with `--pass-env`.
+3. Check the validated receipt's `iosRuntimes` or `androidRuntimes` for
+   `deviceProtocol` and `agentSHA256`. Compare `targetAssertions` to the
+   required outcomes. On failure inspect `targetLayers` and
+   `failureSummary.tests[].layer`. Keep unknown causes open. A successful
+   driver check, launch or tap provides no assertion evidence.
+
+### Updating an existing project
+
+Use `9l update --check` for discovery. With approval, follow the
+[upgrade checklist](https://github.com/Quality-Max/9lives-runner/blob/main/docs/install.md#upgrade-a-project).
+Update the standalone CLI with `9l update` or change the project's pin.
+Match `@9l/playwright` to the new CLI, reinstall and diagnose each selected
+native driver, refresh copied skill files while preserving local edits, and
+restart MCP. Recheck a known spec and report the versions and outcome.
+
+### Checking coverage and review findings
 
 For a demonstrated requirement gap, define one defect hypothesis and run a
 bounded control in an isolated local fixture. Establish a passing baseline,
