@@ -295,6 +295,11 @@ test('owned iOS transport checks build/session identity, rejects ambiguous actio
       t.mock.method(require('../dist/ios-agent'), 'connectIOSAgent', async (...args) => {
         connection = args[6];
         if (fault === 'server') throw Error('agent unavailable');
+        if (fault === 'none') return {close() {}, async call(_, operation) {
+          if (operation === 'terminate') return [];
+          assert.equal(operation, 'viewport');
+          return ['390', '844'];
+        }};
         return {close() {}, async call(ctx) { viewport = ctx; throw Error('viewport unavailable'); }};
       });
       for (fault of ['server', 'session', 'metadata']) {
@@ -313,6 +318,20 @@ test('owned iOS transport checks build/session identity, rejects ambiguous actio
         } finally { await native.close(); }
         assert.equal(owned, undefined);
       }
+      await t.test('clean open installs and launches once, and an explicit reset still reinstalls', async () => {
+        fault = 'none';
+        commands.length = 0;
+        const native = nativeIOSTargetDriver({...options, agentProducts});
+        const actions = () => commands.map(a => a[1]).filter(op => ['install','launch','uninstall'].includes(op));
+        try {
+          await native.openClean(c());
+          assert.ok(validIOSRuntime(native.runtime()));
+          assert.deepEqual(actions(), ['install','launch']);
+          await native.reset(c());
+          assert.deepEqual(actions(), ['install','launch','uninstall','install','launch']);
+        } finally { await native.close(); }
+        assert.equal(owned, undefined);
+      });
       await t.test('template startup protects the source and recovers a clone even after lost stdout', async () => {
         fault = 'server'; // a valid clone reaches the mocked XCTest connection
         const clean = '{\nApplicationType = System;\nCFBundleIdentifier = "com.apple.example";\n}';

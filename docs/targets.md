@@ -54,8 +54,14 @@ and a named answer to an XCTest alert or sheet. Android also exposes checked sta
 focus and sets text through accessibility without simulating touch or typing.
 See the agent guide for limits.
 
+For a clean start on an owned native emulator or Simulator, use
+[`await app.open({clean: true})`](device-protocol.md#clean-first-launch).
+The default is `false`. A driver without `openClean` rejects a clean start
+with `unsupported_operation` before opening. Use `reset()` when the test
+needs to discard app data and relaunch during the session.
+
 `createTargetTest({web, native})` returns a Playwright test with an `app` fixture.
-The fixture exposes `open({timeoutMs}?)`, `reset({timeoutMs}?)`, `cancel()` and
+The fixture exposes `open({clean, timeoutMs}?)`, `reset({timeoutMs}?)`, `cancel()` and
 `getByTestId(id)`. Observed controls expose `tap({timeoutMs}?)`,
 `fill(value, {submit, timeoutMs}?)` (focus the field and replace its text,
 as a user would; with `submit: true`, then press the keyboard's action key in

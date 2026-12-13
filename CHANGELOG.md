@@ -8,6 +8,9 @@ SDK versions.
 
 ### Added
 
+- Native Android emulator and iOS Simulator tests can use
+  [`app.open({clean: true})`](docs/device-protocol.md#clean-first-launch)
+  to start with clean app data in one launch.
 - Native iOS tests can [clone a prepared Simulator](docs/device-protocol.md#ios-simulator-templates)
   by UDID. Each attempt boots and deletes its own copy.
 - The iOS agent can submit a field with Return and answer a Simulator alert

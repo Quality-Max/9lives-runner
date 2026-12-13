@@ -8,6 +8,27 @@ Each uses the device lifecycle of its platform driver. Select a native
 factory explicitly. Existing specs keep their current driver. A failed
 native session ends the test without switching drivers.
 
+## Clean first launch
+
+To start with clean app data, replace an initial `open()` and `reset()` pair
+with one call. Keep the assertion that checks the expected starting screen.
+
+```ts
+await app.open({clean: true});
+await app.getByTestId('start').toBeVisible();
+```
+
+- The native Android driver verifies the installed packages on its disposable
+  emulator, then runs `pm clear` for the app under test before launching it.
+  If the clear fails, the driver stops without launching the app.
+- The native iOS driver installs and launches once on a new Simulator or a
+  clone of a verified system-only template. It skips the extra uninstall and
+  reinstall.
+
+The receipt records one `open` step under the usual open timeout. This option
+covers app data only. It does not erase the entire device or guarantee a
+Keychain reset. Regular `open()` and explicit `reset()` keep their behavior.
+
 ## Text operations
 
 Android fill requests input focus, then checks that the original control

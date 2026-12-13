@@ -95,6 +95,43 @@ test('iOS dispatches fill with Return once and answers only explicitly requested
   assert.deepEqual(peer.sent.map(r => r[2]), ['hello', 'count', 'count', 'fill-submit', 'answer-alert']);
 });
 
+test('clean open never falls back to open or reset and keeps the open deadline', async t => {
+  const {test: base} = require('@playwright/test');
+  const {TargetApp, targetCapabilities} = require('../dist/targets');
+  const {targetVersion} = require('../dist/protocol');
+  t.mock.method(base, 'step', (_, body) => body());
+  for (const [options, support, reason, expected] of [
+    [{}, false, undefined, ['open']],
+    [{clean:false}, true, undefined, ['open']],
+    [{clean:'yes'}, true, 'invalid_value', []],
+    [{clean:null}, true, 'invalid_value', []],
+    [{clean:true}, false, 'unsupported_operation', []],
+    [{clean:true, timeoutMs:0}, true, 'invalid_timeout', []],
+    [{clean:true}, true, 'operation_failed', ['clean']],
+    [{clean:true}, true, undefined, ['clean','reset']],
+  ]) {
+    const calls = [];
+    const deadlineMs = Date.now() + 5000;
+    const driver = {version:targetVersion, kind:'web', appId:'test', capabilities:targetCapabilities,
+      async open() { calls.push('open'); }, async reset() { calls.push('reset'); }, async close() {},
+      ...(support && {async openClean(context) {
+        calls.push('clean');
+        assert.equal(context.deadlineMs, deadlineMs);
+        if (reason) throw Error('clean failed');
+      }})};
+    const app = new TargetApp(driver, driver, {deadlineMs});
+    try {
+      const opening = app.open({timeoutMs:10000, ...options});
+      if (reason) await assert.rejects(opening, new RegExp(reason));
+      else {
+        await opening;
+        if (options.clean) await app.reset();
+      }
+      assert.deepEqual(calls, expected);
+    } finally { await app.close(); }
+  }
+});
+
 test('a longer Simulator startup budget cannot cross the device channel', async () => {
   const peer = new Peer(), channel = new DeviceChannel(peer);
   await assert.rejects(channel.call(context(420000), 'hello'), /deadline/);
