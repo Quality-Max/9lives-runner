@@ -290,6 +290,57 @@ The Flutter login has run on the same API level on one Mac only.
 Attached phones, Compose and split APKs are unqualified, as is Flutter
 beyond [that login](#flutter-semantics).
 
+### Android clean snapshots
+
+The native driver normally cold boots. To resume an already booted OS,
+prepare a new dedicated AVD once on a trusted host. Keep it free of accounts,
+credentials, apps and agents. Match the test's keyboard, graphics, API and ABI.
+The following example assumes a new AVD named `clean35`. Run the emulator
+in a separate terminal and let the home screen settle.
+
+```sh
+emulator -avd clean35 -no-snapshot-load -no-snapshot-save -no-audio -no-window -gpu swiftshader_indirect
+```
+
+Check `adb devices`, set `SERIAL` to that emulator, and verify its name with
+`adb -s "$SERIAL" emu avd name`. Use a new snapshot name. Wait until
+`adb -s "$SERIAL" shell getprop sys.boot_completed` returns `1`. Record the
+SHA-256 of the trimmed guest boot ID and save the snapshot from that boot.
+
+```sh
+export NINELIVES_ANDROID_AVD=clean35
+export NINELIVES_ANDROID_SNAPSHOT=clean
+NINELIVES_ANDROID_BOOT_SHA256=$(adb -s "$SERIAL" shell cat /proc/sys/kernel/random/boot_id | tr -d '\r\n' | shasum -a 256 | cut -d' ' -f1)
+export NINELIVES_ANDROID_BOOT_SHA256
+adb -s "$SERIAL" emu avd snapshot save "$NINELIVES_ANDROID_SNAPSHOT"
+```
+
+Confirm the save with `adb -s "$SERIAL" emu avd snapshot list`, then shut
+down that emulator and wait for exit. From a source checkout, run
+`npm run smoke:android-agent -- healthy` in the same shell. In a spec, add
+the following option to `nativeAndroidTargetDriver` and explicitly pass
+both environment variables to the test with `--pass-env`.
+
+```ts
+snapshot: {
+  name: process.env.NINELIVES_ANDROID_SNAPSHOT!,
+  bootIdSHA256: process.env.NINELIVES_ANDROID_BOOT_SHA256!,
+},
+```
+
+The driver uses `-read-only -snapshot <name> -no-snapshot-save`. It rejects
+a different guest boot (including silent cold fallback), unreadable package
+inventory or an existing target or agent before installing either APK.
+The ordinary build, launch, optional gateway and reset checks still apply.
+Each attempt owns its own emulator. No automatic snapshot creation, rewrite
+or retry occurs. Omit the option for cold boot. This option is separate
+from the biometric fixture.
+
+A boot ID identifies a boot, not the snapshot contents. Keep snapshots
+private and rebuild after SDK, image, AVD or graphics changes. Test restore
+on each runner, especially with software rendering. See
+[Android snapshot compatibility](https://developer.android.com/studio/run/emulator-snapshots).
+
 ## iOS Simulator
 
 Use full Xcode and an installed iOS 27.0
