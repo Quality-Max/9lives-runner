@@ -38,7 +38,7 @@ try {
   assert.equal(data.receipts.length, 1); assert.equal(receipt.attempt, 1, 'native mutations cannot retry');
   assert.equal(receipt.validated, true, 'complete terminal evidence');
   const raw = receipt.evidence.stdoutPath ? fs.readFileSync(receipt.evidence.stdoutPath, 'utf8') : '';
-  for (const value of ['ada@example.com', 'correct-horse', 'correct-house', 'Welcome', 'Signed out', 'Rejected']) {
+  for (const value of ['transient-input', 'ada@example.com', 'correct-horse', 'correct-house', 'Welcome', 'Signed out', 'Rejected']) {
     assert(!raw.includes(value) && !run.stdout.includes(value), 'app content in the evidence');
   }
   const steps = raw.trim().split('\n').filter(Boolean).map(JSON.parse).filter(f => f.type === 'step_end' && f.operation);

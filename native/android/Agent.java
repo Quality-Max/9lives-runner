@@ -129,16 +129,16 @@ public final class Agent extends Instrumentation {
     // A View reports "<package>:id/<name>" and the framework resolves that
     // name itself. Flutter's bridge reports Semantics(identifier:) as the bare
     // name on a virtual node, which that lookup never finds: when it finds
-    // nothing, the window is walked for the bare name. A child that went away
-    // during the walk holds no control and is skipped.
+    // nothing, the window is walked for the bare name. A partial walk
+    // establishes neither absence nor uniqueness.
     private List<AccessibilityNodeInfo> named(AccessibilityNodeInfo root, String resource, String id) throws Exception {
-        List<AccessibilityNodeInfo> matches = root.findAccessibilityNodeInfosByViewId(resource);
+        List<AccessibilityNodeInfo> matches = new ArrayList<>(root.findAccessibilityNodeInfosByViewId(resource));
         for (AccessibilityNodeInfo match : matches)
             if (!owned(match) || !resource.equals(match.getViewIdResourceName())) throw new Failure("changed");
         if (!matches.isEmpty()) return matches;
         ArrayDeque<AccessibilityNodeInfo> queue = new ArrayDeque<>();
         queue.add(root);
-        int remaining = 4096;
+        int remaining = 4095;
         while (!queue.isEmpty()) {
             check();
             AccessibilityNodeInfo node = queue.remove();
@@ -149,7 +149,8 @@ public final class Agent extends Instrumentation {
             remaining -= count;
             for (int i = 0; i < count; i++) {
                 AccessibilityNodeInfo child = node.getChild(i);
-                if (child != null) queue.add(child);
+                if (child == null) throw new Failure("changed");
+                queue.add(child);
             }
         }
         return matches;
@@ -175,15 +176,16 @@ public final class Agent extends Instrumentation {
             check();
             AccessibilityNodeInfo next = queue.remove();
             if (next != node && owned(next) && takes(next, action)) {
-                if (found != null) return null;
+                if (found != null) throw new Failure("ambiguous");
                 found = next;
             }
             int count = next.getChildCount();
-            if (count > remaining) return null;
+            if (count > remaining) throw new Failure("unsupported");
             remaining -= count;
             for (int i = 0; i < count; i++) {
                 AccessibilityNodeInfo child = next.getChild(i);
-                if (child != null) queue.add(child);
+                if (child == null) throw new Failure("changed");
+                queue.add(child);
             }
         }
         return found;
@@ -228,6 +230,12 @@ public final class Agent extends Instrumentation {
         return false;
     }
 
+    private boolean keyboardVisible() {
+        for (AccessibilityWindowInfo window : ui.getWindows())
+            if (window.getType() == AccessibilityWindowInfo.TYPE_INPUT_METHOD) return true;
+        return false;
+    }
+
     private String[] perform(String op, List<String> args) throws Exception {
         if (args.isEmpty() && op.equals("hello")) return new String[]{session, target};
         if (args.isEmpty() && op.equals("clock")) return new String[]{Long.toString(System.currentTimeMillis())};
@@ -235,11 +243,7 @@ public final class Agent extends Instrumentation {
         if (!ui.clearCache()) throw new Failure("changed");
         AccessibilityNodeInfo root = ui.getRootInActiveWindow();
         if (!owned(root)) throw new Failure("missing");
-        if (args.isEmpty() && op.equals("keyboard")) {
-            for (AccessibilityWindowInfo window : ui.getWindows())
-                if (window.getType() == AccessibilityWindowInfo.TYPE_INPUT_METHOD) return bool(true);
-            return bool(false);
-        }
+        if (args.isEmpty() && op.equals("keyboard")) return bool(keyboardVisible());
         if (args.isEmpty() && op.equals("snapshot")) return bool(snapshot(root));
         if (args.size() != (op.equals("fill") ? 2 : 1) || !args.get(0).matches("[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}"))
             throw new Failure("invalid");
@@ -254,6 +258,9 @@ public final class Agent extends Instrumentation {
         String resource = target + ":id/" + id;
         List<AccessibilityNodeInfo> matches = named(root, resource, id);
         if (op.equals("count")) return new String[]{Integer.toString(Math.min(2, matches.size()))};
+        // Count and visibility are separate requests. An absent control in
+        // a readable, owned window is invisible. A missing window is an error.
+        if (op.equals("visible") && matches.isEmpty()) return bool(false);
         if (matches.size() != 1) throw new Failure(matches.isEmpty() ? "missing" : "ambiguous");
         AccessibilityNodeInfo node = matches.get(0);
         boolean bare = id.equals(node.getViewIdResourceName());
@@ -285,13 +292,14 @@ public final class Agent extends Instrumentation {
                     Thread.sleep(100);
                     if (!ui.clearCache()) continue;
                     root = ui.getRootInActiveWindow();
-                    if (!owned(root)) continue;
+                    if (!owned(root) || root.getWindowId() != node.getWindowId()) throw new Failure("changed");
                     matches = named(root, resource, id);
-                    if (matches.size() != 1) continue;
+                    if (matches.size() > 1) throw new Failure("ambiguous");
+                    if (matches.isEmpty() || !id.equals(matches.get(0).getViewIdResourceName())) throw new Failure("changed");
                     node = matches.get(0);
                     button = acting(node, true, CLICK);
                 }
-                if (button == null || !node.isVisibleToUser() || !node.isEnabled() || !button.isEnabled()) throw new Failure("notHittable");
+                if (button == null || !node.isVisibleToUser() || !node.isEnabled() || !button.isVisibleToUser() || !button.isEnabled()) throw new Failure("notHittable");
                 check();
                 if (!button.performAction(AccessibilityNodeInfo.ACTION_CLICK)) throw new Failure("changed");
                 return new String[0];
@@ -307,13 +315,29 @@ public final class Agent extends Instrumentation {
                 check();
                 // A Flutter field has no focus action: it takes the input focus
                 // through its click, and shows it with a later frame (3 s at most).
-                if (!field.isFocused() && !field.performAction(AccessibilityNodeInfo.ACTION_FOCUS) &&
-                        !(bare && field.performAction(AccessibilityNodeInfo.ACTION_CLICK))) throw new Failure("changed");
+                boolean focusing = !field.isFocused();
+                if (focusing && !field.performAction(AccessibilityNodeInfo.ACTION_FOCUS)) {
+                    check();
+                    if (!bare || !field.performAction(AccessibilityNodeInfo.ACTION_CLICK)) throw new Failure("changed");
+                }
                 for (int i = 0; ; i++) {
                     check();
                     if (ui.clearCache() && field.refresh() && field.isFocused()) break;
                     if (!bare || i == 30) throw new Failure("changed");
                     Thread.sleep(100);
+                }
+                // A Flutter input connection can still be attaching after
+                // focus. Let the IME window appear, then refresh before the
+                // single write. A hardware keyboard may have no IME window.
+                if (bare && focusing) {
+                    for (int i = 0; i < 15; i++) {
+                        check();
+                        if (keyboardVisible()) break;
+                        Thread.sleep(100);
+                    }
+                    Thread.sleep(300);
+                    check();
+                    if (!ui.clearCache() || !field.refresh() || !field.isFocused()) throw new Failure("changed");
                 }
                 if (!owned(field) || !field.isVisibleToUser() || !field.isEnabled() || !field.isEditable() || field.isPassword() != secret ||
                         (!bare && !resource.equals(field.getViewIdResourceName()))) throw new Failure("changed");
@@ -325,13 +349,18 @@ public final class Agent extends Instrumentation {
                 input.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value);
                 check();
                 if (!field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, input)) throw new Failure("changed");
-                // Flutter shows the new text with its next frame.
+                // Flutter can echo the value for one frame before the input
+                // method overwrites it. Verify again, never replay the write.
+                boolean seen = false;
                 for (int i = 0; ; i++) {
                     check();
-                    if (ui.clearCache() && field.refresh() && owned(field) && field.isPassword() == secret &&
-                            (bare || resource.equals(field.getViewIdResourceName())) && shows(field, value)) break;
-                    if (!bare || i == 20) throw new Failure("changed");
-                    Thread.sleep(100);
+                    if (!ui.clearCache() || !field.refresh() || !owned(field) || field.isPassword() != secret ||
+                            !field.isEditable() || (!bare && !resource.equals(field.getViewIdResourceName()))) throw new Failure("changed");
+                    if (shows(field, value)) {
+                        if (!bare || seen) break;
+                        seen = true;
+                    } else if (seen || !bare || i == 20) throw new Failure("changed");
+                    Thread.sleep(seen ? 500 : 100);
                 }
                 return new String[0];
             default: throw new Failure("invalid");
