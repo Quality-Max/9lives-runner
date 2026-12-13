@@ -39,7 +39,7 @@ test('the first connection must identify the owned Simulator and app before any 
     const dir = fs.mkdtempSync('/tmp/9l-agent-');
     t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
     const socket = path.join(dir, 'agent');
-    const seen = [];
+    const seen = [], deadlines = [];
     let response, owned;
     t.mock.method(require('node:child_process'), 'spawn', () => {
       const child = new EventEmitter();
@@ -49,24 +49,31 @@ test('the first connection must identify the owned Simulator and app before any 
         const peer = require('node:net').createConnection(socket);
         t.after(() => peer.destroy());
         peer.on('data', data => {
-          const [version, seq, op] = JSON.parse(data);
+          const [version, seq, op, deadline] = JSON.parse(data);
           seen.push(op);
+          deadlines.push(Number(deadline));
           peer.write(JSON.stringify([version, seq, op, 'ok', ...response]) + '\n');
         });
       }
       return child;
     });
-    const start = () => connectIOSAgent(socket, 'plan', dir, 'owned', 'app', {}, context(), child => { owned = child; });
+    const start = (c = context()) => connectIOSAgent(socket, 'plan', dir, 'owned', 'app', {}, c, child => { owned = child; });
     for (response of [['foreign', 'app'], ['owned', 'foreign'], undefined]) {
       await assert.rejects(start(), response ? /foreign_session/ : {name: 'AbortError'});
       assert.equal(fs.existsSync(socket), false);
     }
     response = ['owned', 'app'];
-    const channel = await start();
-    assert.deepEqual(seen, ['hello', 'hello', 'hello']);
-    assert.equal(fs.existsSync(socket), false);
-    owned.emit('exit', 1);
-    await assert.rejects(channel.call(context(), 'tap', 'send'), /unavailable/);
+    for (const ms of [8000, 600000]) {
+      const c = context(ms);
+      const channel = await start(c);
+      const deadline = deadlines.at(-1);
+      assert.ok(deadline >= c.deadlineMs - ms + Math.min(ms, 300000));
+      assert.ok(deadline <= Math.min(c.deadlineMs, Date.now() + 300000));
+      assert.equal(fs.existsSync(socket), false);
+      owned.emit('exit', 1);
+      await assert.rejects(channel.call(context(), 'tap', 'send'), /unavailable/);
+    }
+    assert.deepEqual(seen, ['hello', 'hello', 'hello', 'hello']);
   });
 
 test('a handle rejects invalid input locally and propagates lost uniqueness without another tap', async () => {

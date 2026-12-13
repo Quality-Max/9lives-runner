@@ -1,7 +1,7 @@
 import type {ChildProcess} from 'node:child_process';
 import {createServer} from 'node:net';
 import {once} from 'node:events';
-import {DeviceChannel, DeviceReplyError, type DeviceRequest} from './device-protocol';
+import {DeviceChannel, DeviceReplyError, deviceRequestContext, type DeviceRequest} from './device-protocol';
 import {controlPattern, type TargetContext, type TargetDriver, type TargetHandle, type TargetLayerEvidence} from './targets';
 
 type ProcessProbe = (c: TargetContext) => Promise<TargetLayerEvidence['appProcess']>;
@@ -44,7 +44,7 @@ export async function connectDeviceAgent(socket: string, identity: string, app: 
     child.once('exit', stop);
     const [peer] = await once(listener, 'connection', {signal});
     channel = new DeviceChannel(peer);
-    const [device, bundle] = await channel.call({...c, signal}, 'hello');
+    const [device, bundle] = await channel.call(deviceRequestContext({...c, signal}), 'hello');
     if (device !== identity || bundle !== app) throw fail('foreign_session');
     return channel;
   } catch (error) {

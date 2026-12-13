@@ -9,6 +9,12 @@ const maxBytes = 32_768;
 const failures = ['invalid', 'expired', 'missing', 'ambiguous', 'unsupported', 'notHittable', 'changed'];
 const fail = (code: string) => new Error(`9lives device: ${code}`);
 
+// A cold Simulator may need more time to start than a single wire request.
+// Apply the wire limit at dispatch and never extend the caller's deadline.
+export function deviceRequestContext(c: TargetContext): TargetContext {
+  return {signal: c.signal, deadlineMs: Math.min(c.deadlineMs, Date.now() + maxDeviceRequestMs)};
+}
+
 // Only a validated error reply establishes that the agent rejected a read.
 export class DeviceReplyError extends Error {
   constructor(readonly code: string) { super(`9lives device: ${code}`); }

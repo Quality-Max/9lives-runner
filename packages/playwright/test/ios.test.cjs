@@ -274,14 +274,23 @@ test('owned iOS transport checks build/session identity, rejects ambiguous actio
         if (args[1] === 'launch' && fault === 'session') return done(Error('launch failed'));
         return exec(file, args, options, done);
       });
-      t.mock.method(require('../dist/ios-agent'), 'connectIOSAgent', async () => {
+      let connection, viewport;
+      t.mock.method(require('../dist/ios-agent'), 'connectIOSAgent', async (...args) => {
+        connection = args[6];
         if (fault === 'server') throw Error('agent unavailable');
-        return {close() {}, async call() { throw Error('viewport unavailable'); }};
+        return {close() {}, async call(ctx) { viewport = ctx; throw Error('viewport unavailable'); }};
       });
       for (fault of ['server', 'session', 'metadata']) {
         const native = nativeIOSTargetDriver({...options, agentProducts});
+        const opening = {...c(), deadlineMs: Date.now() + 600000};
         try {
-          await assert.rejects(native.open(c()), error => error.record?.phase === fault && validTargetSetup(error.record));
+          await assert.rejects(native.open(opening), error => error.record?.phase === fault && validTargetSetup(error.record));
+          assert.equal(connection.deadlineMs, opening.deadlineMs);
+          if (fault === 'metadata') {
+            assert.equal(viewport.signal, connection.signal);
+            assert.ok(viewport.deadlineMs >= opening.deadlineMs - 300000);
+            assert.ok(viewport.deadlineMs <= Date.now() + 300000);
+          }
           assert.equal(native.setup().phase, fault);
           assert.equal(native.runtime(), undefined);
         } finally { await native.close(); }
