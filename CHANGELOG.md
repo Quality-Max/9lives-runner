@@ -85,8 +85,8 @@ version 2.
 
 ### Changed
 
-- The README and website now show how to open the local dashboard and
-  review failed runs. The homepage also features Rethera (#388, #390).
+- Updated the dashboard guides in the README and on the website, and
+  refreshed the homepage (#388, #390).
 - `9l run --changed-since` no longer counts a deleted spec as a skipped
   input: the plan and result list it under `notSelected`, and it does not
   make the run incomplete. A changed spec in which the Playwright config
