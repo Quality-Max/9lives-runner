@@ -4,7 +4,14 @@ From 0.2.0 the CLI and `@9l/playwright` share one version and are released
 together by one `v<version>` tag. Earlier entries keep their separate CLI and
 SDK versions.
 
-## Unreleased
+## 0.9.0 — 2026-12-13
+
+9lives adds experimental native Android and iOS Simulator drivers, reports
+which layer a failed mobile operation reached, and qualifies Playwright
+1.66.0 with Chromium. Update the CLI and `@9l/playwright` together. Target
+runs now require `9l.target/7`. The new agents use `9l.device/1`, while
+the engine stays at `9l.engine/1` and receipts and run results stay at
+version 2.
 
 ### Added
 
@@ -24,7 +31,7 @@ SDK versions.
   The SDK can now drive a transfer over a private device socket, check the
   receipt and probe failures without installing Appium. The runtime record
   includes the device protocol version and test bundle digest. Use the CLI
-  and SDK from the same checkout. Older CLIs reject the new runtime fields.
+  and SDK from the same release. Older CLIs reject the new runtime fields.
 - A failed operation on a native target now says which layer it stopped at.
   While the session is still up, the iOS and Android drivers ask the
   automation server and the device agent for their status, look the control
@@ -46,7 +53,7 @@ SDK versions.
   the command with a usage error. A run records the file's path and SHA-256
   as `projectSettings`, and `9l doctor` prints the effective values and
   where each came from (#383).
-- The same record now covers an app that stopped running. Such an app takes
+- The failure layer also covers an app that stopped running. Such an app takes
   the device agent's answers with it, so every operation ended as
   `operation_timeout` and nothing told it from a dead agent. An operation
   that runs out of its own time is now probed before its driver is released,
@@ -78,6 +85,8 @@ SDK versions.
 
 ### Changed
 
+- The README and website now show how to open the local dashboard and
+  review failed runs. The homepage also features Rethera (#388, #390).
 - `9l run --changed-since` no longer counts a deleted spec as a skipped
   input: the plan and result list it under `notSelected`, and it does not
   make the run incomplete. A changed spec in which the Playwright config
@@ -110,11 +119,17 @@ SDK versions.
 
 - Playwright 1.66.0 is the workspace default. `9l doctor` recognizes its
   Chromium builds, and `9l heal` can capture the target of a repaired
-  pointer action. CI still checks Playwright 1.65.1 alongside the other
-  supported versions.
+  pointer action. CI also checks earlier versions through 1.65.2.
 
 ### Fixed
 
+- The native Android driver isolates concurrent listeners and rechecks
+  focus before filling a field. XCTest rejects ambiguous placeholder
+  values before typing. The iOS driver checks whether the server group
+  exited when macOS denies a cleanup signal.
+- The SDK package check covers the Flutter semantics module. Failure
+  probes bound the evidence they keep and wait for Flutter port
+  forwarding to close during cleanup.
 - iOS startup timeouts now keep the active phase in the receipt. The native
   smoke test allows up to ten minutes for a cold Simulator to start, install
   the app and open a session. The SDK default remains five minutes.

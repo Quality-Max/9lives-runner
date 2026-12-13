@@ -32,7 +32,7 @@ import (
 )
 
 // Release builds set this with -ldflags "-X main.version=<version>".
-var version = "0.8.6"
+var version = "0.9.0"
 
 func main() {
 	code := run(os.Args[1:], os.Stdout, os.Stderr)

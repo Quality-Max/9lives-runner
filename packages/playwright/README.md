@@ -10,13 +10,12 @@ completing does not verify that behavior.
 Published on [npm](https://www.npmjs.com/package/@9l/playwright):
 
 ```sh
-npm install --save-dev @9l/playwright@0.8.6 @playwright/test@1.65.1
+npm install --save-dev @9l/playwright@0.9.0 @playwright/test@1.66.0
 npm exec playwright install chromium
 ```
 
-Use Node 24 (Node 22 minimum) and Chromium. With the 0.8.6 CLI, use
-Playwright 1.61.1 through 1.65.2. For Playwright 1.66.0,
-[build the CLI and SDK together from source](https://github.com/Quality-Max/9lives-runner/blob/main/docs/install.md#cli-and-sdk-from-this-checkout).
+Use Node 24 (Node 22 minimum) and Chromium. With the 0.9.0 CLI, use
+Playwright 1.61.1 through 1.66.0.
 The SDK accepts `@playwright/test` `>=1.61.1 <2`. Qualified runner targets are
 macOS, Linux and Windows on amd64 and arm64.
 
@@ -63,7 +62,7 @@ iOS and Android devices beyond those listed below are not qualified features.
 
 ## Native device agents (experimental)
 
-With the CLI and SDK built from the same checkout, run `9l driver install android`
+Update the CLI and SDK together for `9l.target/7`. Run `9l driver install android`
 or `9l driver install ios`, then `9l driver doctor android` or `9l driver doctor ios`.
 Select `nativeAndroidTargetDriver` or `nativeIOSTargetDriver` in your fixture.
 Each factory finds its installed agent automatically. Keep supplying your app
@@ -85,7 +84,7 @@ Appium 3.8.0 and UiAutomator2 8.7.0, with the same `app` fixture a web
 target uses. It is qualified on API 35 emulators and one Android 17 phone;
 see [Android setup and qualification limits](https://github.com/Quality-Max/9lives-runner/blob/main/docs/android-driver.md).
 
-1. Install the matching 0.8.6 CLI and `@9l/playwright` together (see
+1. Install the matching 0.9.0 CLI and `@9l/playwright` together (see
    [installation](https://github.com/Quality-Max/9lives-runner/blob/main/docs/install.md)),
    and the pinned automation tooling once, outside your project:
 

@@ -18,7 +18,7 @@ bounded row-header or accessible label. Missing context is reported as
 `unavailable`. A successful action can be observed even if a later
 assertion fails.
 
-The CLI built from this checkout can capture the in-process Chromium
+The CLI can capture the in-process Chromium
 pointer-action hook on Playwright 1.65.1 and 1.66.0. Capture requires a
 successful, non-forced, non-trial action with a single matching invocation
 and input hook. Other transports,
