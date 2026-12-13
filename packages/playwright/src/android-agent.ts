@@ -7,6 +7,26 @@ import {connectDeviceAgent} from './device-agent';
 import type {DeviceChannel} from './device-protocol';
 import type {TargetContext} from './targets';
 
+export const androidFailure = (reason: string) => new Error(`9lives Android: ${reason}`);
+
+// Keep diagnostics on the emulator. Only a quiet exit 1 is a completed
+// negative ping. A local recvmsg error can produce the same exit code.
+// Append the status inside the size bound so truncated output is unknown.
+export const hostGatewayProbe = `
+result=$({ LC_ALL=C ping -c 1 -W 1 10.0.2.2 2>&1 >/dev/null; echo "rc=$?"; } | head -c 1024)
+case "$result" in
+  rc=0) echo ready;;
+  rc=1) echo no-reply;;
+  rc=2|*"Network is unreachable
+rc=2")
+    if ip route get 10.0.2.2 2>&1 | head -c 1024 | grep -qF "Network is unreachable"; then
+      echo no-reply
+    else
+      echo unknown
+    fi;;
+  *) echo unknown;;
+esac`;
+
 // Only an owned emulator can opt in. Probe its fixed host alias before
 // launching the app. A transport failure is not a negative ping result.
 export async function waitForHostGateway(c: TargetContext, probe: (c: TargetContext) => Promise<string>,
@@ -15,20 +35,20 @@ export async function waitForHostGateway(c: TargetContext, probe: (c: TargetCont
   const end = Math.min(c.deadlineMs, Date.now() + 30000);
   for (;;) {
     c.signal.throwIfAborted();
-    if (Date.now() >= end) throw new Error('9lives android: gateway_deadline');
+    if (Date.now() >= end) throw androidFailure('gateway_deadline');
     const reply = await probe({signal: c.signal, deadlineMs: end});
     c.signal.throwIfAborted();
-    if (Date.now() >= end) throw new Error('9lives android: gateway_deadline');
+    if (Date.now() >= end) throw androidFailure('gateway_deadline');
     // A cold boot can briefly answer before losing its route. Require
     // consecutive replies across a settling interval, including on reset.
     if (reply === 'ready' && confirmed) return;
-    if (reply !== 'ready' && reply !== 'no-reply') throw new Error('9lives android: gateway_probe_failed');
+    if (reply !== 'ready' && reply !== 'no-reply') throw androidFailure('gateway_probe_failed');
     confirmed = reply === 'ready';
     const pause = confirmed ? 1000 : 250;
     if (Date.now() + pause + 1500 >= end) {
       // Only a completed negative probe during open can block setup.
-      if (confirmed) throw new Error('9lives android: gateway_deadline');
-      if (stage === 'reset') throw new Error('9lives android: reset_gateway_unreachable');
+      if (confirmed) throw androidFailure('gateway_deadline');
+      if (stage === 'reset') throw androidFailure('reset_gateway_unreachable');
       throw new TargetSetupError({
         classification: 'blocked', reason: 'host-gateway-unreachable', stage: 'open', phase: 'boot',
       });

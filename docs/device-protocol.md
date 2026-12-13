@@ -93,7 +93,8 @@ the button itself. It never clicks a parent or a static text twin.
 Android matches an `android.widget.Button` by content description or,
 when empty, its text. iOS matches an XCTest button by label within the
 app. The mapping is limited to 128 entries, with a nonblank label of at
-most 256 UTF-8 bytes and no control characters. Only visibility, enabled
+most 256 UTF-8 bytes and no Unicode control characters (Cc). Format
+characters such as the zero-width joiner in an emoji sequence are allowed. Only visibility, enabled
 state and tap are supported. Failed steps can name the alias. Labels
 travel in the private device channel and stay out of receipts. Install
 matching agents before use. An older agent rejects the new operations.
@@ -265,6 +266,8 @@ data on reset. Each check gets up to 30 seconds within its caller's deadline.
 A completed series of negative probes blocks setup with
 `host-gateway-unreachable` in phase `boot`. An interrupted probe, ADB
 failure or unsupported ping result cannot establish an unreachable host.
+A local read error can share the exit code for a missing reply. The worker
+checks bounded diagnostics on the emulator and receives only the outcome.
 The probe does not test DNS, a service port, the Internet or continued
 availability after a check. A failure during reset stops the operation
 before it clears app data. Leave it off (the default) for offline tests

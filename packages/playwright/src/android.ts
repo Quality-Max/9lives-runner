@@ -14,7 +14,7 @@ export {TargetSetupError, type TargetSetupRecord} from './targets';
 import {deviceProtocol, type DeviceChannel} from './device-protocol';
 import {installedDriver} from './installed-driver';
 import {deviceAgentActions} from './device-agent';
-import {agentPackage, androidAgentSocket, connectAndroidAgent, waitForHostGateway} from './android-agent';
+import {agentPackage, androidAgentSocket, androidFailure as failure, connectAndroidAgent, hostGatewayProbe, waitForHostGateway} from './android-agent';
 import {androidVersions, validAndroidRuntime, type AndroidRuntime} from './android-runtime';
 import {androidDefaults, androidToolPaths, androidToolingPaths} from './android-env';
 export {androidVersions, androidRuntimeType, validAndroidRuntime, type AndroidRuntime} from './android-runtime';
@@ -123,7 +123,6 @@ export type AndroidTargetOptions = {
   deviceSerial: string; avd?: never; apk?: never; headless?: never; biometrics?: never;
 });
 
-const failure = (reason: string) => new Error(`9lives Android: ${reason}`);
 // AF_UNIX paths on macOS hold 103 bytes, but the emulator cannot connect to
 // a console socket path of 103 bytes; 102 works (#389).
 const maxConsoleSocketBytes = 102;
@@ -496,12 +495,7 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
   const adbRun = (args: string[], c: TargetContext) => command(adb, ['-s', serial, ...args], c, env);
   const requireGateway = (c: TargetContext, stage: 'open' | 'reset') => waitForHostGateway(c, async budget => {
     check(budget);
-    // Android ping exits with 2 for both a missing route and a tool error.
-    // Only the explicit no-route diagnostic is a negative observation.
-    return adbRun(shell('ping -c 1 -W 1 10.0.2.2 >/dev/null 2>&1; case $? in ' +
-      '0) echo ready;; 1) echo no-reply;; ' +
-      '2) if ip route get 10.0.2.2 2>&1 | grep -qF "Network is unreachable"; then echo no-reply; else echo unknown; fi;; ' +
-      '*) echo unknown;; esac'), budget);
+    return adbRun(shell(hostGatewayProbe), budget);
   }, stage);
   // For the layer probe: how the last lookup and the last command ended, and
   // the class and bounds each control last had. Driver memory only.

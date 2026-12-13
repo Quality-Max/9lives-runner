@@ -26,6 +26,27 @@ async function connected() {
   return {peer, channel};
 }
 
+test('gateway classification keeps local errors distinct from missing replies', {skip: process.platform === 'win32'}, async () => {
+  const {execFileSync} = require('node:child_process');
+  const {hostGatewayProbe, waitForHostGateway} = require('../dist/android-agent');
+  // Run the device script against stub commands. No network or emulator.
+  const probe = (body, route = 'return 0') => execFileSync('/bin/sh', ['-c',
+    `ping() { ${body}; }\nip() { ${route}; }\n${hostGatewayProbe}`], {encoding:'utf8'}).trim();
+  assert.equal(probe('echo reply; return 0'), 'ready');
+  assert.equal(probe('echo "0 received"; return 1'), 'no-reply');
+  assert.equal(probe('return 2', 'echo "Network is unreachable" >&2; return 2'), 'no-reply');
+  assert.equal(probe('return 2'), 'unknown');
+  assert.equal(probe('echo "ping: recvmsg: error" >&2; return 2',
+    'echo "Network is unreachable" >&2; return 2'), 'unknown');
+  for (const body of ['echo "ping: recvmsg: local error" >&2; return 1',
+      'printf "%2048s" x >&2; return 1', 'return 127']) {
+    const reply = probe(body);
+    assert.equal(reply, 'unknown');
+    await assert.rejects(waitForHostGateway(context(1500), async () => reply),
+      {message:'9lives Android: gateway_probe_failed'});
+  }
+});
+
 test('an opted-in emulator waits for a host reply within one fixed startup budget', async () => {
   const {waitForHostGateway} = require('../dist/android-agent');
   const c = context(120000);
@@ -44,7 +65,7 @@ test('an opted-in emulator waits for a host reply within one fixed startup budge
     record: {classification: 'blocked', stage: 'open', phase: 'boot', reason: 'host-gateway-unreachable'},
   });
   await assert.rejects(waitForHostGateway(context(1500), async () => 'no-reply', 'reset'), /reset_gateway_unreachable/);
-  await assert.rejects(waitForHostGateway(context(1500), async () => 'ready'), /gateway_deadline/);
+  await assert.rejects(waitForHostGateway(context(1500), async () => 'ready'), {message:'9lives Android: gateway_deadline'});
   await assert.rejects(waitForHostGateway(context(), async () => 'unknown'), /gateway_probe_failed/);
   await assert.rejects(waitForHostGateway(context(), async () => { throw Error('adb failed'); }), /adb failed/);
   await assert.rejects(waitForHostGateway(context(-1), async () => assert.fail('expired probe')), /gateway_deadline/);
