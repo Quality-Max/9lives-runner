@@ -59,7 +59,11 @@ accessibility tree locally and checks package ownership on every lookup.
 The SDK keeps tree contents, adb output and instrumentation logs out of
 receipts. System logs and diagnostics can still contain app data.
 
-The socket carries identifiers, field input and assertion text in memory.
+The socket carries identifiers, field input, explicit button labels and
+assertion text in memory. A button label can authorize a tap only through
+a declared alias and a unique button in the target app. The diagnostic
+label probe cannot authorize input. Use opaque aliases as a failed step
+may record the alias.
 Requests are bounded, sequenced and expire. The worker discards process
 output and records only runtime metadata and closed failure categories.
 The tree stays in XCTest. Xcode can still write test activity and UI data

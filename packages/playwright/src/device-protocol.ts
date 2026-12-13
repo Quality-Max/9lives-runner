@@ -21,6 +21,7 @@ export class DeviceReplyError extends Error {
 }
 
 export type DeviceRequest = ['hello' | 'clock' | 'ping' | 'viewport' | 'terminate' | 'keyboard' | 'snapshot']
+  | ['button-count' | 'button-tap' | 'button-visible' | 'button-enabled', string]
   | ['count' | 'label' | 'tap' | 'visible' | 'enabled' | 'checked' | 'text', string] | ['fill', string, string];
 
 function validResult(op: DeviceRequest[0], fields: string[]) {
@@ -28,10 +29,11 @@ function validResult(op: DeviceRequest[0], fields: string[]) {
     case 'hello': return fields.length === 2;
     case 'clock': return fields.length === 1 && /^[1-9][0-9]{12}$/.test(fields[0]);
     case 'viewport': return fields.length === 2 && fields.every(s => /^[1-9][0-9]{0,4}$/.test(s));
-    case 'count': return fields.length === 1 && ['0', '1', '2'].includes(fields[0]);
+    case 'button-count': case 'count': return fields.length === 1 && ['0', '1', '2'].includes(fields[0]);
+    case 'button-visible': case 'button-enabled':
     case 'snapshot': case 'label': case 'keyboard': case 'visible': case 'enabled': case 'checked': return fields.length === 1 && ['true', 'false'].includes(fields[0]);
     case 'text': return fields.length === 1 && Buffer.byteLength(fields[0]) <= 4096;
-    case 'ping': case 'terminate': case 'tap': case 'fill': return fields.length === 0;
+    case 'button-tap': case 'ping': case 'terminate': case 'tap': case 'fill': return fields.length === 0;
   }
 }
 

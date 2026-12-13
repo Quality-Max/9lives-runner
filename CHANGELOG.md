@@ -8,6 +8,8 @@ SDK versions.
 
 ### Added
 
+- Native drivers accept explicit [button labels](docs/device-protocol.md#buttons-without-identifiers)
+  for buttons without IDs. Only one exact match can take the tap (#392).
 - The [shared transfer example](demo/transfer/README.md) shows one test passing
   on Chromium, Android and iOS Simulator, then catching a wrong amount on all
   three targets. The README and website include recordings from 0.9.0.

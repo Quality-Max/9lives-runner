@@ -136,13 +136,26 @@ public final class Agent extends Instrumentation {
         for (AccessibilityNodeInfo match : matches)
             if (!owned(match) || !resource.equals(match.getViewIdResourceName())) throw new Failure("changed");
         if (!matches.isEmpty()) return matches;
+        return walk(root, id, false);
+    }
+
+    private static boolean buttonLabel(AccessibilityNodeInfo node, String label) {
+        if (node.isPassword() || node.isEditable() || !"android.widget.Button".contentEquals(
+                node.getClassName() == null ? "" : node.getClassName())) return false;
+        CharSequence description = node.getContentDescription();
+        CharSequence name = description == null || description.length() == 0 ? node.getText() : description;
+        return name != null && label.contentEquals(name);
+    }
+
+    private List<AccessibilityNodeInfo> walk(AccessibilityNodeInfo root, String value, boolean button) throws Exception {
+        List<AccessibilityNodeInfo> matches = new ArrayList<>();
         ArrayDeque<AccessibilityNodeInfo> queue = new ArrayDeque<>();
         queue.add(root);
         int remaining = 4095;
         while (!queue.isEmpty()) {
             check();
             AccessibilityNodeInfo node = queue.remove();
-            if (owned(node) && id.equals(node.getViewIdResourceName())) matches.add(node);
+            if (owned(node) && (button ? buttonLabel(node, value) : value.equals(node.getViewIdResourceName()))) matches.add(node);
             int count = node.getChildCount();
             // A walk that stops early cannot say the control is absent.
             if (count > remaining) throw new Failure("unsupported");
@@ -245,6 +258,25 @@ public final class Agent extends Instrumentation {
         if (!owned(root)) throw new Failure("missing");
         if (args.isEmpty() && op.equals("keyboard")) return bool(keyboardVisible());
         if (args.isEmpty() && op.equals("snapshot")) return bool(snapshot(root));
+        if (op.startsWith("button-")) {
+            if (args.size() != 1 || args.get(0).trim().isEmpty() || args.get(0).getBytes(StandardCharsets.UTF_8).length > 256 ||
+                    args.get(0).matches("(?s).*\\p{Cc}.*")) throw new Failure("invalid");
+            List<AccessibilityNodeInfo> buttons = walk(root, args.get(0), true);
+            if (op.equals("button-count")) return new String[]{Integer.toString(Math.min(2, buttons.size()))};
+            if (op.equals("button-visible") && buttons.isEmpty()) return bool(false);
+            if (buttons.size() != 1) throw new Failure(buttons.isEmpty() ? "missing" : "ambiguous");
+            AccessibilityNodeInfo button = buttons.get(0);
+            switch (op) {
+                case "button-visible": return bool(button.isVisibleToUser());
+                case "button-enabled": return bool(button.isEnabled());
+                case "button-tap":
+                    if (!button.isClickable() || !button.isEnabled() || !button.isVisibleToUser()) throw new Failure("notHittable");
+                    check();
+                    if (!button.performAction(AccessibilityNodeInfo.ACTION_CLICK)) throw new Failure("changed");
+                    return new String[0];
+                default: throw new Failure("invalid");
+            }
+        }
         if (args.size() != (op.equals("fill") ? 2 : 1) || !args.get(0).matches("[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}"))
             throw new Failure("invalid");
         String id = args.get(0);

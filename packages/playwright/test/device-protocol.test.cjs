@@ -26,6 +26,49 @@ async function connected() {
   return {peer, channel};
 }
 
+test('explicit button labels are bounded, isolated from test IDs and never replay a tap', async () => {
+  for (const platform of ['android', 'ios']) {
+    const {peer, channel} = await connected();
+    const make = labels => deviceAgentActions(() => channel, async () => 'running', platform, labels);
+    for (const invalid of [null, [], {x: 1}, {x: ' '}, {x: 'line\nbreak'}, {x: '\ud800'}, {x: 'é'.repeat(129)},
+      {'bad id': 'OK'}, Object.fromEntries(Array.from({length: 129}, (_, i) => ['b' + i, 'OK']))]) {
+      assert.throws(() => make(invalid), /invalid_button_labels/);
+    }
+    const labels = {close: 'Close ✓'};
+    const actions = make(labels);
+    labels.close = 'Changed';
+    const lookup = actions.observeTestId('close', context());
+    assert.deepEqual(peer.sent.at(-1).slice(4), ['Close ✓']);
+    assert.equal(peer.sent.at(-1)[2], 'button-count');
+    peer.answer('ok', '1');
+    const [handle] = await lookup;
+    await assert.rejects(handle.fill('ignored', context()), /unsupported/);
+    await assert.rejects(handle.text(context()), /unsupported/);
+    await assert.rejects(handle.state('checked', context()), /unsupported/);
+    const tap = handle.tap(context());
+    assert.equal(peer.sent.at(-1)[2], 'button-tap');
+    peer.answer('error', 'ambiguous');
+    await assert.rejects(tap, {code: 'ambiguous'});
+    const ordinary = actions.observeTestId('toString', context());
+    peer.answer('ok', '0');
+    assert.deepEqual(await ordinary, []);
+    assert.deepEqual(peer.sent.map(r => r[2]), ['hello', 'button-count', 'button-tap', 'count']);
+  }
+});
+
+test('a button alias probe repeats the exact lookup without a label fallback', async () => {
+  const commands = [];
+  const channel = {async call(c, op, ...args) {
+    commands.push([op, ...args]);
+    return op === 'button-count' ? ['0'] : op === 'snapshot' ? ['true'] : [];
+  }};
+  const actions = deviceAgentActions(() => channel, async () => 'running', 'ios', {cancel: 'No thanks'});
+  const evidence = await actions.probe({control: 'cancel', reason: 'missing_test_id'}, context());
+  assert.equal(evidence.control, 'absent');
+  assert.deepEqual(commands, [['ping'], ['button-count', 'No thanks'], ['snapshot']]);
+  assert(!JSON.stringify(evidence).includes('No thanks'));
+});
+
 test('a longer Simulator startup budget cannot cross the device channel', async () => {
   const peer = new Peer(), channel = new DeviceChannel(peer);
   await assert.rejects(channel.call(context(420000), 'hello'), /deadline/);

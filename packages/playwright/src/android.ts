@@ -228,6 +228,8 @@ export function androidTargetDriver(options: AndroidTargetOptions): TargetDriver
 export type NativeAndroidTargetOptions = Pick<AndroidTargetOptions,
   'appId' | 'sdkRoot' | 'appPackage' | 'activity' | 'expected' | 'requires' | 'headless'> & {
   avd: string; apk: string; apkSHA256: string;
+  /** Test ID aliases for exact accessible button labels. No implicit fallback. */
+  buttonLabels?: Record<string, string>;
 } & (
   // Omit both to use the driver installed by the matching CLI.
   {agentAPK: string; agentSHA256: string} | {agentAPK?: never; agentSHA256?: never}
@@ -236,20 +238,20 @@ export type NativeAndroidTargetOptions = Pick<AndroidTargetOptions,
 /** Experimental self-instrumentation, only on an owned read-only emulator. */
 export function nativeAndroidTargetDriver(options: NativeAndroidTargetOptions): TargetDriver {
   const allowed = ['appId', 'sdkRoot', 'appPackage', 'activity', 'expected', 'requires', 'headless',
-    'avd', 'apk', 'apkSHA256', 'agentAPK', 'agentSHA256'];
+    'avd', 'apk', 'apkSHA256', 'agentAPK', 'agentSHA256', 'buttonLabels'];
   if (Object.keys(options).some(key => !allowed.includes(key)) || typeof options.avd !== 'string' ||
       !options.apk || !options.apkSHA256 || options.appPackage === agentPackage) throw failure('invalid_configuration');
   if (!('agentAPK' in options) && !('agentSHA256' in options)) {
     const installed = installedDriver('android');
-    return createAndroidDriver(options, {agentAPK: installed.path, agentSHA256: installed.sha256});
+    return createAndroidDriver(options, {agentAPK: installed.path, agentSHA256: installed.sha256, buttonLabels: options.buttonLabels});
   }
   if (typeof options.agentAPK !== 'string' || !isAbsolute(options.agentAPK) ||
       typeof options.agentSHA256 !== 'string' || !/^[a-f0-9]{64}$/.test(options.agentSHA256)) throw failure('invalid_configuration');
-  const {agentAPK, agentSHA256, ...emulator} = options;
-  return createAndroidDriver(emulator, {agentAPK, agentSHA256});
+  const {agentAPK, agentSHA256, buttonLabels, ...emulator} = options;
+  return createAndroidDriver(emulator, {agentAPK, agentSHA256, buttonLabels});
 }
 
-function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: string; agentSHA256: string}): TargetDriver {
+function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: string; agentSHA256: string; buttonLabels?: Record<string, string>}): TargetDriver {
   const physical = options.deviceSerial !== undefined;
   const controls = structuredClone(options.controls ?? {});
   if (!/^[a-zA-Z0-9_-]{1,64}$/.test(options.appId) ||
@@ -1354,7 +1356,7 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
   };
   return {kind, appId, version, capabilities, open, reset, runtime, close,
     deviceSerial: () => agent && !closed ? serial : undefined,
-    ...deviceAgentActions(current, appProcess, 'android')};
+    ...deviceAgentActions(current, appProcess, 'android', native.buttonLabels)};
 }
 
 const maxApkBytes = 256 * 1024 * 1024;

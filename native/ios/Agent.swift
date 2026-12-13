@@ -103,7 +103,7 @@ final class Agent: XCTestCase {
 
     // An appearing control can already be hittable while the transition
     // still consumes touches. Sample its frame before sending a single tap.
-    @MainActor private func ready(_ query: XCUIElementQuery, _ id: String,
+    @MainActor private func ready(_ query: XCUIElementQuery, _ id: String, buttonLabel: Bool = false,
                                   _ check: () throws -> Void) throws -> XCUIElement {
         let start = ProcessInfo.processInfo.systemUptime
         var since = start
@@ -112,7 +112,9 @@ final class Agent: XCTestCase {
             try check()
             guard query.count == 1 else { throw Failure.changed }
             let element = query.element
-            guard let item = try? element.snapshot(), item.identifier == id else { throw Failure.changed }
+            guard let item = try? element.snapshot(),
+                  buttonLabel ? (item.elementType == .button && item.label == id) : item.identifier == id
+                  else { throw Failure.changed }
             let now = ProcessInfo.processInfo.systemUptime
             if item.frame != last || item.frame.isEmpty || !item.isEnabled {
                 last = item.frame
@@ -149,6 +151,24 @@ final class Agent: XCTestCase {
         // An unavailable app cannot prove absence, even for a negative assertion.
         guard app.state == .runningForeground else { throw Failure.missing }
         switch (op, args.count) {
+        case ("button-count", 1), ("button-visible", 1), ("button-enabled", 1), ("button-tap", 1):
+            let label = args[0]
+            guard !label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, label.utf8.count <= 256,
+                  !label.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else { throw Failure.invalid }
+            let buttons = app.buttons.matching(NSPredicate(format: "label == %@", label))
+            let count = buttons.count
+            if op == "button-count" { return [String(min(2, count))] }
+            if op == "button-visible", count == 0, app.state == .runningForeground { return ["false"] }
+            guard count == 1 else { throw count == 0 ? Failure.missing : Failure.ambiguous }
+            if op == "button-tap" {
+                let button = try ready(buttons, label, buttonLabel: true, check)
+                try check()
+                button.tap()
+                return []
+            }
+            guard let item = try? buttons.element.snapshot(), item.elementType == .button, item.label == label else { throw Failure.changed }
+            if op == "button-enabled" { return [String(item.isEnabled)] }
+            return [String(!item.frame.isEmpty && app.frame.intersects(item.frame))]
         case ("keyboard", 0): return [String(app.keyboards.count > 0)]
         case ("snapshot", 0):
             // Only the success bit leaves XCTest. Never export the tree or error text.
