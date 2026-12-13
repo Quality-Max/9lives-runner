@@ -42,7 +42,7 @@ const { resolve } = require('node:path');
     writeFileSync(resolve(out, 'explainer.css'), readFileSync(resolve(root, 'website/app/globals.css'), 'utf8'));
     writeFileSync(resolve(out, 'brand-tokens.css'), readFileSync(resolve(root, 'website/app/brand-tokens.css'), 'utf8').replaceAll('/brand/', 'assets/brand/'));
     mkdirSync(resolve(out, 'assets/brand'), { recursive: true });
-    for (const name of ['dm-sans-latin.woff2', 'space-grotesk-latin.woff2', 'logo-wordmark-color.svg', 'logo-wordmark-white.svg', 'rethera-dark.svg', 'rethera-light.svg', 'dmsans-OFL.txt', 'spacegrotesk-OFL.txt']) copyFileSync(resolve(root, 'website/public/brand', name), resolve(out, 'assets/brand', name));
+    for (const name of ['dm-sans-latin.woff2', 'space-grotesk-latin.woff2', 'logo-wordmark-color.svg', 'logo-wordmark-white.svg', 'dmsans-OFL.txt', 'spacegrotesk-OFL.txt']) copyFileSync(resolve(root, 'website/public/brand', name), resolve(out, 'assets/brand', name));
     mkdirSync(resolve(out, 'assets/transfer'), { recursive: true });
     for (const run of ['healthy', 'defect']) {
       for (const ext of ['png', 'webm', 'mp4']) {

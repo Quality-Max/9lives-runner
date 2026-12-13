@@ -187,11 +187,6 @@ export default function Home() {
       <section className="closing wrap"><p className="eyebrow">Build with 9lives</p><h2>Bring your project.<br />Keep the evidence.</h2><div className="actions"><a className="button primary" href={documentation}>Start with the quickstart ↗</a><a className="button secondary" href={repository}>Explore the repository ↗</a></div></section>
       <div className="wrap community-links">
         <a href={productHunt}>Product Hunt ↗</a> · <a href={launchThread}>Launch story ↗</a>
-        <a className="rethera-radar" href="https://tech.rethera.de/">
-          <Image className="brand-dark" src="/brand/rethera-dark.svg" alt="" width={97} height={24} unoptimized />
-          <Image className="brand-light" src="/brand/rethera-light.svg" alt="" width={97} height={24} unoptimized />
-          <span>Rethera lists 9lives runner in the Trial ring of its Tech Radar.</span>
-        </a>
       </div>
     </main>
     <footer className="wrap"><div className="footer-top"><Brand /><p>9lives · Open-source testing framework<br /><span>Built by QualityMax. Apache-2.0.</span></p><a href={`${repository}/issues`}>Questions &amp; feedback ↗</a></div><nav aria-label="Legal information"><a href="https://qualitymax.io/legal">Imprint / Impressum</a><a href="https://qualitymax.io/privacy">Privacy / Datenschutz</a><a href="https://qualitymax.io/terms">Terms / Nutzungsbedingungen</a><button type="button" data-qm-cookie-settings hidden>Cookie Settings</button></nav><details><summary>QualityMax service contract information</summary><p><a href="https://qualitymax.io/legal/widerruf">Withdrawal / Widerruf</a> · <a href="https://qualitymax.io/cancel-contract">Cancel contract / Vertrag kündigen</a></p></details><p className="small-note">© 2026 QualityMax · Legal information is maintained on qualitymax.io.</p></footer>
