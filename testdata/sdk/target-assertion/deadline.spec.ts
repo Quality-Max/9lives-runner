@@ -100,6 +100,28 @@ test('a completed false observation rejects the assertion at its polling bound',
   } finally { await app.close(); }
 });
 
+test('a single text comparison preserves the first mismatch while the default waits for a match', async () => {
+  let reads = 0;
+  const read = async () => ++reads === 1 ? 'wrong' : 'wanted';
+  const once = appWithText(read);
+  try {
+    await expect(once.getByTestId('receipt').toHaveText('wanted', 400, {poll: false})).rejects.toThrow('assertion_failed');
+    expect(reads).toBe(1);
+  } finally { await once.close(); }
+  reads = 0;
+  const polling = appWithText(read);
+  try {
+    await polling.getByTestId('receipt').toHaveText('wanted', 400);
+    expect(reads).toBe(2);
+  } finally { await polling.close(); }
+});
+
+test('a single text read that never completes cannot establish a mismatch', async () => {
+  const app = appWithText(blocked);
+  try { await expect(app.getByTestId('receipt').toHaveText('wanted', 100, {poll: false})).rejects.toThrow('operation_timeout'); }
+  finally { await app.close(); }
+});
+
 test('a stalled read after a mismatch keeps the native assertion probe before close', async () => {
   const events: string[] = [];
   let reads = 0;

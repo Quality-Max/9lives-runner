@@ -58,7 +58,7 @@ it: Enter on the web, the input method's done action on Android, Return on
 iOS. A driver
 whose handles cannot press it refuses with `unsupported_operation` before
 filling), `toBeVisible(timeoutMs?)`,
-`toHaveText(exactText, timeoutMs?)`,
+`toHaveText(exactText, timeoutMs?, {poll}?)`,
 `toHaveState('enabled' | 'checked' | 'invalid', boolean, timeoutMs?)`,
 `toHaveError(text, timeoutMs?)` (the validation error the control reports,
 exactly: Android's accessibility error text, such as Flutter's `errorText`
@@ -196,7 +196,10 @@ iOS `open` defaults to 300 seconds and accepts an explicit timeout up to
 `activate` default to 60 seconds, since an emulator relaunches or clears an
 app in tens of seconds. A timeout outside the accepted range stops the
 session as `invalid_timeout`, and the local error names the range.
-Assertions make at most 200 observations. At their own polling bound, a
+Assertions make at most 200 observations. For a synchronous result,
+`toHaveText('Sent $5', 15000, {poll: false})` makes one observation with
+a 15-second limit. A missing control or a mismatch fails immediately.
+Omit the option for text that may still change. At their own polling bound, a
 completed mismatch reports `assertion_failed`, even if a later read stalls.
 A bound that runs out before anything is established names itself: the
 call's own `timeoutMs` (or its default) is `operation_timeout`, and Go's

@@ -166,6 +166,24 @@ test('the agent probe reads only liveness, identifier, label and snapshot status
   }
 });
 
+test('slow device reads can finish within the shared probe deadline', async t => {
+  const {peer, channel} = await connected();
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const actions = deviceAgentActions(() => channel, async () => 'running', 'ios');
+  peer.write = function(line) {
+    this.sent.push(JSON.parse(line));
+    const op = this.sent.at(-1)[2];
+    now += op === 'count' ? 3000 : 2000;
+    this.answer('ok', ...{ping: [], count: ['1'], snapshot: ['true']}[op]);
+  };
+  const c = context(8000);
+  const evidence = await actions.probe({control: 'receipt'}, c);
+  assert.equal(classifyLayer(evidence), 'app');
+  assert.deepEqual([evidence.agent, evidence.control, evidence.snapshot], ['alive', 'present', 'ok']);
+  assert.ok(peer.sent.slice(1).every(frame => Number(frame[3]) < c.deadlineMs));
+});
+
 test('explicit probe errors preserve independent reads and process attribution', async () => {
   for (const [platform, state, count, snapshot, control, tree, layer] of [
     ['android', 'unread', ['error','changed'], ['ok','true'], 'failed', 'ok', 'automation'],
