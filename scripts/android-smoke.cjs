@@ -60,8 +60,8 @@ const modes = process.argv.slice(2).length ? process.argv.slice(2) : allModes;
 const operationModes = ['operations','diagnostics'];
 // Which layer a failed operation stopped at, as the driver's probes on the
 // real session classify it. A case not listed must leave no record: a passed
-// test, a failed open, a driver that was closed, and an operation the worker
-// abandoned at a cancel or at its bound.
+// test, a failed open, a driver that was closed, a cancellation or an
+// attempt deadline. An operation's own timeout still probes the live session.
 const healthyLayers={server:'alive',agent:'alive',command:'none',lookupBefore:'ok',twin:'unread',snapshot:'ok',appTree:'unread',appProcess:'unread'};
 const layers={
   defect:{operation:'assert-text',reason:'assertion_failed',layer:'app',...healthyLayers,control:'present'},
@@ -69,6 +69,9 @@ const layers={
   'state-defect':{operation:'assert-state',reason:'assertion_failed',layer:'app',...healthyLayers,control:'present'},
   missing:{operation:'tap',reason:'missing_test_id',layer:'unknown',...healthyLayers,control:'absent',twin:'none'},
   ambiguous:{operation:'tap',reason:'ambiguous_test_id',layer:'test',...healthyLayers,control:'ambiguous'},
+  // The app sleeps in its click handler. Both status calls still answer,
+  // but Android cannot tell why the tree stopped responding.
+  blocked:{operation:'tap',reason:'operation_timeout',layer:'unknown',...healthyLayers,command:'failed',control:'unread',snapshot:'unread'},
   // The control is there and every layer answers: the driver refused the fill.
   misfill:{operation:'fill',reason:'operation_failed',layer:'app',...healthyLayers,control:'present'},
   diagnostics:{operation:'assert-hidden',reason:'assertion_failed',layer:'app',...healthyLayers,control:'present'},
@@ -206,6 +209,8 @@ for (const mode of modes) {
     facts.capture={screenshotBytes:image.length,viewTreeBytes:Buffer.byteLength(tree)};
   }
   if (mode==='cancel'||mode==='blocked') {
+    assert.equal(receipt.validated,true,`${mode}: expected a validated receipt`);
+    assert.equal(receipt.targetAssertions,2,`${mode}: both state checks ran before the tap`);
     assert.equal(facts.started,true,`${mode}: app onClick must actually be in flight`);
     assert.equal(facts.clickDispatches,1);assert(frames.some(f=>f.operation==='tap'&&f.status==='failed'));
     // The tap's own 5 s bound names itself; deadline is reserved for the attempt's.

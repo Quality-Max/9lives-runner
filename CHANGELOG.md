@@ -123,6 +123,9 @@ version 2.
 
 ### Fixed
 
+- Android qualification checks the live diagnostic record after a blocked
+  tap times out. The transfer fixture allows the full native reset timeout
+  for the app to regain input focus.
 - After observing a hidden or absent control, `isVisible({timeoutMs})`
   leaves time to return `false` and keep the session open. A failed or
   stalled read still stops the session.

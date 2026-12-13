@@ -416,8 +416,12 @@ Flutter build was run. The `Android` workflow runs the
 whole smoke on an API 35 x86_64 emulator on hosted Linux runners.
 The real runs cover healthy behavior, relevant wrong-text and wrong-state
 failures, missing/ambiguous IDs, unavailable/install/disconnect/digest/version
-failures, and cancellation/deadline during an app-confirmed click with an
-injected stalled transport. A separate two-session run confirms preservation
+failures, and cancellation or a five-second tap timeout during an app-confirmed
+click with an injected stalled transport. Both require one send dispatch.
+`cancel` leaves no layer record. In `blocked`, the timeout probe must find
+both status endpoints alive, a failed command and an unread control and tree
+snapshot. The layer is `unknown` because this driver cannot observe the app's
+main thread. A separate two-session run confirms preservation
 of preexisting app state and AVD configuration and cleanup of the second worker.
 
 Evidence is revision-specific: the full 12-case run qualified 11 cases; its
