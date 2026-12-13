@@ -126,6 +126,75 @@ public final class Agent extends Instrumentation {
 
     private static String[] bool(boolean b) { return new String[]{Boolean.toString(b)}; }
 
+    // A View reports "<package>:id/<name>" and the framework resolves that
+    // name itself. Flutter's bridge reports Semantics(identifier:) as the bare
+    // name on a virtual node, which that lookup never finds: when it finds
+    // nothing, the window is walked for the bare name. A child that went away
+    // during the walk holds no control and is skipped.
+    private List<AccessibilityNodeInfo> named(AccessibilityNodeInfo root, String resource, String id) throws Exception {
+        List<AccessibilityNodeInfo> matches = root.findAccessibilityNodeInfosByViewId(resource);
+        for (AccessibilityNodeInfo match : matches)
+            if (!owned(match) || !resource.equals(match.getViewIdResourceName())) throw new Failure("changed");
+        if (!matches.isEmpty()) return matches;
+        ArrayDeque<AccessibilityNodeInfo> queue = new ArrayDeque<>();
+        queue.add(root);
+        int remaining = 4096;
+        while (!queue.isEmpty()) {
+            check();
+            AccessibilityNodeInfo node = queue.remove();
+            if (owned(node) && id.equals(node.getViewIdResourceName())) matches.add(node);
+            int count = node.getChildCount();
+            // A walk that stops early cannot say the control is absent.
+            if (count > remaining) throw new Failure("unsupported");
+            remaining -= count;
+            for (int i = 0; i < count; i++) {
+                AccessibilityNodeInfo child = node.getChild(i);
+                if (child != null) queue.add(child);
+            }
+        }
+        return matches;
+    }
+
+    private static final int CLICK = 0, EDIT = 1, CHECK = 2;
+
+    private static boolean takes(AccessibilityNodeInfo node, int action) {
+        return action == EDIT ? node.isEditable() : action == CHECK ? node.isCheckable() : node.isClickable();
+    }
+
+    // Flutter gives Semantics(identifier:) a node of its own when the widget
+    // below it has one: the click, the text or the check then belongs to a
+    // descendant. Only a bare name is followed down, and only to the one
+    // descendant that takes the action; two would be a guess.
+    private AccessibilityNodeInfo acting(AccessibilityNodeInfo node, boolean bare, int action) throws Exception {
+        if (takes(node, action) || !bare) return takes(node, action) ? node : null;
+        AccessibilityNodeInfo found = null;
+        ArrayDeque<AccessibilityNodeInfo> queue = new ArrayDeque<>();
+        queue.add(node);
+        int remaining = 512;
+        while (!queue.isEmpty()) {
+            check();
+            AccessibilityNodeInfo next = queue.remove();
+            if (next != node && owned(next) && takes(next, action)) {
+                if (found != null) return null;
+                found = next;
+            }
+            int count = next.getChildCount();
+            if (count > remaining) return null;
+            remaining -= count;
+            for (int i = 0; i < count; i++) {
+                AccessibilityNodeInfo child = next.getChild(i);
+                if (child != null) queue.add(child);
+            }
+        }
+        return found;
+    }
+
+    // What a field shows. A password field shows its mask: only the length is comparable.
+    private static boolean shows(AccessibilityNodeInfo field, String value) {
+        CharSequence shown = field.getText() == null || field.isShowingHintText() ? "" : field.getText();
+        return field.isPassword() ? shown.length() == value.length() : value.contentEquals(shown);
+    }
+
     // A window update can invalidate a child between getChildCount and
     // getChild. Discard the partial walk and read the same window once
     // from a fresh root. Both walks share one node limit and deadline.
@@ -183,54 +252,87 @@ public final class Agent extends Instrumentation {
             return bool(false);
         }
         String resource = target + ":id/" + id;
-        List<AccessibilityNodeInfo> matches = root.findAccessibilityNodeInfosByViewId(resource);
-        for (AccessibilityNodeInfo match : matches)
-            if (!owned(match) || !resource.equals(match.getViewIdResourceName())) throw new Failure("changed");
+        List<AccessibilityNodeInfo> matches = named(root, resource, id);
         if (op.equals("count")) return new String[]{Integer.toString(Math.min(2, matches.size()))};
         if (matches.size() != 1) throw new Failure(matches.isEmpty() ? "missing" : "ambiguous");
         AccessibilityNodeInfo node = matches.get(0);
+        boolean bare = id.equals(node.getViewIdResourceName());
         switch (op) {
             case "visible": return bool(node.isVisibleToUser());
             case "enabled": return bool(node.isEnabled());
             case "checked":
-                if (!node.isCheckable()) throw new Failure("unsupported");
-                return bool(node.isChecked());
+                AccessibilityNodeInfo box = acting(node, bare, CHECK);
+                if (box == null) throw new Failure("unsupported");
+                return bool(box.isChecked());
             case "text":
-                if (node.isPassword()) throw new Failure("unsupported");
-                if (node.isEditable() && (node.isShowingHintText() || node.getText() == null)) return new String[]{""};
-                if (node.getText() == null || node.getText().length() > 4096) throw new Failure("unsupported");
-                String text = node.getText().toString();
+                // Under a bare name the text is the field's below it, and a
+                // label is the node's description (Flutter sets no text on one).
+                AccessibilityNodeInfo shown = bare && !node.isEditable() && node.getText() == null ? acting(node, true, EDIT) : node;
+                if (shown == null) shown = node;
+                if (shown.isPassword()) throw new Failure("unsupported");
+                if (shown.isEditable() && (shown.isShowingHintText() || shown.getText() == null)) return new String[]{""};
+                CharSequence read = shown.getText() == null && bare ? shown.getContentDescription() : shown.getText();
+                if (read == null || read.length() > 4096) throw new Failure("unsupported");
+                String text = read.toString();
                 if (text.getBytes(StandardCharsets.UTF_8).length > 4096) throw new Failure("unsupported");
                 return new String[]{text};
             case "tap":
-                if (!node.isVisibleToUser() || !node.isEnabled() || !node.isClickable()) throw new Failure("notHittable");
+                AccessibilityNodeInfo button = acting(node, bare, CLICK);
+                // Flutter can report a control's own node a frame or more before
+                // the node that takes its click: look again for up to 2 s.
+                for (int i = 0; i < 20 && button == null && bare; i++) {
+                    check();
+                    Thread.sleep(100);
+                    if (!ui.clearCache()) continue;
+                    root = ui.getRootInActiveWindow();
+                    if (!owned(root)) continue;
+                    matches = named(root, resource, id);
+                    if (matches.size() != 1) continue;
+                    node = matches.get(0);
+                    button = acting(node, true, CLICK);
+                }
+                if (button == null || !node.isVisibleToUser() || !node.isEnabled() || !button.isEnabled()) throw new Failure("notHittable");
                 check();
-                if (!node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) throw new Failure("changed");
+                if (!button.performAction(AccessibilityNodeInfo.ACTION_CLICK)) throw new Failure("changed");
                 return new String[0];
             case "fill":
                 String value = args.get(1);
-                if (!node.isEditable() || node.isPassword() || value.getBytes(StandardCharsets.UTF_8).length > 4096 ||
+                AccessibilityNodeInfo field = acting(node, bare, EDIT);
+                if (field == null || value.getBytes(StandardCharsets.UTF_8).length > 4096 ||
                         value.matches("(?s).*\\p{Cc}.*")) throw new Failure("unsupported");
-                if (!node.isVisibleToUser() || !node.isEnabled()) throw new Failure("notHittable");
+                // A password field shows its mask: the write is checked by length only.
+                boolean secret = field.isPassword();
+                if (!field.isVisibleToUser() || !field.isEnabled()) throw new Failure("notHittable");
                 // Focus may run validation or replace the control. Never retarget the write.
                 check();
-                if (!node.isFocused() && !node.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
-                    throw new Failure("changed");
-                check();
-                if (!ui.clearCache() || !node.refresh() || !owned(node) || !resource.equals(node.getViewIdResourceName()) ||
-                        !node.isFocused() || !node.isVisibleToUser() || !node.isEnabled() || !node.isEditable() || node.isPassword())
-                    throw new Failure("changed");
+                // A Flutter field has no focus action: it takes the input focus
+                // through its click, and shows it with a later frame (3 s at most).
+                if (!field.isFocused() && !field.performAction(AccessibilityNodeInfo.ACTION_FOCUS) &&
+                        !(bare && field.performAction(AccessibilityNodeInfo.ACTION_CLICK))) throw new Failure("changed");
+                for (int i = 0; ; i++) {
+                    check();
+                    if (ui.clearCache() && field.refresh() && field.isFocused()) break;
+                    if (!bare || i == 30) throw new Failure("changed");
+                    Thread.sleep(100);
+                }
+                if (!owned(field) || !field.isVisibleToUser() || !field.isEnabled() || !field.isEditable() || field.isPassword() != secret ||
+                        (!bare && !resource.equals(field.getViewIdResourceName()))) throw new Failure("changed");
                 root = ui.getRootInActiveWindow();
                 if (!owned(root)) throw new Failure("changed");
-                matches = root.findAccessibilityNodeInfosByViewId(resource);
-                if (matches.size() != 1 || !node.equals(matches.get(0))) throw new Failure("changed");
+                matches = named(root, resource, id);
+                if (matches.size() != 1 || !field.equals(acting(matches.get(0), bare, EDIT))) throw new Failure("changed");
                 Bundle input = new Bundle();
                 input.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value);
                 check();
-                if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, input) ||
-                        !node.refresh() || !owned(node) || node.isPassword() || !resource.equals(node.getViewIdResourceName()) ||
-                        !value.contentEquals(node.getText() == null || node.isShowingHintText() ? "" : node.getText()))
-                    throw new Failure("changed");
+                if (!field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, input)) throw new Failure("changed");
+                // Flutter shows the new text with its next frame.
+                for (int i = 0; ; i++) {
+                    check();
+                    if (ui.clearCache() && field.refresh() && owned(field) && field.isPassword() == secret &&
+                            (bare || resource.equals(field.getViewIdResourceName())) && shows(field, value)) break;
+                    if (!bare || i == 20) throw new Failure("changed");
+                    Thread.sleep(100);
+                }
                 return new String[0];
             default: throw new Failure("invalid");
         }
