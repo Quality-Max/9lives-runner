@@ -69,6 +69,32 @@ test('a button alias probe repeats the exact lookup without a label fallback', a
   assert(!JSON.stringify(evidence).includes('No thanks'));
 });
 
+test('iOS dispatches fill with Return once and answers only explicitly requested alerts', async () => {
+  const {channel, peer} = await connected();
+  for (const platform of ['android', 'ios']) {
+    const actions = deviceAgentActions(() => channel, async () => 'running', platform);
+    const lookup = actions.observeTestId('username', context());
+    peer.answer('ok', '1');
+    const [handle] = await lookup;
+    if (platform === 'android') {
+      assert.equal(handle.fillAndSubmit, undefined);
+      assert.equal(actions.answerAlert, undefined);
+      continue;
+    }
+    await assert.rejects(handle.fillAndSubmit('with\nreturn', context()), /invalid_value/);
+    const submit = handle.fillAndSubmit('example', context());
+    assert.deepEqual(peer.sent.at(-1).slice(4), ['username', 'example']);
+    peer.answer('error', 'changed');
+    await assert.rejects(submit, {code: 'changed'});
+    for (const label of ['', ' ', '\n', 'x'.repeat(65)]) await assert.rejects(actions.answerAlert(label, context()), /invalid_value/);
+    const answer = actions.answerAlert('Not Now', context());
+    assert.deepEqual(peer.sent.at(-1).slice(4), ['Not Now']);
+    peer.answer('error', 'ambiguous');
+    await assert.rejects(answer, {code: 'ambiguous'});
+  }
+  assert.deepEqual(peer.sent.map(r => r[2]), ['hello', 'count', 'count', 'fill-submit', 'answer-alert']);
+});
+
 test('a longer Simulator startup budget cannot cross the device channel', async () => {
   const peer = new Peer(), channel = new DeviceChannel(peer);
   await assert.rejects(channel.call(context(420000), 'hello'), /deadline/);

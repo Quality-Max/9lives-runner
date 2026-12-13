@@ -48,7 +48,7 @@ try {
   assert.equal(data.outcome, 'passed');
   assert.deepEqual(receipt.targetLayers || [], [], 'no layer record on a passed test');
   assert.deepEqual(steps.map(f => `${f.operation}/${f.status}`),
-    ['open', 'reset', 'assert-text', 'fill', 'fill', 'tap', 'assert-text', 'fill', 'tap', 'assert-text',
+    ['open', 'reset', 'assert-text', 'fill', 'fill', 'tap', 'assert-text', 'fill', ...(platform === 'ios' ? [] : ['tap']), 'assert-text',
       'assert-visible', 'assert-state', 'tap', 'assert-text', 'assert-hidden'].map(operation => `${operation}/passed`));
   const [runtime] = receipt[platform + 'Runtimes'];
   assert.equal(runtime.deviceProtocol, '9l.device/1');

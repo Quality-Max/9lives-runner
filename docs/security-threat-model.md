@@ -59,6 +59,12 @@ accessibility tree locally and checks package ownership on every lookup.
 The SDK keeps tree contents, adb output and instrumentation logs out of
 receipts. System logs and diagnostics can still contain app data.
 
+Only an explicit iOS `answerAlert` request may search SpringBoard for an
+alert or sheet. The command can grant a Simulator permission. The caller
+must trust the test and the app to present the expected dialog. A matching
+button label alone does not authenticate the requesting app or permission.
+No background handler answers prompts.
+
 The socket carries identifiers, field input, explicit button labels and
 assertion text in memory. A button label can authorize a tap only through
 a declared alias and a unique button in the target app. The diagnostic

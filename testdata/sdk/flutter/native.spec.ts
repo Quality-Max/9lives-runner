@@ -54,8 +54,9 @@ test('Flutter login through the device agent', async ({app}, testInfo) => {
   await app.getByTestId('login').tap({timeoutMs: 15000});
   await app.getByTestId('login.status').toHaveText('Rejected', 15000);
   // The second fill replaces the first in a field that already has the focus.
-  await app.getByTestId('password').fill('correct-horse', {timeoutMs: 15000});
-  await app.getByTestId('login').tap({timeoutMs: 15000});
+  const submit = testInfo.project.name.startsWith('ios:');
+  await app.getByTestId('password').fill('correct-horse', {timeoutMs: 15000, submit});
+  if (!submit) await app.getByTestId('login').tap({timeoutMs: 15000});
   // @9l-outcome signed-in
   await app.getByTestId('home.title').toHaveText('Welcome', 15000);
   await app.getByTestId('dismiss').toBeVisible(15000);

@@ -59,6 +59,9 @@ export interface TargetHandle {
    * handle without it fails `fill(value, {submit: true})` as
    * unsupported_operation. */
   submit?(context: TargetContext): Promise<void>;
+  /** A driver that can check the field and deliver both parts in one
+   * device request. Never fall back to a second write on failure. */
+  fillAndSubmit?(value: string, context: TargetContext): Promise<void>;
   /** One bounded scroll gesture inside this element; percent of its size. */
   scroll?(direction: ScrollDirection, percent: number, context: TargetContext): Promise<void>;
   bounds?(context: TargetContext): Promise<TargetRect>;
@@ -727,6 +730,7 @@ export class TargetApp {
       fill: (value: string, options: TargetOperationOptions & {submit?: boolean} = {}) => step('fill', async context => {
         if (!boundedText(value, 4096) || (options.submit !== undefined && typeof options.submit !== 'boolean')) throw stopped('invalid_value');
         const handle = await required(context);
+        if (options.submit && typeof handle.fillAndSubmit === 'function') return handle.fillAndSubmit(value, context);
         if (options.submit && typeof handle.submit !== 'function') throw stopped('unsupported_operation');
         await handle.fill(value, context);
         if (options.submit) await handle.submit!(context);

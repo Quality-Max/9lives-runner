@@ -4,8 +4,8 @@ const {createHash} = require('node:crypto');
 const fs = require('node:fs');
 const {setupPhases, setupReasons, validTargetLayer} = require('../packages/playwright/dist/target-setup');
 
-function smokeCases(args, defaults, failures) {
-  const all = ['healthy', ...Object.keys(failures)];
+function smokeCases(args, defaults, failures, successes = []) {
+  const all = ['healthy', ...successes, ...Object.keys(failures)];
   if (args.length === 1 && args[0] === '--all') return all;
   const cases = args.length ? args : defaults;
   assert(cases.length && cases.every(mode => all.includes(mode)), 'unknown native agent case');
@@ -101,7 +101,7 @@ function checkedReceipt(run, platform, mode) {
   // Both platforms seed a wrong receipt. Report an early stop with its
   // cause here, before the step sequence check can obscure it.
   const probes = receipt.targetLayers?.length ?? 0;
-  const expected = mode === 'healthy' ? run.status === 0 && data.outcome === 'passed' && data.complete === true && probes === 0
+  const expected = mode === 'healthy' || mode === 'login' ? run.status === 0 && data.outcome === 'passed' && data.complete === true && probes === 0
     : run.status === 1 && data.outcome === 'failed' && probes === 1 && (mode !== 'defect' || failure?.operation === 'assert-text');
   if (!expected) {
     const layer = field(failure?.layer, ['test', 'automation', 'app', 'app-accessibility']);

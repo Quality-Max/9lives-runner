@@ -128,6 +128,39 @@ final class Agent: XCTestCase {
         throw Failure.notHittable
     }
 
+    // Only the explicit answer-alert command may look outside the app.
+    // Never use a named button elsewhere on the screen as a fallback.
+    @MainActor private func answerAlert(_ app: XCUIApplication, _ label: String,
+                                       _ check: () throws -> Void) throws {
+        guard !label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, label.utf16.count <= 64,
+              !label.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else { throw Failure.invalid }
+        let hosts = [app, XCUIApplication(bundleIdentifier: "com.apple.springboard")]
+        while true {
+            for host in hosts {
+                try check()
+                let alerts = host.alerts
+                let sheets = host.sheets
+                let a = alerts.count, s = sheets.count
+                if a + s == 0 { continue }
+                guard a + s == 1 else { throw Failure.ambiguous }
+                let dialog = a == 1 ? alerts.element : sheets.element
+                let buttons = dialog.buttons.matching(NSPredicate(format: "label == %@", label))
+                let count = buttons.count
+                guard count == 1 else { throw count == 0 ? Failure.missing : Failure.ambiguous }
+                let button = try ready(buttons, label, buttonLabel: true, check)
+                try check()
+                button.tap()
+                while dialog.exists {
+                    try check()
+                    Thread.sleep(forTimeInterval: 0.1)
+                }
+                return
+            }
+            try check()
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+    }
+
     @MainActor private func perform(_ op: String, _ args: [String], _ app: XCUIApplication,
                                     _ device: String, _ bundle: String, _ check: () throws -> Void) throws -> [String] {
         switch (op, args.count) {
@@ -169,11 +202,14 @@ final class Agent: XCTestCase {
             guard let item = try? buttons.element.snapshot(), item.elementType == .button, item.label == label else { throw Failure.changed }
             if op == "button-enabled" { return [String(item.isEnabled)] }
             return [String(!item.frame.isEmpty && app.frame.intersects(item.frame))]
+        case ("answer-alert", 1):
+            try answerAlert(app, args[0], check)
+            return []
         case ("keyboard", 0): return [String(app.keyboards.count > 0)]
         case ("snapshot", 0):
             // Only the success bit leaves XCTest. Never export the tree or error text.
             return [String((try? app.snapshot()) != nil)]
-        case ("label", 1), ("count", 1), ("tap", 1), ("visible", 1), ("text", 1), ("enabled", 1), ("fill", 2): break
+        case ("label", 1), ("count", 1), ("tap", 1), ("visible", 1), ("text", 1), ("enabled", 1), ("fill", 2), ("fill-submit", 2): break
         default: throw Failure.invalid
         }
         let id = args[0]
@@ -197,7 +233,7 @@ final class Agent: XCTestCase {
             let button = try ready(query, id, check)
             try check()
             button.tap()
-        case "fill":
+        case "fill", "fill-submit":
             let value = args[1]
             let kind = element.elementType
             guard kind == .textField || kind == .secureTextField, value.utf8.count <= 4096,
@@ -213,10 +249,14 @@ final class Agent: XCTestCase {
             // the focus. Every later step resolves the identifier again, and
             // only one field under it, plain or secure, is typed into.
             try check()
+            var expectedKind = kind
             func focusedField() throws -> XCUIElement {
                 guard query.count == 1, let item = try? query.element.snapshot(), item.identifier == id,
-                      item.isEnabled, item.elementType == kind || (kind == .textField && item.elementType == .secureTextField)
+                      item.isEnabled, item.elementType == expectedKind ||
+                        (expectedKind == .textField && item.elementType == .secureTextField)
                       else { throw Failure.changed }
+                // A field once observed as secure must not turn plain.
+                expectedKind = item.elementType
                 try check()
                 return query.element
             }
@@ -225,6 +265,11 @@ final class Agent: XCTestCase {
             if value.isEmpty { element.typeKey(.delete, modifierFlags: []) }
             else { element.typeText(value) }
             guard try shows(element, id, value) else { throw Failure.changed }
+            // Only submit on explicit request. Return can navigate or submit
+            // the form, so it must never be used just to hide a keyboard.
+            if op == "fill-submit" {
+                try focusedField().typeKey(.return, modifierFlags: [])
+            }
         case "visible":
             let rect = element.frame
             return [String(element.exists && !rect.isEmpty && app.frame.intersects(rect))]

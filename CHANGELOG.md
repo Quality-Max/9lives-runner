@@ -8,6 +8,8 @@ SDK versions.
 
 ### Added
 
+- The iOS agent can submit a field with Return and answer a Simulator alert
+  by its exact button label. Both require an explicit request (#392).
 - Native drivers accept explicit [button labels](docs/device-protocol.md#buttons-without-identifiers)
   for buttons without IDs. Only one exact match can take the tap (#392).
 - The [shared transfer example](demo/transfer/README.md) shows one test passing

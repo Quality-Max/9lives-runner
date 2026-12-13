@@ -22,7 +22,7 @@ export class DeviceReplyError extends Error {
 
 export type DeviceRequest = ['hello' | 'clock' | 'ping' | 'viewport' | 'terminate' | 'keyboard' | 'snapshot']
   | ['button-count' | 'button-tap' | 'button-visible' | 'button-enabled', string]
-  | ['count' | 'label' | 'tap' | 'visible' | 'enabled' | 'checked' | 'text', string] | ['fill', string, string];
+  | ['count' | 'label' | 'tap' | 'visible' | 'enabled' | 'checked' | 'text', string] | ['answer-alert', string] | ['fill' | 'fill-submit', string, string];
 
 function validResult(op: DeviceRequest[0], fields: string[]) {
   switch (op) {
@@ -33,7 +33,7 @@ function validResult(op: DeviceRequest[0], fields: string[]) {
     case 'button-visible': case 'button-enabled':
     case 'snapshot': case 'label': case 'keyboard': case 'visible': case 'enabled': case 'checked': return fields.length === 1 && ['true', 'false'].includes(fields[0]);
     case 'text': return fields.length === 1 && Buffer.byteLength(fields[0]) <= 4096;
-    case 'button-tap': case 'ping': case 'terminate': case 'tap': case 'fill': return fields.length === 0;
+    case 'answer-alert': case 'fill-submit': case 'button-tap': case 'ping': case 'terminate': case 'tap': case 'fill': return fields.length === 0;
   }
 }
 

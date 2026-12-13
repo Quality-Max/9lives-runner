@@ -336,6 +336,27 @@ const test = createTargetTest({native: target => nativeIOSTargetDriver({
 })});
 ```
 
+### Submitting a field and answering an alert
+
+On the iOS agent, `fill(value, {submit: true})` requests a single
+`fill-submit` command. The agent checks the written value and resolves
+the same field again before pressing Return once. The result of Return
+depends on the app. Assert the resulting screen. Return may submit a form,
+so the agent never uses it to dismiss the keyboard automatically.
+
+`app.answerAlert('Allow', {timeoutMs: 15000})` waits for an alert or sheet
+reported by XCTest, first in the app and then in SpringBoard. It requires
+one dialog in the selected host and one button with the exact label,
+taps once and waits for the dialog to disappear. Use the Simulator's
+language. An absent button, an ambiguous match or a timeout fails. A
+regular button behind an alert is ineligible. A dialog presented as some
+other element type is unsupported. No permission is granted implicitly.
+Install matching drivers before using these operations.
+
+Run `npm run smoke:ios-agent -- login` on an English Simulator to exercise
+Return, a notification request, rejection of an underlying button and
+the app's own confirmation. This case is also in the local `--all` set.
+
 ## Wire contract
 
 The [worker channel](../packages/playwright/src/device-protocol.ts) accepts
@@ -364,6 +385,8 @@ single code.
 | `text id` | iOS label, plain text field or text view value, or Android node text, up to 4,096 UTF-8 bytes. |
 | `enabled id`, `visible id`, `keyboard` | `true` or `false`. iOS checks frame intersection. Android uses visibility reported by accessibility. Neither establishes that the control is unobstructed. |
 | `checked id` | Android only. A boolean for a checkable node. Other nodes return `unsupported`. |
+| `fill-submit id value` | iOS only. Verify the fill before pressing Return once. |
+| `answer-alert label` | iOS only. Answer an alert or sheet by exact button label (up to 64 UTF-16 units) and verify dismissal. |
 | `button-count label`, `button-visible label`, `button-enabled label`, `button-tap label` | As for the corresponding ID commands, scoped to an exact button label from a declared alias. |
 | `label id`, `snapshot` | Diagnostic booleans. A label match never authorizes an action. The tree stays on the device. |
 
@@ -412,7 +435,7 @@ Simulator and iOS 27.0. The [CI Simulator](#native-driver-ci) runs the same
 UIKit fixture. Broader compatibility and real devices remain unqualified.
 Fill accepts a plain or secure text
 field and control-free text up to 4,096 UTF-8 bytes. The Flutter login has
-run on iOS 18.6 and iOS 26.5 Simulators on one Mac. Return
-submission, keyboard dismissal, alerts, biometrics, Flutter beyond
+run on iOS 18.6 and iOS 26.5 Simulators on one Mac. Automatic
+keyboard dismissal, automatic alert handling, biometrics, Flutter beyond
 [that login](#flutter-semantics) and
 physical devices are outside this implementation.
