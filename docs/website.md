@@ -39,8 +39,8 @@ marks it Latest only after the published archives, checksums and provenance
 attestations were verified and the SDK was published, and only if it is the
 highest stable version (see [Releasing](releases.md)). A release that fails
 before then never reaches `curl -fsSL https://9lives.run/install.sh | sh`, and
-no installer or website change is needed per release. The homepage names no
-version for the same reason. `NINELIVES_VERSION=vX.Y.Z` still installs a
+no installer or website change is needed per release. The homepage only names the version used
+for a recording. `NINELIVES_VERSION=vX.Y.Z` still installs a
 specific release, and the downloaded binary must report that version.
 
 Search-engine submission after deploys is described in [IndexNow](indexnow.md).
@@ -50,7 +50,7 @@ Search-engine submission after deploys is described in [IndexNow](indexnow.md).
 `website/public/llms.txt` is the agent-facing index served at
 `https://9lives.run/llms.txt`. Its examples are copied from this repository's
 docs, demos and tests, and its documentation links point to raw Markdown on
-`main`. Like the homepage it names no release version. `website/test_site.py`
+`main`. Installation guidance stays versionless. `website/test_site.py`
 fails when a linked repository file is missing, an example uses a `9l`
 subcommand the CLI does not have, the MCP tool list drifts from
 [the MCP guide](mcp.md), a version number appears, or the copied release-lab
@@ -67,8 +67,11 @@ they follow the OS theme; blocked storage still allows a choice for the page.
 
 Edit the homepage, run a local preview, then export its framework-free GitHub
 Pages version with `node scripts/export-overview.cjs` from the repository root.
-See [the overview workflow](explainer/README.md). The README banner and homepage
-social image describe the same recorded experiment.
+See [the overview workflow](explainer/README.md). The [transfer example](../demo/transfer/README.md) describes the two local recordings.
+The homepage serves WebM and MP4 with PNG posters from `website/public/transfer/`.
+The exporter copies the assets for Pages. The README uses GIFs in `docs/assets/`.
+Run `node scripts/site-smoke.cjs` against the preview to verify playback and
+regenerate the social preview from `website/public/og.svg`.
 
 `docs/explainer/demo.html` is canonical; run `node scripts/sync-demo.cjs` to
 refresh the Vercel mirror without losing its consent-gated analytics. All five

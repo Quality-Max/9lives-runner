@@ -17,7 +17,7 @@ function policy(path) {
     const path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
     const file = resolve(root, 'docs/explainer', '.' + (path === '/' ? '/index.html' : path));
     if (!file.startsWith(resolve(root, 'docs/explainer') + '/') || !existsSync(file)) return res.writeHead(404).end();
-    const type = { '.html': 'text/html', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2' }[extname(file)];
+    const type = { '.html': 'text/html', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png', '.webm': 'video/webm', '.mp4': 'video/mp4' }[extname(file)];
     res.writeHead(200, { 'content-type': type || 'application/octet-stream' });
     res.end(readFileSync(file));
   });
@@ -49,12 +49,32 @@ function policy(path) {
           await page.evaluate(() => document.fonts.ready);
           assert.ok(await page.evaluate(() => document.fonts.check('16px "DM Sans"') && document.fonts.check('16px "Space Grotesk"')));
           assert.equal(await page.locator('.qualitymax-brand img:visible').count(), 2);
-          assert.ok(await page.locator('img:visible').evaluateAll(async imgs => { await Promise.all(imgs.map(img => img.decode())); return imgs.every(img => img.complete && img.naturalWidth > 0); }));
+          // decode() can wait forever on a lazy image outside the viewport.
+          // Exercise the product's actual loading behavior before decoding.
+          for (const img of await page.locator('img:visible').all()) {
+            await img.scrollIntoViewIfNeeded();
+            await page.waitForFunction(el => el.complete, await img.elementHandle());
+            await img.evaluate(el => el.decode());
+          }
+          await page.evaluate(() => window.scrollTo({top: 0, behavior: 'instant'}));
         }
         await page.setViewportSize({ width: 1440, height: 1000 });
         await page.screenshot({ path: resolve(root, `.context/9lives-${name}-${selected}.png`) });
         await page.setViewportSize({ width: 390, height: 844 });
         await page.screenshot({ path: resolve(root, `.context/9lives-${name}-${selected}-mobile.png`), fullPage: true });
+      }
+      const recordings = page.locator('video');
+      assert.equal(await recordings.count(), 2);
+      for (const recording of await recordings.all()) {
+        await recording.evaluate(async video => {
+          const image = new Image();
+          image.src = video.poster;
+          await image.decode();
+          video.muted = true;
+          await video.play();
+        });
+        await page.waitForFunction(video => video.currentTime > 0 && video.videoWidth > 0, await recording.elementHandle());
+        await recording.evaluate(video => video.pause());
       }
       await page.getByRole('link', { name: /run it yourself/i }).click();
       assert.equal(new URL(page.url()).hash, '#start');

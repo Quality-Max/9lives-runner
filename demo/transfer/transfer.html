@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Transfer fixture</title>
+<style>
+  body { margin: 0; font: 20px system-ui; color: #14142a; }
+  main { width: 360px; margin: 24px auto; }
+  h1 { font-size: 27px; letter-spacing: -1px; margin: 0 0 24px; }
+  input, button { display: block; box-sizing: border-box; width: 100%; padding: 12px;
+    font: inherit; margin: 8px 0 20px; border-radius: 9px; border: 1px solid #9393a8; }
+  button { background: #4a43d3; color: white; font-weight: 600; border: none; }
+  output { display: block; text-align: center; font-weight: 650; font-size: 26px; }
+</style>
+<main>
+  <h1>Transfer funds</h1>
+  <label>Amount ($)<input inputmode="numeric" data-testid="amount"></label>
+  <button data-testid="send">Send</button>
+  <output data-testid="receipt"></output>
+</main>
+<script>
+  document.querySelector('button').onclick = () => {
+    const value = document.body.dataset.defect ? '6' : document.querySelector('input').value;
+    document.querySelector('output').textContent = 'Sent $' + value;
+  };
+</script>
+</html>

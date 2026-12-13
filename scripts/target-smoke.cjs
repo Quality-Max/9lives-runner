@@ -20,6 +20,30 @@ assert.equal(sync('go', ['build', '-o', engine, './cmd/9l']).status, 0);
 const targetAssertions = sync(process.execPath, [path.join(root, 'node_modules', '@playwright', 'test', 'cli.js'),
   'test', '--config', 'testdata/sdk/target-assertion.config.ts', '--reporter=line']);
 assert.equal(targetAssertions.status, 0, targetAssertions.stderr || targetAssertions.stdout);
+// Keep the public shared spec runnable on browser-only CI. A broken build
+// must reach the final text assertion, even without the native toolchains.
+for (const variant of ['healthy', 'defect']) {
+  const result = sync(engine, ['run', 'demo/transfer/transfer.spec.ts', '--sdk',
+    '--config', 'demo/transfer/playwright.config.ts', '--target', 'web:finance',
+    '--attempts', '1', '--format', 'json', '--pass-env', 'TRANSFER_CASE',
+    '--receipt-dir', path.join(work, `transfer-${variant}`)],
+    {env: {...process.env, TRANSFER_CASE: variant}});
+  const healthy = variant === 'healthy';
+  assert.equal(result.status, healthy ? 0 : 1, variant);
+  const {receipts} = JSON.parse(result.stdout);
+  assert.equal(receipts.length, 1);
+  const [receipt] = receipts;
+  assert.equal(receipt.target, 'web:finance');
+  assert.equal(receipt.validated, true);
+  assert.equal(receipt.executedTests, 1);
+  assert.equal(receipt.status, healthy ? 'passed' : 'failed');
+  if (healthy) assert.equal(receipt.targetAssertions, 3);
+  else {
+    const [failure] = receipt.failureSummary.tests;
+    assert.equal(failure.operation, 'assert-text');
+    assert.equal(failure.class, 'assertion');
+  }
+}
 // A throwaway repository supports provenance even on detached CI checkouts.
 const project = path.join(work, 'project');
 fs.cpSync(path.join(root, 'testdata/sdk/targets'), path.join(project, 'targets'), {recursive: true});

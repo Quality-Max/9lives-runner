@@ -44,6 +44,11 @@ These [experimental drivers](device-protocol.md) run on an Android emulator
 or an iOS Simulator. Replace `{platform}` with `android` or `ios` and
 `{target}` with the exact Playwright project, such as `ios:finance`.
 
+For a [shared web and native test](../demo/transfer/README.md), use the
+shell and repeat `--target` for each project. Check one validated receipt
+per target. MCP `run_test` cannot choose a mobile project. When attaching
+`--agent-provenance`, run one spec and one target per invocation.
+
 ### Write a native test
 
 ```text
