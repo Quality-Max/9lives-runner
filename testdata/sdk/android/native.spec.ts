@@ -175,8 +175,9 @@ test('native transfer has fresh exact text and state', async ({app}) => {
   try {
   await app.open({timeoutMs: 180000});
   if (mode === 'disconnect') await native.close();
-  // An attached phone keeps its app data; the fields are refilled below.
-  if (!attachedSerial) await app.reset({timeoutMs: 30000});
+  // Allow the full native reset budget for input focus after cold relaunch.
+  // An attached phone keeps its app data and the fields are refilled below.
+  if (!attachedSerial) await app.reset();
   await app.getByTestId('recipient').fill('Ada', {timeoutMs: 20000});
   await app.getByTestId('amount').fill('5', {timeoutMs: 20000});
   // A fill aimed at a button must fail without touching it: a tap would send.
