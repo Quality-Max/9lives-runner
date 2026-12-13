@@ -291,6 +291,13 @@ error while the connection and time budget allow it.
 These serial reads share the remaining eight-second probe budget, capped
 by the attempt deadline, with 250 ms reserved to report the result.
 
+For an iOS assertion mismatch after a successful lookup and command, the
+driver checks the live agent first. If the control is still present and
+the snapshot succeeds, the layer is `app` for every possible process
+state. The driver reports `appProcess: unread` immediately. Otherwise it
+uses the remaining time to sample the process. Timeouts and failed commands
+still start the process check in parallel with the agent reads.
+
 The first local transfer ran on one arm64 Mac with Xcode 27.1, an iPhone 16
 Simulator and iOS 27.0. This is a UIKit fixture check. Broader compatibility,
 real devices and hosted CI remain unqualified. Fill accepts a plain text

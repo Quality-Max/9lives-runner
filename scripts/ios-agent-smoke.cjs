@@ -97,10 +97,8 @@ for (const mode of cases) {
   assert.equal(receipt.targetAssertions, {healthy: 6, defect: 3}[mode] ?? (fault ? 2 : 1));
   if (mode === 'healthy') {
     assert.equal(steps.at(-1).status, 'passed');
-    assert.equal(receipt.targetLayers?.length ?? 0, 0);
   } else {
     assert.equal(steps.at(-1).status, 'failed');
-    assert.equal(receipt.targetLayers?.length, 1);
     const [{testId, ...layer}] = receipt.targetLayers;
     assert(validTargetLayer(layer), 'invalid target layer');
     console.log(`${mode} probe (${layer.probeMs} ms) agent=${layer.agent} command=${layer.command} ` +

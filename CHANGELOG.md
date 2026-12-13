@@ -120,7 +120,10 @@ SDK versions.
   the app and open a session. The SDK default remains five minutes.
 - The iOS transfer smoke uses `toHaveText` with `{poll: false}` to check
   the synchronous receipt once and keep the agent available for diagnosis.
-  Native probe reads share the existing eight-second deadline.
+  Native probe reads share the existing eight-second deadline. When the
+  live agent confirms an iOS mismatch, the driver returns the evidence
+  without waiting for a macOS process sample. The native smoke checks
+  report the probe count if a receipt is missing evidence.
 - A run page no longer names an attachment file the project's next run
   deleted or rewrote as if it were still the run's own: it says the
   attachment was not kept and to rerun with `--keep-attachments` (#387).

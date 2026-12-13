@@ -100,13 +100,14 @@ function checkedReceipt(run, platform, mode) {
   assert.equal(receipt.verifiedAssertions, 0);
   // Both platforms seed a wrong receipt. Report an early stop with its
   // cause here, before the step sequence check can obscure it.
-  const expected = mode === 'healthy' ? run.status === 0 && data.outcome === 'passed' && data.complete === true
-    : run.status === 1 && data.outcome === 'failed' && (mode !== 'defect' || failure?.operation === 'assert-text');
+  const probes = receipt.targetLayers?.length ?? 0;
+  const expected = mode === 'healthy' ? run.status === 0 && data.outcome === 'passed' && data.complete === true && probes === 0
+    : run.status === 1 && data.outcome === 'failed' && probes === 1 && (mode !== 'defect' || failure?.operation === 'assert-text');
   if (!expected) {
     const layer = field(failure?.layer, ['test', 'automation', 'app', 'app-accessibility']);
     const outcome = field(data.outcome, ['passed', 'failed', 'incomplete']);
     assert.fail(`${mode} unexpected result (${operation(failure?.operation)} / ${reason} / ${layer}, ${ms} ms) ` +
-      `exit=${count(run.status)} outcome=${outcome} complete=${data.complete === true} ${failureDetails(receipt)}`);
+      `exit=${count(run.status)} outcome=${outcome} complete=${data.complete === true} ${failureDetails(receipt)} probes=${count(probes)}`);
   }
   return receipt;
 }
