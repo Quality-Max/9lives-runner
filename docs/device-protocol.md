@@ -258,14 +258,16 @@ Reset clears the app's data and checks input focus after relaunch.
 
 For an app that depends on a service running on the emulator host, set
 `requireHostGateway: true` in `nativeAndroidTargetDriver`. After installation
-and before starting the agent or launching the app, the driver waits for
-one ICMP echo reply from the emulator's fixed host alias `10.0.2.2`.
-The check gets up to 30 seconds within the existing open deadline.
+and before starting the agent or launching the app, the driver requires
+two consecutive ICMP echo replies one second apart from the emulator's
+fixed host alias `10.0.2.2`. It repeats this check before clearing app
+data on reset. Each check gets up to 30 seconds within its caller's deadline.
 A completed series of negative probes blocks setup with
 `host-gateway-unreachable` in phase `boot`. An interrupted probe, ADB
 failure or unsupported ping result cannot establish an unreachable host.
 The probe does not test DNS, a service port, the Internet or continued
-availability across reset. Leave it off (the default) for offline tests
+availability after a check. A failure during reset stops the operation
+before it clears app data. Leave it off (the default) for offline tests
 or hosts that filter ICMP. No app action is retried. To exercise the check
 on a local AVD run
 `NINELIVES_ANDROID_REQUIRE_HOST_GATEWAY=1 npm run smoke:android-agent -- healthy`.

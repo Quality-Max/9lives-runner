@@ -9,7 +9,9 @@ import type {TargetContext} from './targets';
 
 // Only an owned emulator can opt in. Probe its fixed host alias before
 // launching the app. A transport failure is not a negative ping result.
-export async function waitForHostGateway(c: TargetContext, probe: (c: TargetContext) => Promise<string>) {
+export async function waitForHostGateway(c: TargetContext, probe: (c: TargetContext) => Promise<string>,
+    stage: 'open' | 'reset' = 'open') {
+  let confirmed = false;
   const end = Math.min(c.deadlineMs, Date.now() + 30000);
   for (;;) {
     c.signal.throwIfAborted();
@@ -17,14 +19,21 @@ export async function waitForHostGateway(c: TargetContext, probe: (c: TargetCont
     const reply = await probe({signal: c.signal, deadlineMs: end});
     c.signal.throwIfAborted();
     if (Date.now() >= end) throw new Error('9lives android: gateway_deadline');
-    if (reply === 'ready') return;
-    if (reply !== 'no-reply') throw new Error('9lives android: gateway_probe_failed');
-    // Keep room for a one-second ping, ADB and cleanup. Only a completed
-    // negative observation can yield a blocked setup record.
-    if (Date.now() + 1750 >= end) throw new TargetSetupError({
-      classification: 'blocked', reason: 'host-gateway-unreachable', stage: 'open', phase: 'boot',
-    });
-    await delay(250, undefined, {signal: c.signal});
+    // A cold boot can briefly answer before losing its route. Require
+    // consecutive replies across a settling interval, including on reset.
+    if (reply === 'ready' && confirmed) return;
+    if (reply !== 'ready' && reply !== 'no-reply') throw new Error('9lives android: gateway_probe_failed');
+    confirmed = reply === 'ready';
+    const pause = confirmed ? 1000 : 250;
+    if (Date.now() + pause + 1500 >= end) {
+      // Only a completed negative probe during open can block setup.
+      if (confirmed) throw new Error('9lives android: gateway_deadline');
+      if (stage === 'reset') throw new Error('9lives android: reset_gateway_unreachable');
+      throw new TargetSetupError({
+        classification: 'blocked', reason: 'host-gateway-unreachable', stage: 'open', phase: 'boot',
+      });
+    }
+    await delay(pause, undefined, {signal: c.signal});
   }
 }
 

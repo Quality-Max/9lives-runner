@@ -230,7 +230,7 @@ export type NativeAndroidTargetOptions = Pick<AndroidTargetOptions,
   avd: string; apk: string; apkSHA256: string;
   /** Test ID aliases for exact accessible button labels. No implicit fallback. */
   buttonLabels?: Record<string, string>;
-  /** Require an ICMP reply from the emulator's host alias before the first launch. */
+  /** Require stable ICMP replies from the emulator's host alias before launch and reset. */
   requireHostGateway?: boolean;
 } & (
   // Omit both to use the driver installed by the matching CLI.
@@ -486,6 +486,15 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
     if (closed || children().some(child => child.exitCode !== null || child.signalCode !== null)) throw failure('runtime_unavailable');
   };
   const adbRun = (args: string[], c: TargetContext) => command(adb, ['-s', serial, ...args], c, env);
+  const requireGateway = (c: TargetContext, stage: 'open' | 'reset') => waitForHostGateway(c, async budget => {
+    check(budget);
+    // Android ping exits with 2 for both a missing route and a tool error.
+    // Only the explicit no-route diagnostic is a negative observation.
+    return adbRun(shell('ping -c 1 -W 1 10.0.2.2 >/dev/null 2>&1; case $? in ' +
+      '0) echo ready;; 1) echo no-reply;; ' +
+      '2) if ip route get 10.0.2.2 2>&1 | grep -qF "Network is unreachable"; then echo no-reply; else echo unknown; fi;; ' +
+      '*) echo unknown;; esac'), budget);
+  }, stage);
   // For the layer probe: how the last lookup and the last command ended, and
   // the class and bounds each control last had. Driver memory only.
   let flutterRead: Promise<void> | undefined;
@@ -969,10 +978,7 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
             }
             if (native.requireHostGateway) {
               stage = 'host_gateway';
-              await waitForHostGateway(c, async budget => {
-                check(budget);
-                return adbRun(shell('ping -c 1 -W 1 10.0.2.2 >/dev/null 2>&1; case $? in 0) echo ready;; 1) echo no-reply;; *) echo unknown;; esac'), budget);
-              });
+              await requireGateway(c, 'open');
               check(c);
             }
             stage = 'agent_start';
@@ -1097,6 +1103,10 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
       if (physical) throw failure('reset_unsupported_on_attached_device');
       check(c);
       if (!session && !agent) throw failure('session_unavailable');
+      if (native?.requireHostGateway) {
+        await requireGateway(c, 'reset');
+        check(c);
+      }
       await adbRun(['shell', 'am', 'force-stop', options.appPackage], c);
       if (await adbRun(['shell', 'pm', 'clear', options.appPackage], c) !== 'Success') throw failure('reset_failed');
       // The relaunch must be reported and must reach input focus: on a slow
