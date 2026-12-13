@@ -147,6 +147,9 @@ version 2.
   live agent confirms an iOS mismatch, the driver returns the evidence
   without waiting for a macOS process sample. The native smoke checks
   report the probe count if a receipt is missing evidence.
+- The native iOS driver can confirm a stopped app directly on the Mac
+  when the Simulator's job list is slow. It checks the current process
+  state and the executable path for the verified installation together.
 - A run page no longer names an attachment file the project's next run
   deleted or rewrote as if it were still the run's own: it says the
   attachment was not kept and to rerun with `--keep-attachments` (#387).

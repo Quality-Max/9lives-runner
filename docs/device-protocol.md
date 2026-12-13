@@ -219,6 +219,12 @@ inventory after teardown.
 | `agent-lost` | After reset and a successful state check, the fixture terminates the agent. The tap fails in the automation layer. |
 | `app-stopped` | The same test suspends the app instead. The host observes the stopped process and attributes the failure to the app. |
 
+For a native launch, the driver first checks the process ID returned by
+the Simulator against the Mac's process table. A stop requires a live
+stopped state and the exact executable path in the verified installation.
+Reset discards the old launch. If the check is inconclusive, the driver
+uses the Simulator's job list within the same probe deadline.
+
 Supply a trusted Simulator `.app` and its declared `iosAppDigest`. To use
 a custom XCTest build, pass its absolute `Build/Products` directory as
 `agentProducts`. The worker copies the products into private scratch

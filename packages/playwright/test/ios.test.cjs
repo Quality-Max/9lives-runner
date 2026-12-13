@@ -476,6 +476,27 @@ test('owned XCTest runtime requires an exact protocol and digest, with no Appium
   }
 });
 
+test('a stopped native launch requires the live state and exact executable after reinstall', async () => {
+  const {iosStoppedLaunch} = require('../dist/ios');
+  const bundle = runtime.bundleId, executable = '/sim/current/App.app/My Finance';
+  const launch = bundle + ': 1234';
+  const check = row => iosStoppedLaunch(launch, bundle, executable, async pid => {
+    assert.equal(pid, '1234');
+    return row;
+  });
+  assert.equal(await check('TN   ' + executable), true);
+  for (const row of ['S    ' + executable, 'T    /sim/previous/App.app/My Finance',
+    'T    /sim/current/App.app/Helper', 'T    ' + executable + '\nT    ' + executable, '']) {
+    assert.equal(await check(row), false);
+  }
+  assert.equal(await iosStoppedLaunch(launch, bundle, executable, async () => { throw Error('exited'); }), false);
+  let inspected = 0;
+  for (const reply of ['', 'other.app: 1234', bundle + ': 0', launch + ' 2', launch + '\n' + launch]) {
+    assert.equal(await iosStoppedLaunch(reply, bundle, executable, async () => { inspected++; return 'T  ' + executable; }), false);
+  }
+  assert.equal(inspected, 0);
+});
+
 test('native iOS requires local agent products and exposes only supported actions', async () => {
   const {nativeIOSTargetDriver, iosTargetDriver} = require('../dist/ios');
   const {appSHA256, bundleId, runtime: os, deviceType} = runtime;

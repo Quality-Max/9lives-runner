@@ -168,6 +168,18 @@ export function iosAppDigest(directory: string): string { return treeDigests(dir
  * with the frozen copy it came from, never with the declared mode-bound digest.
  * @internal */
 export function iosInstalledDigest(directory: string): string { return treeDigests(directory).content; }
+/** A launch PID is only a hint. Check the live process state and the
+ * executable in this installation together, before trusting a stop.
+ * @internal */
+export async function iosStoppedLaunch(launch: string, bundleId: string, executable: string,
+    inspect: (pid: string) => Promise<string>): Promise<boolean> {
+  const prefix = bundleId + ': ';
+  if (!launch.startsWith(prefix) || !executable) return false;
+  const pid = launch.slice(prefix.length);
+  if (!/^[1-9][0-9]{0,9}$/.test(pid)) return false;
+  const row = await inspect(pid).catch(() => '');
+  return /^T\S*[ \t]+(.+)$/.exec(row)?.[1] === executable;
+}
 /** What one second of the host's `sample` says about a process's main
  * thread. `running`: it reached its run loop's wait, so it takes events.
  * `blocked`: nearly every sample ends in the same call, outside that wait: a
@@ -262,6 +274,10 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
     if (closed || serverFailed || (server && (server.exitCode !== null || server.signalCode !== null))) throw fail('runtime_unavailable');
   };
   const simctl = (args: string[], c: TargetContext) => command('/usr/bin/xcrun', ['simctl', ...args], c, env);
+  let launch = '', installedExecutable = '';
+  const launchNative = async (c: TargetContext) => {
+    launch = await simctl(['launch', udid, options.bundleId], c);
+  };
   // One bounded WebDriver exchange. `error` is the W3C error code the server
   // answered with, if any; transport failures and oversized or malformed
   // answers throw.
@@ -357,6 +373,10 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
   // private directory, read once and removed; only the token leaves here.
   const appProcess = async (c: TargetContext): Promise<TargetLayerEvidence['appProcess']> => {
     try {
+      // The Simulator's launchctl can stall for the whole probe window.
+      // Read the Mac's process table first, even if the agent timed out.
+      if (agentProducts && await iosStoppedLaunch(launch, options.bundleId, installedExecutable,
+          pid => command('/bin/ps', ['-ww', '-p', pid, '-o', 'stat=', '-o', 'comm='], c, env))) return 'stopped';
       const jobs = (await simctl(['spawn', udid, 'launchctl', 'list'], c)).split('\n').map(line => line.split('\t'));
       if (jobs.length < 2) return 'unread';
       const job = jobs.find(cells => cells.length === 3 && cells[2].startsWith(`UIKitApplication:${options.bundleId}[`));
@@ -397,6 +417,7 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
     await simctl(['install', udid, app], c);
     const installed = await simctl(['get_app_container', udid, options.bundleId, 'app'], c);
     if (!isAbsolute(installed) || iosInstalledDigest(installed) !== frozen.content) throw fail('installed_build_mismatch');
+    installedExecutable = executable ? join(installed, executable) : '';
     check(c);
   };
   // The session asks WebDriverAgent to answer a lookup with each match's
@@ -536,6 +557,9 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
             // The app's process name, to find its own lines in the device log.
             executable = await plist('CFBundleExecutable');
             if (!/^[A-Za-z0-9_][A-Za-z0-9_. -]{0,63}$/.test(executable)) throw fail('invalid_app');
+          } else if (agentProducts) {
+            const name = await plist('CFBundleExecutable').catch(() => '');
+            if (name && !/[/\r\n]/.test(name) && name !== '.' && name !== '..') executable = name;
           }
           if (options.wdaProducts !== undefined) {
             // Checked and copied before any device exists. xcodebuild writes its
@@ -587,7 +611,7 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
             // Extra time for a cold boot must never extend the wire deadline.
             const session = {...c, deadlineMs: Math.min(c.deadlineMs, Date.now() + maxDeviceRequestMs)};
             agent = await connectIOSAgent(socket, plan, derived, udid, options.bundleId, env, session, child => { server = child; });
-            await simctl(['launch', udid, options.bundleId], session);
+            await launchNative(session);
             const [viewportWidth, viewportHeight] = await agent.call(session, 'viewport');
             phase = 'metadata';
             evidence = {...metadata, deviceProtocol, agentSHA256, viewportWidth, viewportHeight};
@@ -658,13 +682,14 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
       ? {stage: 'open', phase, classification: 'unknown', reason: 'device-state-unknown'} : undefined,
     runtime: () => evidence,
     async reset(c) {
+      launch = '';
       if (agentProducts) await currentAgent().call(c, 'terminate');
       else await appCommand('terminateApp', c);
       await simctl(['uninstall', udid, options.bundleId], c);
       await install(c);
       await prepareBiometrics(c);
       if (agentProducts) {
-        await simctl(['launch', udid, options.bundleId], c);
+        await launchNative(c);
         await currentAgent().call(c, 'viewport');
       } else await appCommand('activateApp', c);
     },
