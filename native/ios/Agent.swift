@@ -139,7 +139,7 @@ final class Agent: XCTestCase {
     @MainActor private func answerAlert(_ app: XCUIApplication, _ label: String,
                                        _ check: () throws -> Void) throws {
         guard !label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, label.utf16.count <= 64,
-              !label.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else { throw Failure.invalid }
+              !hasControl(label) else { throw Failure.invalid }
         let hosts = [app, XCUIApplication(bundleIdentifier: "com.apple.springboard")]
         while true {
             for host in hosts {
