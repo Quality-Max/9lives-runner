@@ -128,6 +128,9 @@ version 2.
   for the app to regain input focus. Both Android drivers' wrong-amount
   cases wait for confirmation and compare the final receipt once. The native
   Android and iOS checks report validated probe details on failure.
+- Native Android diagnostics can discard an incomplete accessibility tree
+  and read the same window once more within the original time and node
+  limits. A confirmed mismatch no longer needs a concurrent adb process check.
 - After observing a hidden or absent control, `isVisible({timeoutMs})`
   leaves time to return `false` and keep the session open. A failed or
   stalled read still stops the session.

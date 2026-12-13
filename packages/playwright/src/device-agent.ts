@@ -93,12 +93,12 @@ export function deviceAgentActions(current: () => DeviceChannel, appProcess: Pro
       // let each read use the remaining probe budget, reserving time to report.
       const request = {signal: c.signal, deadlineMs: c.deadlineMs - 250};
       const channel = current();
-      // Sampling a Simulator process can consume the whole probe window.
+      // Avoid competing with the agent for a process sample or adb read.
       // For a completed comparison, check the live agent first. Timeouts
       // and failed commands still need the independent host read in parallel.
       const sampleDeadline = Math.min(request.deadlineMs, Date.now() + 7500);
       const sample = () => processState(appProcess, {signal: c.signal, deadlineMs: sampleDeadline});
-      const deferSample = platform === 'ios' && failure.reason === 'assertion_failed' && !failed && lookupBefore === 'ok';
+      const deferSample = failure.reason === 'assertion_failed' && !failed && lookupBefore === 'ok';
       const state = deferSample ? undefined : sample();
       // A deadline closes the stream to stop a pending input. That result
       // does not independently show that the agent was unreachable.

@@ -173,6 +173,12 @@ socket to a per-driver Unix socket in the shared attempt directory. The
 worker removes the route after the handshake.
 Reset clears the app's data and checks input focus after relaunch.
 
+If a child disappears during an Android diagnostic tree walk, the agent
+discards the partial tree. It can start one fresh walk of the same app
+window under the original deadline and shared 2,048-node limit. A second
+incomplete tree, changed window or exhausted node limit fails the snapshot.
+No node data leaves the device.
+
 `getByTestId('send')` requires exactly one `<appPackage>:id/send` in the
 active app's accessibility tree. Input uses `ACTION_CLICK`, `ACTION_FOCUS`
 and `ACTION_SET_TEXT` on visible, enabled nodes. The agent refreshes the
@@ -297,7 +303,7 @@ error while the connection and time budget allow it.
 These serial reads share the remaining eight-second probe budget, capped
 by the attempt deadline, with 250 ms reserved to report the result.
 
-For an iOS assertion mismatch after a successful lookup and command, the
+For a native assertion mismatch after a successful lookup and command, the
 driver checks the live agent first. If the control is still present and
 the snapshot succeeds, the layer is `app` for every possible process
 state. The driver reports `appProcess: unread` immediately. Otherwise it

@@ -231,7 +231,7 @@ test('canceling a probe leaves interrupted reads unread and stops further reques
   }
 });
 
-test('a confirmed iOS mismatch needs no process sample but an inconclusive snapshot still does', async () => {
+for (const platform of ['ios', 'android']) test(`a confirmed ${platform} mismatch needs no process sample but an inconclusive snapshot still does`, async () => {
   for (const snapshot of ['true', 'false']) {
     const {peer, channel} = await connected();
     peer.write = function(line) {
@@ -240,12 +240,12 @@ test('a confirmed iOS mismatch needs no process sample but an inconclusive snaps
       this.answer('ok', ...reply[this.sent.at(-1)[2]]);
     };
     let samples = 0;
-    const actions = deviceAgentActions(() => channel, async () => { samples++; return 'blocked'; }, 'ios');
+    const actions = deviceAgentActions(() => channel, async () => { samples++; return 'stopped'; }, platform);
     const [handle] = await actions.observeTestId('receipt', context());
     assert.equal(await handle.text(context()), 'wrong');
     const evidence = await actions.probe({operation: 'assert-text', reason: 'assertion_failed', control: 'receipt'}, context());
     assert.equal(samples, snapshot === 'true' ? 0 : 1);
-    assert.equal(evidence.appProcess, snapshot === 'true' ? 'unread' : 'blocked');
+    assert.equal(evidence.appProcess, snapshot === 'true' ? 'unread' : 'stopped');
     if (snapshot === 'true') {
       for (const appProcess of layerEvidence.appProcess) assert.equal(classifyLayer({...evidence, appProcess}), 'app');
     }

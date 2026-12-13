@@ -126,6 +126,39 @@ public final class Agent extends Instrumentation {
 
     private static String[] bool(boolean b) { return new String[]{Boolean.toString(b)}; }
 
+    // A window update can invalidate a child between getChildCount and
+    // getChild. Discard the partial walk and read the same window once
+    // from a fresh root. Both walks share one node limit and deadline.
+    private boolean snapshot(AccessibilityNodeInfo root) throws Exception {
+        int remaining = 2048;
+        int window = root.getWindowId();
+        walk: for (int attempt = 0; attempt < 2; attempt++) {
+            if (attempt != 0) {
+                check();
+                if (!ui.clearCache()) return false;
+                root = ui.getRootInActiveWindow();
+                if (!owned(root) || root.getWindowId() != window) return false;
+            }
+            ArrayDeque<AccessibilityNodeInfo> queue = new ArrayDeque<>();
+            if (--remaining < 0) return false;
+            queue.add(root);
+            while (!queue.isEmpty()) {
+                check();
+                AccessibilityNodeInfo node = queue.remove();
+                int count = node.getChildCount();
+                if (count > remaining) return false;
+                remaining -= count;
+                for (int i = 0; i < count; i++) {
+                    AccessibilityNodeInfo child = node.getChild(i);
+                    if (child == null) continue walk;
+                    queue.add(child);
+                }
+            }
+            return true;
+        }
+        return false;
+    }
+
     private String[] perform(String op, List<String> args) throws Exception {
         if (args.isEmpty() && op.equals("hello")) return new String[]{session, target};
         if (args.isEmpty() && op.equals("clock")) return new String[]{Long.toString(System.currentTimeMillis())};
@@ -138,24 +171,7 @@ public final class Agent extends Instrumentation {
                 if (window.getType() == AccessibilityWindowInfo.TYPE_INPUT_METHOD) return bool(true);
             return bool(false);
         }
-        if (args.isEmpty() && op.equals("snapshot")) {
-            // Walk a bounded tree only on a failure. No node data leaves the device.
-            ArrayDeque<AccessibilityNodeInfo> queue = new ArrayDeque<>();
-            queue.add(root);
-            int nodes = 1;
-            while (!queue.isEmpty()) {
-                check();
-                AccessibilityNodeInfo node = queue.remove();
-                if (node.getChildCount() > 2048 - nodes) return bool(false);
-                nodes += node.getChildCount();
-                for (int i = 0; i < node.getChildCount(); i++) {
-                    AccessibilityNodeInfo child = node.getChild(i);
-                    if (child == null) return bool(false);
-                    queue.add(child);
-                }
-            }
-            return bool(true);
-        }
+        if (args.isEmpty() && op.equals("snapshot")) return bool(snapshot(root));
         if (args.size() != (op.equals("fill") ? 2 : 1) || !args.get(0).matches("[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}"))
             throw new Failure("invalid");
         String id = args.get(0);
