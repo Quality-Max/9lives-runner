@@ -24,11 +24,8 @@ read or filled.
 
 ## Install and check drivers
 
-Use the CLI and SDK built from this branch. In the repository root, run
-`npm ci`, `npm run build` and `go build -o 9l ./cmd/9l`, then use `./9l`
-for the commands below.
-
-The CLI embeds the native sources. Once built, it can install the agents
+[Install the matching CLI and SDK](install.md) for `9l.target/7`.
+The CLI embeds the native sources and can install the agents
 from any directory without a repository checkout, Appium, a platform
 account or an artifact download. You supply the platform tools. Run the
 commands for the platform you need.

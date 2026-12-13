@@ -23,12 +23,12 @@ documentation that names the release names another version. Merge it to
 
 ```sh
 git fetch origin
-git tag -s v0.8.6 -m "9lives 0.8.6" origin/main
-git tag -v v0.8.6
-git push origin v0.8.6
+git tag -s v0.9.0 -m "9lives 0.9.0" origin/main
+git tag -v v0.9.0
+git push origin v0.9.0
 ```
 
-The commands above release CLI and SDK 0.8.6; choose the matching version for
+The commands above release CLI and SDK 0.9.0; choose the matching version for
 a later release. Never move a published tag to different source. The tag
 starts one workflow, `release.yml`, which runs in this order:
 
@@ -163,7 +163,7 @@ cache and name an older version.
   `node scripts/release-version.cjs` alone prints the current version.
 - The same command moves the documentation that names the release, and
   prints the files it changed. For a stable release that is the version in
-  the README compatibility rows, `docs/compatibility.md`, `docs/install.md`,
+  the README compatibility rows, `docs/compatibility.md`, `docs/contracts.md`, `docs/install.md`,
   `docs/sdk-bridge.md`, `docs/android-driver.md`, the SDK package README and
   the tag example above. For a beta it is only the install example under
   [Beta releases](#beta-releases); the other documentation keeps the stable
@@ -293,7 +293,7 @@ still at the previous version after the `npm` job succeeded is not yet a
 failed check.
 
 Then install the published SDK into a clean project
-(`npm install --save-dev @9l/playwright@<version> @playwright/test@1.65.1`)
+(`npm install --save-dev @9l/playwright@<version> @playwright/test@1.66.0`)
 and run a checkout spec through the downloaded binary with
 `9l run <spec> --sdk --format json`. It must pass with a validated receipt,
 and a deliberately broken copy of the spec must fail.

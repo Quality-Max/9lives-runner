@@ -73,6 +73,7 @@ const documentation = {
       '| CLI | {version} on macOS',
       '| SDK | `@9l/playwright` {version}, released with the CLI',
     ]},
+    {file: 'docs/contracts.md', mentions: ['"cliVersion": "{version}"']},
     {file: 'docs/install.md', mentions: [
       '[@9l/playwright {version}](https://www.npmjs.com/package/@9l/playwright)',
       'npm install --save-dev @9l/playwright@{version} @playwright/test@',

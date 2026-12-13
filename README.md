@@ -37,10 +37,11 @@ test, that verdict can be wrong in ways you will not see:
   `9l assess` flags `test.fail()` in after hooks, and `9l run --sdk` counts
   `runtimeExpectedFailures` and `skippedAfterAssertions` in the receipt.
   Without `--sdk`, Playwright's JSON report cannot tell these apart.
-- **Incomplete is never passed.** `9l run` exits 0 only when every planned
-  job has a validated passing receipt. Cancellation, timeouts, missing or
-  invalid evidence, a filter that matches no test, or an app that never
-  answered `--wait-for` exit 3 (`incomplete`).
+- **Incomplete is never passed.** A passing run requires a validated
+  passing receipt for each selected job. Missing or invalid evidence,
+  cancellation and run timeouts give exit 3 (`incomplete`). With
+  `--changed-since`, use `--allow-empty` to accept a selection of zero
+  tests. It returns exit 0 with the distinct outcome `empty`.
 - **Weak passes are labelled.** Receipts count tests that passed only on a
   Playwright retry and, with `--sdk`, tests that passed without reporting an
   assertion step.
@@ -156,10 +157,11 @@ shows recorded before/after receipts on one synthetic app.
 - Locator healing verified in isolation: [Tier 1](docs/native-tier1.md), [Tier 2](docs/native-tier2.md)
 - Page checks, `9l scan` and `9l inspect`: [page checks](docs/scan.md)
 - Engine-observed HTTP postconditions, experimental `9l run --verify`: [verify](docs/verify.md)
-- Android (experimental): [Android driver](docs/android-driver.md); iOS Simulator (experimental): [iOS driver](docs/ios-driver.md)
+- Experimental Appium drivers for [Android](docs/android-driver.md) and [iOS Simulator](docs/ios-driver.md).
 - [Native Android and iOS drivers](docs/device-protocol.md#install-and-check-drivers) (experimental).
   Use `9l driver install android` or `9l driver install ios`, then
-  `9l driver list` and `9l driver doctor` with the CLI built from this branch.
+  `9l driver list` and `9l driver doctor` for the selected platform.
+  Install matching CLI and SDK versions for the `9l.target/7` contract.
 - Hosted sessions in QualityMax Cloud: [integration contract](docs/qualitymax-coding-sessions.md)
 - What is shipped, experimental and planned: [documentation index](docs/README.md#what-is-available)
 
@@ -167,9 +169,8 @@ shows recorded before/after receipts on one synthetic app.
 
 | Component | Qualified |
 | --- | --- |
-| CLI and `@9l/playwright` | 0.8.6, released together; install matching versions |
-| `@playwright/test` | 1.61.1 through 1.65.2 with 0.8.6 |
-| `@playwright/test` 1.66.0 | [Build the CLI and SDK from this checkout](docs/install.md#cli-and-sdk-from-this-checkout) |
+| CLI and `@9l/playwright` | 0.9.0, released together; install matching versions |
+| `@playwright/test` | 1.61.1 through 1.66.0 with 0.9.0 |
 | Browser | Chromium; other engines are unqualified |
 | Node | 24 (22 minimum) |
 | Platforms | macOS, Linux and Windows on amd64 and arm64 |
