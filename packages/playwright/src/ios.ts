@@ -205,9 +205,26 @@ export function iosMainThread(text: string): 'running' | 'blocked' | 'busy' | un
   const leaves = frames.filter((frame, i) => i + 1 >= frames.length || frames[i + 1].depth <= frame.depth);
   return leaves.some(leaf => leaf.count >= 0.95 * total) ? 'blocked' : 'busy';
 }
-function command(file: string, args: string[], c: TargetContext, env: NodeJS.ProcessEnv): Promise<string> {
-  return new Promise((yes, no) => execFile(file, args, {signal: c.signal, timeout: milliseconds(c), maxBuffer: 256 * 1024, env},
-    (error, stdout) => error ? no(fail('device_command_failed')) : yes(stdout.trim())));
+function command(file: string, args: string[], c: TargetContext, env: NodeJS.ProcessEnv, input?: string): Promise<string> {
+  return new Promise((yes, no) => {
+    const child = execFile(file, args, {signal: c.signal, timeout: milliseconds(c), maxBuffer: 256 * 1024, env},
+      (error, stdout) => error ? no(fail('device_command_failed')) : yes(stdout.trim()));
+    if (input !== undefined) {
+      if (!child.stdin) return no(fail('device_command_failed'));
+      child.stdin.once('error', () => no(fail('device_command_failed')));
+      child.stdin.end(input);
+    }
+  });
+}
+
+function systemAppsOnly(json: string): boolean {
+  let inventory: unknown;
+  try { inventory = JSON.parse(json); } catch { return false; }
+  if (!inventory || typeof inventory !== 'object' || Array.isArray(inventory)) return false;
+  const entries = Object.entries(inventory);
+  return entries.length > 0 && entries.every(([id, app]) =>
+    /^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(id) && app && typeof app === 'object' &&
+    !Array.isArray(app) && app.ApplicationType === 'System' && app.CFBundleIdentifier === id);
 }
 async function freePort() {
   const server = createServer();
@@ -634,11 +651,10 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
             // The disposable copy must contain only system apps. Never log
             // the listing. Reject an unknown format before installing anything.
             const apps = await simctl(['listapps', udid], c);
-            const types = apps.match(/^\s*ApplicationType = .+;$/gm) ?? [];
-            const bundles = apps.match(/^\s*CFBundleIdentifier = .+;$/gm) ?? [];
-            if (!types.length || types.length !== bundles.length || types.some(row => row.trim() !== 'ApplicationType = System;')) {
-              throw fail('template_apps_invalid');
-            }
+            // Parse the entire plist over stdin. Neither argv nor a temporary
+            // file should contain the clone's inventory.
+            const inventory = await command('/usr/bin/plutil', ['-convert', 'json', '-o', '-', '--', '-'], c, env, apps);
+            if (!systemAppsOnly(inventory)) throw fail('template_apps_invalid');
           }
           await install(c);
           await prepareBiometrics(c);

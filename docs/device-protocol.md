@@ -363,8 +363,10 @@ Set `templateUDID: process.env.NINELIVES_IOS_TEMPLATE_UDID` in
 spec. Match the template's runtime and device type exactly. A missing,
 busy, unavailable or incompatible template fails setup. Each attempt clones
 to its own random name, checks the returned ID against the inventory and
-boots only that copy. The clone must list system apps only. A user app
-or unrecognized inventory stops setup before installation. Use a clean
+boots only that copy. The driver parses the full app inventory with
+`plutil` over standard input. Each entry must identify a system app whose
+bundle identifier matches its key. A malformed inventory, an incomplete
+entry or a user app stops setup before installation. Use a clean
 template even if an old app was uninstalled. Keychain items and settings
 can survive removal.
 

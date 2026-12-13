@@ -283,6 +283,18 @@ test('owned iOS transport checks build/session identity, rejects ambiguous actio
           return done(null, apps);
         }
         if (args[1] === 'Print :CFBundleExecutable') return done(null, 'Fixture');
+        if (file.endsWith('plutil') && args[0] === '-convert') {
+          assert.deepEqual(args, ['-convert','json','-o','-','--','-']);
+          // Exercise the real plist parser on macOS. Other hosts supply the
+          // JSON output through the same pipe to exercise the record checks.
+          if (original.platform.value === 'darwin') return original.execFile(file, args, options, done);
+          const {Writable} = require('node:stream');
+          return {stdin:new Writable({write(chunk, encoding, finish) {
+            assert.equal(chunk.toString(), apps);
+            done(null, chunk.toString());
+            finish();
+          }})};
+        }
         if (file.endsWith('plutil')) {
           const fields = {TestHostBundleIdentifier:'dev.ninelives.Agent.xctrunner',
             TestHostPath:'__TESTROOT__/' + host, TestBundlePath:'__TESTHOST__/' + plugin};
@@ -315,7 +327,11 @@ test('owned iOS transport checks build/session identity, rejects ambiguous actio
       }
       await t.test('template startup protects the source and recovers a clone even after lost stdout', async () => {
         fault = 'server'; // a valid clone reaches the mocked XCTest connection
-        const clean = '{\nApplicationType = System;\nCFBundleIdentifier = "com.apple.example";\n}';
+        const system = {ApplicationType:'System', CFBundleIdentifier:'com.apple.example'};
+        const inventory = {'com.apple.example':system};
+        const clean = JSON.stringify(inventory);
+        const prefix = '{\n"com.apple.example" = {\nApplicationType = System;\nCFBundleIdentifier = "com.apple.example";\n};\n';
+        const withOther = other => JSON.stringify({...inventory, 'com.apple.other':other});
         for (const [changes, reply, list, expected] of [
           [{state:'Booted'}, udid, clean, 'runtime'],
           [{name:'personal'}, udid, clean, 'runtime'],
@@ -326,7 +342,17 @@ test('owned iOS transport checks build/session identity, rejects ambiguous actio
           [{}, templateUDID, clean, 'create'],
           [{}, 'AAAAAAAA-0000-0000-0000-123456789ABC', clean, 'create'],
           [{}, udid, '', 'install'],
-          [{}, udid, clean.replace('System','User'), 'install'],
+          [{}, udid, prefix + '"com.apple.other" = {', 'install'],
+          [{}, udid, prefix + '"com.apple.other" = {};\n}', 'install'],
+          [{}, udid, clean.slice(0,-1), 'install'],
+          [{}, udid, '{}', 'install'],
+          [{}, udid, JSON.stringify([system]), 'install'],
+          [{}, udid, withOther({}), 'install'],
+          [{}, udid, withOther({ApplicationType:'System'}), 'install'],
+          [{}, udid, withOther({CFBundleIdentifier:'com.apple.other'}), 'install'],
+          [{}, udid, withOther(system), 'install'],
+          [{}, udid, withOther({ApplicationType:'User', CFBundleIdentifier:'com.apple.other'}), 'install'],
+          [{}, udid, withOther({...system, CFBundleIdentifier:'com.apple.other'}), 'server'],
           [{}, udid, clean, 'server'],
         ]) {
           template = {...source, ...changes};
