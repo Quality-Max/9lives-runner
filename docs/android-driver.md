@@ -264,6 +264,13 @@ tapped handler ran: a tap the driver reported done but the app never handled
 fails their assertion for another reason. That happened once to `defect` on a
 local API 35 arm64 emulator while this check was being added.
 
+In `defect` and `failure-capture`, the receipt view exists before the tap.
+The fixture writes the wrong amount and then checks the confirmation box.
+Both cases wait for that transition and compare the final receipt once.
+They require a completed text read, the failed comparison and live layer
+evidence. Polling a known mismatch could time out on a later read and close
+the emulator before the smoke could check the app's log.
+
 To check preservation of a preexisting emulator, run
 `node scripts/android-preservation.cjs` after building the healthy fixture.
 This opens a stand-in session, retains a synthetic field value, runs a second
