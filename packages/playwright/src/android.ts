@@ -976,6 +976,12 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
             if (clean) {
               stage = 'clear_app_data';
               await clearAppData(c);
+              // A queued data-clear broadcast can force-stop a just-launched
+              // app even after pm reports Success. Drain it before am start.
+              stage = 'clear_app_barrier';
+              const barrier = await adbRun(['shell', 'am', 'wait-for-broadcast-barrier', '--flush-broadcast-loopers'], c);
+              if (barrier.split(/\r?\n/).at(-1) !== 'Test barrier passed') throw failure('clear_barrier_failed');
+              check(c);
             }
             stage = 'app_launch';
             if (!launchReported(await adbRun(launch, c))) throw failure('launch_failed');

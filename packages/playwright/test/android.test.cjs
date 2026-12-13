@@ -1388,7 +1388,7 @@ test('owned emulator checks the APK against the device, replaces a blocking inst
         else process.env.NINELIVES_TARGET_SOCKET_DIR = previous;
       });
       t.mock.method(require('../dist/android-agent'), 'connectAndroidAgent', async () => ({close() {}}));
-      let clearReply, digest;
+      let clearReply, barrierReply, digest;
       t.mock.method(cp, 'execFile', (file, args, opts, callback) => {
         const cmd = args.slice(2).join(' ');
         let result;
@@ -1397,6 +1397,7 @@ test('owned emulator checks the APK against the device, replaces a blocking inst
         else if (cmd.startsWith('shell pm path ')) result = 'package:/data/app/test/base.apk';
         else if (cmd.startsWith('shell sha256sum ')) result = digest;
         else if (cmd.startsWith('shell pm clear ')) result = clearReply;
+        else if (cmd === 'shell am wait-for-broadcast-barrier --flush-broadcast-loopers') result = barrierReply;
         // A failed launch must never cause a retry or relaunch.
         else if (cmd.startsWith('shell am start ')) result = 'Status: timeout';
         else return real(file, args, opts, callback);
@@ -1404,25 +1405,33 @@ test('owned emulator checks the APK against the device, replaces a blocking inst
         queueMicrotask(() => callback(null, result, ''));
         return new EventEmitter();
       });
-      for (const [clean, reply, hash, stage, clears, launches] of [
+      for (const [clean, reply, hash, stage, clears, launches, barrier = 'Test barrier passed'] of [
         [true, 'Success', 'f'.repeat(64), 'agent_install', 0, 0],
         [true, 'Failed', apkSHA256, 'clear_app_data', 1, 0],
         [true, '', apkSHA256, 'clear_app_data', 1, 0],
+        [true, 'Success', apkSHA256, 'clear_app_barrier', 1, 0, ''],
+        [true, 'Success', apkSHA256, 'clear_app_barrier', 1, 0, 'Unknown command'],
         [true, 'Success', apkSHA256, 'app_launch', 1, 1],
         [false, 'Failed', apkSHA256, 'app_launch', 0, 1],
       ]) {
-        commands = []; clearReply = reply; digest = hash;
+        commands = []; clearReply = reply; barrierReply = barrier; digest = hash;
         const native = nativeAndroidTargetDriver({...emulator, agentAPK:apk, agentSHA256:apkSHA256});
         try {
           await assert.rejects(clean ? native.openClean(context()) : native.open(context()), e => e.message.endsWith('open_failed_' + stage));
         } finally { await native.close(); }
         assert.equal(ran('shell pm clear '), clears);
+        assert.equal(ran('shell am wait-for-broadcast-barrier'), Number(clears && reply === 'Success'));
         assert.equal(ran('shell am start '), launches);
         assert.equal(ran('shell am force-stop'), 0);
         if (clears) {
           const index = commands.indexOf('shell pm clear dev.ninelives.fixture');
           assert.equal(commands.slice(0, index).filter(cmd => cmd.startsWith('shell sha256sum ')).length, 2);
-          assert.ok(index !== -1 && (!launches || index < commands.findIndex(cmd => cmd.startsWith('shell am start '))));
+          assert.notEqual(index, -1);
+          if (reply === 'Success') {
+            const wait = commands.findIndex(cmd => cmd.startsWith('shell am wait-for-broadcast-barrier'));
+            assert.ok(index < wait);
+            if (launches) assert.ok(wait < commands.findIndex(cmd => cmd.startsWith('shell am start ')));
+          }
         }
       }
     });

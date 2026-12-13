@@ -20,7 +20,9 @@ await app.getByTestId('start').toBeVisible();
 
 - The native Android driver verifies the installed packages on its disposable
   emulator, then runs `pm clear` for the app under test before launching it.
-  If the clear fails, the driver stops without launching the app.
+  It waits for the Android broadcast barrier so a pending data clear cannot
+  stop the new process. A failed clear or missing barrier confirmation stops
+  the test before launch.
 - The native iOS driver installs and launches once on a new Simulator or a
   clone of a verified system-only template. It skips the extra uninstall and
   reinstall.
