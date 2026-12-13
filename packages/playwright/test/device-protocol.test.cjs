@@ -261,6 +261,28 @@ for (const platform of ['ios', 'android']) test(`a confirmed ${platform} mismatc
   }
 });
 
+test('a late macOS sample leaves time to report an ambiguous control', async t => {
+  const {peer, channel} = await connected();
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const actions = deviceAgentActions(() => channel, ({deadlineMs}) => new Promise(resolve => {
+    // Simulate a loaded Mac resuming a second after the sampler timed out.
+    setImmediate(() => { now = deadlineMs + 1000; resolve('running'); });
+  }), 'ios');
+  peer.write = function(line) {
+    const frame = JSON.parse(line);
+    this.sent.push(frame);
+    this.answer('ok', ...{ping: [], count: ['2'], snapshot: ['true']}[frame[2]]);
+  };
+  const c = context();
+  const evidence = await actions.probe({operation: 'assert-state', reason: 'ambiguous_test_id', control: 'send'}, c);
+  assert.ok(Date.now() < c.deadlineMs);
+  assert.equal(evidence.appProcess, 'unread');
+  assert.equal(evidence.control, 'ambiguous');
+  assert.equal(evidence.snapshot, 'ok');
+  assert.equal(classifyLayer(evidence), 'test');
+});
+
 test('a stalled process check cannot discard a completed agent probe', async () => {
   const {peer, channel} = await connected();
   peer.write = function(line) {

@@ -150,8 +150,10 @@ version 2.
   Extended CI runs start at most two Simulators per Mac.
 - The iOS transfer smoke uses `toHaveText` with `{poll: false}` to check
   the synchronous receipt once and keep the agent available for diagnosis.
-  Native probe reads share the existing eight-second deadline. When the
-  live agent confirms an iOS mismatch, the driver returns the evidence
+  Native probe reads share the existing eight-second deadline. The macOS
+  process check gets five seconds to leave time to report the agent's
+  observations. When the live agent confirms an iOS mismatch, the driver
+  returns the evidence
   without waiting for a macOS process sample. The native smoke checks
   report the probe count if a receipt is missing evidence.
 - The native iOS driver can confirm a stopped app directly on the Mac

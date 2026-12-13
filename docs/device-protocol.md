@@ -316,7 +316,10 @@ driver checks the live agent first. If the control is still present and
 the snapshot succeeds, the layer is `app` for every possible process
 state. The driver reports `appProcess: unread` immediately. Otherwise it
 uses the remaining time to sample the process. Timeouts and failed commands
-still start the process check in parallel with the agent reads.
+still start the process check in parallel with the agent reads. The macOS
+process check gets up to five seconds from the start of the probe. A late
+sample leaves the process state `unread` so completed XCTest observations
+can still be reported within the eight-second limit.
 
 The first local transfer ran on one arm64 Mac with Xcode 27.1, an iPhone 16
 Simulator and iOS 27.0. This is a UIKit fixture check. Broader compatibility,
