@@ -185,20 +185,23 @@ for (const mode of modes) {
   // app ran the handler that makes it: a tap the driver reported done but the
   // app never handled fails the same assertion for another reason (#276).
   const handled=prefix=>Array.isArray(facts.app?.events)&&facts.app.events.some(event=>event.startsWith(prefix));
-  if (mode==='defect' || mode==='state-defect' || mode==='failure-capture') assert(handled('click send '),`${mode}: the app must have handled the send tap`);
   if (mode==='semantics-defect') assert(handled('click validate '),'semantics-defect: the app must have handled the validate tap');
-  if (mode==='defect' || mode==='state-defect') {
-    const op=mode==='defect'?'assert-text':'assert-state';
+  if (mode==='defect' || mode==='state-defect' || mode==='failure-capture') {
+    assert(handled('click send '),`${mode}: the app must have handled the send tap`);
+    const op=mode==='state-defect'?'assert-state':'assert-text';
     assert(frames.some(f=>f.operation===op&&f.status==='failed'),`${mode}: relevant assertion must reject defect`);
     assert.equal(receipt.validated,true);assert.equal(facts.clickDispatches,1);
     assert.equal(facts.stopReason,'assertion_failed',`${mode}: setup/deadline failure is inconclusive`);
+    if (op==='assert-text') {
+      assert.equal(receipt.targetAssertions,4,`${mode}: transfer confirmed before comparing the receipt`);
+      assert.equal(facts.readTiming.text?.count,1,`${mode}: one receipt read`);
+      assert.equal(facts.readTiming.text.errors,0,`${mode}: receipt read completed`);
+    }
   }
   if (mode==='failure-capture') {
     // The opted-in capture of the failed transfer: one PNG of the emulator's
     // display and one UiAutomator2 view tree, retained (the tree redacted)
     // in the receipt directory. receipt.json holds references only.
-    assert(frames.some(f=>f.operation==='assert-text'&&f.status==='failed'),'failure-capture: the defect still fails its assertion');
-    assert.equal(facts.stopReason,'assertion_failed','failure-capture: the outcome is unchanged');
     const files=(receipt.failures?.[0]?.attachments??[]).filter(a=>a.name.startsWith('9l.failure-'));
     assert.deepEqual(files.map(a=>[a.name,a.contentType,a.retained]),[['9l.failure-screenshot','image/png',true],['9l.failure-view-tree','text/xml',true]],'failure-capture: one PNG and one view tree retained');
     const image=fs.readFileSync(files[0].path), tree=fs.readFileSync(files[1].path,'utf8');
