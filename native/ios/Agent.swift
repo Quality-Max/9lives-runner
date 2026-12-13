@@ -268,7 +268,7 @@ final class Agent: XCTestCase {
             // Only submit on explicit request. Return can navigate or submit
             // the form, so it must never be used just to hide a keyboard.
             if op == "fill-submit" {
-                try focusedField().typeKey(.return, modifierFlags: [])
+                try focusedField().typeText("\n")
             }
         case "visible":
             let rect = element.frame
