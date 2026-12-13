@@ -61,7 +61,7 @@ for (const mode of cases) {
   const before = inventory();
   const run = command(engine, ['run', spec, '--sdk', '--config', 'testdata/sdk/ios.config.ts', '--target', 'ios:finance',
     '--agent-provenance', provenance, '--timeout', '13m', '--deadline', '14m', '--attempts', '3',
-    '--receipt-dir', path.join(work, mode), '--format', 'json', '--pass-env', 'NINELIVES_DRIVER_DIR,NINELIVES_IOS_CASE,NINELIVES_IOS_OS,DEVELOPER_DIR'],
+    '--receipt-dir', path.join(work, mode), '--format', 'json', '--pass-env', 'NINELIVES_DRIVER_DIR,NINELIVES_IOS_CASE,NINELIVES_IOS_OS,NINELIVES_IOS_TEMPLATE_UDID,DEVELOPER_DIR'],
     {timeout: 900000, env: {...process.env, NINELIVES_IOS_CASE: mode, NINELIVES_IOS_OS: os}});
   fs.writeFileSync(path.join(work, mode + '.json'), run.stdout, {mode: 0o600});
   assert(inventory() === before, 'Simulator set or state changed');
@@ -80,6 +80,8 @@ for (const mode of cases) {
   assert.equal(runtime.appium, '');
   assert.equal(runtime.xcuitest, '');
   const raw = fs.readFileSync(receipt.evidence.stdoutPath, 'utf8');
+  const template = process.env.NINELIVES_IOS_TEMPLATE_UDID;
+  if (template) assert(!raw.includes(template) && !run.stdout.includes(template), 'source Simulator ID in evidence');
   assert(!['Sent $', 'Pending', 'Documents/started', 'hierarchy'].some(value => raw.includes(value)), 'app content in evidence');
   const steps = raw.trim().split('\n').map(JSON.parse).filter(f => f.type === 'step_end' && f.operation);
   if (mode === 'login') {

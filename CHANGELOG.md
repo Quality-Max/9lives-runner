@@ -8,6 +8,8 @@ SDK versions.
 
 ### Added
 
+- Native iOS tests can [clone a prepared Simulator](docs/device-protocol.md#ios-simulator-templates)
+  by UDID. Each attempt boots and deletes its own copy.
 - The iOS agent can submit a field with Return and answer a Simulator alert
   by its exact button label. Both require an explicit request (#392).
 - Native drivers accept explicit [button labels](docs/device-protocol.md#buttons-without-identifiers)

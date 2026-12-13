@@ -336,6 +336,44 @@ const test = createTargetTest({native: target => nativeIOSTargetDriver({
 })});
 ```
 
+### iOS Simulator templates
+
+By default the native driver creates a new Simulator. For repeated runs
+on a trusted Mac, supply a dedicated, shut down, system-only template.
+Create it once and finish the first boot without installing an app,
+signing in or granting any permissions. Use a name beginning with
+`9l-template-` followed by 1–64 letters, digits, underscores or hyphens.
+For example, with the iOS 26.5 runtime and iPhone 16 device type installed:
+
+```sh
+export NINELIVES_IOS_OS=26.5
+NINELIVES_IOS_TEMPLATE_UDID=$(xcrun simctl create 9l-template-clean \
+  com.apple.CoreSimulator.SimDeviceType.iPhone-16 \
+  com.apple.CoreSimulator.SimRuntime.iOS-26-5)
+export NINELIVES_IOS_TEMPLATE_UDID
+xcrun simctl boot "$NINELIVES_IOS_TEMPLATE_UDID"
+xcrun simctl bootstatus "$NINELIVES_IOS_TEMPLATE_UDID" -b
+xcrun simctl shutdown "$NINELIVES_IOS_TEMPLATE_UDID"
+npm run smoke:ios-agent -- healthy
+```
+
+Set `templateUDID: process.env.NINELIVES_IOS_TEMPLATE_UDID` in
+`nativeIOSTargetDriver` and pass the variable with `--pass-env` for your
+spec. Match the template's runtime and device type exactly. A missing,
+busy, unavailable or incompatible template fails setup. Each attempt clones
+to its own random name, checks the returned ID against the inventory and
+boots only that copy. The clone must list system apps only. A user app
+or unrecognized inventory stops setup before installation. Use a clean
+template even if an old app was uninstalled. Keychain items and settings
+can survive removal.
+
+App and agent checks, reset, deadlines and cleanup still apply. The
+worker deletes the clone after use. The operator owns the template.
+Recreate it after toolchain or runtime changes. To retire it, first verify
+the intended ID with `xcrun simctl list devices`, then use
+`xcrun simctl delete "$NINELIVES_IOS_TEMPLATE_UDID"`. Unset the variable
+to return to ordinary creation.
+
 ### Submitting a field and answering an alert
 
 On the iOS agent, `fill(value, {submit: true})` requests a single

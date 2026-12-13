@@ -221,28 +221,31 @@ async function freePort() {
  * Shared TargetApp owns assertion polling. This driver dispatches mutations
  * once, re-observes identifiers, and never substitutes labels or coordinates. */
 export function iosTargetDriver(options: IOSTargetOptions): TargetDriver {
-  if ('agentProducts' in options) throw fail('invalid_options');
+  if ('agentProducts' in options || 'templateUDID' in options) throw fail('invalid_options');
   return createIOSDriver(options);
 }
 
 export type NativeIOSTargetOptions = Pick<IOSTargetOptions, 'appId' | 'app' | 'appSHA256' | 'bundleId' | 'runtime' | 'deviceType'> & {
   /** Omit to use the installed driver, or supply an absolute Build/Products directory. */
   agentProducts?: string;
+  /** Clone a dedicated, shut down 9l-template-* Simulator for each attempt. */
+  templateUDID?: string;
   /** Test ID aliases for exact accessible button labels. No implicit fallback. */
   buttonLabels?: Record<string, string>;
 };
 
 /** Experimental owned XCTest agent. Never starts or falls back to Appium. */
 export function nativeIOSTargetDriver(options: NativeIOSTargetOptions): TargetDriver {
-  if (('agentProducts' in options && (typeof options.agentProducts !== 'string' || !isAbsolute(options.agentProducts) || options.agentProducts.length > 1024)) ||
+  if ((options.templateUDID !== undefined && (typeof options.templateUDID !== 'string' || !uuid.test(options.templateUDID))) ||
+      ('agentProducts' in options && (typeof options.agentProducts !== 'string' || !isAbsolute(options.agentProducts) || options.agentProducts.length > 1024)) ||
       ['toolsRoot', 'wdaProducts', 'biometrics', 'appTree'].some(key => key in options)) throw fail('invalid_options');
-  if (options.agentProducts) return createIOSDriver(options, options.agentProducts, undefined, options.buttonLabels);
+  if (options.agentProducts) return createIOSDriver(options, options.agentProducts, undefined, options.buttonLabels, options.templateUDID);
   const installed = installedDriver('ios');
-  return createIOSDriver(options, installed.path, installed, options.buttonLabels);
+  return createIOSDriver(options, installed.path, installed, options.buttonLabels, options.templateUDID);
 }
 
 function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, installed?: ReturnType<typeof installedDriver>,
-    buttonLabels?: Record<string, string>): TargetDriver {
+    buttonLabels?: Record<string, string>, templateUDID?: string): TargetDriver {
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(options.appId) || !/^[a-f0-9]{64}$/.test(options.appSHA256) ||
       !/^[A-Za-z][A-Za-z0-9-]*(\.[A-Za-z0-9-]+)+$/.test(options.bundleId) || options.bundleId.length > 200 ||
       !/^com\.apple\.CoreSimulator\.SimRuntime\.iOS-[0-9]{1,3}(-[0-9]{1,5}){1,2}$/.test(options.runtime) ||
@@ -340,6 +343,27 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
   };
   const appCommand = (name: 'terminateApp' | 'activateApp', c: TargetContext) =>
     endpoint('/execute/sync', c, 'POST', {script: `mobile: ${name}`, args: [{bundleId: options.bundleId}]});
+  // A clone command alone cannot authorize boot or deletion of its output.
+  // Match the source and our unique destination in a fresh inventory.
+  const checkTemplate = async (id: string, c: TargetContext, clone?: string) => {
+    const devices = JSON.parse(await simctl(['list', 'devices', '-j'], c)).devices;
+    if (!devices || typeof devices !== 'object' || Array.isArray(devices)) throw fail('invalid_devices');
+    const all = Object.entries(devices).flatMap(([runtime, list]) => {
+      if (!Array.isArray(list)) throw fail('invalid_devices');
+      return list.map(d => ({...d, runtime}));
+    });
+    const matches = (id: string) => all.filter(d => typeof d.udid === 'string' && d.udid.toUpperCase() === id.toUpperCase());
+    const compatible = (d: typeof all[number]) => d.state === 'Shutdown' && d.isAvailable === true &&
+      d.deviceTypeIdentifier === options.deviceType && d.runtime === options.runtime;
+    const source = matches(id);
+    if (source.length !== 1 || !compatible(source[0]) || typeof source[0].name !== 'string' ||
+        !/^9l-template-[a-zA-Z0-9_-]{1,64}$/.test(source[0].name)) throw fail('invalid_template');
+    const named = all.filter(d => d.name === owner);
+    if (clone === undefined) {
+      if (named.length) throw fail('ownership_mismatch');
+    } else if (named.length !== 1 || matches(clone).length !== 1 || !compatible(named[0]) ||
+        named[0].udid !== clone || clone.toUpperCase() === id.toUpperCase()) throw fail('ownership_mismatch');
+  };
   // The simulator's biometric state, set through the same notifications
   // Simulator's Features menu posts, and Face ID permission for the app,
   // which the simulator's privacy daemon reads from its TCC database.
@@ -485,7 +509,7 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
           // removal depend on an inventory, matched by exact runtime and type.
           const named = await inventory();
           if (named.length > 1 || named.some(d => d.runtime !== options.runtime || d.deviceTypeIdentifier !== options.deviceType ||
-              typeof d.udid !== 'string' || !uuid.test(d.udid))) throw fail('ownership_mismatch');
+              typeof d.udid !== 'string' || !uuid.test(d.udid) || d.udid.toUpperCase() === templateUDID?.toUpperCase())) throw fail('ownership_mismatch');
           target = named[0]?.udid ?? '';
         }
         if (target) {
@@ -579,6 +603,7 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
           const runtimes = JSON.parse(await simctl(['list', 'runtimes', '-j'], c)).runtimes;
           const runtime = Array.isArray(runtimes) ? runtimes.filter(r => r.identifier === options.runtime && r.isAvailable === true) : [];
           if (runtime.length !== 1 || typeof runtime[0].version !== 'string') throw fail('runtime_unavailable');
+          if (templateUDID) await checkTemplate(templateUDID, c);
           // Recorded before the device exists and removed only once it is
           // confirmed gone. If this worker is stopped first, the engine reads
           // the record and removes exactly this device; see docs/ios-driver.md.
@@ -588,8 +613,10 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
           phase = 'create';
           // Only a well-formed identifier is trusted later; anything else is
           // recovered by name during cleanup.
-          const created = await simctl(['create', owner, options.deviceType, options.runtime], c);
+          const created = await simctl(templateUDID ? ['clone', templateUDID, owner] :
+            ['create', owner, options.deviceType, options.runtime], c);
           if (!uuid.test(created)) throw fail('invalid_device');
+          if (templateUDID) await checkTemplate(templateUDID, c, created);
           udid = created;
           phase = 'boot';
           await simctl(['boot', udid], c);
@@ -603,6 +630,16 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
           if (architectures.some(arch => !['arm64', 'x86_64'].includes(arch))) throw fail('invalid_architecture');
           const architecture = architectures.includes('arm64') ? 'arm64' : 'x86_64';
           phase = 'install';
+          if (templateUDID) {
+            // The disposable copy must contain only system apps. Never log
+            // the listing. Reject an unknown format before installing anything.
+            const apps = await simctl(['listapps', udid], c);
+            const types = apps.match(/^\s*ApplicationType = .+;$/gm) ?? [];
+            const bundles = apps.match(/^\s*CFBundleIdentifier = .+;$/gm) ?? [];
+            if (!types.length || types.length !== bundles.length || types.some(row => row.trim() !== 'ApplicationType = System;')) {
+              throw fail('template_apps_invalid');
+            }
+          }
           await install(c);
           await prepareBiometrics(c);
           const metadata = {bundleId: options.bundleId, appSHA256: options.appSHA256, version, build, runtime: options.runtime,
