@@ -111,8 +111,8 @@ before its text assertion, the smoke reports the runner stop,
 the first failed test's classification and step,
 and the number of successful target assertions. It reports the last target
 operation and its status only when the evidence matches the receipt digest.
-For a failed iOS operation, the smoke prints the validated probe duration,
-agent, command, lookup, control, snapshot and process states.
+When checking a seeded failure, both smokes print the validated probe
+duration, agent, command, lookup, control, snapshot and process states.
 The workflow leaves raw receipts and device files on the ephemeral runner.
 Hosted runs are experimental and separate from
 the Appium qualification matrix and release checks.
@@ -137,9 +137,12 @@ unchecked state, taps Send once, then checks receipt visibility, exact text
 and the final checked state. The healthy case also checks that leaving the
 recipient field ran validation, for five target assertions in total.
 The two defective builds must fail at the wrong receipt
-text and missing confirmation respectively. The smoke also checks the
-device inventory after each run and requires one attempt even when three
-are requested.
+text and missing confirmation respectively. The wrong-amount build sets
+the checkbox after writing the receipt. The spec waits for that change
+and compares the final text once. The probe must show a successful lookup,
+no failed command, a present control and a readable snapshot.
+The smoke also checks the device inventory after each run and requires
+one attempt even when three are requested.
 
 | Optional case | What the smoke requires |
 | --- | --- |

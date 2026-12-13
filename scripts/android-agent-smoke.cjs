@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {setTimeout: delay} = require('node:timers/promises');
 const {requireBranch, provenanceFailure} = require('./smoke-branch.cjs');
-const {smokeCases, installDriver, checkedReceipt} = require('./native-agent-smoke.cjs');
+const {smokeCases, installDriver, checkedReceipt, checkedProbe} = require('./native-agent-smoke.cjs');
 
 const failures = {
   defect: ['assertion_failed', 'app', 'present'],
@@ -90,20 +90,20 @@ async function main() {
     const expected = ['open', 'reset', 'fill', 'fill'];
     if (mode === 'healthy') expected.push('assert-text');
     expected.push('assert-state', 'tap');
-    if (['healthy', 'defect', 'state-defect'].includes(mode)) expected.push('assert-visible', 'assert-text');
+    if (['healthy', 'defect', 'state-defect'].includes(mode)) {
+      expected.push('assert-visible');
+      if (mode === 'defect') expected.push('assert-state');
+      expected.push('assert-text');
+    }
     if (mode === 'healthy' || mode === 'state-defect') expected.push('assert-state');
     assert.deepEqual(steps.map(f => f.operation), expected);
     assert(steps.slice(0, -1).every(f => f.status === 'passed'));
-    assert.equal(receipt.targetAssertions, {healthy: 5, defect: 2, 'state-defect': 3}[mode] ?? 1);
+    assert.equal(receipt.targetAssertions, {healthy: 5, defect: 3, 'state-defect': 3}[mode] ?? 1);
     if (mode === 'healthy') {
       assert.equal(steps.at(-1).status, 'passed');
     } else {
       assert.equal(steps.at(-1).status, 'failed');
-      const [layer] = receipt.targetLayers;
-      assert.equal(layer.operation, steps.at(-1).operation);
-      assert.deepEqual([layer.reason, layer.layer, layer.control], failures[mode]);
-      const [failure] = receipt.failureSummary.tests;
-      assert.deepEqual([failure.operation, failure.reason, failure.layer], [layer.operation, layer.reason, layer.layer]);
+      const layer = checkedProbe(receipt, mode, steps.at(-1).operation, failures[mode]);
       assert.equal(layer.agent, mode === 'agent-lost' ? 'unreachable' : 'alive');
       assert.equal(layer.snapshot, mode === 'app-gone' ? 'failed' : fault ? 'unread' : 'ok');
       assert.equal(layer.server, 'unread');

@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {test} = require('node:test');
-const {smokeCases, installDriver, checkedReceipt} = require('./native-agent-smoke.cjs');
+const {smokeCases, installDriver, checkedReceipt, checkedProbe} = require('./native-agent-smoke.cjs');
 
 test('nightly selection includes every declared fault and rejects mixed or unknown cases', () => {
   const cases = args => smokeCases(args, ['healthy', 'defect'], {defect: [], 'agent-lost': []});
@@ -95,6 +95,27 @@ test('a process failure without a failed test still reports the runner stop and 
   assert.throws(() => check(2, 'incomplete'), /exit=2 outcome=incomplete complete=false stop=exit_without_failure/);
   delete receipt.failureSummary;
   assert.throws(() => check(0, 'passed'), /exit=0 outcome=passed complete=false/);
+});
+
+test('a wrong receipt needs a successful read and reports only validated probe fields', t => {
+  const lines = [];
+  t.mock.method(console, 'log', line => lines.push(line));
+  const failure = {operation: 'assert-text', reason: 'assertion_failed', layer: 'app'};
+  const probe = {...failure, testId: 'private-test-name', probeMs: 111, server: 'unread', agent: 'alive',
+    command: 'none', lookupBefore: 'ok', control: 'present', twin: 'unread', snapshot: 'ok',
+    appTree: 'unread', appProcess: 'unread'};
+  const check = changes => checkedProbe({targetLayers: [{...probe, ...changes}], failureSummary: {tests: [failure]}},
+    'defect', 'assert-text', ['assertion_failed', 'app', 'present']);
+  assert.throws(() => check({agent: 'untrusted text'}), /invalid target layer/);
+  assert.deepEqual(lines, []);
+  assert.equal(check({}).layer, 'app');
+  assert.deepEqual(lines, ['defect probe (111 ms) agent=alive command=none lookup=ok control=present snapshot=ok process=unread']);
+  assert.throws(() => check({command: 'failed', layer: 'unknown'}), assert.AssertionError);
+  assert.match(lines.at(-1), /command=failed/);
+  // A stopped process can also classify as app. That alone cannot prove
+  // the text read completed.
+  assert.throws(() => check({command: 'failed', appProcess: 'stopped'}), assert.AssertionError);
+  assert.throws(() => check({lookupBefore: 'failed'}), assert.AssertionError);
 });
 
 test('a seeded defect requires a first-attempt failure in a live session', () => {

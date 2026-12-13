@@ -125,8 +125,9 @@ version 2.
 
 - Android qualification checks the live diagnostic record after a blocked
   tap times out. The transfer fixture allows the full native reset timeout
-  for the app to regain input focus. The wrong-amount cases wait for transfer
-  confirmation and compare the final receipt once to preserve diagnostics.
+  for the app to regain input focus. Both Android drivers' wrong-amount
+  cases wait for confirmation and compare the final receipt once. The native
+  Android and iOS checks report validated probe details on failure.
 - After observing a hidden or absent control, `isVisible({timeoutMs})`
   leaves time to return `false` and keep the session open. A failed or
   stalled read still stops the session.

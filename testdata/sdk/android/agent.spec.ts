@@ -31,8 +31,11 @@ test('instrumentation transfers the requested amount to the specified recipient'
   await app.getByTestId('send').tap({timeoutMs: 15000});
   // @9l-outcome visible-native-receipt
   await app.getByTestId('receipt').toBeVisible();
+  // The view starts empty. The wrong-amount build checks the box after
+  // writing the final receipt. Compare once to keep the agent available.
+  if (mode === 'defect') await app.getByTestId('confirmed').toHaveState('checked', true);
   // @9l-outcome exact-native-transfer
-  await app.getByTestId('receipt').toHaveText('Sent $5 to Ada');
+  await app.getByTestId('receipt').toHaveText('Sent $5 to Ada', undefined, {poll: mode !== 'defect'});
   // @9l-outcome completed-native-transfer
   await app.getByTestId('confirmed').toHaveState('checked', true);
 });

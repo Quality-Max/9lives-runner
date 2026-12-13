@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const {createHash} = require('node:crypto');
 const fs = require('node:fs');
-const {setupPhases, setupReasons} = require('../packages/playwright/dist/target-setup');
+const {setupPhases, setupReasons, validTargetLayer} = require('../packages/playwright/dist/target-setup');
 
 function smokeCases(args, defaults, failures) {
   const all = ['healthy', ...Object.keys(failures)];
@@ -112,4 +112,17 @@ function checkedReceipt(run, platform, mode) {
   return receipt;
 }
 
-module.exports = {smokeCases, installDriver, checkedReceipt};
+function checkedProbe(receipt, mode, operation, expected) {
+  const [{testId, ...layer}] = receipt.targetLayers;
+  assert(validTargetLayer(layer), 'invalid target layer');
+  console.log(`${mode} probe (${layer.probeMs} ms) agent=${layer.agent} command=${layer.command} ` +
+    `lookup=${layer.lookupBefore} control=${layer.control} snapshot=${layer.snapshot} process=${layer.appProcess}`);
+  assert.equal(layer.operation, operation);
+  assert.deepEqual([layer.reason, layer.layer, layer.control], expected);
+  const [failure] = receipt.failureSummary.tests;
+  assert.deepEqual([failure.operation, failure.reason, failure.layer], [layer.operation, layer.reason, layer.layer]);
+  if (mode === 'defect') assert.deepEqual([layer.lookupBefore, layer.command], ['ok', 'none']);
+  return layer;
+}
+
+module.exports = {smokeCases, installDriver, checkedReceipt, checkedProbe};
