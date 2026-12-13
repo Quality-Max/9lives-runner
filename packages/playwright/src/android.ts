@@ -774,10 +774,14 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
     } catch { /* unread */ }
     return 'unread';
   };
-  const driver: TargetDriver = {
+  const clearAppData = async (c: TargetContext) => {
+    if (await adbRun(['shell', 'pm', 'clear', options.appPackage], c) !== 'Success') throw failure('reset_failed');
+    check(c);
+  };
+  const driver = {
     kind: 'android', appId: options.appId, version: targetVersion, capabilities: targetCapabilities,
     runtime: () => evidence,
-    open(context) {
+    open(context, clean = false) {
       if (opening || closed) return Promise.reject(failure('already_open_or_closed'));
       const c = {...context, signal: AbortSignal.any([context.signal, controller.signal])};
       opening = (async () => {
@@ -967,6 +971,12 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
             stage = 'agent_start';
             agent = await connectAndroidAgent(socket, adb, serial, options.appPackage, env, c, adbRun, child => { server = child; });
             check(c);
+            // An in-place APK install can preserve data from the base AVD.
+            // Clear only the verified app on this disposable emulator.
+            if (clean) {
+              stage = 'clear_app_data';
+              await clearAppData(c);
+            }
             stage = 'app_launch';
             if (!launchReported(await adbRun(launch, c))) throw failure('launch_failed');
             await untilInputFocus(c);
@@ -1087,7 +1097,7 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
       check(c);
       if (!session && !agent) throw failure('session_unavailable');
       await adbRun(['shell', 'am', 'force-stop', options.appPackage], c);
-      if (await adbRun(['shell', 'pm', 'clear', options.appPackage], c) !== 'Success') throw failure('reset_failed');
+      await clearAppData(c);
       // The relaunch must be reported and must reach input focus: on a slow
       // emulator a launch that was never made, or a window the dispatcher
       // never focused, let reset pass while the app was not in front or
@@ -1347,14 +1357,14 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
       return capture;
     },
     close,
-  };
+  } satisfies TargetDriver;
   if (!native) return driver;
   const {kind, appId, version, capabilities, open, reset, runtime} = driver;
   const current = () => {
     if (!agent || closed) throw failure('session_unavailable');
     return agent;
   };
-  return {kind, appId, version, capabilities, open, reset, runtime, close,
+  return {kind, appId, version, capabilities, open, openClean: c => open(c, true), reset, runtime, close,
     deviceSerial: () => agent && !closed ? serial : undefined,
     ...deviceAgentActions(current, appProcess, 'android', native.buttonLabels)};
 }

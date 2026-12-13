@@ -908,7 +908,9 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
   };
   if (agentProducts) {
     const {kind, appId, version, capabilities, open, close, runtime, setup, reset} = driver;
-    return {kind, appId, version, capabilities, open, close, runtime, setup, reset, ...deviceAgentActions(currentAgent, appProcess, 'ios', buttonLabels)};
+    // Native open already installs into a new Simulator or a system-only clone.
+    return {kind, appId, version, capabilities, open, openClean: open, close, runtime, setup, reset,
+      ...deviceAgentActions(currentAgent, appProcess, 'ios', buttonLabels)};
   }
   return driver;
 }

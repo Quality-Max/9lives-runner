@@ -16,8 +16,9 @@ const test = createTargetTest({native: target => nativeAndroidTargetDriver({
 
 // @9l-requirement QUA-2204
 test('instrumentation transfers the requested amount to the specified recipient', async ({app}) => {
-  await app.open({timeoutMs: 180000});
-  await app.reset({timeoutMs: 30000});
+  await app.open({clean: true, timeoutMs: 180000});
+  // Exercise an explicit relaunch only in the lifecycle fault cases.
+  if (fault) await app.reset({timeoutMs: 30000});
   await app.getByTestId('recipient').fill('Ada', {timeoutMs: 15000});
   await app.getByTestId('amount').fill('5', {timeoutMs: 15000});
   if (mode === 'healthy') await app.getByTestId('receipt').toHaveText('Recipient checked');
