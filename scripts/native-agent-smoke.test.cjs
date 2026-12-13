@@ -101,11 +101,16 @@ test('a seeded defect requires a first-attempt failure in a live session', () =>
   const receipt = {
     attempt: 1, validated: true, agentProvenance: {status: 'matched'}, verifiedAssertions: 0,
     iosRuntimes: [{deviceProtocol: '9l.device/1'}], durationMs: 412000,
+    targetLayers: [{operation: 'assert-text', reason: 'assertion_failed', layer: 'app'}],
     failureSummary: {tests: [{operation: 'assert-text', reason: 'assertion_failed', layer: 'app'}]},
   };
   const check = (status, receipts, outcome = 'failed') =>
     checkedReceipt({status, stdout: JSON.stringify({outcome, receipts})}, 'ios', 'defect');
   assert.deepEqual(check(1, [receipt]), receipt);
+  for (const targetLayers of [undefined, [], [...receipt.targetLayers, ...receipt.targetLayers]]) {
+    assert.throws(() => check(1, [{...receipt, targetLayers}]),
+      /defect unexpected result \(assert-text \/ assertion_failed \/ app, 412000 ms\).*probes=(0|2)/);
+  }
   const early = {operation: 'fill', reason: 'operation_timeout', layer: 'automation'};
   assert.throws(() => check(1, [{...receipt, failureSummary: {tests: [early]}}]),
     /defect unexpected result \(fill \/ operation_timeout \/ automation, 412000 ms\)/);

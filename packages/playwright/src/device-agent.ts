@@ -93,7 +93,13 @@ export function deviceAgentActions(current: () => DeviceChannel, appProcess: Pro
       // let each read use the remaining probe budget, reserving time to report.
       const request = {signal: c.signal, deadlineMs: c.deadlineMs - 250};
       const channel = current();
-      const state = processState(appProcess, {signal: c.signal, deadlineMs: Math.min(request.deadlineMs, Date.now() + 7500)});
+      // Sampling a Simulator process can consume the whole probe window.
+      // For a completed comparison, check the live agent first. Timeouts
+      // and failed commands still need the independent host read in parallel.
+      const sampleDeadline = Math.min(request.deadlineMs, Date.now() + 7500);
+      const sample = () => processState(appProcess, {signal: c.signal, deadlineMs: sampleDeadline});
+      const deferSample = platform === 'ios' && failure.reason === 'assertion_failed' && !failed && lookupBefore === 'ok';
+      const state = deferSample ? undefined : sample();
       // A deadline closes the stream to stop a pending input. That result
       // does not independently show that the agent was unreachable.
       const available = () => !c.signal.aborted && !channel.canceled && Date.now() < request.deadlineMs;
@@ -129,7 +135,10 @@ export function deviceAgentActions(current: () => DeviceChannel, appProcess: Pro
           if (rejected(error)) result.snapshot = 'failed';
         }
       }
-      result.appProcess = await state;
+      // With a successful command, a present control and a readable snapshot,
+      // every possible process state gives the same app classification.
+      if (deferSample && result.control === 'present' && result.snapshot === 'ok') return result;
+      result.appProcess = await (state ?? sample());
       return result;
     },
   };

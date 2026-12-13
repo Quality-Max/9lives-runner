@@ -97,10 +97,8 @@ async function main() {
     assert.equal(receipt.targetAssertions, {healthy: 5, defect: 2, 'state-defect': 3}[mode] ?? 1);
     if (mode === 'healthy') {
       assert.equal(steps.at(-1).status, 'passed');
-      assert.equal(receipt.targetLayers?.length ?? 0, 0);
     } else {
       assert.equal(steps.at(-1).status, 'failed');
-      assert.equal(receipt.targetLayers?.length, 1);
       const [layer] = receipt.targetLayers;
       assert.equal(layer.operation, steps.at(-1).operation);
       assert.deepEqual([layer.reason, layer.layer, layer.control], failures[mode]);

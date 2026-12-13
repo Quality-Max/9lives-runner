@@ -4,7 +4,7 @@ const {EventEmitter} = require('node:events');
 const {DeviceChannel, deviceProtocol} = require('../dist/device-protocol');
 const {deviceAgentActions} = require('../dist/device-agent');
 const {connectIOSAgent} = require('../dist/ios-agent');
-const {classifyLayer, validTargetLayerEvidence} = require('../dist/target-setup');
+const {classifyLayer, layerEvidence, validTargetLayerEvidence} = require('../dist/target-setup');
 
 class Peer extends EventEmitter {
   destroyed = false;
@@ -228,6 +228,29 @@ test('canceling a probe leaves interrupted reads unread and stops further reques
     assert.equal(evidence.snapshot, 'unread');
     assert.equal(peer.sent.at(-1)[2], op);
     assert.equal(classifyLayer(evidence), 'unknown');
+  }
+});
+
+test('a confirmed iOS mismatch needs no process sample but an inconclusive snapshot still does', async () => {
+  for (const snapshot of ['true', 'false']) {
+    const {peer, channel} = await connected();
+    peer.write = function(line) {
+      this.sent.push(JSON.parse(line));
+      const reply = {ping: [], count: ['1'], text: ['wrong'], snapshot: [snapshot]};
+      this.answer('ok', ...reply[this.sent.at(-1)[2]]);
+    };
+    let samples = 0;
+    const actions = deviceAgentActions(() => channel, async () => { samples++; return 'blocked'; }, 'ios');
+    const [handle] = await actions.observeTestId('receipt', context());
+    assert.equal(await handle.text(context()), 'wrong');
+    const evidence = await actions.probe({operation: 'assert-text', reason: 'assertion_failed', control: 'receipt'}, context());
+    assert.equal(samples, snapshot === 'true' ? 0 : 1);
+    assert.equal(evidence.appProcess, snapshot === 'true' ? 'unread' : 'blocked');
+    if (snapshot === 'true') {
+      for (const appProcess of layerEvidence.appProcess) assert.equal(classifyLayer({...evidence, appProcess}), 'app');
+    }
+    assert.equal(classifyLayer(evidence), 'app');
+    assert.deepEqual(peer.sent.map(f => f[2]), ['hello', 'count', 'text', 'ping', 'count', 'snapshot']);
   }
 });
 
