@@ -191,19 +191,21 @@ public final class Agent extends Instrumentation {
         return found;
     }
 
-    interface Observation { boolean matches() throws Exception; }
-    interface Pause { void sleep(long ms) throws InterruptedException; }
+    static abstract class Observation {
+        abstract boolean matches() throws Exception;
+        void sleep(long ms) throws InterruptedException { Thread.sleep(ms); }
+    }
 
     // Flutter can echo a value before the input method overwrites it.
     // Once matched, read exactly once more. Never retry a lost value or a write.
-    static boolean textPersists(boolean flutter, Observation read, Pause pause) throws Exception {
+    static boolean textPersists(boolean flutter, Observation read) throws Exception {
         if (!flutter) return read.matches();
         for (int i = 0; i <= 20; i++) {
             if (read.matches()) {
-                pause.sleep(500);
+                read.sleep(500);
                 return read.matches();
             }
-            if (i < 20) pause.sleep(100);
+            if (i < 20) read.sleep(100);
         }
         return false;
     }
@@ -366,12 +368,14 @@ public final class Agent extends Instrumentation {
                 input.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value);
                 check();
                 if (!field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, input)) throw new Failure("changed");
-                boolean persisted = textPersists(bare, () -> {
-                    check();
-                    if (!ui.clearCache() || !field.refresh() || !owned(field) || field.isPassword() != secret ||
-                            !field.isEditable() || (!bare && !resource.equals(field.getViewIdResourceName()))) throw new Failure("changed");
-                    return shows(field, value);
-                }, Thread::sleep);
+                boolean persisted = textPersists(bare, new Observation() {
+                    @Override boolean matches() throws Exception {
+                        check();
+                        if (!ui.clearCache() || !field.refresh() || !owned(field) || field.isPassword() != secret ||
+                                !field.isEditable() || (!bare && !resource.equals(field.getViewIdResourceName()))) throw new Failure("changed");
+                        return shows(field, value);
+                    }
+                });
                 if (!persisted) throw new Failure("changed");
                 return new String[0];
             default: throw new Failure("invalid");
