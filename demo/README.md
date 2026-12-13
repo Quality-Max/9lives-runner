@@ -1,6 +1,12 @@
 # 9lives demos
 
-## Start here: find the break, check the repair
+## One transfer test across web, Android and iOS
+
+[Run the shared transfer spec](transfer/README.md) with the CLI and the two
+experimental native drivers. Compare three correct receipts with three wrong
+amounts, or [watch both recordings](https://9lives.run/#failure).
+
+## Browser demo for finding a break and checking the repair
 
 Open [the interactive demo](https://9lives.run/demo.html) in a browser.
 For an offline copy, download [the HTML file](../docs/explainer/demo.html). It works offline with
@@ -59,7 +65,7 @@ No model credentials are needed. [Setup, presenter guide and limits](release-lab
 
 ## QualityMax Demo Bank
 
-The [README GIF](demo-bank.gif) follows one Playwright test against the public
+The [demo bank GIF](demo-bank.gif) follows one Playwright test against the public
 [QualityMax Demo Bank](https://qualitymax-demo-bank.vercel.app/). It uses large
 text and one step per frame so you can read the commands inside GitHub.
 

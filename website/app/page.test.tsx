@@ -13,7 +13,7 @@ it('uses locally served official branding in both header and footer', () => {
 });
 it('introduces the framework and keeps recorded evidence and limits accessible', () => {
   render(<Home />);
-  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Your agent writes code.Give it tests to trust.');
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('One test framework for web, Android and iOS.');
   expect(screen.getByRole('link', { name: /inspect a real test run/i }).getAttribute('href')).toBe('/demo.html#proof');
   expect(screen.getByRole('link', { name: /play the great little hunt/i }).getAttribute('href')).toBe('/hunt.html');
   for (const chapter of ['locator', 'coverage', 'flow', 'live', 'proof']) {
@@ -44,4 +44,21 @@ it('retains nine page checks, legal information, and ecosystem references', () =
     expect(screen.getByRole('link', { name })).toBeTruthy();
   }
   expect(screen.getByText(/INP is not measured/)).toBeTruthy();
+});
+
+it('pairs each transfer run with playback options, a text summary and agent instructions', () => {
+  render(<Home />);
+  for (const name of ['healthy', 'defect']) {
+    const video = document.querySelector(`video[poster="/transfer/${name}.png"]`) as HTMLVideoElement;
+    expect(video.controls).toBe(true);
+    expect(video.autoplay).toBe(false);
+    expect([...video.querySelectorAll('source')].map(source => source.getAttribute('src')))
+      .toEqual([`/transfer/${name}.webm`, `/transfer/${name}.mp4`]);
+    const caption = document.getElementById(video.getAttribute('aria-describedby')!);
+    expect(caption?.textContent).toContain(name === 'healthy' ? 'pass the receipt check' : 'All three assertions fail');
+  }
+  for (const command of ['install android', 'install ios', 'list', 'doctor']) {
+    expect(screen.getByText(`9l driver ${command}`)).toBeTruthy();
+  }
+  expect(screen.getByText(/cannot select mobile targets/)).toBeTruthy();
 });

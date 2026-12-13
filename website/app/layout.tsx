@@ -2,23 +2,26 @@ import type { Metadata } from 'next';
 import Script from 'next/script';
 import { themeBootstrap } from './theme-bootstrap';
 import './globals.css';
+const title = '9lives by QualityMax | Web and native mobile testing for coding agents';
+const description = 'Run Playwright and experimental native Android and iOS Simulator tests with one CLI. Give coding agents MCP tools for the browser and JSON receipts for every target.';
+
 export const metadata: Metadata = {
   metadataBase: new URL('https://9lives.run'),
-  title: '9lives by QualityMax | Open-source testing framework',
-  description: 'Open-source testing for coding agents: Playwright, experimental Android and iOS Simulator, MCP tools and execution receipts. Run locally or with QualityMax Cloud.',
+  title,
+  description,
   alternates: { canonical: '/' },
   openGraph: {
-    title: '9lives by QualityMax | Open-source testing framework',
-    description: 'Run your Playwright tests, connect your coding agent, and inspect the evidence. Experimental Android and iOS Simulator support and an optional QualityMax Cloud workflow.',
+    title,
+    description,
     url: 'https://9lives.run',
     siteName: '9Lives',
     type: 'website',
-    images: [{ url: '/og.png', width: 1200, height: 630, alt: '9lives by QualityMax: Playwright, experimental Android/Appium, and optional cloud workflows' }],
+    images: [{ url: '/og.png', width: 1200, height: 630, alt: '9lives runs Playwright tests and experimental native Android and iOS Simulator tests' }],
   },
   twitter: {
     card: 'summary_large_image',
-    title: '9lives by QualityMax | Open-source testing framework',
-    description: 'Open-source testing framework by QualityMax. Playwright, experimental Android and iOS Simulator, MCP tools and attributable execution receipts.',
+    title,
+    description,
     images: ['/og.png'],
   },
   icons: {

@@ -1,6 +1,6 @@
 # 9lives
 
-> 9lives by QualityMax is an open-source (Apache-2.0) testing framework for coding agents. It runs your existing Playwright tests with attributable execution receipts, gives agents MCP tools to run, assess, heal and confirm tests, and includes experimental native drivers for Android emulators and iOS Simulator. It runs locally or in CI without an account.
+> 9lives by QualityMax is an open-source (Apache-2.0) test framework for coding agents across web and native mobile apps. Run existing Playwright specs or share a TypeScript scenario across Chromium, Android emulators and iOS Simulator. Use the CLI for every target, browser tools over MCP and validated JSON receipts for each job. Local and CI runs need no account.
 
 This file follows the proposed llms.txt convention and does not guarantee how any crawler or agent will use it.
 
@@ -342,6 +342,8 @@ Goals act only on observed controls through typed actions, within the budgets yo
 
 Use the [native driver guide](https://raw.githubusercontent.com/Quality-Max/9lives-runner/main/docs/device-protocol.md) for tool versions, trusted build digests and fixtures. The CLI builds embedded sources locally without Appium. Use the shell for these commands. MCP `run_test` cannot select a mobile target.
 
+The [shared transfer example](https://raw.githubusercontent.com/Quality-Max/9lives-runner/main/demo/transfer/README.md) runs one spec on three targets. Check the outcome, target, validation, executed tests and assertion failures for each job. If using `--agent-provenance`, run one job at a time.
+
 ```sh
 9l version --format json
 9l doctor --sdk --format json
@@ -463,7 +465,8 @@ These results describe one synthetic app in Chromium. They do not qualify other 
 - [Release-lab requirements contract](https://raw.githubusercontent.com/Quality-Max/9lives-runner/main/demo/release-lab/requirements.json): The synthetic requirements, kept separate from the tests.
 - [Login goal example](https://raw.githubusercontent.com/Quality-Max/9lives-runner/main/docs/login-goal-example.md): A bounded goal with explicit assertions, scripted or live.
 - [Login goal spec](https://raw.githubusercontent.com/Quality-Max/9lives-runner/main/examples/playwright-login/tests/login-modal.spec.ts): The spec used by the login goal example.
-- [Shared target fixture](https://raw.githubusercontent.com/Quality-Max/9lives-runner/main/testdata/sdk/targets/shared.spec.ts): One scenario written once for web and native targets.
+- [Three-target transfer spec](https://raw.githubusercontent.com/Quality-Max/9lives-runner/main/demo/transfer/transfer.spec.ts): The same receipt assertion in Chromium, Android and iOS Simulator.
+- [Shared target fixture](https://raw.githubusercontent.com/Quality-Max/9lives-runner/main/testdata/sdk/targets/shared.spec.ts): Contract fixture for Chromium and an in-memory fake native target.
 - [Android qualification spec](https://raw.githubusercontent.com/Quality-Max/9lives-runner/main/testdata/sdk/android/native.spec.ts): The spec the Android qualification runs, including its fault cases.
 - [Interactive demo](https://9lives.run/demo.html): Recorded runs on one synthetic app, including a fix that fails before the patch and passes after it. Opening it does not run tests or call an agent.
 

@@ -3,7 +3,7 @@
 The [GitHub Pages overview](https://quality-max.github.io/9lives-runner/) mirrors
 the [9lives.run homepage](https://9lives.run): 9lives by QualityMax as an
 open-source testing framework, Playwright and MCP tools, experimental
-Android/Appium, and the optional cloud workflow.
+Android emulator and iOS Simulator drivers, and the optional cloud workflow.
 Recorded demos support the narrative, with explicit qualification boundaries.
 
 `index.html` is a framework-free export of the homepage. It uses local official
@@ -46,7 +46,6 @@ seven Chromium executions on one synthetic profile app. A passing test is not
 independent requirement coverage; a caught fault means an assertion failed.
 Goal completion is unverified. An experimental first slice of independent
 behavioral verification exists (`9l run --verify`, engine-observed HTTP
-postconditions). Broader verification, verified
-replay, iOS, and broader Android device qualification remain planned. Android
-execution is experimental on the documented emulators and phone. Keep those limits
-consistent with the README, demo, and `AGENTS.md`.
+postconditions). Broader verification, verified replay and wider mobile
+qualification remain planned. See the [compatibility matrix](../compatibility.md)
+for the separate limits of the native and Appium drivers.

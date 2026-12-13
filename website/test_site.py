@@ -118,7 +118,7 @@ def test_llms_txt_examples_use_real_commands_tools_and_no_release_versions():
     assert used <= CLI_COMMANDS, used - CLI_COMMANDS
     assert {"run", "plan", "assess", "prove", "confirm", "heal", "scan", "inspect", "mcp", "doctor"} <= used
 
-    # The homepage names no version so a release needs no site change; so does this file.
+    # The agent guide stays versionless even when a recording names the version used.
     assert not re.search(r"\b\d+\.\d+\.\d+\b", content)
     assert "@9l/playwright@" not in content
 

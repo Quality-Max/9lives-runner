@@ -4,55 +4,35 @@
 [![CI](https://github.com/Quality-Max/9lives-runner/actions/workflows/ci.yml/badge.svg)](https://github.com/Quality-Max/9lives-runner/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-[![The great little hunt: 9lives plays a recorded round of a hidden-cats game in a real browser and checks every click against the score, then a planted bug makes a correct click earn no point and the test fails](docs/assets/hunt.gif)](https://9lives.run/hunt.html)
+**One test framework for coding agents across web, Android and iOS.**
 
-**[Play the great little hunt in your browser](https://9lives.run/hunt.html).**
-Find the hidden cats yourself, then watch 9lives test the same game and
-catch a planted bug. It replays recorded runs, so there is nothing to
-install and no account.
+9lives (`9l`) runs your existing Playwright specs. With `@9l/playwright`,
+you can also share one TypeScript test across Chromium, an Android emulator
+and iOS Simulator. Your agent runs the CLI locally or in CI and inspects
+a JSON execution receipt for each target. No platform account is required.
 
-9lives (`9l`) checks Playwright tests written by coding agents. It reviews a
-spec before it runs (`9l assess`), runs it and writes a validated execution
-receipt (`9l run`), and checks that a reproduction fails before a fix and
-passes after it (`9l confirm`). Coding agents get the same tools from
-`9l mcp`. It runs your existing Playwright project locally, with no account.
+[Quickstart](#install-and-run) · [Agent setup](docs/agent-setup.md) ·
+[Native drivers](docs/device-protocol.md#install-and-check-drivers) ·
+[Compatibility](#compatibility) · [Website](https://9lives.run/)
 
-![A test whose assertion fails: npx playwright test prints a failed test, then 1 passed, and exits 0. 9l assess flags the test.fail() in the afterEach hook before the run, and 9l run --sdk reports that the failed test counts as expected only because test.fail() ran during it.](docs/assets/false-green.gif)
+## One spec, three targets
 
-A failing test that Playwright reports green, flagged by `9l assess` before
-the run and by `9l run --sdk` after it. The recording is reproducible from
-[demo/readme](demo/readme).
+[![9lives 0.9.0 sends $5 in Chromium, Android and iOS Simulator. All three applications show the correct amount and the shared assertion passes.](docs/assets/transfer.gif)](https://9lives.run/transfer/healthy.mp4)
 
-## Why not just `npx playwright test`?
+The [transfer spec](demo/transfer/transfer.spec.ts) uses `createTargetTest`
+and the same `app` fixture on all three platforms. The test enters an amount,
+taps Send and checks the receipt text. Android also asks for a recipient.
+Both native drivers are experimental and run without Appium.
 
-Playwright's exit code reports Playwright's verdict. When an agent wrote the
-test, that verdict can be wrong in ways you will not see:
+[![The same test sends $5 to the broken builds. Chromium and Android show $6 and iOS shows $999. The final text check fails on each platform.](docs/assets/wrong-amount.gif)](https://9lives.run/transfer/defect.mp4)
 
-- **A failing run can report green.** On Playwright 1.61.1 through 1.66.0,
-  `test.fail()` in an after hook turns a failed test into an expected
-  failure, so the summary says it passed and the process exits 0, and
-  `test.skip()` in an after hook reports a test that ran and passed as
-  skipped ([microsoft/playwright#43676](https://github.com/microsoft/playwright/issues/43676),
-  [microsoft/playwright#43738](https://github.com/microsoft/playwright/issues/43738)).
-  `9l assess` flags `test.fail()` in after hooks, and `9l run --sdk` counts
-  `runtimeExpectedFailures` and `skippedAfterAssertions` in the receipt.
-  Without `--sdk`, Playwright's JSON report cannot tell these apart.
-- **Incomplete is never passed.** A passing run requires a validated
-  passing receipt for each selected job. Missing or invalid evidence,
-  cancellation and run timeouts give exit 3 (`incomplete`). With
-  `--changed-since`, use `--allow-empty` to accept a selection of zero
-  tests. It returns exit 0 with the distinct outcome `empty`.
-- **Weak passes are labelled.** Receipts count tests that passed only on a
-  Playwright retry and, with `--sdk`, tests that passed without reporting an
-  assertion step.
-- **Failures are classified** as `assertion`, `timeout`, `action-timeout`,
-  `environment`, `unexpected-pass`, `setup` or `other`.
-- **The test itself is reviewed.** `9l assess` flags fixed sleeps, "nothing
-  happened" checks after a sleep, unawaited and swallowed assertions and
-  conditional skips, and maps assertions to a requirements contract.
+All three taps worked on the broken builds. The text checks caught the wrong
+amounts. An agent can distinguish a failed assertion from a device that
+never started by checking the failed operation and failure class.
 
-9lives does not write tests. A pass means the assertions passed and the
-report was validated; it does not prove the assertions cover the requirement.
+[Run the example](demo/transfer/README.md) ·
+[Watch the passing run](https://9lives.run/transfer/healthy.mp4) ·
+[Watch the failure](https://9lives.run/transfer/defect.mp4)
 
 ## Install and run
 
@@ -71,6 +51,24 @@ and `9l update` are in the [install guide](docs/install.md); prerequisites and
 troubleshooting are in the [quickstart](docs/run-existing-project.md).
 When changing versions, [upgrade the CLI, SDK, native drivers and agent
 instructions together](docs/install.md#upgrade-a-project).
+
+### Run a native test
+
+Install matching CLI and SDK versions. Follow the [driver guide](docs/device-protocol.md)
+for the Android SDK and AVD or Xcode and Simulator prerequisites. Build only
+the drivers you need and check each installation.
+
+```sh
+9l driver install android
+9l driver doctor android
+9l driver install ios
+9l driver doctor ios
+9l driver list --format json
+```
+
+Use the shell for `9l run --sdk --target`. MCP `run_test` cannot choose a
+mobile target. The [shared example](demo/transfer/README.md) includes the
+build steps, project configuration and a command for all three targets.
 
 ## Watch runs in the local dashboard
 
@@ -123,7 +121,16 @@ For clients that support MCP form elicitation, start the server with
 `heal_test`, or `confirm_finding` launches a worker. See
 [MCP execution approval](docs/mcp.md#execution-approval).
 
-Prompts that hold the agent to evidence:
+Try this prompt for the [shared example](demo/transfer/README.md).
+
+```text
+Run the transfer spec on each configured target with the CLI. Check the
+receipt for every target. Compare the healthy and defect fixtures. Report
+the failed operation and class, and flag missing or unvalidated evidence.
+Keep the expected amount and assertions unchanged.
+```
+
+For browser testing, try these prompts.
 
 ```text
 Use the 9lives MCP tools to write a Playwright test for {behavior} from
@@ -143,6 +150,38 @@ add retries, waits or skips.
 More for reviews, bug-fix confirmation and finding triage are in
 [agent prompts](docs/agent-prompts.md).
 
+## What an agent can learn beyond the Playwright exit code
+
+Playwright's exit code reports Playwright's verdict. When an agent wrote the
+test, that verdict can be wrong in ways you will not see:
+
+- **A failing run can report green.** On Playwright 1.61.1 through 1.66.0,
+  `test.fail()` in an after hook turns a failed test into an expected
+  failure, so the summary says it passed and the process exits 0, and
+  `test.skip()` in an after hook reports a test that ran and passed as
+  skipped ([microsoft/playwright#43676](https://github.com/microsoft/playwright/issues/43676),
+  [microsoft/playwright#43738](https://github.com/microsoft/playwright/issues/43738)).
+  `9l assess` flags `test.fail()` in after hooks, and `9l run --sdk` counts
+  `runtimeExpectedFailures` and `skippedAfterAssertions` in the receipt.
+  Without `--sdk`, Playwright's JSON report cannot tell these apart.
+- **Incomplete is never passed.** A passing run requires a validated
+  passing receipt for each selected job. Missing or invalid evidence,
+  cancellation and run timeouts give exit 3 (`incomplete`). With
+  `--changed-since`, use `--allow-empty` to accept a selection of zero
+  tests. It returns exit 0 with the distinct outcome `empty`.
+- **Weak passes are labelled.** Receipts count tests that passed only on a
+  Playwright retry and, with `--sdk`, tests that passed without reporting an
+  assertion step.
+- **Failures are classified** as `assertion`, `timeout`, `action-timeout`,
+  `environment`, `unexpected-pass`, `setup` or `other`.
+- **The test itself is reviewed.** `9l assess` flags fixed sleeps, "nothing
+  happened" checks after a sleep, unawaited and swallowed assertions and
+  conditional skips, and maps assertions to a requirements contract.
+
+A validated report only describes what ran. Review the assertions against
+the requirement. [Reproduce a false green](demo/readme) or
+[try the browser game](https://9lives.run/hunt.html) to see a scoring bug.
+
 ## Evidence
 
 An [independent field report](docs/reviews/field-report-2026-10-09.md) on CLI
@@ -161,9 +200,6 @@ shows recorded before/after receipts on one synthetic app.
 - Engine-observed HTTP postconditions, experimental `9l run --verify`: [verify](docs/verify.md)
 - Experimental Appium drivers for [Android](docs/android-driver.md) and [iOS Simulator](docs/ios-driver.md).
 - [Native Android and iOS drivers](docs/device-protocol.md#install-and-check-drivers) (experimental).
-  Use `9l driver install android` or `9l driver install ios`, then
-  `9l driver list` and `9l driver doctor` for the selected platform.
-  Install matching CLI and SDK versions for the `9l.target/7` contract.
 - Hosted sessions in QualityMax Cloud: [integration contract](docs/qualitymax-coding-sessions.md)
 - What is shipped, experimental and planned: [documentation index](docs/README.md#what-is-available)
 
