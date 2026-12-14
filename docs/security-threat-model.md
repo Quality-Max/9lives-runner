@@ -40,6 +40,18 @@ directory. A handshake checks the Simulator ID and bundle before any input.
 An unexpected peer can block setup. Matching identities prevent accidental
 cross-device use and provide no cryptographic authentication.
 
+An [iOS template](device-protocol.md#ios-simulator-templates) is trusted
+operator-managed state on the Mac. Cloning can carry credentials, data
+and saved permissions across attempts. Prepare a dedicated Simulator
+without private data or test apps. Keep it shut down. The SDK checks
+the template's ID, name pattern, type, runtime and state before cloning.
+The random destination name is recorded before cloning. The worker
+checks its new ID against the inventory before it boots the copy. A
+user app in the clone stops setup. The SDK keeps listings and the
+source ID out of receipts. These checks cannot prove the absence of
+keychain data or protect against a hostile host. The owner removes the
+template when retiring the environment.
+
 The [Android instrumentation agent](device-protocol.md#android-instrumentation)
 runs in its own package on a disposable read-only emulator. Trust the SDK,
 adb server, AVD image, agent and fixture build inputs. Instrumentation has

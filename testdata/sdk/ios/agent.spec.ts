@@ -14,6 +14,7 @@ const scratch = resolve(__dirname, '../../../.context');
 const fixture = JSON.parse(readFileSync(resolve(scratch, 'ios-fixture', fault ? 'healthy' : mode, 'build.json'), 'utf8'));
 let driver: ReturnType<typeof nativeIOSTargetDriver>;
 const test = createTargetTest({native: target => driver = nativeIOSTargetDriver({
+  templateUDID: process.env.NINELIVES_IOS_TEMPLATE_UDID,
   appId: target.appId, app: fixture.app, appSHA256: fixture.appSHA256, bundleId: fixture.bundleId,
   runtime: `com.apple.CoreSimulator.SimRuntime.iOS-${os.replaceAll('.', '-')}`,
   deviceType: 'com.apple.CoreSimulator.SimDeviceType.iPhone-16',

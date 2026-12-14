@@ -263,9 +263,38 @@ test('owned iOS transport checks build/session identity, rejects ambiguous actio
         else process.env.NINELIVES_TARGET_SOCKET_DIR = sockets;
       });
       let fault;
+      const templateUDID = 'AAAAAAAA-1234-1234-1234-123456789ABC';
+      const source = {name:'9l-template-test', udid:templateUDID, deviceTypeIdentifier:runtime.deviceType,
+        isAvailable:true, state:'Shutdown'};
+      let template, cloneReply, apps;
       const exec = cp.execFile;
       t.mock.method(cp, 'execFile', (file, args, options, done) => {
+        if (template && args[1] === 'list' && args[2] === 'devices') {
+          return done(null, JSON.stringify({devices:{[runtime.runtime]:[template, ...(owned ? [owned] : [])]}}));
+        }
+        if (args[1] === 'clone') {
+          commands.push(args);
+          assert.equal(args[2], templateUDID);
+          owned = {...source, name:args[3], udid};
+          return done(null, cloneReply);
+        }
+        if (args[1] === 'listapps') {
+          commands.push(args);
+          return done(null, apps);
+        }
         if (args[1] === 'Print :CFBundleExecutable') return done(null, 'Fixture');
+        if (file.endsWith('plutil') && args[0] === '-convert') {
+          assert.deepEqual(args, ['-convert','json','-o','-','--','-']);
+          // Exercise the real plist parser on macOS. Other hosts supply the
+          // JSON output through the same pipe to exercise the record checks.
+          if (original.platform.value === 'darwin') return original.execFile(file, args, options, done);
+          const {Writable} = require('node:stream');
+          return {stdin:new Writable({write(chunk, encoding, finish) {
+            assert.equal(chunk.toString(), apps);
+            done(null, chunk.toString());
+            finish();
+          }})};
+        }
         if (file.endsWith('plutil')) {
           const fields = {TestHostBundleIdentifier:'dev.ninelives.Agent.xctrunner',
             TestHostPath:'__TESTROOT__/' + host, TestBundlePath:'__TESTHOST__/' + plugin};
@@ -296,6 +325,53 @@ test('owned iOS transport checks build/session identity, rejects ambiguous actio
         } finally { await native.close(); }
         assert.equal(owned, undefined);
       }
+      await t.test('template startup protects the source and recovers a clone even after lost stdout', async () => {
+        fault = 'server'; // a valid clone reaches the mocked XCTest connection
+        const system = {ApplicationType:'System', CFBundleIdentifier:'com.apple.example'};
+        const inventory = {'com.apple.example':system};
+        const clean = JSON.stringify(inventory);
+        const prefix = '{\n"com.apple.example" = {\nApplicationType = System;\nCFBundleIdentifier = "com.apple.example";\n};\n';
+        const withOther = other => JSON.stringify({...inventory, 'com.apple.other':other});
+        for (const [changes, reply, list, expected] of [
+          [{state:'Booted'}, udid, clean, 'runtime'],
+          [{name:'personal'}, udid, clean, 'runtime'],
+          [{isAvailable:false}, udid, clean, 'runtime'],
+          [{deviceTypeIdentifier:'other'}, udid, clean, 'runtime'],
+          [{udid:'other'}, udid, clean, 'runtime'],
+          [{}, '', clean, 'create'],
+          [{}, templateUDID, clean, 'create'],
+          [{}, 'AAAAAAAA-0000-0000-0000-123456789ABC', clean, 'create'],
+          [{}, udid, '', 'install'],
+          [{}, udid, prefix + '"com.apple.other" = {', 'install'],
+          [{}, udid, prefix + '"com.apple.other" = {};\n}', 'install'],
+          [{}, udid, clean.slice(0,-1), 'install'],
+          [{}, udid, '{}', 'install'],
+          [{}, udid, JSON.stringify([system]), 'install'],
+          [{}, udid, withOther({}), 'install'],
+          [{}, udid, withOther({ApplicationType:'System'}), 'install'],
+          [{}, udid, withOther({CFBundleIdentifier:'com.apple.other'}), 'install'],
+          [{}, udid, withOther(system), 'install'],
+          [{}, udid, withOther({ApplicationType:'User', CFBundleIdentifier:'com.apple.other'}), 'install'],
+          [{}, udid, withOther({...system, CFBundleIdentifier:'com.apple.other'}), 'server'],
+          [{}, udid, clean, 'server'],
+        ]) {
+          template = {...source, ...changes};
+          cloneReply = reply;
+          apps = list;
+          commands.length = 0;
+          const native = nativeIOSTargetDriver({...options, agentProducts, templateUDID});
+          try {
+            await assert.rejects(native.open(c()), error => error.record?.phase === expected && validTargetSetup(error.record));
+          } finally { await native.close(); }
+          assert.equal(commands.some(a => a[1] === 'create'), false);
+          assert.equal(commands.some(a => a[1] === 'clone'), expected !== 'runtime');
+          assert.equal(commands.some(a => a[1] === 'boot'), ['install','server'].includes(expected));
+          assert.equal(commands.some(a => a[1] === 'install'), expected === 'server');
+          for (const cmd of commands.filter(a => ['boot','listapps','shutdown','delete'].includes(a[1]))) assert.equal(cmd[2], udid);
+          assert.equal(owned, undefined);
+          assert.deepEqual(records(), []);
+        }
+      });
     });
     // macOS can deny escalation while the group is exiting. Only a later
     // ESRCH confirms that no member is left, including after the leader exits.
@@ -551,10 +627,12 @@ test('native iOS requires local agent products and exposes only supported action
   const {appSHA256, bundleId, runtime: os, deviceType} = runtime;
   const options = {appId:'finance', app:'Finance.app', appSHA256, bundleId, runtime:os, deviceType, agentProducts:path.resolve('Products')};
   for (const changes of [{agentProducts:undefined}, {agentProducts:'relative'}, {wdaProducts:path.resolve('wda')},
-    {toolsRoot:path.resolve('tools')}, {biometrics:{enrolled:true}}, {appTree:'flutter'}]) {
+    {toolsRoot:path.resolve('tools')}, {biometrics:{enrolled:true}}, {appTree:'flutter'},
+    {templateUDID:null}, {templateUDID:'booted'}, {templateUDID:'../data'}, {templateUDID:[]}]) {
     assert.throws(() => nativeIOSTargetDriver({...options, ...changes}), /invalid_options/);
   }
   assert.throws(() => iosTargetDriver(options), /invalid_options/);
+  assert.throws(() => iosTargetDriver({templateUDID:'booted'}), /invalid_options/);
   const driver = nativeIOSTargetDriver(options);
   assert.equal(typeof driver.keyboardShown, 'function');
   assert.equal(typeof driver.answerAlert, 'function');
