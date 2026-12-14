@@ -60,6 +60,16 @@ both installed files on the emulator before starting instrumentation.
 The local smoke builds test artifacts with temporary signing material.
 Hashes identify those bytes and do not establish publisher trust.
 
+A [native snapshot](device-protocol.md#android-clean-snapshots) is a trusted,
+operator-managed copy of guest memory and storage. Use a dedicated fresh
+AVD with no private data. Never upload it as a build artifact or share it
+between trust domains. The driver resumes read-only, checks the guest
+boot against the supplied digest, and rejects an existing app or agent.
+The boot check detects a different boot. It cannot authenticate the disk,
+distinguish snapshots taken during the same boot, or detect all residual
+state. Only the local worker reads the boot ID and package inventory.
+The operator owns snapshot retention and removal.
+
 The worker selects its emulator by console handshake. A unique adb reverse
 route connects an abstract device socket to a private per-attempt Unix
 socket. The agent echoes a session identifier and the expected package

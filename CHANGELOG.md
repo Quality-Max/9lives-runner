@@ -17,6 +17,8 @@ SDK versions.
   by its exact button label. Both require an explicit request (#392).
 - Native drivers accept explicit [button labels](docs/device-protocol.md#buttons-without-identifiers)
   for buttons without IDs. Only one exact match can take the tap (#392).
+- Native Android tests can [resume a dedicated clean snapshot](docs/device-protocol.md#android-clean-snapshots)
+  read-only. A different boot stops setup before app installation.
 - Android native tests can opt into `requireHostGateway` to check the
   emulator's route to its host before app launch. An unanswered ping can
   now block setup instead of surfacing later as a missing control (#392).

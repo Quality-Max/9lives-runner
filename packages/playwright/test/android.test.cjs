@@ -1107,7 +1107,7 @@ test('biometrics are declared on an owned emulator only and offer the sensor onl
 // a setup mismatch before the APK is installed or a session starts.
 // Owned emulators bind their console handshake to a Unix socket, which the
 // driver does not support on Windows hosts (Android on Windows is unqualified).
-test('owned emulator rejects a locked or unenrolled biometric snapshot before any install or session', {skip: process.platform === 'win32' && 'owned emulators use a Unix-socket console handshake; Windows hosts are unqualified'}, async () => {
+test('owned emulator verifies snapshots before any install or session', {skip: process.platform === 'win32' && 'owned emulators use a Unix-socket console handshake; Windows hosts are unqualified'}, async t => {
   const cp = require('node:child_process');
   const net = require('node:net');
   const {EventEmitter} = require('node:events');
@@ -1133,8 +1133,11 @@ test('owned emulator rejects a locked or unenrolled biometric snapshot before an
       commands.push(args.join(' '));
       const script = args[2] === 'shell' && args[3] === 'sh' ? args[5] : '';
       let result = '';
-      if (/aapt2(\.exe)?$/.test(file)) result = "package: name='dev.ninelives.fixture' versionCode='7'";
+      if (/aapt2(\.exe)?$/.test(file)) result = args.at(-1).endsWith('agent.apk') ?
+        "package: name='dev.ninelives.agent'" : "package: name='dev.ninelives.fixture' versionCode='7'";
       else if (args.includes('sys.boot_completed')) result = '1';
+      else if (args.includes('/proc/sys/kernel/random/boot_id')) result = device.boot;
+      else if (args.includes('packages')) result = device.packages;
       else if (script.includes('dumpsys window; dumpsys power')) result = device.state;
       else if (script.includes('dumpsys fingerprint')) result = device.fingerprint;
       queueMicrotask(() => callback(null, result, ''));
@@ -1175,6 +1178,45 @@ test('owned emulator rejects a locked or unenrolled biometric snapshot before an
     await driver.open({signal: new AbortController().signal, deadlineMs: Date.now() + 3000}).catch(() => {});
     await driver.close();
     assert(commands.some(command => command.includes(' install ')), 'a usable snapshot proceeds to the install');
+
+    await t.test('native snapshots must resume the pinned boot without the app or agent', async () => {
+      const {nativeAndroidTargetDriver} = require('../dist/android');
+      const boot = '00112233-4455-6677-8899-aabbccddeeff';
+      const snapshot = {name: 'clean', bootIdSHA256: createHash('sha256').update(boot).digest('hex')};
+      const {toolsRoot, biometrics, ...base} = options;
+      const config = {...base, agentAPK: apk, agentSHA256: apkSHA256};
+      assert.throws(() => androidTargetDriver({...base, snapshot}), /invalid_configuration/);
+      for (const bad of [null, [], 'clean', {}, {...snapshot, name:'../a'}, {...snapshot, name:'-wipe-data'},
+        {...snapshot, unknown:true}, {...snapshot, name:'x'.repeat(65)}, {...snapshot, bootIdSHA256:'short'}]) {
+        assert.throws(() => nativeAndroidTargetDriver({...config, snapshot:bad}), /invalid_configuration/);
+      }
+      const clean = 'package:android\npackage:com.android.settings';
+      for (const [saved, packages, stage] of [
+        [boot.replace('0', '1'), clean, 'snapshot_boot'], ['', clean, 'snapshot_boot'],
+        [boot, '', 'snapshot_packages'], [boot, clean + '\nunreadable', 'snapshot_packages'],
+        [boot, clean + '\npackage:dev.ninelives.fixture', 'snapshot_packages'],
+        [boot, clean + '\npackage:dev.ninelives.agent', 'snapshot_packages'],
+        [boot, clean, 'build_identity'], [undefined, '', 'build_identity'],
+      ]) {
+        device = {boot:saved, packages};
+        commands.length = 0;
+        spawned.length = 0;
+        const chosen = saved === undefined ? undefined : {...snapshot};
+        const instance = nativeAndroidTargetDriver({...config, snapshot: chosen});
+        if (chosen) chosen.name = 'changed-after-creation';
+        try {
+          // The fake SDK cannot identify the app signer after installation.
+          await assert.rejects(instance.open(context()), e => e.message.endsWith('open_failed_' + stage));
+        } finally { await instance.close(); }
+        const emulator = spawned[0];
+        assert.ok(emulator.includes('-read-only'));
+        assert.equal(emulator.includes('-no-snapshot'), !chosen);
+        assert.equal(emulator.join(' ').includes('-snapshot clean -no-snapshot-save'), !!chosen);
+        assert.equal(commands.some(cmd => cmd.includes('boot_id')), !!chosen);
+        assert.equal(commands.some(cmd => cmd.includes(' install ')), stage === 'build_identity');
+        assert.equal(commands.some(cmd => cmd.includes('am start')), false);
+      }
+    });
   } finally {
     cp.execFile = original.execFile; cp.spawn = original.spawn; global.fetch = original.fetch;
     if (original.scratch === undefined) delete process.env.NINELIVES_TARGET_SCRATCH_DIR; else process.env.NINELIVES_TARGET_SCRATCH_DIR = original.scratch;

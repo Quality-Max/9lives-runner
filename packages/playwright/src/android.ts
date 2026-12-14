@@ -220,7 +220,7 @@ async function stop(child?: ChildProcess) {
  * Go still owns scheduling/deadlines/receipts and this worker owns all handles.
  * No emulator, server, action or assertion is retried. */
 export function androidTargetDriver(options: AndroidTargetOptions): TargetDriver {
-  if ('agentAPK' in options || 'agentSHA256' in options) throw failure('invalid_configuration');
+  if ('agentAPK' in options || 'agentSHA256' in options || 'snapshot' in options) throw failure('invalid_configuration');
   return createAndroidDriver(options);
 }
 
@@ -231,6 +231,8 @@ export type NativeAndroidTargetOptions = Pick<AndroidTargetOptions,
   buttonLabels?: Record<string, string>;
   /** Require stable ICMP replies from the emulator's host alias before launch and reset. */
   requireHostGateway?: boolean;
+  /** Dedicated clean AVD only. Pin the saved guest boot to detect silent cold boots. */
+  snapshot?: {name: string; bootIdSHA256: string};
 } & (
   // Omit both to use the driver installed by the matching CLI.
   {agentAPK: string; agentSHA256: string} | {agentAPK?: never; agentSHA256?: never}
@@ -239,21 +241,27 @@ export type NativeAndroidTargetOptions = Pick<AndroidTargetOptions,
 /** Experimental self-instrumentation, only on an owned read-only emulator. */
 export function nativeAndroidTargetDriver(options: NativeAndroidTargetOptions): TargetDriver {
   const allowed = ['appId', 'sdkRoot', 'appPackage', 'activity', 'expected', 'requires', 'headless',
-    'avd', 'apk', 'apkSHA256', 'agentAPK', 'agentSHA256', 'buttonLabels', 'requireHostGateway'];
+    'avd', 'apk', 'apkSHA256', 'agentAPK', 'agentSHA256', 'buttonLabels', 'requireHostGateway', 'snapshot'];
   if (Object.keys(options).some(key => !allowed.includes(key)) || typeof options.avd !== 'string' ||
       (options.requireHostGateway !== undefined && typeof options.requireHostGateway !== 'boolean') ||
       !options.apk || !options.apkSHA256 || options.appPackage === agentPackage) throw failure('invalid_configuration');
+  const {snapshot, buttonLabels, requireHostGateway} = options;
+  if (snapshot !== undefined && (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot) ||
+      Object.keys(snapshot).length !== 2 || !Object.hasOwn(snapshot, 'name') || !Object.hasOwn(snapshot, 'bootIdSHA256') ||
+      typeof snapshot.name !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/.test(snapshot.name) ||
+      typeof snapshot.bootIdSHA256 !== 'string' || !/^[a-f0-9]{64}$/.test(snapshot.bootIdSHA256))) throw failure('invalid_configuration');
+  const settings = {buttonLabels, requireHostGateway, snapshot: snapshot && {...snapshot}};
   if (!('agentAPK' in options) && !('agentSHA256' in options)) {
     const installed = installedDriver('android');
-    return createAndroidDriver(options, {agentAPK: installed.path, agentSHA256: installed.sha256, buttonLabels: options.buttonLabels, requireHostGateway: options.requireHostGateway});
+    return createAndroidDriver(options, {agentAPK: installed.path, agentSHA256: installed.sha256, ...settings});
   }
   if (typeof options.agentAPK !== 'string' || !isAbsolute(options.agentAPK) ||
       typeof options.agentSHA256 !== 'string' || !/^[a-f0-9]{64}$/.test(options.agentSHA256)) throw failure('invalid_configuration');
-  const {agentAPK, agentSHA256, buttonLabels, requireHostGateway, ...emulator} = options;
-  return createAndroidDriver(emulator, {agentAPK, agentSHA256, buttonLabels, requireHostGateway});
+  return createAndroidDriver(options, {agentAPK: options.agentAPK, agentSHA256: options.agentSHA256, ...settings});
 }
 
-function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: string; agentSHA256: string; buttonLabels?: Record<string, string>; requireHostGateway?: boolean}): TargetDriver {
+function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: string; agentSHA256: string} &
+    Pick<NativeAndroidTargetOptions, 'buttonLabels' | 'requireHostGateway' | 'snapshot'>): TargetDriver {
   const physical = options.deviceSerial !== undefined;
   const controls = structuredClone(options.controls ?? {});
   if (!/^[a-zA-Z0-9_-]{1,64}$/.test(options.appId) ||
@@ -913,9 +921,9 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
             const consoleSocket = join(consoleDirectory ?? directory, 'c');
             if (Buffer.byteLength(consoleSocket) > maxConsoleSocketBytes) throw failure('scratch_path_too_long');
             const port = await reportedConsole(consoleSocket, c, () => {
-              // A declared biometric snapshot is loaded and never saved, so
-              // every test still starts from the same state.
-              emulator = spawn(emulatorPath, ['-avd', options.avd!, '-read-only', ...(biometrics ? ['-snapshot', biometrics.snapshot, '-no-snapshot-save'] : ['-no-snapshot']), '-no-audio', '-report-console', `unix:${consoleSocket}`, ...(options.headless === false ? [] : ['-no-window']), '-gpu', 'swiftshader_indirect'], {env, stdio: 'ignore'});
+              // Both opt-in paths discard all writes. Ordinary tests still cold boot.
+              const resume = native?.snapshot?.name ?? biometrics?.snapshot;
+              emulator = spawn(emulatorPath, ['-avd', options.avd!, '-read-only', ...(resume ? ['-snapshot', resume, '-no-snapshot-save'] : ['-no-snapshot']), '-no-audio', '-report-console', `unix:${consoleSocket}`, ...(options.headless === false ? [] : ['-no-window']), '-gpu', 'swiftshader_indirect'], {env, stdio: 'ignore'});
               emulator.on('error', () => {});
               return emulator;
             });
@@ -931,6 +939,22 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
                 }
               } catch (error) { check(c); if (error instanceof Error && error.message.endsWith('foreign_emulator')) throw error; }
               await delay(250, undefined, {signal: c.signal});
+            }
+            if (native?.snapshot) {
+              // A missing/incompatible snapshot can silently fall back to a
+              // cold boot. Check the guest before installing either package.
+              stage = 'snapshot_boot';
+              const boot = await adbRun(['shell', 'cat', '/proc/sys/kernel/random/boot_id'], c);
+              if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(boot) ||
+                  createHash('sha256').update(boot).digest('hex') !== native.snapshot.bootIdSHA256) {
+                throw failure('snapshot_not_restored');
+              }
+              stage = 'snapshot_packages';
+              const packages = (await adbRun(['shell', 'pm', 'list', 'packages', '-u'], c)).split(/\r?\n/);
+              if (!packages.includes('package:android') || packages.some(line => !/^package:[A-Za-z0-9_.]+$/.test(line)) ||
+                  packages.includes('package:' + options.appPackage) || packages.includes('package:' + agentPackage)) {
+                throw failure('snapshot_packages_invalid');
+              }
             }
             if (biometrics) {
               // The snapshot must resume unlocked with a fingerprint enrolled;
