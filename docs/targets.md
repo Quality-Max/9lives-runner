@@ -154,7 +154,8 @@ throws, since `--failure-details` keeps failure text. A driver without an operat
 `unsupported_operation`; it never substitutes another action. Queries such
 as `bounds` and `viewport` are recorded as executed actions, not assertions.
 Specs load without 9l, so `playwright test --list` and editors can discover
-them; using `app` requires `9l run --sdk --target`.
+them. To use `app`, select a target with `9l run --sdk --target` or an MCP
+server that supports [`run_test` with `target`](mcp.md#run-one-sdk-target).
 See [the shared fixture](../testdata/sdk/targets/shared.spec.ts) for one scenario
 written once, and [the fake driver](../testdata/sdk/targets/fake-finance.ts) for
 the worker-side contract.

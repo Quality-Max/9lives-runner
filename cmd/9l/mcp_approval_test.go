@@ -174,6 +174,8 @@ func TestMCPApprovalRechecksResolvedLaunch(t *testing.T) {
 	}
 	differentPolicy := job
 	differentPolicy.Env = map[string]string{"NINELIVES_BROWSER_ORIGINS": `["http://127.0.0.1:4321"]`}
+	differentTarget := job
+	differentTarget.Target = "ios:finance"
 	differentAdapter := job
 	differentAdapter.Adapter = "playwright"
 	for _, test := range []struct {
@@ -183,6 +185,7 @@ func TestMCPApprovalRechecksResolvedLaunch(t *testing.T) {
 	}{
 		{"policy", differentPolicy, values},
 		{"adapter", differentAdapter, values},
+		{"target", differentTarget, values},
 		{"environment", job, map[string]string{"APPROVAL_VARIANT": "changed"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {

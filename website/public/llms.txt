@@ -340,7 +340,7 @@ Goals act only on observed controls through typed actions, within the budgets yo
 
 ### Native Android and iOS Simulator (experimental)
 
-Use the [native driver guide](https://raw.githubusercontent.com/Quality-Max/9lives-runner/main/docs/device-protocol.md) for tool versions, trusted build digests and fixtures. The CLI builds embedded sources locally without Appium. Use the shell for these commands. MCP `run_test` cannot select a mobile target.
+Use the [native driver guide](https://raw.githubusercontent.com/Quality-Max/9lives-runner/main/docs/device-protocol.md) for tool versions, trusted build digests and fixtures. The CLI builds embedded sources locally without Appium. Use the shell for driver management. Check `tools/list` for `run_test.inputSchema.properties.target`. If present, pass `spec` and one exact `target` (such as `ios:finance`) per call, plus `config` for a custom Playwright config. Require `status: passed`, a matching validated receipt and the expected `targetAssertions`. If the server lacks `target`, use `9l run --sdk --target`. Never drop the target to retry a rejected call.
 
 The [shared transfer example](https://raw.githubusercontent.com/Quality-Max/9lives-runner/main/demo/transfer/README.md) runs one spec on three targets. Check the outcome, target, validation, executed tests and assertion failures for each job. If using `--agent-provenance`, run one job at a time.
 

@@ -104,7 +104,7 @@ selected or its tool cache.
 
 | Tool | Arguments | Result |
 | --- | --- | --- |
-| `run_test` | `spec`, optional `env` and `run_timeout` (seconds) | `status` `passed`, `failed` or `incomplete`; test counts; `reason`; bounded `failure` context; `failures` (each failed test's title, failing line, error start, `expectedStatus`, last `status` and attachments; a `test.fail()` test that passed has `status` `passed` and the message `Expected to fail, but passed.`); `failureContext` (the first failure's Playwright `error-context.md`, redacted, at most 8 KiB); receipt path; `passEnv` |
+| `run_test` | `spec`, optional `target`, `config` (requires `target`), `env` and `run_timeout` (seconds) | `status` `passed`, `failed` or `incomplete`; test counts, `reason`, receipt path and `passEnv`. [Target runs](#run-one-sdk-target) include assertion counts and structured failures. Ordinary runs include bounded `failure` context, `failures` (each failed test's title, failing line, error start, `expectedStatus`, last `status` and attachments; a `test.fail()` test that passed has `status` `passed` and the message `Expected to fail, but passed.`); `failureContext` (the first failure's Playwright `error-context.md`, redacted, at most 8 KiB) |
 | `heal_test` | `spec`, optional `env`, `apply` (default false), `max_proposals` (1–5, default 1), `run_timeout`, `review_trace` (default false), [`check_competition`](healing-review.md#checking-for-a-competing-passing-repair) (default false) | Native healing session: `state`, run results (`original`, `tier1`, `verified`), `attemptHistory`, `attemptHistoryTruncated`, `acceptedAttempt` when verified, [target review evidence](healing-review.md), `savedPath` or `applied`, `diff`, a `note` for `needs_human`, and `passEnv` |
 | `assess_test` | `path` (spec or directory), optional `requirements`, `screens` (saved inspect results to [check test IDs against](test-assessment.md#test-ids-against-inspected-screens)) | The [assessment](test-assessment.md) report under `report`; a suite with unassessed files also carries `error` |
 | `confirm_finding` | `spec`, either `unfixed` (Git revision) with optional `fixed` (default the working tree), or both `unfixed_env` and `fixed_env` (allowlisted objects), plus optional `finding_id`, `finding`, `run_timeout` (seconds, per run) | The [confirmation](confirm.md) report under `report` and its `reportPath`; only `verdict` `confirmed` means the reproduction failed before and passed after |
@@ -118,8 +118,8 @@ Each result is the JSON text content of the tool result, with `version: 1`.
 Only `run_test` status `passed` means the spec passed with complete,
 validated evidence; `incomplete` is never a pass. Errors in the arguments,
 such as a missing or out-of-root path, return `isError: true` with an
-`error` message. Run and heal use the ordinary Playwright adapter and the
-project's own Playwright configuration, exactly like `9l run` and `9l heal`.
+`error` message. By default, run and heal use the ordinary Playwright
+adapter and the project's own Playwright configuration.
 
 `heal_test` is the [native healing session](native-tier2.md): one offline
 Tier 1 attempt, then Tier 2 proposals from the provider `9l mcp` was started
@@ -165,6 +165,39 @@ with `overwrite: true`, never through a symbolic link. `sdk: true` imports
 Use `run_test` to execute a generated reproduction; there is no separate tool
 that runs inline code.
 
+## Run one SDK target
+
+Check `tools/list` for `target` under `run_test.inputSchema.properties`.
+When present, pass a single exact Playwright project to `run_test`. For
+example, after [setting up the transfer demo](../demo/transfer/README.md),
+use these arguments for Android.
+
+```json
+{
+  "spec": "demo/transfer/transfer.spec.ts",
+  "target": "android:finance",
+  "config": "demo/transfer/playwright.config.ts",
+  "run_timeout": 780
+}
+```
+
+Each call runs one [SDK target](targets.md) with one attempt and no
+Playwright retries. Select `web:<alias>`, `android:<alias>` or `ios:<alias>`.
+The `android-fake:<alias>` fixture is synthetic. The optional `config`
+selects a Playwright configuration file inside the workspace. An invalid
+target or a config without a target is rejected before execution. Use
+`9l run --sdk --target` if the server lacks this option or if you need to
+run several projects together.
+
+For each receipt, check `target`, `status`, `validated`, `executedTests`
+and `targetAssertions`. The last field counts successful instrumented
+checks. A validated failure still fails. On failure, inspect
+`failureSummary.tests` for the operation, class and layer when available.
+The target result omits raw Playwright failure text and page snapshots.
+See [driver setup](device-protocol.md#install-and-check-drivers) for
+prerequisites. Forward the required driver settings with `--pass-env`
+when starting the server.
+
 ## Execution approval
 
 Configure the mode in the client’s server startup arguments. It applies to
@@ -178,7 +211,7 @@ The tools advertise destructive and open-world behavior.
 | `9l mcp` | Legacy compatibility. Successful tool admission authorizes execution without prompting or requiring elicitation. This mode is disclosed in `initialize` and the result and receipt carry the `legacy` mechanism without a bound digest. Existing client configurations keep working. |
 
 Each explicit-mode approval binds the actual launch plans, including the
-workspace, spec and config paths and contents, bounded local import and
+workspace, target when selected, spec and config paths and contents, bounded local import and
 lockfile provenance, runtime entry points, effective adapter, configured SDK origin policy, timeout
 and other resolved options. The prompt can show passed environment names
 and configured browser origins.
@@ -263,9 +296,10 @@ Start the server with repeated `--allow-origin` options to apply the SDK
 browser-origin policy to `run_test` and `confirm_finding`. With a policy
 configured, `run_test` runs through the SDK and returns validated
 `browserOrigins` summaries. The policy is fixed at startup and tool arguments
-cannot set or override it. The unconfigured `run_test` continues to use
-ordinary Playwright. While the policy is active, `heal_test` and the bundled
-`prove_wrong_target` are unavailable because their execution paths cannot
+cannot set or override it. Only `web:` targets are allowed with this policy.
+Without a policy or an explicit target, `run_test` uses ordinary Playwright.
+While the policy is active, `heal_test` and the bundled `prove_wrong_target`
+are unavailable because their execution paths cannot
 apply this policy. The browser scan and inspection tools use their own
 policies. See the [SDK browser origin contract](sdk-bridge.md#browser-origins)
 for the scope of Chromium routing and redirects.

@@ -66,9 +66,10 @@ the drivers you need and check each installation.
 9l driver list --format json
 ```
 
-Use the shell for `9l run --sdk --target`. MCP `run_test` cannot choose a
-mobile target. The [shared example](demo/transfer/README.md) includes the
-build steps, project configuration and a command for all three targets.
+Run all three projects with `9l run --sdk` and one `--target` per project.
+If the MCP server lists `target` on [`run_test`](docs/mcp.md#run-one-sdk-target),
+agents can also run one project per call. The [shared example](demo/transfer/README.md)
+covers setup and shows how to verify each receipt.
 
 ## Watch runs in the local dashboard
 
@@ -124,10 +125,11 @@ For clients that support MCP form elicitation, start the server with
 Try this prompt for the [shared example](demo/transfer/README.md).
 
 ```text
-Run the transfer spec on each configured target with the CLI. Check the
-receipt for every target. Compare the healthy and defect fixtures. Report
-the failed operation and class, and flag missing or unvalidated evidence.
-Keep the expected amount and assertions unchanged.
+Run the transfer spec once per configured target. Use run_test if its
+schema lists target, otherwise use the CLI. Check each receipt. Compare
+the healthy and defect fixtures. Report the failed operation and class,
+and flag missing or unvalidated evidence. Keep the expected amount and
+assertions unchanged.
 ```
 
 For browser testing, try these prompts.

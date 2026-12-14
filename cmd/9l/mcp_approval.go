@@ -168,6 +168,7 @@ type approvalFile struct {
 }
 
 type approvalLaunch struct {
+	Target                                                       string `json:"target,omitempty"`
 	Spec, Config, Executable, Runtime, Interpreter, Reporter     approvalFile
 	WorkDir, ResolvedWorkDir, Root, Commit, Branch, Dependencies string
 	Adapter, Selection, ConfigDependencies                       string
@@ -183,7 +184,7 @@ var (
 
 func (s *mcpServer) approvalSnapshot(ctx context.Context, execution approvalExecution, values map[string]string) (approvalLaunch, error) {
 	job := execution.Job
-	launch := approvalLaunch{WorkDir: job.WorkDir, Command: job.Command, Timeout: execution.Timeout, Adapter: job.Adapter, Selection: job.Selection}
+	launch := approvalLaunch{Target: job.Target, WorkDir: job.WorkDir, Command: job.Command, Timeout: execution.Timeout, Adapter: job.Adapter, Selection: job.Selection}
 	var err error
 	launch.ResolvedWorkDir, err = filepath.EvalSymlinks(job.WorkDir)
 	if err != nil {
@@ -426,6 +427,9 @@ func (s *mcpServer) approveExecution(ctx context.Context, tool, spec, effects st
 		}
 		snapshot := snapshots[i]
 		fmt.Fprintf(&prompt, "\nLaunch %d: %s; adapter: %s; config: %s; timeout: %s; pass-env names: %s", i+1, snapshot.Spec.Path, snapshot.Adapter, snapshot.Config.Path, snapshot.Timeout, strings.Join(snapshot.PassEnv, ", "))
+		if snapshot.Target != "" {
+			fmt.Fprintf(&prompt, "; target: %s", snapshot.Target)
+		}
 		if len(execution.BrowserOrigins) != 0 {
 			fmt.Fprintf(&prompt, "; allowed browser origins: %s", strings.Join(execution.BrowserOrigins, ", "))
 		}
