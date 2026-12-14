@@ -2,10 +2,15 @@ import type {ChildProcess} from 'node:child_process';
 import {createServer} from 'node:net';
 import {once} from 'node:events';
 import {DeviceChannel, DeviceReplyError, deviceRequestContext, type DeviceRequest} from './device-protocol';
-import {controlPattern, type TargetContext, type TargetDriver, type TargetHandle, type TargetLayerEvidence} from './targets';
+import {controlPattern, validAlertWait, type TargetContext, type TargetDriver, type TargetHandle, type TargetLayerEvidence} from './targets';
 
 type ProcessProbe = (c: TargetContext) => Promise<TargetLayerEvidence['appProcess']>;
 const fail = (code: string) => new Error(`9lives device: ${code}`);
+
+function validateButton(button: string) {
+  if (typeof button !== 'string' || !button.trim() || button.length > 64 ||
+      /[\x00-\x1f\x7f-\x9f\ud800-\udfff]/u.test(button)) throw fail('invalid_value');
+}
 
 // A host process sampler can take longer to exit than its command timeout.
 // Cancel it within its share and keep any independent agent observations.
@@ -77,7 +82,7 @@ function aliases(buttons: Record<string, string>, texts: TextLabels) {
 
 export function deviceAgentActions(current: () => DeviceChannel, appProcess: ProcessProbe, platform: 'ios' | 'android',
     buttonLabels: Record<string, string> = {}, textLabels: TextLabels = {}):
-    Pick<TargetDriver, 'observeTestId' | 'keyboardShown' | 'answerAlert' | 'declineSavePassword' | 'probe'> {
+    Pick<TargetDriver, 'observeTestId' | 'keyboardShown' | 'answerAlert' | 'answerAlertIfShown' | 'declineSavePassword' | 'probe'> {
   // Copy the explicit mapping once. A label never participates in ordinary
   // ID lookup and never appears in a step title, receipt or error.
   const labels = aliases(buttonLabels, textLabels);
@@ -100,12 +105,20 @@ export function deviceAgentActions(current: () => DeviceChannel, appProcess: Pro
   };
   return {
     ...(platform === 'ios' ? {
-      async declineSavePassword(c: TargetContext) {
+      async declineSavePassword(c: TargetContext, waitMs?: number) {
+        if (waitMs !== undefined) {
+          if (!validAlertWait(waitMs)) throw fail('invalid_value');
+          return await call(c, 'decline-save-password', String(waitMs)) === 'true';
+        }
         return await call(c, 'decline-save-password') === 'true';
       },
+      async answerAlertIfShown(button: string, c: TargetContext, waitMs: number) {
+        validateButton(button);
+        if (!validAlertWait(waitMs)) throw fail('invalid_value');
+        return await call(c, 'answer-alert-if-shown', button, String(waitMs)) === 'true';
+      },
       async answerAlert(button: string, c: TargetContext) {
-        if (typeof button !== 'string' || !button.trim() || button.length > 64 ||
-            /[\x00-\x1f\x7f-\x9f\ud800-\udfff]/u.test(button)) throw fail('invalid_value');
+        validateButton(button);
         await call(c, 'answer-alert', button);
       },
     } : {}),

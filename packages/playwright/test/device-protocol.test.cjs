@@ -220,6 +220,46 @@ test('declining password save is an explicit iOS alert action with one boolean r
   }
 });
 
+test('optional alerts preserve the session only after a conclusive observation', async t => {
+  const {test: base} = require('@playwright/test');
+  const {TargetApp, targetCapabilities} = require('../dist/targets');
+  const {targetVersion} = require('../dist/protocol');
+  t.mock.method(base, 'step', (title, body) => {
+    assert.equal(title, '9l target answer-alert');
+    return body();
+  });
+  const create = async () => {
+    const {channel, peer} = await connected();
+    const {answerAlertIfShown, declineSavePassword} = deviceAgentActions(() => channel, async () => 'running', 'ios');
+    const driver = {version: targetVersion, kind: 'ios', appId: 'test', capabilities: targetCapabilities,
+      answerAlertIfShown, declineSavePassword, async close() { channel.close(); }};
+    return {peer, app: new TargetApp(driver, driver, {deadlineMs: Date.now() + 20000})};
+  };
+  for (const waitMs of [-1, 0.1, 10001, null, '0', NaN]) {
+    const {app, peer} = await create();
+    try {
+      await assert.rejects(app.answerAlertIfShown('Open', {waitMs}), /invalid_value/);
+      assert.equal(peer.sent.length, 1);
+    } finally { await app.close(); }
+  }
+  for (const reply of [['error', 'missing'], ['error', 'ambiguous'], ['ok', 'unknown']]) {
+    const {app, peer} = await create();
+    const replies = [['ok', 'false'], ['ok', 'true'], reply];
+    peer.write = line => {
+      Peer.prototype.write.call(peer, line);
+      peer.answer(...replies.shift());
+    };
+    try {
+      assert.equal(await app.answerAlertIfShown('Open'), false);
+      assert.equal(await app.declineSavePassword({waitMs: 0}), true);
+      await assert.rejects(app.answerAlertIfShown('Open', {waitMs: 500}), /operation_failed/);
+      assert.deepEqual(peer.sent.slice(1).map(frame => [frame[2], ...frame.slice(4)]), [
+        ['answer-alert-if-shown', 'Open', '0'], ['decline-save-password', '0'], ['answer-alert-if-shown', 'Open', '500'],
+      ]);
+    } finally { await app.close(); }
+  }
+});
+
 test('hidden assertions stop on a disconnected device but retry stale snapshots on a live session', async t => {
   const {test: base} = require('@playwright/test');
   const {TargetApp, targetCapabilities} = require('../dist/targets');

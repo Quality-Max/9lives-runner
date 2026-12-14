@@ -135,11 +135,16 @@ final class Agent: XCTestCase {
         throw Failure.notHittable
     }
 
+    private func alertWait(_ raw: String) throws -> TimeInterval {
+        guard let ms = Int(raw), (0...10000).contains(ms), String(ms) == raw else { throw Failure.invalid }
+        return Double(ms) / 1000
+    }
+
     // Only an explicit request can decline a save offer. A "Not Now"
     // elsewhere in the hierarchy never qualifies. Keep the query scoped
     // through the tap so a navigation cannot redirect it to another button.
-    @MainActor private func declineSavePassword(_ app: XCUIApplication, _ check: () throws -> Void) throws -> Bool {
-        let until = ProcessInfo.processInfo.systemUptime + 4
+    @MainActor private func declineSavePassword(_ app: XCUIApplication, wait: TimeInterval = 4, _ check: () throws -> Void) throws -> Bool {
+        let until = ProcessInfo.processInfo.systemUptime + wait
         let sheets = app.sheets.matching(NSPredicate(format: "label == %@", "Save Password?"))
         while true {
             try check()
@@ -149,8 +154,9 @@ final class Agent: XCTestCase {
                 guard count == 1, app.sheets.count == 1 else { throw Failure.ambiguous }
                 break
             }
-            if ProcessInfo.processInfo.systemUptime >= until { return false }
-            Thread.sleep(forTimeInterval: 0.2)
+            let left = until - ProcessInfo.processInfo.systemUptime
+            if left <= 0 { return false }
+            Thread.sleep(forTimeInterval: min(left, 0.2))
         }
 
         let buttons = sheets.descendants(matching: .button)
@@ -177,10 +183,11 @@ final class Agent: XCTestCase {
 
     // Only the explicit answer-alert command may look outside the app.
     // Never use a named button elsewhere on the screen as a fallback.
-    @MainActor private func answerAlert(_ app: XCUIApplication, _ label: String,
-                                       _ check: () throws -> Void) throws {
+    @MainActor private func answerAlert(_ app: XCUIApplication, _ label: String, wait: TimeInterval? = nil,
+                                       _ check: () throws -> Void) throws -> Bool {
         guard !label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, label.utf16.count <= 64,
               !hasControl(label) else { throw Failure.invalid }
+        let until = wait.map { ProcessInfo.processInfo.systemUptime + $0 }
         let hosts = [app, XCUIApplication(bundleIdentifier: "com.apple.springboard")]
         while true {
             for host in hosts {
@@ -201,10 +208,17 @@ final class Agent: XCTestCase {
                     try check()
                     Thread.sleep(forTimeInterval: 0.1)
                 }
-                return
+                return true
             }
             try check()
-            Thread.sleep(forTimeInterval: 0.2)
+            if let until {
+                guard app.state == .runningForeground else { throw Failure.missing }
+                let left = until - ProcessInfo.processInfo.systemUptime
+                if left <= 0 { return false }
+                Thread.sleep(forTimeInterval: min(left, 0.2))
+            } else {
+                Thread.sleep(forTimeInterval: 0.2)
+            }
         }
     }
 
@@ -264,8 +278,12 @@ final class Agent: XCTestCase {
             if op.hasSuffix("-enabled") { return [String(item.isEnabled)] }
             return [String(!item.frame.isEmpty && app.frame.intersects(item.frame))]
         case ("decline-save-password", 0): return [String(try declineSavePassword(app, check))]
+        case ("decline-save-password", 1):
+            return [String(try declineSavePassword(app, wait: alertWait(args[0]), check))]
+        case ("answer-alert-if-shown", 2):
+            return [String(try answerAlert(app, args[0], wait: alertWait(args[1]), check))]
         case ("answer-alert", 1):
-            try answerAlert(app, args[0], check)
+            _ = try answerAlert(app, args[0], check)
             return []
         case ("keyboard", 0): return [String(app.keyboards.count > 0)]
         case ("snapshot", 0):

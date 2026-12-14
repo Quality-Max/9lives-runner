@@ -9,6 +9,10 @@ SDK versions.
 - Native Android and iOS support [accessible text aliases](docs/device-protocol.md#text-without-identifiers),
   literal substring visibility checks and multiline button labels. Reinstall
   the agents to use these operations (#392).
+- Native iOS adds [`answerAlertIfShown()`](docs/device-protocol.md#submitting-a-field-and-answering-an-alert)
+  for optional dialogs. It and `declineSavePassword()` accept `waitMs`
+  to control polling for appearance. Reinstall the iOS agent to use the
+  new commands (#392).
 
 ## 0.10.0 — 2026-12-14
 

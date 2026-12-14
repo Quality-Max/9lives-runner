@@ -521,6 +521,14 @@ regular button behind an alert is ineligible. A dialog presented as some
 other element type is unsupported. No permission is granted implicitly.
 Install matching drivers before using these operations.
 
+For a prompt that the OS might remember, use
+`const answered = await app.answerAlertIfShown('Open', {waitMs: 500})`.
+It returns `false` if no alert or sheet appears and `true` after a verified
+dismissal. A present dialog with the wrong button, an ambiguous match,
+a disconnected agent or a deadline failure still stops the action.
+Omit `waitMs` for one check of both hosts. Allow time for delayed prompts
+when necessary. Keep using `answerAlert` if absence should fail the test.
+
 After a login, use `const declined = await app.declineSavePassword()` to
 decline an optional English password offer in the foreground app. This
 native iOS action looks for up to four seconds, returns `false` if no
@@ -529,8 +537,12 @@ and verifying dismissal. It requires a single **Save Password?** sheet
 with exactly two buttons, **Not Now** and either **Save Password** or
 **Save**. A conflicting dialog, changed controls or a failed dismissal
 fails the action. It never searches SpringBoard or taps an ordinary button.
-The operation timeout (15 seconds by default) includes observation and
-dismissal. A shorter deadline may expire before observation completes.
+For both optional methods, `waitMs` controls how long to poll for appearance
+(0–10,000 integer milliseconds). Use `declineSavePassword({waitMs: 0})`
+for one check when the prompt would already be on screen. A prompt appearing
+later can still cover the next control. Each XCTest query takes time even
+with zero wait. The overall `timeoutMs` (15 seconds by default) includes
+observation, action and dismissal. A short deadline can expire during a query.
 
 The receipt records an `answer-alert` action. Assert the next screen
 separately. No background handler runs. A matching title and buttons do
@@ -571,7 +583,8 @@ single code.
 | `enabled id`, `visible id`, `keyboard` | `true` or `false`. iOS checks frame intersection. Android uses visibility reported by accessibility. Neither establishes that the control is unobstructed. |
 | `checked id` | Android only. A boolean for a checkable node. Other nodes return `unsupported`. |
 | `fill-submit id value` | iOS only. Verify the fill before pressing Return once. |
-| `decline-save-password` | Native iOS only. Return `true` after declining the matching sheet or `false` when absent. |
+| `answer-alert-if-shown label waitMs` | Native iOS only. Return a boolean after checking for an optional dialog and verifying any dismissal. |
+| `decline-save-password [waitMs]` | Native iOS only. Return `true` after declining the matching sheet or `false` when absent. |
 | `answer-alert label` | iOS only. Answer an alert or sheet by exact button label (up to 64 UTF-16 units) and verify dismissal. |
 | `text-count label`, `text-visible label`, `text-enabled label`, `text-tap label` | Exact accessible text within the app. |
 | `contains-count label`, `contains-visible label` | Literal substring, observation only. |
