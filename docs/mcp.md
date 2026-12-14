@@ -194,6 +194,8 @@ and `targetAssertions`. The last field counts successful instrumented
 checks. A validated failure still fails. On failure, inspect
 `failureSummary.tests` for the operation, class and layer when available.
 The target result omits raw Playwright failure text and page snapshots.
+If the worker exits before reporting evidence, the result and receipt
+explain the missing evidence without quoting worker startup errors.
 See [driver setup](device-protocol.md#install-and-check-drivers) for
 prerequisites. Forward the required driver settings with `--pass-env`
 when starting the server.

@@ -56,15 +56,39 @@ func TestMCPRunTargetRequiresSDK(t *testing.T) {
 }
 
 func TestMCPRunTargetRequiresEvidence(t *testing.T) {
-	root := writeProject(t, "echo 'worker output marker'\nexit 0\n", map[string]string{"transfer.spec.ts": "export {};"})
-	writeTestFile(t, filepath.Join(root, "node_modules/@9l/playwright/dist/reporter.js"), "")
-	h := startMCP(t, root)
-	payload, failed := h.toolCall(t, 1, "run_test", map[string]any{"spec": "transfer.spec.ts", "target": "ios:finance"})
-	if failed || payload["status"] != "incomplete" || payload["validated"] != false || payload["targetAssertions"] != float64(0) || payload["target"] != "ios:finance" {
-		t.Fatalf("missing evidence: status=%v validated=%v target=%v checks=%v", payload["status"], payload["validated"], payload["target"], payload["targetAssertions"])
-	}
-	if strings.Contains(mustJSON(t, payload), "worker output marker") {
-		t.Fatal("returned raw SDK worker output")
+	for _, tc := range []struct {
+		name, script string
+		exitCode     int
+	}{
+		{"stdout", "echo 'worker output marker'\nexit 0\n", 0},
+		{"startup error", "echo 'Error: worker output marker' >&2\nexit 1\n", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := writeProject(t, tc.script, map[string]string{"transfer.spec.ts": "export {};"})
+			writeTestFile(t, filepath.Join(root, "node_modules/@9l/playwright/dist/reporter.js"), "")
+			h := startMCP(t, root)
+			payload, failed := h.toolCall(t, 1, "run_test", map[string]any{"spec": "transfer.spec.ts", "target": "ios:finance"})
+			if failed || payload["status"] != "incomplete" || payload["validated"] != false || payload["targetAssertions"] != float64(0) || payload["target"] != "ios:finance" {
+				t.Fatalf("missing evidence: status=%v validated=%v target=%v checks=%v", payload["status"], payload["validated"], payload["target"], payload["targetAssertions"])
+			}
+			raw, err := os.ReadFile(payload["receipt"].(string))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var receipt runner.Receipt
+			if err := json.Unmarshal(raw, &receipt); err != nil {
+				t.Fatal(err)
+			}
+			if !receipt.Executed || receipt.ExitCode != tc.exitCode || receipt.Error == "" || payload["reason"] != receipt.Error {
+				t.Fatal("expected worker exit and a receipt explaining the missing evidence")
+			}
+			if strings.Contains(mustJSON(t, payload), "worker output marker") {
+				t.Error("returned raw SDK worker output")
+			}
+			if strings.Contains(string(raw), "worker output marker") {
+				t.Error("stored raw SDK worker output in the receipt")
+			}
+		})
 	}
 }
 
@@ -144,6 +168,9 @@ func TestMCPRunTargetTransfer(t *testing.T) {
 		}
 		if receipt.Target != payload["target"] || receipt.Validated != payload["validated"] || float64(receipt.TargetAssertions) != tc.checks || receipt.Attempt != 1 || receipt.Adapter != "playwright-sdk" {
 			t.Fatalf("%s: wrong SDK receipt", tc.mode)
+		}
+		if origins, ok := payload["browserOrigins"].([]any); !ok || len(origins) != 1 || len(receipt.BrowserOrigins) != 1 {
+			t.Fatal("missing validated browser origin summary")
 		}
 		if tc.mode == "defect" {
 			if payload["failure"] != nil || payload["failures"] != nil || payload["failureContext"] != nil {

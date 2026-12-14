@@ -925,6 +925,7 @@ func (s *mcpServer) runTest(ctx context.Context, args mcpRunArgs) (any, error) {
 	options := runner.ExecuteOptions{
 		Workers: opts.MaxParallel, Timeout: timeout, MaxAttempts: opts.MaxAttempts, MaxOutputBytes: opts.MaxOutputBytes,
 		PassEnv: env.Names, PassEnvValues: env.Values, ReceiptDir: s.receiptDir, Adapters: opts.Adapters,
+		OmitWorkerStartupErrors: len(opts.Targets) > 0,
 	}
 	approved, err := s.approveExecution(ctx, "run_test", spec, "", nil, []approvalExecution{{Job: plan.Jobs[0], Timeout: options.Timeout, PassEnv: options.PassEnv, PassEnvValues: options.PassEnvValues, BrowserOrigins: s.allowedOrigins}}, nil)
 	if err != nil {
