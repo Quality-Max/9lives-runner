@@ -38,7 +38,7 @@ try {
   assert.equal(data.receipts.length, 1); assert.equal(receipt.attempt, 1, 'native mutations cannot retry');
   assert.equal(receipt.validated, true, 'complete terminal evidence');
   const raw = receipt.evidence.stdoutPath ? fs.readFileSync(receipt.evidence.stdoutPath, 'utf8') : '';
-  for (const value of ['transient-input', 'ada@example.com', 'correct-horse', 'correct-house', 'Welcome', 'Signed out', 'Rejected']) {
+  for (const value of ['Close ✓', '👩‍💻', 'Duplicate', 'Closed', 'transient-input', 'ada@example.com', 'correct-horse', 'correct-house', 'Welcome', 'Signed out', 'Rejected']) {
     assert(!raw.includes(value) && !run.stdout.includes(value), 'app content in the evidence');
   }
   const steps = raw.trim().split('\n').filter(Boolean).map(JSON.parse).filter(f => f.type === 'step_end' && f.operation);
@@ -48,7 +48,8 @@ try {
   assert.equal(data.outcome, 'passed');
   assert.deepEqual(receipt.targetLayers || [], [], 'no layer record on a passed test');
   assert.deepEqual(steps.map(f => `${f.operation}/${f.status}`),
-    ['open', 'reset', 'assert-text', 'fill', 'fill', 'tap', 'assert-text', 'fill', 'tap', 'assert-text'].map(operation => `${operation}/passed`));
+    ['open', 'reset', 'assert-text', 'fill', 'fill', 'tap', 'assert-text', 'fill', 'tap', 'assert-text',
+      'assert-visible', 'assert-state', 'tap', 'assert-text', 'assert-hidden'].map(operation => `${operation}/passed`));
   const [runtime] = receipt[platform + 'Runtimes'];
   assert.equal(runtime.deviceProtocol, '9l.device/1');
   // The receipt names the installed agent: the APK, or the copied XCTest bundle.

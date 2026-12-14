@@ -228,18 +228,21 @@ export function iosTargetDriver(options: IOSTargetOptions): TargetDriver {
 export type NativeIOSTargetOptions = Pick<IOSTargetOptions, 'appId' | 'app' | 'appSHA256' | 'bundleId' | 'runtime' | 'deviceType'> & {
   /** Omit to use the installed driver, or supply an absolute Build/Products directory. */
   agentProducts?: string;
+  /** Test ID aliases for exact accessible button labels. No implicit fallback. */
+  buttonLabels?: Record<string, string>;
 };
 
 /** Experimental owned XCTest agent. Never starts or falls back to Appium. */
 export function nativeIOSTargetDriver(options: NativeIOSTargetOptions): TargetDriver {
   if (('agentProducts' in options && (typeof options.agentProducts !== 'string' || !isAbsolute(options.agentProducts) || options.agentProducts.length > 1024)) ||
       ['toolsRoot', 'wdaProducts', 'biometrics', 'appTree'].some(key => key in options)) throw fail('invalid_options');
-  if (options.agentProducts) return createIOSDriver(options, options.agentProducts);
+  if (options.agentProducts) return createIOSDriver(options, options.agentProducts, undefined, options.buttonLabels);
   const installed = installedDriver('ios');
-  return createIOSDriver(options, installed.path, installed);
+  return createIOSDriver(options, installed.path, installed, options.buttonLabels);
 }
 
-function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, installed?: ReturnType<typeof installedDriver>): TargetDriver {
+function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, installed?: ReturnType<typeof installedDriver>,
+    buttonLabels?: Record<string, string>): TargetDriver {
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(options.appId) || !/^[a-f0-9]{64}$/.test(options.appSHA256) ||
       !/^[A-Za-z][A-Za-z0-9-]*(\.[A-Za-z0-9-]+)+$/.test(options.bundleId) || options.bundleId.length > 200 ||
       !/^com\.apple\.CoreSimulator\.SimRuntime\.iOS-[0-9]{1,3}(-[0-9]{1,5}){1,2}$/.test(options.runtime) ||
@@ -868,7 +871,7 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
   };
   if (agentProducts) {
     const {kind, appId, version, capabilities, open, close, runtime, setup, reset} = driver;
-    return {kind, appId, version, capabilities, open, close, runtime, setup, reset, ...deviceAgentActions(currentAgent, appProcess, 'ios')};
+    return {kind, appId, version, capabilities, open, close, runtime, setup, reset, ...deviceAgentActions(currentAgent, appProcess, 'ios', buttonLabels)};
   }
   return driver;
 }

@@ -53,8 +53,20 @@ export async function connectDeviceAgent(socket: string, identity: string, app: 
   } finally { listener.close(); }
 }
 
-export function deviceAgentActions(current: () => DeviceChannel, appProcess: ProcessProbe, platform: 'ios' | 'android'):
+export function deviceAgentActions(current: () => DeviceChannel, appProcess: ProcessProbe, platform: 'ios' | 'android',
+    buttonLabels: Record<string, string> = {}):
     Pick<TargetDriver, 'observeTestId' | 'keyboardShown' | 'probe'> {
+  // Copy the explicit mapping once. A label never participates in ordinary
+  // ID lookup and never appears in a step title, receipt or error.
+  if (!buttonLabels || typeof buttonLabels !== 'object' || Array.isArray(buttonLabels) ||
+      ![null, Object.prototype].includes(Object.getPrototypeOf(buttonLabels))) throw fail('invalid_button_labels');
+  const buttons = new Map(Object.entries(buttonLabels));
+  if (buttons.size > 128) throw fail('invalid_button_labels');
+  for (const [id, label] of buttons) {
+    if (!controlPattern.test(id) || typeof label !== 'string' || !label.trim() || Buffer.byteLength(label) > 256 ||
+        /[\x00-\x1f\x7f-\x9f\ud800-\udfff]/u.test(label)) throw fail('invalid_button_labels');
+  }
+  const count = (id: string): DeviceRequest => buttons.has(id) ? ['button-count', buttons.get(id)!] : ['count', id];
   let lookupBefore: TargetLayerEvidence['lookupBefore'] = 'none';
   let failed = false;
   const call = async (c: TargetContext, ...args: DeviceRequest) => {
@@ -69,8 +81,19 @@ export function deviceAgentActions(current: () => DeviceChannel, appProcess: Pro
     async observeTestId(id, c) {
       if (!controlPattern.test(id)) throw fail('invalid_control');
       let n: string;
-      try { n = await call(c, 'count', id); lookupBefore = 'ok'; }
+      try { n = await call(c, ...count(id)); lookupBefore = 'ok'; }
       catch (error) { lookupBefore = 'failed'; throw error; }
+      const label = buttons.get(id);
+      if (label !== undefined) return Array.from({length: Number(n)}, (): TargetHandle => ({
+        async tap(ctx) { await call(ctx, 'button-tap', label); },
+        async visible(ctx) { return await call(ctx, 'button-visible', label) === 'true'; },
+        async state(name, ctx) {
+          if (name !== 'enabled') throw fail('unsupported_state');
+          return await call(ctx, 'button-enabled', label) === 'true';
+        },
+        async text() { throw fail('unsupported_operation'); },
+        async fill() { throw fail('unsupported_operation'); },
+      }));
       return Array.from({length: Number(n)}, (): TargetHandle => ({
         async tap(ctx) { await call(ctx, 'tap', id); },
         async fill(value, ctx) {
@@ -117,12 +140,12 @@ export function deviceAgentActions(current: () => DeviceChannel, appProcess: Pro
       const rejected = (error: unknown) => error instanceof DeviceReplyError && error.code !== 'expired';
       if (result.agent === 'alive' && available() && failure.control !== undefined && controlPattern.test(failure.control)) {
         try {
-          const [count] = await channel.call(request, 'count', failure.control);
-          result.control = count === '0' ? 'absent' : count === '1' ? 'present' : 'ambiguous';
+          const [matches] = await channel.call(request, ...count(failure.control));
+          result.control = matches === '0' ? 'absent' : matches === '1' ? 'present' : 'ambiguous';
         } catch (error) {
           if (rejected(error)) result.control = 'failed';
         }
-        if (result.control === 'absent' && available()) {
+        if (result.control === 'absent' && !buttons.has(failure.control) && available()) {
           try {
             if ((await channel.call(request, 'label', failure.control))[0] === 'true') result.twin = 'label';
           } catch { /* Optional label evidence stays unread. */ }

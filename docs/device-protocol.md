@@ -69,8 +69,35 @@ The opt-in `node scripts/flutter-agent-smoke.cjs <ios|android>` builds the
 synthetic Flutter login (`testdata/flutter/main.dart`) for debug and signs in
 through the agent alone: a label read, two fills, one of them a password, a
 tap and the text of the screen after it. It needs a Flutter SDK besides what
-the platform's agent smoke needs. Scrolling, a keyboard that covers a
-control, system sheets and controls without an identifier are not covered.
+the platform's agent smoke needs. It also checks an exact button
+alias, a partial label, two identical button labels and an old handle
+after the control disappears. Scrolling, a keyboard that covers a control
+and system sheets are outside this smoke.
+
+## Buttons without identifiers
+
+For a button without an ID, declare the exact localized label up front
+in either native factory. Use an alias that carries no app content.
+
+```ts
+const buttonLabels = {dismiss: 'Close ✓'};
+const driver = nativeIOSTargetDriver({...options, buttonLabels});
+// In the target test:
+await app.getByTestId('dismiss').tap();
+```
+
+A configured alias always means a button with that label. It shadows the
+same ID, even when no button matches. Other IDs keep their usual lookup.
+The agent counts all matches before a tap, rejects ambiguity and checks
+the button itself. It never clicks a parent or a static text twin.
+Android matches an `android.widget.Button` by content description or,
+when empty, its text. iOS matches an XCTest button by label within the
+app. The mapping is limited to 128 entries, with a nonblank label of at
+most 256 UTF-8 bytes and no Unicode control characters (Cc). Format
+characters such as the zero-width joiner in an emoji sequence are allowed. Only visibility, enabled
+state and tap are supported. Failed steps can name the alias. Labels
+travel in the private device channel and stay out of receipts. Install
+matching agents before use. An older agent rejects the new operations.
 
 ## Install and check drivers
 
@@ -242,7 +269,7 @@ active app's accessibility tree, or exactly one node with the bare name
 and `ACTION_SET_TEXT` on visible, enabled nodes. The agent refreshes the
 field and checks the resulting value. These semantic actions do not test
 touch hit areas, occlusion or keyboard events. Text
-labels never authorize input. The Android Views fixture has run on Android
+labels never authorize input by default. An explicit [button alias](#buttons-without-identifiers) selects buttons only. The Android Views fixture has run on Android
 15 (API 35, arm64-v8a) on one Mac and on the [CI emulator](#native-driver-ci).
 The Flutter login has run on the same API level on one Mac only.
 Attached phones, Compose and split APKs are unqualified, as is Flutter
@@ -338,6 +365,7 @@ single code.
 | `text id` | iOS label, plain text field or text view value, or Android node text, up to 4,096 UTF-8 bytes. |
 | `enabled id`, `visible id`, `keyboard` | `true` or `false`. iOS checks frame intersection. Android uses visibility reported by accessibility. Neither establishes that the control is unobstructed. |
 | `checked id` | Android only. A boolean for a checkable node. Other nodes return `unsupported`. |
+| `button-count label`, `button-visible label`, `button-enabled label`, `button-tap label` | As for the corresponding ID commands, scoped to an exact button label from a declared alias. |
 | `label id`, `snapshot` | Diagnostic booleans. A label match never authorizes an action. The tree stays on the device. |
 
 Error codes are `invalid`, `expired`, `missing`, `ambiguous`, `unsupported`,

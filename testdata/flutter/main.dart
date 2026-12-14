@@ -91,12 +91,31 @@ class _LoginPageState extends State<LoginPage> {
       );
 }
 
-class HomePage extends StatelessWidget {
+class HomePage extends StatefulWidget {
   const HomePage({super.key});
+  @override
+  State<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends State<HomePage> {
+  bool opened = true;
+
   @override
   Widget build(BuildContext context) => Scaffold(
         body: SafeArea(
-          child: Center(child: Semantics(identifier: 'home.title', child: const Text('Welcome'))),
+          child: Center(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Semantics(identifier: 'home.title', child: Text(opened ? 'Welcome' : 'Closed')),
+              if (opened) ...[
+                // Only one button carries this label. A static text twin
+                // must never become an action target.
+                const Text('Close ✓ 👩‍💻'),
+                ElevatedButton(onPressed: () => setState(() => opened = false), child: const Text('Close ✓ 👩‍💻')),
+                for (var i = 0; i < 2; i++)
+                  TextButton(onPressed: () => setState(() => opened = false), child: const Text('Duplicate')),
+              ],
+            ]),
+          ),
         ),
       );
 }
