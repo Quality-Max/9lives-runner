@@ -12,7 +12,7 @@ import {vmServiceAddress, flutterHasIdentifier} from './flutter-semantics';
 import {deviceProtocol, deviceRequestContext, type DeviceChannel} from './device-protocol';
 import {connectIOSAgent} from './ios-agent';
 import {installedDriver} from './installed-driver';
-import {deviceAgentActions} from './device-agent';
+import {deviceAgentActions, type TextLabels} from './device-agent';
 import {iosVersions, validIOSRuntime, type IOSRuntime} from './ios-runtime';
 export {iosVersions, validIOSRuntime, iosRuntimeType, type IOSRuntime} from './ios-runtime';
 
@@ -249,6 +249,8 @@ export type NativeIOSTargetOptions = Pick<IOSTargetOptions, 'appId' | 'app' | 'a
   templateUDID?: string;
   /** Test ID aliases for exact accessible button labels. No implicit fallback. */
   buttonLabels?: Record<string, string>;
+  /** Exact accessible text, or a read-only literal substring for visibility checks. */
+  textLabels?: TextLabels;
 };
 
 /** Experimental owned XCTest agent. Never starts or falls back to Appium. */
@@ -256,13 +258,13 @@ export function nativeIOSTargetDriver(options: NativeIOSTargetOptions): TargetDr
   if ((options.templateUDID !== undefined && (typeof options.templateUDID !== 'string' || !uuid.test(options.templateUDID))) ||
       ('agentProducts' in options && (typeof options.agentProducts !== 'string' || !isAbsolute(options.agentProducts) || options.agentProducts.length > 1024)) ||
       ['toolsRoot', 'wdaProducts', 'biometrics', 'appTree'].some(key => key in options)) throw fail('invalid_options');
-  if (options.agentProducts) return createIOSDriver(options, options.agentProducts, undefined, options.buttonLabels, options.templateUDID);
+  if (options.agentProducts) return createIOSDriver(options, options.agentProducts, undefined, options.buttonLabels, options.templateUDID, options.textLabels);
   const installed = installedDriver('ios');
-  return createIOSDriver(options, installed.path, installed, options.buttonLabels, options.templateUDID);
+  return createIOSDriver(options, installed.path, installed, options.buttonLabels, options.templateUDID, options.textLabels);
 }
 
 function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, installed?: ReturnType<typeof installedDriver>,
-    buttonLabels?: Record<string, string>, templateUDID?: string): TargetDriver {
+    buttonLabels?: Record<string, string>, templateUDID?: string, textLabels?: TextLabels): TargetDriver {
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(options.appId) || !/^[a-f0-9]{64}$/.test(options.appSHA256) ||
       !/^[A-Za-z][A-Za-z0-9-]*(\.[A-Za-z0-9-]+)+$/.test(options.bundleId) || options.bundleId.length > 200 ||
       !/^com\.apple\.CoreSimulator\.SimRuntime\.iOS-[0-9]{1,3}(-[0-9]{1,5}){1,2}$/.test(options.runtime) ||
@@ -926,7 +928,7 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
     const {kind, appId, version, capabilities, open, close, runtime, setup, reset} = driver;
     // Native open already installs into a new Simulator or a system-only clone.
     return {kind, appId, version, capabilities, open, openClean: open, close, runtime, setup, reset,
-      ...deviceAgentActions(currentAgent, appProcess, 'ios', buttonLabels)};
+      ...deviceAgentActions(currentAgent, appProcess, 'ios', buttonLabels, textLabels)};
   }
   return driver;
 }

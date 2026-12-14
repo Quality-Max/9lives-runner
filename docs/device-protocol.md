@@ -94,7 +94,8 @@ through the agent alone: a label read, two fills, one of them a password, a
 tap and the text of the screen after it. It needs a Flutter SDK besides what
 the platform's agent smoke needs. It also checks an exact button
 alias, a partial label, two identical button labels and an old handle
-after the control disappears. Scrolling, a keyboard that covers a control
+after the control disappears. It also checks static text, a literal substring,
+a multiline tab, a link and an ambiguous text match. Scrolling, a keyboard that covers a control
 and system sheets are outside this smoke.
 
 ## Buttons without identifiers
@@ -115,12 +116,46 @@ The agent counts all matches before a tap, rejects ambiguity and checks
 the button itself. It never clicks a parent or a static text twin.
 Android matches an `android.widget.Button` by content description or,
 when empty, its text. iOS matches an XCTest button by label within the
-app. The mapping is limited to 128 entries, with a nonblank label of at
-most 256 UTF-8 bytes and no Unicode control characters (Cc). Format
+app. Both label maps together accept 128 aliases. Each label must be nonblank,
+use at most 256 UTF-8 bytes and contain no Unicode control characters (Cc)
+except line feed (`\n`), which matches literally. Format
 characters such as the zero-width joiner in an emoji sequence are allowed. Only visibility, enabled
 state and tap are supported. Failed steps can name the alias. Labels
 travel in the private device channel and stay out of receipts. Install
 matching agents before use. An older agent rejects the new operations.
+
+## Text without identifiers
+
+For static text, links and other non-editable elements, use `textLabels`
+in either native factory. A string requests an exact match. An object
+with `contains` requests a case-sensitive literal substring for visibility
+checks only.
+
+```ts
+const textLabels = {
+  status: {contains: 'ready for review'},
+  details: 'Show details',
+  library: 'Library\nTab 2 of 5',
+};
+const driver = nativeAndroidTargetDriver({...options, textLabels});
+// Inside the target test
+await app.getByTestId('status').toBeVisible();
+await app.getByTestId('details').tap();
+```
+
+Android checks the content description, falling back to text when the
+description is empty. iOS checks the XCTest label and excludes text fields,
+secure fields, search fields and text views. Neither agent reads passwords
+through this lookup. Exact aliases support visibility, enabled state and
+tap on the unique matching element itself. Android requires the element
+to be clickable. iOS checks its frame and hittability. Use `buttonLabels`
+when only a button is acceptable. A static text twin and a button with the
+same label make a general text lookup ambiguous. No match authorizes a
+tap on a parent. Substring aliases cannot authorize taps.
+
+An alias must be unique across both maps. Validation errors for invalid
+values name the valid alias without quoting the label. Choose opaque aliases
+since receipts may include them. Reinstall the native agents before use.
 
 ## Install and check drivers
 
@@ -538,6 +573,8 @@ single code.
 | `fill-submit id value` | iOS only. Verify the fill before pressing Return once. |
 | `decline-save-password` | Native iOS only. Return `true` after declining the matching sheet or `false` when absent. |
 | `answer-alert label` | iOS only. Answer an alert or sheet by exact button label (up to 64 UTF-16 units) and verify dismissal. |
+| `text-count label`, `text-visible label`, `text-enabled label`, `text-tap label` | Exact accessible text within the app. |
+| `contains-count label`, `contains-visible label` | Literal substring, observation only. |
 | `button-count label`, `button-visible label`, `button-enabled label`, `button-tap label` | As for the corresponding ID commands, scoped to an exact button label from a declared alias. |
 | `label id`, `snapshot` | Diagnostic booleans. A label match never authorizes an action. The tree stays on the device. |
 

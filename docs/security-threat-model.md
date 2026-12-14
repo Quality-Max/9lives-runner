@@ -94,9 +94,12 @@ It can only tap **Not Now**. The app can imitate that sheet, so the caller
 must trust the app and choose when to invoke the action. No background
 handler answers prompts.
 
-The socket carries identifiers, field input, explicit button labels and
+The socket carries identifiers, field input, explicit accessibility labels and
 assertion text in memory. A button label can authorize a tap only through
-a declared alias and a unique button in the target app. The diagnostic
+a declared alias and a unique button in the target app. A separate exact
+text alias allows a tap on a unique matching element in the app, including
+non-buttons. The caller must trust that element's label and role. Substring
+matches allow visibility checks only. The diagnostic
 label probe cannot authorize input. Use opaque aliases as a failed step
 may record the alias.
 Requests are bounded, sequenced and expire. The worker discards process

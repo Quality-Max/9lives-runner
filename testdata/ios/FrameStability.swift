@@ -15,7 +15,8 @@ enum Thread {
 }
 
 final class XCUIElement {
-    enum Kind { case any, textField, secureTextField, textView, button }
+    enum Kind: UInt { case any, textField, secureTextField, textView, searchField, button }
+    typealias ElementType = Kind
     enum Modifier { case command }
     enum Key { case delete }
     var elementType = Kind.button

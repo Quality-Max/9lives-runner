@@ -13,7 +13,7 @@ export {TargetSetupError, type TargetSetupRecord} from './targets';
 
 import {deviceProtocol, type DeviceChannel} from './device-protocol';
 import {installedDriver} from './installed-driver';
-import {deviceAgentActions} from './device-agent';
+import {deviceAgentActions, type TextLabels} from './device-agent';
 import {agentPackage, androidAgentSocket, androidFailure as failure, connectAndroidAgent, hostGatewayProbe, waitForHostGateway} from './android-agent';
 import {androidVersions, validAndroidRuntime, type AndroidRuntime} from './android-runtime';
 import {androidDefaults, androidToolPaths, androidToolingPaths} from './android-env';
@@ -229,6 +229,8 @@ export type NativeAndroidTargetOptions = Pick<AndroidTargetOptions,
   avd: string; apk: string; apkSHA256: string;
   /** Test ID aliases for exact accessible button labels. No implicit fallback. */
   buttonLabels?: Record<string, string>;
+  /** Exact accessible text, or a read-only literal substring for visibility checks. */
+  textLabels?: TextLabels;
   /** Require stable ICMP replies from the emulator's host alias before launch and reset. */
   requireHostGateway?: boolean;
   /** Dedicated clean AVD only. Pin the saved guest boot to detect silent cold boots. */
@@ -241,16 +243,16 @@ export type NativeAndroidTargetOptions = Pick<AndroidTargetOptions,
 /** Experimental self-instrumentation, only on an owned read-only emulator. */
 export function nativeAndroidTargetDriver(options: NativeAndroidTargetOptions): TargetDriver {
   const allowed = ['appId', 'sdkRoot', 'appPackage', 'activity', 'expected', 'requires', 'headless',
-    'avd', 'apk', 'apkSHA256', 'agentAPK', 'agentSHA256', 'buttonLabels', 'requireHostGateway', 'snapshot'];
+    'avd', 'apk', 'apkSHA256', 'agentAPK', 'agentSHA256', 'buttonLabels', 'textLabels', 'requireHostGateway', 'snapshot'];
   if (Object.keys(options).some(key => !allowed.includes(key)) || typeof options.avd !== 'string' ||
       (options.requireHostGateway !== undefined && typeof options.requireHostGateway !== 'boolean') ||
       !options.apk || !options.apkSHA256 || options.appPackage === agentPackage) throw failure('invalid_configuration');
-  const {snapshot, buttonLabels, requireHostGateway} = options;
+  const {snapshot, buttonLabels, textLabels, requireHostGateway} = options;
   if (snapshot !== undefined && (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot) ||
       Object.keys(snapshot).length !== 2 || !Object.hasOwn(snapshot, 'name') || !Object.hasOwn(snapshot, 'bootIdSHA256') ||
       typeof snapshot.name !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/.test(snapshot.name) ||
       typeof snapshot.bootIdSHA256 !== 'string' || !/^[a-f0-9]{64}$/.test(snapshot.bootIdSHA256))) throw failure('invalid_configuration');
-  const settings = {buttonLabels, requireHostGateway, snapshot: snapshot && {...snapshot}};
+  const settings = {buttonLabels, textLabels, requireHostGateway, snapshot: snapshot && {...snapshot}};
   if (!('agentAPK' in options) && !('agentSHA256' in options)) {
     const installed = installedDriver('android');
     return createAndroidDriver(options, {agentAPK: installed.path, agentSHA256: installed.sha256, ...settings});
@@ -261,7 +263,7 @@ export function nativeAndroidTargetDriver(options: NativeAndroidTargetOptions): 
 }
 
 function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: string; agentSHA256: string} &
-    Pick<NativeAndroidTargetOptions, 'buttonLabels' | 'requireHostGateway' | 'snapshot'>): TargetDriver {
+    Pick<NativeAndroidTargetOptions, 'buttonLabels' | 'textLabels' | 'requireHostGateway' | 'snapshot'>): TargetDriver {
   const physical = options.deviceSerial !== undefined;
   const controls = structuredClone(options.controls ?? {});
   if (!/^[a-zA-Z0-9_-]{1,64}$/.test(options.appId) ||
@@ -1410,7 +1412,7 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
   };
   return {kind, appId, version, capabilities, open, openClean: c => open(c, true), reset, runtime, close,
     deviceSerial: () => agent && !closed ? serial : undefined,
-    ...deviceAgentActions(current, appProcess, 'android', native.buttonLabels)};
+    ...deviceAgentActions(current, appProcess, 'android', native.buttonLabels, native.textLabels)};
 }
 
 const maxApkBytes = 256 * 1024 * 1024;

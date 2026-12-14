@@ -4,6 +4,12 @@ From 0.2.0 the CLI and `@9l/playwright` share one version and are released
 together by one `v<version>` tag. Earlier entries keep their separate CLI and
 SDK versions.
 
+## Unreleased
+
+- Native Android and iOS support [accessible text aliases](docs/device-protocol.md#text-without-identifiers),
+  literal substring visibility checks and multiline button labels. Reinstall
+  the agents to use these operations (#392).
+
 ## 0.10.0 — 2026-12-14
 
 This release adds clean single-launch startup, reusable emulator state and

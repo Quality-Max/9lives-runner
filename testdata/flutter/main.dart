@@ -99,6 +99,7 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   bool opened = true;
+  String detail = 'Ready for review';
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -107,6 +108,18 @@ class _HomePageState extends State<HomePage> {
             child: Column(mainAxisSize: MainAxisSize.min, children: [
               Semantics(identifier: 'home.title', child: Text(opened ? 'Welcome' : 'Closed')),
               if (opened) ...[
+                Text(detail),
+                ElevatedButton(
+                  onPressed: () => setState(() => detail = 'Tab opened'),
+                  child: const Text('Library\nTab 2 of 5'),
+                ),
+                Semantics(
+                  link: true,
+                  child: GestureDetector(
+                    onTap: () => setState(() => detail = 'Link opened'),
+                    child: const Text('Show details'),
+                  ),
+                ),
                 // Only one button carries this label. A static text twin
                 // must never become an action target.
                 const Text('Close ✓ 👩‍💻'),

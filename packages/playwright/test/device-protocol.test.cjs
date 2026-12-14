@@ -84,7 +84,7 @@ test('explicit button labels are bounded, isolated from test IDs and never repla
   for (const platform of ['android', 'ios']) {
     const {peer, channel} = await connected();
     const make = labels => deviceAgentActions(() => channel, async () => 'running', platform, labels);
-    for (const invalid of [null, [], {x: 1}, {x: ' '}, {x: 'line\nbreak'}, {x: '\ud800'}, {x: 'é'.repeat(129)},
+    for (const invalid of [null, [], {x: 1}, {x: ' '}, {x: 'line\rbreak'}, {x: '\ud800'}, {x: 'é'.repeat(129)},
       {'bad id': 'OK'}, Object.fromEntries(Array.from({length: 129}, (_, i) => ['b' + i, 'OK']))]) {
       assert.throws(() => make(invalid), /invalid_button_labels/);
     }
@@ -107,6 +107,45 @@ test('explicit button labels are bounded, isolated from test IDs and never repla
     peer.answer('ok', '0');
     assert.deepEqual(await ordinary, []);
     assert.deepEqual(peer.sent.map(r => r[2]), ['hello', 'button-count', 'button-tap', 'count']);
+  }
+});
+
+test('text aliases keep substring matches read-only and preserve multiline labels on the wire', async () => {
+  for (const platform of ['android', 'ios']) {
+    const {channel, peer} = await connected();
+    const make = texts => deviceAgentActions(() => channel, async () => 'running', platform, {tab: 'Library\nTab 2 of 5'}, texts);
+    for (const bad of [null, [], {tab: 'conflict'}, {link: '\n'}, {link: {contains: ''}},
+      {link: {contains: 'text', extra: true}}, {link: {contains: 1}}, {link: 'bad\tlabel'}, {link: 'x'.repeat(257)}]) {
+      assert.throws(() => make(bad), /invalid_text_labels/);
+    }
+    assert.throws(() => make({link: 'private\rvalue'}), {message: '9lives device: invalid_text_labels: link'});
+    const texts = {hint: {contains: 'sample'}, link: 'Open'};
+    const actions = make(texts);
+    texts.hint.contains = 'changed';
+    for (const [id, op, label] of [['tab', 'button', 'Library\nTab 2 of 5'], ['hint', 'contains', 'sample'], ['link', 'text', 'Open']]) {
+      const lookup = actions.observeTestId(id, context());
+      assert.equal(peer.sent.at(-1)[2], op + '-count');
+      assert.deepEqual(peer.sent.at(-1).slice(4), [label]);
+      peer.answer('ok', '1');
+      const [handle] = await lookup;
+      const visible = handle.visible(context());
+      assert.equal(peer.sent.at(-1)[2], op + '-visible');
+      peer.answer('ok', 'true');
+      assert.equal(await visible, true);
+      const before = peer.sent.length;
+      await assert.rejects(handle.fill('ignored', context()), /unsupported/);
+      if (op === 'contains') {
+        await assert.rejects(handle.tap(context()), /unsupported/);
+        assert.equal(peer.sent.length, before);
+      } else {
+        const tap = handle.tap(context());
+        assert.equal(peer.sent.at(-1)[2], op + '-tap');
+        peer.answer('error', 'ambiguous');
+        await assert.rejects(tap, {code: 'ambiguous'});
+        assert.equal(peer.sent.length, before + 1);
+      }
+    }
+    channel.close();
   }
 });
 

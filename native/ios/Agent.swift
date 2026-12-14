@@ -109,7 +109,7 @@ final class Agent: XCTestCase {
 
     // An appearing control can already be hittable while the transition
     // still consumes touches. Sample its frame before sending a single tap.
-    @MainActor private func ready(_ query: XCUIElementQuery, _ id: String, buttonLabel: Bool = false,
+    @MainActor private func ready(_ query: XCUIElementQuery, _ id: String, buttonLabel: Bool = false, textLabel: Bool = false,
                                   _ check: () throws -> Void) throws -> XCUIElement {
         let start = ProcessInfo.processInfo.systemUptime
         var since = start
@@ -119,7 +119,8 @@ final class Agent: XCTestCase {
             guard query.count == 1 else { throw Failure.changed }
             let element = query.element
             guard let item = try? element.snapshot(),
-                  buttonLabel ? (item.elementType == .button && item.label == id) : item.identifier == id
+                  buttonLabel ? (item.elementType == .button && item.label == id) :
+                    textLabel ? item.label == id : item.identifier == id
                   else { throw Failure.changed }
             let now = ProcessInfo.processInfo.systemUptime
             if item.frame != last || item.frame.isEmpty || !item.isEnabled {
@@ -230,24 +231,37 @@ final class Agent: XCTestCase {
         // An unavailable app cannot prove absence, even for a negative assertion.
         guard app.state == .runningForeground else { throw Failure.missing }
         switch (op, args.count) {
-        case ("button-count", 1), ("button-visible", 1), ("button-enabled", 1), ("button-tap", 1):
+        case ("button-count", 1), ("button-visible", 1), ("button-enabled", 1), ("button-tap", 1),
+             ("text-count", 1), ("text-visible", 1), ("text-enabled", 1), ("text-tap", 1),
+             ("contains-count", 1), ("contains-visible", 1):
             let label = args[0]
             guard !label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, label.utf8.count <= 256,
-                  !hasControl(label) else { throw Failure.invalid }
-            let buttons = app.buttons.matching(NSPredicate(format: "label == %@", label))
-            let count = buttons.count
+                  !hasControl(label.replacingOccurrences(of: "\n", with: "")) else { throw Failure.invalid }
+            let button = op.hasPrefix("button-"), partial = op.hasPrefix("contains-")
+            let query: XCUIElementQuery
+            if button {
+                query = app.buttons.matching(NSPredicate(format: "label == %@", label))
+            } else {
+                let fields = [XCUIElement.ElementType.textField, .secureTextField, .textView, .searchField].map { $0.rawValue }
+                let predicate = NSPredicate(format: partial ? "label CONTAINS %@" : "label == %@", label)
+                query = app.descendants(matching: .any).matching(NSPredicate(format: "NOT (elementType IN %@)", fields))
+                    .matching(predicate)
+            }
+            let count = query.count
             if count == 0, app.state != .runningForeground { throw Failure.missing }
-            if op == "button-count" { return [String(min(2, count))] }
-            if op == "button-visible", count == 0 { return ["false"] }
+            if op.hasSuffix("-count") { return [String(min(2, count))] }
+            if op.hasSuffix("-visible"), count == 0 { return ["false"] }
             guard count == 1 else { throw count == 0 ? Failure.missing : Failure.ambiguous }
-            if op == "button-tap" {
-                let button = try ready(buttons, label, buttonLabel: true, check)
+            if op.hasSuffix("-tap") {
+                let target = try ready(query, label, buttonLabel: button, textLabel: !button, check)
                 try check()
-                button.tap()
+                target.tap()
                 return []
             }
-            guard let item = try? buttons.element.snapshot(), item.elementType == .button, item.label == label else { throw Failure.changed }
-            if op == "button-enabled" { return [String(item.isEnabled)] }
+            guard let item = try? query.element.snapshot(), !button || item.elementType == .button,
+                  partial ? item.label.contains(label) : item.label == label,
+                  app.state == .runningForeground else { throw Failure.changed }
+            if op.hasSuffix("-enabled") { return [String(item.isEnabled)] }
             return [String(!item.frame.isEmpty && app.frame.intersects(item.frame))]
         case ("decline-save-password", 0): return [String(try declineSavePassword(app, check))]
         case ("answer-alert", 1):
