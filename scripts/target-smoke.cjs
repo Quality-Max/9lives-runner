@@ -110,6 +110,30 @@ assert.equal(defect.summary.receipts[0].failureCount, 1);
 assert.deepEqual(defect.mutations, ['mutation']);
 const defectFrames = fs.readFileSync(defect.summary.receipts[0].evidence.stdoutPath, 'utf8').trim().split('\n').map(JSON.parse);
 assert(defectFrames.some(f => f.operation === 'assert-text' && f.status === 'failed'), 'wrong finance result must fail the exact assertion');
+// The driver's last observation must survive teardown without claiming the
+// gateway was unreachable or turning a timeout into a completed diagnosis.
+for (const [mode, reason, phase, failureClass] of [
+  ['open-failed', 'operation_failed', 'instrumentation', 'setup'],
+  ['open-timeout', 'operation_timeout', 'gateway', 'action-timeout'],
+]) {
+  const {code, summary, mutations} = invoke(mode, {targets: ['android:finance']});
+  assert.equal(code, 1);
+  assert.equal(summary.outcome, 'failed');
+  const [receipt] = summary.receipts;
+  assert.equal(receipt.validated, true);
+  assert.equal(receipt.status, 'failed');
+  assert.equal(receipt.targetAssertions ?? 0, 0);
+  assert.deepEqual(mutations, ['close']);
+  assert.equal(receipt.failureSummary.tests.length, 1);
+  const [failure] = receipt.failureSummary.tests;
+  assert.equal(failure.operation, 'open');
+  assert.equal(failure.reason, reason);
+  assert.equal(failure.class, failureClass);
+  assert.equal(failure.setupPhase, phase);
+  assert.deepEqual(receipt.targetSetup, [{testId: failure.testId, classification: 'unknown', reason: 'device-state-unknown', stage: 'open', phase}]);
+  assert(!JSON.stringify(receipt).includes('synthetic-open-detail'));
+  assert(!fs.readFileSync(receipt.evidence.stdoutPath, 'utf8').includes('synthetic-open-detail'));
+}
 // A driver's setup classification keeps the test failed, names the reason in
 // the receipt and classes the failure as setup, never as an application defect.
 const locked = invoke('locked', {extra: ['--failure-details']});

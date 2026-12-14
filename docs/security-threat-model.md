@@ -82,7 +82,9 @@ before launch. The only destination is the emulator host alias
 `10.0.2.2`. No app data is sent and the command discards ping output. It reads the active app's
 accessibility tree locally and checks package ownership on every lookup.
 The SDK keeps tree contents, adb output and instrumentation logs out of
-receipts. System logs and diagnostics can still contain app data.
+receipts. Startup diagnostics persist only phase names from the SDK and Go
+allowlists. Local exceptions, install error codes and device identifiers
+cannot become phase names. System logs and diagnostics can still contain app data.
 
 `emulatorRoot: true` gives every adb client with access to the disposable
 emulator a root shell until teardown. Use an isolated adb server and a

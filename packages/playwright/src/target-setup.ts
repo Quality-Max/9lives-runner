@@ -19,7 +19,9 @@ export const setupReasons: Record<SetupClassification, readonly string[]> = {
   unknown: ['device-state-unknown'],
 };
 /** The fixed parts of a driver's open; Go rejects any other value. */
-export const setupPhases = ['tools', 'artifact', 'wda', 'runtime', 'create', 'boot', 'bootstatus', 'architecture', 'install', 'server', 'session', 'metadata'] as const;
+export const setupPhases = ['tools', 'artifact', 'wda', 'runtime', 'create', 'boot', 'bootstatus', 'architecture', 'install', 'server', 'session', 'metadata',
+  'agent-artifact', 'snapshot-boot', 'snapshot-packages', 'emulator-root', 'displays', 'build-identity', 'agent-install',
+  'gateway', 'instrumentation', 'clear-data', 'launch', 'focus'] as const;
 export type SetupPhase = typeof setupPhases[number];
 export type TargetSetupRecord = {
   classification: SetupClassification;
@@ -39,7 +41,7 @@ export function validTargetSetup(value: unknown): value is TargetSetupRecord {
   if (keys.some(key => !['classification', 'reason', 'stage', 'phase', 'recovery'].includes(key)) || keys.length < 3) return false;
   if (!setupClassifications.includes(r.classification as SetupClassification) || typeof r.reason !== 'string' ||
       !setupReasons[r.classification as SetupClassification].includes(r.reason) || !['open', 'recheck'].includes(r.stage as string)) return false;
-  if (r.reason === 'host-gateway-unreachable' && (r.stage !== 'open' || r.phase !== 'boot')) return false;
+  if (r.reason === 'host-gateway-unreachable' && (r.stage !== 'open' || (r.phase !== 'gateway' && r.phase !== 'boot'))) return false;
   if (r.classification === 'observer' && r.stage !== 'recheck') return false;
   if (r.phase !== undefined && (r.stage !== 'open' || r.recovery !== undefined || !setupPhases.includes(r.phase as SetupPhase))) return false;
   if (r.recovery === undefined) return true;

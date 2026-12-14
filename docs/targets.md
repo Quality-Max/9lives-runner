@@ -167,13 +167,14 @@ stops the session with reason `setup_<classification>`, where the
 classification is `blocked` (a locked device), `dirty` (state a previous
 test left behind), `mismatch`, `observer` (the accessibility snapshot
 disagreed with the window manager) or `unknown`, and the reason is one of a
-closed list the engine checks. An `open` record may also name the fixed
-`phase` of open that failed (`tools`, `artifact`, `wda`, `runtime`, `create`,
-`boot`, `bootstatus`, `architecture`, `install`, `server`, `session` or
-`metadata`); the receipt keeps it, and `9l run` prints it. Two optional hooks complete it: `setup()` is
-read after a successful open and returns the record of a declared recovery
-that restored the baseline, so the receipt shows the test ran from it; and
-`recheck(context)` is called after a completed assertion failure while the
+closed list the engine checks. An `open` record can include the last observed
+[startup phase](device-protocol.md#native-startup-diagnostics).
+
+The optional `setup()` hook can report the active phase when an Android or
+iOS open times out or a native Android open fails. The SDK only accepts
+a validated `unknown` observation from this hook on failure. After a successful
+open, the hook may only report a declared recovery that restored the baseline.
+The optional `recheck(context)` runs after a completed assertion failure while the
 driver is still open, returning a `stage: 'recheck'` record when the device
 became unavailable meanwhile, or nothing. A recheck only reads state, runs
 under its own five-second bound, and its errors or a late result are
