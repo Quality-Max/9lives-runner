@@ -4,9 +4,22 @@ From 0.2.0 the CLI and `@9l/playwright` share one version and are released
 together by one `v<version>` tag. Earlier entries keep their separate CLI and
 SDK versions.
 
-## Unreleased
+## 0.10.0 — 2026-12-14
+
+This release adds clean single-launch startup, reusable emulator state and
+Flutter input support to the experimental native drivers. Update the CLI
+and `@9l/playwright` together and reinstall the native agents you use.
+The wire versions stay at `9l.target/7` and `9l.device/1`. The new device
+commands and the `host-gateway-unreachable` setup reason require matching
+components.
 
 ### Added
+
+- On native iOS, [`app.declineSavePassword()`](docs/device-protocol.md#submitting-a-field-and-answering-an-alert)
+  can dismiss an optional English password sheet in the foreground app.
+  It taps **Not Now** once after checking the title and both choices (#424).
+- The [compatibility matrix](docs/compatibility.md#mobile-drivers) lists
+  native and Appium driver coverage separately.
 
 - Native Android emulator and iOS Simulator tests can use
   [`app.open({clean: true})`](docs/device-protocol.md#clean-first-launch)
@@ -39,6 +52,9 @@ SDK versions.
 
 ### Fixed
 
+- A disappearing control during an iOS visibility check no longer ends
+  the XCTest session. A failed snapshot cannot establish absence.
+  Assertion polling stops on a closed native connection (#423).
 - The Android agent checks that a Flutter fill survives input method
   attachment. The iOS agent waits for a stable frame before tapping.
   A control that disappears between lookup and visibility in a readable
