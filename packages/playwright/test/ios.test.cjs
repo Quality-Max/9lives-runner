@@ -687,6 +687,7 @@ test('a failed restart names launch failure, exit, background, missing frame or 
     assert.equal(iosRestartFailure(true, 'missing', process), 'background');
     assert.equal(iosRestartFailure(true, 'expired', process), 'no_frame');
     assert.equal(iosRestartFailure(false, 'changed', process), 'unknown');
+    assert.equal(iosRestartFailure(true, 'changed', process), 'unknown');
     // Without an answer, a live process says nothing about the foreground.
     assert.equal(iosRestartFailure(false, undefined, process), 'observer_unavailable');
     assert.equal(iosRestartFailure(true, undefined, process), 'observer_unavailable');
@@ -744,6 +745,14 @@ test('the supported iOS restart activates through XCTest, waits for a frame and 
     assert.ok(result.finished <= result.deadlineMs, name);
     // Never a second activation or a relaunch outside XCTest.
     assert.equal(result.calls.filter(call => call.op === 'activate').length, 1, name);
+  }
+
+  // Immediate activation failures must not hand the unused launch time to
+  // the sampler. Check the actual deadline it receives without sleeping.
+  for (const [budget, limit] of [[60_000, 5000], [4000, 1000]]) {
+    const early = await run({activate: reply('missing'), budget});
+    assert.equal(early.probes.length, 1);
+    assert.ok(early.probes[0] <= early.finished + limit, 'diagnostic exceeded its reserved share');
   }
 
   // A process read that outlives its share is unread, still inside the deadline.

@@ -222,7 +222,7 @@ export function iosRestartFailure(foregroundSeen: boolean, reply: string | undef
   if (reply === undefined) return 'observer_unavailable';
   if (process === 'unread') return 'unknown';
   if (reply === 'missing') return 'background';
-  return foregroundSeen ? 'no_frame' : 'unknown';
+  return foregroundSeen && reply === 'expired' ? 'no_frame' : 'unknown';
 }
 /** The supported restart after `terminate`: XCTest activates (and so
  * launches) the app in the same automation session, then waits for its first
@@ -245,7 +245,9 @@ export async function iosRestart(agent: () => DeviceChannel, appProcess: Process
     // A validated reply came from a live XCTest observer; a closed or
     // silent channel did not, and its foreground state stays unknown.
     const reply = error instanceof DeviceReplyError ? error.code : undefined;
-    const process = await processState(appProcess, {signal: c.signal, deadlineMs: c.deadlineMs - 100});
+    // An early activation failure must not lend the probe unused launch time.
+    const deadlineMs = Math.min(c.deadlineMs - 100, Date.now() + reserve);
+    const process = await processState(appProcess, {signal: c.signal, deadlineMs});
     throw new Error(`9lives iOS: restart_${iosRestartFailure(foregroundSeen, reply, process)}`, {cause: error});
   }
 }
