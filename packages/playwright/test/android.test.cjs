@@ -1286,7 +1286,7 @@ test('fill focuses the field and submit sends the done action only to the focuse
 // read from the APK before install; a build already in the AVD that blocks
 // an in-place update is uninstalled and the declared APK installed fresh;
 // any other install failure is named by adb's code only.
-test('owned emulator checks the APK against the device, replaces a blocking installed build and names install failures', {skip: process.platform === 'win32' && 'owned emulators use a Unix-socket console handshake; Windows hosts are unqualified'}, async () => {
+test('owned emulator checks the APK against the device, replaces a blocking installed build and names install failures', {skip: process.platform === 'win32' && 'owned emulators use a Unix-socket console handshake; Windows hosts are unqualified'}, async t => {
   const cp = require('node:child_process');
   const net = require('node:net');
   const {EventEmitter} = require('node:events');
@@ -1377,6 +1377,64 @@ test('owned emulator checks the APK against the device, replaces a blocking inst
     // No code at all (a package manager exception): the generic stage.
     commands = []; installs = [{ok: false, stderr: 'Exception occurred while executing install: java.lang.IllegalArgumentException'}];
     await assert.rejects(open(), /open_failed_apk_install$/);
+
+    await t.test('native clean open clears verified app data before the only launch', async t => {
+      const {nativeAndroidTargetDriver} = require('../dist/android');
+      const {toolsRoot, ...emulator} = options;
+      const previous = process.env.NINELIVES_TARGET_SOCKET_DIR;
+      process.env.NINELIVES_TARGET_SOCKET_DIR = dir;
+      t.after(() => {
+        if (previous === undefined) delete process.env.NINELIVES_TARGET_SOCKET_DIR;
+        else process.env.NINELIVES_TARGET_SOCKET_DIR = previous;
+      });
+      t.mock.method(require('../dist/android-agent'), 'connectAndroidAgent', async () => ({close() {}}));
+      let clearReply, barrierReply, digest;
+      t.mock.method(cp, 'execFile', (file, args, opts, callback) => {
+        const cmd = args.slice(2).join(' ');
+        let result;
+        if (args.at(-1)?.endsWith('agent.apk') && /aapt2$/.test(file)) result = "package: name='dev.ninelives.agent'";
+        else if (/apksigner$/.test(file)) result = 'Signer #1 certificate SHA-256 digest: ' + apkSHA256;
+        else if (cmd.startsWith('shell pm path ')) result = 'package:/data/app/test/base.apk';
+        else if (cmd.startsWith('shell sha256sum ')) result = digest;
+        else if (cmd.startsWith('shell pm clear ')) result = clearReply;
+        else if (cmd === 'shell am wait-for-broadcast-barrier --flush-broadcast-loopers') result = barrierReply;
+        // A failed launch must never cause a retry or relaunch.
+        else if (cmd.startsWith('shell am start ')) result = 'Status: timeout';
+        else return real(file, args, opts, callback);
+        commands.push(cmd);
+        queueMicrotask(() => callback(null, result, ''));
+        return new EventEmitter();
+      });
+      for (const [clean, reply, hash, stage, clears, launches, barrier = 'Test barrier passed'] of [
+        [true, 'Success', 'f'.repeat(64), 'agent_install', 0, 0],
+        [true, 'Failed', apkSHA256, 'clear_app_data', 1, 0],
+        [true, '', apkSHA256, 'clear_app_data', 1, 0],
+        [true, 'Success', apkSHA256, 'clear_app_data', 1, 0, ''],
+        [true, 'Success', apkSHA256, 'clear_app_data', 1, 0, 'Unknown command'],
+        [true, 'Success', apkSHA256, 'app_launch', 1, 1],
+        [false, 'Failed', apkSHA256, 'app_launch', 0, 1],
+      ]) {
+        commands = []; clearReply = reply; barrierReply = barrier; digest = hash;
+        const native = nativeAndroidTargetDriver({...emulator, agentAPK:apk, agentSHA256:apkSHA256});
+        try {
+          await assert.rejects(clean ? native.openClean(context()) : native.open(context()), e => e.message.endsWith('open_failed_' + stage));
+        } finally { await native.close(); }
+        assert.equal(ran('shell pm clear '), clears);
+        assert.equal(ran('shell am wait-for-broadcast-barrier'), Number(clears && reply === 'Success'));
+        assert.equal(ran('shell am start '), launches);
+        assert.equal(ran('shell am force-stop'), 0);
+        if (clears) {
+          const index = commands.indexOf('shell pm clear dev.ninelives.fixture');
+          assert.equal(commands.slice(0, index).filter(cmd => cmd.startsWith('shell sha256sum ')).length, 2);
+          assert.notEqual(index, -1);
+          if (reply === 'Success') {
+            const wait = commands.findIndex(cmd => cmd.startsWith('shell am wait-for-broadcast-barrier'));
+            assert.ok(index < wait);
+            if (launches) assert.ok(wait < commands.findIndex(cmd => cmd.startsWith('shell am start ')));
+          }
+        }
+      }
+    });
   } finally {
     cp.execFile = original.execFile; cp.spawn = original.spawn; global.fetch = original.fetch;
     if (original.scratch === undefined) delete process.env.NINELIVES_TARGET_SCRATCH_DIR; else process.env.NINELIVES_TARGET_SCRATCH_DIR = original.scratch;

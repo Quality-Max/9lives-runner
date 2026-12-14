@@ -32,8 +32,7 @@ const test = createTargetTest({native: target => {
 
 test('Flutter login through the device agent', async ({app}, testInfo) => {
   // Each driver bounds its own open: an emulator's is shorter than a Simulator's.
-  await app.open({timeoutMs: testInfo.project.name.startsWith('android:') ? 180000 : 300000});
-  await app.reset({timeoutMs: 30000});
+  await app.open({clean: true, timeoutMs: testInfo.project.name.startsWith('android:') ? 180000 : 300000});
   await app.getByTestId('login.status').toHaveText('Signed out', 30000);
   if (testInfo.project.name.startsWith('android:')) {
     // Check the rejection directly so the test can continue on this channel.

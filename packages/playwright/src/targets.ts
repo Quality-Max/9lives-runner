@@ -75,6 +75,8 @@ export interface TargetDriver extends TargetIdentity {
   version: typeof targetVersion;
   capabilities: readonly string[];
   open(context: TargetContext): Promise<void>;
+  /** Establish clean app data before the first launch, within the open deadline. */
+  openClean?(context: TargetContext): Promise<void>;
   reset(context: TargetContext): Promise<void>;
   /** Observe at most two matches; two means ambiguous and must fail. */
   observeTestId(id: string, context: TargetContext): Promise<readonly TargetHandle[]>;
@@ -470,8 +472,11 @@ export class TargetApp {
     }, {location: stepLocation});
   }
 
-  open(options: TargetOperationOptions = {}) { return this.perform('open', async context => {
-    await this.driver.open(context);
+  /** Request a clean first launch. Unsupported drivers fail before starting a session. */
+  open({clean, timeoutMs}: TargetOperationOptions & {clean?: boolean} = {}) { return this.perform('open', async context => {
+    if (clean !== undefined && typeof clean !== 'boolean') throw stopped('invalid_value');
+    if (clean) await this.optional('openClean')(context);
+    else await this.driver.open(context);
     if (this.driver.kind === 'android') {
       const runtime = this.driver.runtime?.();
       if (!validAndroidRuntime(runtime)) throw stopped('missing_android_runtime');
@@ -487,7 +492,7 @@ export class TargetApp {
       if (!validTargetSetup(recovered) || !recovered.recovery?.restored) throw stopped('invalid_setup_record');
       await attachSetup(recovered);
     }
-  }, options.timeoutMs === undefined ? this.openDefaultMs : options.timeoutMs,
+  }, timeoutMs === undefined ? this.openDefaultMs : timeoutMs,
     this.driver.kind === 'ios' ? iosOpenMaxMs : this.maxMs); }
   // Defaults apply only to an omitted timeout; any other non-integer,
   // including null, stops as invalid_timeout.
@@ -570,7 +575,7 @@ export class TargetApp {
     }
   }
 
-  private optional<K extends 'back' | 'keyboardShown' | 'hideKeyboard' | 'tapAt' | 'viewport' | 'terminate' | 'activate' | 'screenDigest' | 'foreground' | 'fingerprint' | 'biometric' | 'answerAlert'>(name: K): NonNullable<TargetDriver[K]> {
+  private optional<K extends 'openClean' | 'back' | 'keyboardShown' | 'hideKeyboard' | 'tapAt' | 'viewport' | 'terminate' | 'activate' | 'screenDigest' | 'foreground' | 'fingerprint' | 'biometric' | 'answerAlert'>(name: K): NonNullable<TargetDriver[K]> {
     const method = this.driver[name];
     if (typeof method !== 'function') throw stopped('unsupported_operation');
     return method.bind(this.driver) as NonNullable<TargetDriver[K]>;

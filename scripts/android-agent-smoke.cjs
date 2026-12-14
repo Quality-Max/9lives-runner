@@ -95,7 +95,7 @@ async function main() {
     const raw = fs.readFileSync(receipt.evidence.stdoutPath, 'utf8');
     assert(!['Sent $', 'Ada', 'hierarchy'].some(value => raw.includes(value)), 'app content in evidence');
     const steps = raw.trim().split('\n').map(JSON.parse).filter(f => f.type === 'step_end' && f.operation);
-    const expected = ['open', 'reset', 'fill', 'fill'];
+    const expected = ['open', ...(fault ? ['reset'] : []), 'fill', 'fill'];
     if (mode === 'healthy') expected.push('assert-text');
     expected.push('assert-state', 'tap');
     if (['healthy', 'defect', 'state-defect'].includes(mode)) {
