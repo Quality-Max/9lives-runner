@@ -1,3 +1,4 @@
+import { TransferDemo } from './transfer-demo';
 import { SiteFooter } from './site-footer';
 import Image from 'next/image';
 import { Brand } from './brand';
@@ -53,20 +54,16 @@ function Command({ label, value }: { label: string; value: string }) {
 
 const transferGuide = `${repository}/blob/main/demo/transfer/README.md`;
 
-function Recording({ name }: { name: 'healthy' | 'defect' }) {
-  const path = `/transfer/${name}`;
-  const healthy = name === 'healthy';
+function DefectRecording() {
   return <figure className="recording">
-    <video controls playsInline muted preload="none" poster={`${path}.png`} aria-describedby={`${name}-caption`}
-      aria-label={healthy ? 'A $5 transfer on three targets' : 'Catching an incorrect transfer amount'}>
-      <source src={`${path}.webm`} type="video/webm" />
-      <source src={`${path}.mp4`} type="video/mp4" />
+    <video controls playsInline muted preload="none" poster="/transfer/defect.png" aria-describedby="defect-caption"
+      aria-label="Catching an incorrect transfer amount">
+      <source src="/transfer/defect.webm" type="video/webm" />
+      <source src="/transfer/defect.mp4" type="video/mp4" />
     </video>
-    <figcaption id={`${name}-caption`}>
-      {healthy
-        ? 'Send $5. All three apps display $5 and pass the receipt check.'
-        : 'Send $5 again. Chromium and Android display $6. iOS displays $999. All three assertions fail.'}
-      {' '}<a href={transferGuide}>Run the example →</a>
+    <figcaption id="defect-caption">
+      Chromium and Android display $6. iOS displays $999. All three assertions fail.{' '}
+      <a href="/transfer/healthy.mp4">Compare the passing run</a> · <a href={transferGuide}>Run the example →</a>
     </figcaption>
   </figure>;
 }
@@ -89,7 +86,7 @@ export default function Home() {
           <p className="small-note">Local execution · No account required · Apache-2.0</p>
           <p className="small-note">Both native drivers are experimental. Use an Android emulator or iOS Simulator.</p>
         </div>
-        <Recording name="healthy" />
+        <TransferDemo />
       </section>
       <div className="principles wrap"><span>Existing Playwright specs</span><span>Shared TypeScript fixture</span><span>Explicit assertions</span><span>JSON receipts</span></div>
 
@@ -109,10 +106,10 @@ export default function Home() {
             <p className="eyebrow">Recorded with 9lives 0.9.0</p>
             <h2 id="failure-heading">What if the app sends too much?</h2>
             <p>We changed each app to display the wrong amount. The Send button still worked. Only the final text assertion caught the bug.</p>
-            <p>Both videos show real screenshots grouped by test step. The transfers are simulated.</p>
+            <p>In the passing run, all three apps display $5 and pass the receipt check. The transfers are simulated.</p>
             <a className="text-link" href={`${repository}/blob/main/demo/transfer/transfer.spec.ts`}>Read the shared spec →</a>
           </div>
-          <Recording name="defect" />
+          <DefectRecording />
         </div>
       </section>
 

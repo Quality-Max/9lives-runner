@@ -13,7 +13,7 @@ const { resolve } = require('node:path');
     const { content, title, description } = await page.evaluate(() => {
       const nodes = ['.skip-link', '.site-header', 'main', 'footer'].map(selector => document.querySelector(selector).cloneNode(true));
       for (const node of nodes) {
-        for (const attr of ['poster', 'src']) {
+        for (const attr of ['poster', 'src', 'href']) {
           node.querySelectorAll(`[${attr}^="/transfer/"]`).forEach(el => el.setAttribute(attr, 'assets' + el.getAttribute(attr)));
         }
         node.querySelectorAll('img[src^="/brand/"]').forEach(img => img.setAttribute('src', img.getAttribute('src').replace('/brand/', 'assets/brand/')));
@@ -49,6 +49,10 @@ const { resolve } = require('node:path');
         const name = `${run}.${ext}`;
         copyFileSync(resolve(root, 'website/public/transfer', name), resolve(out, 'assets/transfer', name));
       }
+    }
+    for (const ext of ['webp', 'webm', 'mp4', 'en.vtt']) {
+      const name = `native.${ext}`;
+      copyFileSync(resolve(root, 'website/public/transfer', name), resolve(out, 'assets/transfer', name));
     }
     mkdirSync(resolve(out, 'assets/dashboard'), { recursive: true });
     for (const name of ['runs.webp', 'assertion.webp']) copyFileSync(resolve(root, 'website/public/dashboard', name), resolve(out, 'assets/dashboard', name));
