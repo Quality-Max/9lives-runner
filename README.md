@@ -207,8 +207,8 @@ shows recorded before/after receipts on one synthetic app.
 
 | Component | Qualified |
 | --- | --- |
-| CLI and `@9l/playwright` | 0.9.0, released together. Install matching versions |
-| `@playwright/test` | 1.61.1 through 1.66.0 with 0.9.0 |
+| CLI and `@9l/playwright` | 0.10.0, released together. Install matching versions |
+| `@playwright/test` | 1.61.1 through 1.66.0 with 0.10.0 |
 | Browser | Chromium only |
 | Node | 24 tested, 22 minimum |
 | CLI platforms | macOS, Linux and Windows on amd64 and arm64 |
