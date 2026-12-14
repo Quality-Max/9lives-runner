@@ -1,0 +1,42 @@
+import type { Metadata } from 'next';
+
+export const timings = {
+  path: '/research/flutter-driver-timings',
+  label: '01 / Flutter · Prototype',
+  title: 'The 30 seconds that almost disappeared',
+  description: 'Our native prototype finished an Android activation flow 30.8 seconds ahead of Appium. When we timed the whole command, the gap shrank to 2.4 seconds.',
+};
+export const transfer = {
+  path: '/research/transfer-defect',
+  label: '02 / Transfer demo · v0.10.0',
+  title: 'Did the test actually catch the bug?',
+  description: 'We broke a $5 receipt on purpose. On Android, all three tests against the broken build failed. Only one reached the assertion that exposed the wrong amount.',
+};
+
+export function researchMetadata({ path, title, description }: Pick<typeof timings, 'path' | 'title' | 'description'>): Metadata {
+  const index = path === '/research';
+  const image = (index ? '/research/index' : path) + '.png';
+  const heading = index ? '9lives Research by QualityMax' : title + ' | 9lives Research';
+  return {
+    title: heading, description, alternates: { canonical: path },
+    openGraph: {
+      title: heading, description, url: path, siteName: '9lives Research',
+      type: index ? 'website' : 'article', images: [{ url: image, width: 1200, height: 630, alt: title }],
+    },
+    twitter: { card: 'summary_large_image', title: heading, description, images: [image] },
+  };
+}
+
+export function Study({ study, children }: { study: typeof timings, children: React.ReactNode }) {
+  const next = study.path === timings.path ? transfer : timings;
+  return <article className="study">
+    <a className="back" href="/research">← 9lives Research</a>
+    <header>
+      <p className="eyebrow">{study.label} · <time dateTime="2026-12-14">14 Dec 2026</time></p>
+      <h1>{study.title}</h1>
+      <p className="intro">{study.description}</p>
+    </header>
+    {children}
+    <aside><p className="eyebrow">Another case study</p><a href={next.path}>{next.title} →</a></aside>
+  </article>;
+}

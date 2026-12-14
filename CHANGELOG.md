@@ -4,6 +4,13 @@ From 0.2.0 the CLI and `@9l/playwright` share one version and are released
 together by one `v<version>` tag. Earlier entries keep their separate CLI and
 SDK versions.
 
+## Unreleased
+
+### Added
+
+- [9lives Research](https://9lives.run/research) shares native driver case
+  studies with interactive Flutter timings and a reproducible transfer demo.
+
 ## 0.10.0 — 2026-12-14
 
 This release adds clean single-launch startup, reusable emulator state and

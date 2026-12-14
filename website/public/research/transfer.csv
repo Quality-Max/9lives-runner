@@ -1,0 +1,15 @@
+attempt,build,target,version,variant,status,verdict,operation,control,layer,reason,validated,executed_tests
+1,healthy,Chromium,0.10.0,tagged,passed,Passed,,,,,True,1
+1,healthy,Android,0.10.0,tagged,failed,blocked,fill,amount,automation,operation_failed,True,1
+1,healthy,iOS,0.10.0,tagged,passed,Passed,,,,,True,1
+1,defect,Chromium,0.10.0,tagged,failed,Detected,assert-text,receipt,,assertion_failed,True,1
+1,defect,Android,0.10.0,tagged,failed,blocked,tap,send,automation,operation_failed,True,1
+1,defect,iOS,0.10.0,tagged,failed,Detected,assert-text,receipt,app,assertion_failed,True,1
+2,healthy,Android,0.10.0,tagged,failed,blocked,fill,recipient,unknown,operation_failed,True,1
+2,defect,Android,0.10.0,tagged,failed,Detected,assert-text,receipt,app,assertion_failed,True,1
+3,healthy,Android,0.10.0,tagged,passed,Passed,,,,,True,1
+3,defect,Android,0.10.0,tagged,failed,blocked,fill,recipient,unknown,operation_failed,True,1
+4,healthy,Android,0.10.0,two_pauses,passed,Passed,,,,,True,1
+4,defect,Android,0.10.0,two_pauses,failed,Detected,assert-text,receipt,app,assertion_failed,True,1
+5,healthy,Android,0.10.0,two_pauses,passed,Passed,,,,,True,1
+5,defect,Android,0.10.0,two_pauses,failed,Detected,assert-text,receipt,app,assertion_failed,True,1

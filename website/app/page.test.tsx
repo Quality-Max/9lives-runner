@@ -14,6 +14,7 @@ it('uses locally served official branding in both header and footer', () => {
 it('introduces the framework and keeps recorded evidence and limits accessible', () => {
   render(<Home />);
   expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('One test framework for web, Android and iOS.');
+  expect(screen.getByRole('link', { name: 'Research' }).getAttribute('href')).toBe('/research');
   expect(screen.getByRole('link', { name: /inspect a real test run/i }).getAttribute('href')).toBe('/demo.html#proof');
   expect(screen.getByRole('link', { name: /play the great little hunt/i }).getAttribute('href')).toBe('/hunt.html');
   for (const chapter of ['locator', 'coverage', 'flow', 'live', 'proof']) {
