@@ -83,10 +83,10 @@ const near = (a: TargetRect, b: TargetRect, tolerance: number) =>
  * read is bounded by it, and a read that completes late decides nothing), a
  * checked state that changed while settling (`state_changed`) and a
  * snapshot older than `maxAgeMs` at touch time, measured after the state
- * re-read. After the touch, a state
- * that never reads `to` within `verifyMs`, or reads it only after that
- * bound, fails as `state_not_verified`; the touch is never
- * repeated. The label is compared in memory and never returned.
+ * re-read. After the touch, each checked state is verified against the
+ * same unique switch kind and label. A state that never reads `to` within
+ * `verifyMs` fails as `state_not_verified`. The touch is never repeated.
+ * The label is compared in memory and never returned.
  *
  * A direct driver call outside the `TargetApp` step recorder, like the other
  * explicit native operations. Follow it with an assertion on the app.
@@ -95,7 +95,7 @@ export async function setSwitchWhenStable(driver: StableSwitchDriver, options: S
   if (typeof options?.to !== 'boolean') throw new StableSwitchError('invalid_value', false);
   if (typeof driver?.touch !== 'function') throw new StableSwitchError('unsupported_operation', false);
   const verifyMs = integer(options.verifyMs, 100, 10_000, 2000);
-  const {reading, checked, bounded, intervalMs, ensureFresh} = await settleSwitch(driver, options, context, verifyMs, options.to);
+  const {reading, verify, intervalMs, ensureFresh} = await settleSwitch(driver, options, context, verifyMs, options.to);
   const {rect, reads, waitedMs, checked: before} = reading;
   const point = {x: rect.x + Math.floor(rect.width / 2), y: rect.y + Math.floor(rect.height / 2)};
   ensureFresh();
@@ -105,9 +105,9 @@ export async function setSwitchWhenStable(driver: StableSwitchDriver, options: S
   const unverified = new StableSwitchError('state_not_verified', true);
   for (;;) {
     let after: boolean | undefined;
-    try { after = await bounded(end, unverified, checked); } catch (error) {
+    try { after = await verify(end, unverified); } catch (error) {
       context.signal.throwIfAborted();
-      if (error === unverified) throw error;
+      if (error instanceof StableSwitchError) throw error;
     }
     if (Date.now() >= end) throw unverified;
     if (after === options.to) return {reads, waitedMs, point, before, after};
@@ -141,14 +141,15 @@ async function settleSwitch(driver: StableSwitchDriver, options: GeometryOptions
   if (!driver || typeof driver.screenElements !== 'function' ||
       typeof driver.viewport !== 'function' || typeof driver.observeTestId !== 'function') throw new StableSwitchError('unsupported_operation', false);
 
+  const id = options.id;
   const screenElements = driver.screenElements.bind(driver);
-  const checked = async (c: TargetContext) => {
-    const handles = await driver.observeTestId(options.id, c);
-    if (!Array.isArray(handles)) throw new StableSwitchError('invalid_property', false);
-    if (handles.length === 0) throw new StableSwitchError('missing_control', false);
-    if (handles.length > 1) throw new StableSwitchError('ambiguous_control', false);
+  const checked = async (c: TargetContext, touched = false) => {
+    const handles = await driver.observeTestId(id, c);
+    if (!Array.isArray(handles)) throw new StableSwitchError('invalid_property', touched);
+    if (handles.length === 0) throw new StableSwitchError('missing_control', touched);
+    if (handles.length > 1) throw new StableSwitchError('ambiguous_control', touched);
     const value: unknown = await handles[0].state('checked', c);
-    if (typeof value !== 'boolean') throw new StableSwitchError('invalid_property', false);
+    if (typeof value !== 'boolean') throw new StableSwitchError('invalid_property', touched);
     return value;
   };
 
@@ -164,6 +165,25 @@ async function settleSwitch(driver: StableSwitchDriver, options: GeometryOptions
   const started = Date.now();
   const waitEnd = Math.min(started + settleMs, context.deadlineMs - verifyMs);
   let identity: {kind: string; label: string} | undefined;
+  const inspect = (elements: NativeElement[], touched: boolean) => {
+    if (!Array.isArray(elements)) throw new StableSwitchError('invalid_property', touched);
+    const covers: TargetRect[] = [];
+    const matches: NativeElement[] = [];
+    for (const e of elements) {
+      if (!e || typeof e !== 'object' || ![e.x, e.y, e.width, e.height].every(coordinate) ||
+          typeof e.kind !== 'string' || typeof e.id !== 'string' || typeof e.label !== 'string') throw new StableSwitchError('invalid_property', touched);
+      if (e.id === id && e.kind !== 'Keyboard') matches.push(e);
+      else if (e.kind === 'Keyboard' || occluders.includes(e.id)) covers.push(rectOf(e));
+    }
+    if (matches.length === 0) throw new StableSwitchError('missing_control', touched);
+    if (matches.length > 1) throw new StableSwitchError('ambiguous_control', touched);
+    const control = matches[0];
+    if (identity === undefined) {
+      if (control.kind !== 'Switch') throw new StableSwitchError('changed_identity', touched);
+      identity = {kind: control.kind, label: control.label};
+    } else if (control.kind !== identity.kind || control.label !== identity.label) throw new StableSwitchError('changed_identity', touched);
+    return {control, covers};
+  };
   let window: TargetRect[] = [];
   let reads = 0;
   // A read bounded by `end` as well as the caller's context. A read our own
@@ -172,35 +192,23 @@ async function settleSwitch(driver: StableSwitchDriver, options: GeometryOptions
     context.signal.throwIfAborted();
     if (Date.now() >= end) throw expired;
     const c = {signal: AbortSignal.any([context.signal, AbortSignal.timeout(Math.max(1, end - Date.now()))]), deadlineMs: end};
-    try { return await read(c); } catch (error) {
+    let value: T;
+    try { value = await read(c); } catch (error) {
       context.signal.throwIfAborted();
-      if (error instanceof StableSwitchError || Date.now() < end) throw error;
-      throw expired;
+      // The timeout can fire just before Date.now() reaches the deadline.
+      if (c.signal.aborted || Date.now() >= end) throw expired;
+      throw error;
     }
+    context.signal.throwIfAborted();
+    if (c.signal.aborted || Date.now() >= end) throw expired;
+    return value;
   };
   const unstable = () => new StableSwitchError('geometry_unstable', false);
   for (;;) {
     const readStarted = Date.now();
     const elements = await bounded(waitEnd, unstable(), screenElements);
     reads++;
-    // A read that completed after the settle bound decides nothing.
-    if (Date.now() >= waitEnd) throw unstable();
-    if (!Array.isArray(elements)) throw new StableSwitchError('invalid_property', false);
-    const covers: TargetRect[] = [];
-    const matches: NativeElement[] = [];
-    for (const e of elements) {
-      if (!e || typeof e !== 'object' || ![e.x, e.y, e.width, e.height].every(coordinate) ||
-          typeof e.kind !== 'string' || typeof e.id !== 'string' || typeof e.label !== 'string') throw new StableSwitchError('invalid_property', false);
-      if (e.id === options.id && e.kind !== 'Keyboard') matches.push(e);
-      else if (e.kind === 'Keyboard' || occluders.includes(e.id)) covers.push(rectOf(e));
-    }
-    if (matches.length === 0) throw new StableSwitchError('missing_control', false);
-    if (matches.length > 1) throw new StableSwitchError('ambiguous_control', false);
-    const control = matches[0];
-    if (identity === undefined) {
-      if (control.kind !== 'Switch') throw new StableSwitchError('changed_identity', false);
-      identity = {kind: control.kind, label: control.label};
-    } else if (control.kind !== identity.kind || control.label !== identity.label) throw new StableSwitchError('changed_identity', false);
+    const {control, covers} = inspect(elements, false);
     const current = rectOf(control);
     if (current.width <= 0 || current.height <= 0) throw new StableSwitchError('invalid_property', false);
     // Every read in the window agrees with every other: a slow drift of
@@ -220,7 +228,14 @@ async function settleSwitch(driver: StableSwitchDriver, options: GeometryOptions
         if (Date.now() - readStarted > maxAgeMs) throw new StableSwitchError('stale_geometry', false);
       };
       const reading = {rect: current, enabled: control.enabled, checked: before, reads, waitedMs: Date.now() - started};
-      return {reading, checked, bounded, intervalMs, ensureFresh};
+      const verify = async (end: number, expired: StableSwitchError) => {
+        const value = await bounded(end, expired, c => checked(c, true));
+        // A row can be replaced while keeping its identifier and checked state.
+        const elements = await bounded(end, expired, screenElements);
+        inspect(elements, true);
+        return value;
+      };
+      return {reading, verify, intervalMs, ensureFresh};
     }
     await delay(Math.max(0, Math.min(intervalMs, waitEnd - Date.now())), undefined, {signal: context.signal});
   }

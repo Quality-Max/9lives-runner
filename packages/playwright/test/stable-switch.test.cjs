@@ -123,6 +123,38 @@ test('an unchanged state after the touch fails once and is never retried', async
   assert.equal(state.touches.length, 1);
 });
 
+test('verification rejects a replaced, missing or ambiguous switch after exactly one touch', async () => {
+  for (const [frame, code] of [
+    [[{...row(720), label: 'Marketing'}], 'changed_identity'],
+    [[{...row(720), kind: 'Button'}], 'changed_identity'],
+    [[footer], 'missing_control'],
+    [[row(720), row(400)], 'ambiguous_control'],
+  ]) {
+    // Even a transient replacement at verification must not become a pass on retry.
+    const stable = [row(720)];
+    const {driver, state} = form([stable, stable, stable, frame, stable]);
+    await rejects(setSwitchWhenStable(driver, {id: 'notify-switch', to: true, ...fast}, context()), code, true);
+    assert.equal(state.checked, true);
+    assert.equal(state.touches.length, 1);
+  }
+});
+
+test('verification preserves missing and duplicate handle errors after the touch', async () => {
+  for (const [count, code] of [[0, 'missing_control'], [2, 'ambiguous_control']]) {
+    const {driver, state} = form([[row(720)]]);
+    const observe = driver.observeTestId;
+    let first = true;
+    driver.observeTestId = async (...args) => {
+      const handles = await observe(...args);
+      if (!state.touches.length || !first) return handles;
+      first = false;
+      return Array(count).fill(handles[0]);
+    };
+    await rejects(setSwitchWhenStable(driver, {id: 'notify-switch', to: true, ...fast}, context()), code, true);
+    assert.equal(state.touches.length, 1);
+  }
+});
+
 test('a switch already in the requested state is not touched or read', async () => {
   const {driver, state} = form([[row(720)]], {checked: true});
   await rejects(setSwitchWhenStable(driver, {id: 'notify-switch', to: true, ...fast}, context()), 'already_in_state', false);
@@ -162,6 +194,15 @@ test('geometry reads carry the settle deadline and a hanging read expires withou
   assert.ok(Date.now() - started < 1000);
   assert.ok(state.contexts.every(c => c.deadlineMs <= started + 200 + 50));
   assert.equal(state.contexts[1].signal.aborted, true);
+  assert.equal(state.touches.length, 0);
+});
+
+test('the local abort signal expires a hung read even when the wall clock lags', async t => {
+  const now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const {driver, state} = form([[row(720)]], {readDelayMs: 60_000});
+  await rejects(setSwitchWhenStable(driver, {id: 'notify-switch', to: true, ...fast, settleMs: 100}, context()), 'geometry_unstable', false);
+  assert.equal(state.contexts[0].signal.aborted, true);
   assert.equal(state.touches.length, 0);
 });
 

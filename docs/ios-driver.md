@@ -307,7 +307,10 @@ gesture target. The helper sends no input.
    snapshot it is aimed from must be at most `maxAgeMs` old (default 500 ms,
    measured from the start of that read, so the state read counts too).
 5. It touches the centre of that snapshot once, then reads the checked state
-   until it equals `to` within `verifyMs` (default 2000 ms).
+   until it equals `to` within `verifyMs` (default 2000 ms). Each read also
+   checks that the identifier still matches a single switch with the same
+   label. A missing, ambiguous or replaced switch fails immediately with
+   `missing_control`, `ambiguous_control` or `changed_identity` and `touched: true`.
 
 Each refusal before the touch has a closed `StableSwitchError` code and
 `touched: false`: `missing_control`, `ambiguous_control`, `changed_identity`,
