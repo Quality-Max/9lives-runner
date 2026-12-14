@@ -34,13 +34,23 @@ export function fakeFinance(target: TargetIdentity, mode: string): TargetDriver 
     // Setup classifications a real device driver would make: a locked phone
     // before any operation, a leaked window recovered by a declared Back, and
     // a phone that locked while an assertion was polling.
-    open: async () => {
+    open: async context => {
+      if (mode === 'open-failed') throw new Error('synthetic-open-detail');
+      if (mode === 'open-timeout') await delay(3000, undefined, {signal: context.signal});
       if (mode === 'locked') throw new TargetSetupError({classification: 'blocked', reason: 'device-locked', stage: 'open'});
       if (mode === 'posture') throw new TargetSetupError({classification: 'mismatch', reason: 'posture', stage: 'open'});
       if (mode === 'stale-build') throw new TargetSetupError({classification: 'mismatch', reason: 'build-version', stage: 'open'});
     },
     screenDigest: async () => createHash('sha256').update(`fake screen ${status}`).digest('hex'),
-    setup: () => mode === 'dirty-recovered' || mode === 'recovered-then-lock' ? {classification: 'dirty', reason: 'extra-window', stage: 'open', recovery: {method: 'back', presses: 2, restored: true}} as TargetSetupRecord : undefined,
+    setup: (): TargetSetupRecord | undefined => {
+      if (closed) return;
+      if (mode === 'open-failed' || mode === 'open-timeout') {
+        return {stage: 'open', classification: 'unknown', reason: 'device-state-unknown', phase: mode === 'open-failed' ? 'instrumentation' : 'gateway'};
+      }
+      if (mode === 'dirty-recovered' || mode === 'recovered-then-lock') {
+        return {classification: 'dirty', reason: 'extra-window', stage: 'open', recovery: {method: 'back', presses: 2, restored: true}};
+      }
+    },
     recheck: async (_context, failed) => mode === 'lock-recheck' || mode === 'recovered-then-lock' ? {classification: 'blocked', reason: 'device-locked', stage: 'recheck'}
       : mode === 'observer' && failed.operation === 'assert-hidden' ? {classification: 'observer', reason: 'window-gone-element-displayed', stage: 'recheck'} : undefined,
     // Opt-in diagnostics as a device driver would record them: the dialog's
@@ -62,7 +72,10 @@ export function fakeFinance(target: TargetIdentity, mode: string): TargetDriver 
       return {server: 'alive', agent: 'alive', command: 'none', lookupBefore: 'ok', control: 'ambiguous', snapshot: 'ok', appTree: 'unread', appProcess: 'running',
         twin: mode === 'layer-content' ? 'SecureTextField "synthetic-probe-secret"' as 'unread' : 'unread'};
     }} : {}),
-    reset: async () => { amount = ''; status = ''; keyboard = false; }, close: async () => { closed = true; },
+    reset: async () => { amount = ''; status = ''; keyboard = false; }, close: async () => {
+      closed = true;
+      if (mode.startsWith('open-')) effect('close');
+    },
     back: async () => { status = keyboard ? status : 'back'; keyboard = false; },
     keyboardShown: async () => keyboard,
     hideKeyboard: async () => { keyboard = false; },

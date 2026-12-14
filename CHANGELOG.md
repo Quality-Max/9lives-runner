@@ -24,6 +24,10 @@ SDK versions.
 
 ### Fixed
 
+- Native Android startup failures and timeouts now report the last observed
+  [phase](docs/device-protocol.md#native-startup-diagnostics) in receipts
+  and agent summaries. An interrupted gateway check leaves reachability
+  unknown. Android and iOS startup timeouts retain their timeout class (#429).
 - A stale count or visibility read can now recover during UI transitions.
   Android waits for Flutter input controls to become ready and reports
   failures when a write does not persist. Inputs are never replayed (#392).

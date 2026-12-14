@@ -70,12 +70,12 @@ for (const [kind, operation, timeoutMs] of [
   });
 }
 
-for (const reason of ['operation_timeout', 'deadline']) {
-  test(`iOS open keeps the active phase when ${reason} beats the driver's rejection`, async () => {
+for (const kind of ['ios', 'android'] as const) for (const reason of ['operation_timeout', 'deadline']) {
+  test(`${kind} open keeps the active phase when ${reason} beats the driver's rejection`, async () => {
     let closed = 0;
-    const setup = {stage: 'open', classification: 'unknown', reason: 'device-state-unknown', phase: 'bootstatus'} as const;
+    const setup = {stage: 'open', classification: 'unknown', reason: 'device-state-unknown', phase: kind === 'ios' ? 'bootstatus' : 'gateway'} as const;
     const driver: TargetDriver = {
-      kind: 'ios', appId: 'startup', version: '9l.target/7', capabilities: targetCapabilities,
+      kind, appId: 'startup', version: '9l.target/7', capabilities: targetCapabilities,
       open: async context => { await blocked(context); },
       setup: () => closed ? undefined : setup,
       reset: async () => {}, close: async () => { closed++; }, observeTestId: async () => [],

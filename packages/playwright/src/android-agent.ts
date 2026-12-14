@@ -52,7 +52,7 @@ export async function waitForHostGateway(c: TargetContext, probe: (c: TargetCont
       if (confirmed) throw androidFailure('gateway_deadline');
       if (stage === 'reset') throw androidFailure('reset_gateway_unreachable');
       throw new TargetSetupError({
-        classification: 'blocked', reason: 'host-gateway-unreachable', stage: 'open', phase: 'boot',
+        classification: 'blocked', reason: 'host-gateway-unreachable', stage: 'open', phase: 'gateway',
       });
     }
     await delay(pause, undefined, {signal: c.signal});

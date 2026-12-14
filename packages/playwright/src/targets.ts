@@ -140,7 +140,7 @@ export interface TargetDriver extends TargetIdentity {
   activate?(context: TargetContext): Promise<void>;
   close(): Promise<void>;
   runtime?(): AndroidRuntime | IOSRuntime | undefined;
-  /** During iOS startup, the active open phase if interrupted. After a
+  /** During native startup, the last open phase on failure or interruption. After a
    * successful open, only a declared recovery that restored the baseline. */
   setup?(): TargetSetupRecord | undefined;
   /** After a completed assertion failure, while the driver is still open:
@@ -266,13 +266,12 @@ export class TargetApp {
   /** Permanently stop this session, including a pending mutation. */
   cancel() { this.stop('canceled'); }
 
-  private interruptedSetup(operation: string): TargetSetupRecord | undefined {
-    if (operation !== 'open' || this.driver.kind !== 'ios' ||
-        (this.reason !== 'operation_timeout' && this.reason !== 'deadline')) return;
+  private openSetup(operation: string): TargetSetupRecord | undefined {
+    if (operation !== 'open' || (this.driver.kind !== 'ios' && this.driver.kind !== 'android')) return;
     try {
       const setup = this.driver.setup?.();
       if (validTargetSetup(setup) && setup.classification === 'unknown' && setup.phase) return {...setup};
-    } catch { /* a missing diagnostic must not mask the timeout */ }
+    } catch { /* a missing diagnostic must not mask the original failure */ }
   }
 
   /** Opt-in failure diagnostics: ask the driver once per test, while it is
@@ -441,7 +440,7 @@ export class TargetApp {
             abort = () => {
               reject(stopped(this.reason));
               // Both timers abort here, before teardown can clear the phase.
-              interruptedSetup = this.interruptedSetup(operation);
+              if (this.reason === 'operation_timeout' || this.reason === 'deadline') interruptedSetup = this.openSetup(operation);
             };
             signal.addEventListener('abort', abort, {once: true});
             if (signal.aborted) abort();
@@ -482,6 +481,10 @@ export class TargetApp {
           throw stopped(this.reason, error);
         }
         this.stop(error instanceof TargetStopped ? error.reason : 'operation_failed', false);
+        if (this.reason === 'operation_failed' && this.driver.kind === 'android') {
+          const setup = this.openSetup(operation);
+          if (setup) await attachSetup(setup);
+        }
         // A gesture diagnostic reads the viewport and changes the driver's
         // last command. Collect the failed operation's evidence first.
         await this.probeLayer(operation, this.reason, control);

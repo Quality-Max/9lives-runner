@@ -285,10 +285,8 @@ job with `npm run smoke:ios-agent -- agent-lost app-stopped`.
 Every case must reach a live session, produce one validated receipt on
 the first attempt and restore the device inventory. A seeded failure must
 stop at the expected operation with the expected reason and layer. A boot
-timeout fails the job. If iOS startup times out, the smoke reports the
-last known phase, timeout reason and elapsed attempt time. On native iOS,
-`server` covers the XCTest connection and identity check, `session` covers
-the app launch, and `metadata` covers the viewport read and validation.
+timeout fails the job. If Android or iOS startup fails, the smoke reports the
+last known phase when available, the stop or setup reason and elapsed attempt time.
 If a live transfer exits unexpectedly, including a wrong-amount case that stops
 before its text assertion, the smoke reports the runner stop,
 the first failed test's classification and step,
@@ -299,6 +297,37 @@ duration, agent, command, lookup, control, snapshot and process states.
 The workflow leaves raw receipts and device files on the ephemeral runner.
 Hosted runs are experimental and separate from
 the Appium qualification matrix and release checks.
+
+## Native startup diagnostics
+
+When `open` fails, read `targetSetup[].phase` in the receipt or
+`failureSummary.tests[].setupPhase` for the failed operation. Match entries
+by `testId`. A phase identifies the last step the driver reached. For example,
+`instrumentation` covers starting the Android agent and waiting for it to
+connect. That observation alone cannot distinguish a slow connection from
+a crashed agent.
+
+| Native Android phase | What the driver was doing |
+| --- | --- |
+| `artifact`, `agent-artifact` | Preparing the app and checking the agent package |
+| `boot`, `bootstatus` | Starting the emulator and waiting for Android to finish booting |
+| `snapshot-boot`, `snapshot-packages` | Checking the restored boot and installed packages |
+| `emulator-root`, `displays` | Checking optional root access and the active display |
+| `install`, `build-identity`, `agent-install` | Checking compatibility, installing the app, verifying the build or installing the agent |
+| `gateway`, `instrumentation` | Checking the optional host gateway or connecting the agent |
+| `clear-data`, `launch`, `focus` | Clearing app data for a clean open, launching the app or waiting for input focus |
+| `metadata` | Reading and validating runtime identity |
+
+On iOS the phases are `tools`, `artifact`, `wda`, `runtime`, `create`, `boot`,
+`bootstatus`, `architecture`, `install`, `server`, `session` and `metadata`.
+For native iOS, `server` covers the XCTest connection and identity check,
+`session` covers app launch and `metadata` covers viewport validation.
+
+If the driver only knows the phase, setup stays `unknown`. The failed step
+keeps its reason, such as `operation_failed`, `operation_timeout` or `deadline`.
+An explicit block or mismatch retains its own classification and reason.
+A worker killed before it reports the phase can leave this field absent.
+A phase never establishes a successful launch or a test assertion.
 
 ## Android instrumentation
 
@@ -363,8 +392,9 @@ two consecutive ICMP echo replies one second apart from the emulator's
 fixed host alias `10.0.2.2`. It repeats this check before clearing app
 data on reset. Each check gets up to 30 seconds within its caller's deadline.
 A completed series of negative probes blocks setup with
-`host-gateway-unreachable` in phase `boot`. An interrupted probe, ADB
-failure or unsupported ping result cannot establish an unreachable host.
+`host-gateway-unreachable` in phase `gateway`. The engine also accepts
+`boot` from earlier SDKs. An interrupted probe, ADB failure or unsupported
+ping result cannot establish an unreachable host.
 A local read error can share the exit code for a missing reply. The worker
 checks bounded diagnostics on the emulator and receives only the outcome.
 The probe does not test DNS, a service port, the Internet or continued

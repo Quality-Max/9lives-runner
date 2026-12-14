@@ -16,6 +16,10 @@ func TestEngineFailureClassUsesStructuredFactsOnly(t *testing.T) {
 		{"failed", "assertion", "", "", FailureAssertion},
 		{"failed", "assertion", "assertion_failed", "", FailureAssertion},
 		{"failed", "action", "deadline", "", FailureActionTimeout},
+		{"failed", "action", "deadline", SetupUnknown, FailureActionTimeout},
+		{"failed", "action", "operation_timeout", SetupUnknown, FailureActionTimeout},
+		{"timedOut", "action", "deadline", SetupUnknown, FailureTimeout},
+		{"failed", "action", "operation_failed", SetupUnknown, FailureSetup},
 		{"failed", "assertion", "deadline", "", FailureActionTimeout},          // no completed check before the bound
 		{"failed", "action", "operation_timeout", "", FailureActionTimeout},    // the call's own bound, not the attempt's
 		{"failed", "assertion", "operation_timeout", "", FailureActionTimeout}, // no completed check before the call's bound
@@ -169,6 +173,9 @@ func TestFailureSummaryValidationIsClosed(t *testing.T) {
 		"control too long":      func(t *FailedTestSummary) { t.Control = strings.Repeat("a", 65) },
 		"control alone":         func(t *FailedTestSummary) { t.Operation, t.Reason = "", "" },
 		"unknown setup":         func(t *FailedTestSummary) { t.Setup = "device-locked" },
+		"phase outside open":    func(t *FailedTestSummary) { t.SetupPhase = "launch" },
+		"phase without setup":   func(t *FailedTestSummary) { t.Operation, t.Setup, t.SetupPhase = "open", "", "gateway" },
+		"unbounded phase":       func(t *FailedTestSummary) { t.Operation, t.SetupPhase = "open", "install_failed_untrusted" },
 		"unknown layer":         func(t *FailedTestSummary) { t.Layer = "driver" },
 		"layer with text":       func(t *FailedTestSummary) { t.Layer = "the agent did not answer" },
 		"layer alone":           func(t *FailedTestSummary) { t.Layer, t.Operation, t.Reason, t.Control = LayerAutomation, "", "", "" },
