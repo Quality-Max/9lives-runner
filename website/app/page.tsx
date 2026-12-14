@@ -1,3 +1,4 @@
+import { SiteFooter } from './site-footer';
 import Image from 'next/image';
 import { Brand } from './brand';
 import { CopyButton } from './copy-button';
@@ -75,7 +76,7 @@ export default function Home() {
     <a className="skip-link" href="#main">Skip to content</a>
     <header className="site-header wrap">
       <div className="brand-lockup"><Brand /><a className="product-logo" href="#main" aria-label="9lives home">9<span>lives</span></a></div>
-      <nav aria-label="Primary navigation"><a href="#framework">Framework</a><a href="#dashboard">Dashboard</a><a href="#demo">Demo</a><a href="#cloud">Cloud</a><a href="#start">Get started</a><a href={documentation}>Quickstart</a><a href={repository}>GitHub <span aria-hidden="true">↗</span></a></nav>
+      <nav aria-label="Primary navigation"><a href="#framework">Framework</a><a href="#dashboard">Dashboard</a><a href="#demo">Demo</a><a href="/research">Research</a><a href="#cloud">Cloud</a><a href="#start">Get started</a><a href={documentation}>Quickstart</a><a href={repository}>GitHub <span aria-hidden="true">↗</span></a></nav>
       <ThemeToggle />
     </header>
     <main id="main">
@@ -183,12 +184,12 @@ export default function Home() {
         <div className="actions"><a className="button primary" href="https://qualitymax.io">Explore QualityMax Cloud ↗</a><a className="text-link" href={`${repository}/blob/main/docs/qualitymax-coding-sessions.md`}>Read the integration contract →</a></div>
       </section>
 
-      <section className="section wrap" id="ecosystem" aria-labelledby="ecosystem-heading"><div className="section-heading"><p className="eyebrow">Built by QualityMax</p><h2 id="ecosystem-heading">Open source, with room to contribute.</h2><p>9lives is part of the QualityMax ecosystem. Help improve tests, qualify more devices, or contribute to the framework. Choose the companion tools for hosted management, a QA terminal, and separate quality reviews.</p></div><div className="ecosystem-grid">{ecosystem.map(item => <a href={item.href} key={item.title}><h3>{item.title}<span aria-hidden="true">↗</span></h3><p>{item.copy}</p></a>)}</div><p className="section-note">Featured in <a href="https://aiinqa.com/ai-in-qa-issue-18/" target="_blank" rel="noreferrer">AI in QA — Issue #18</a>. Find community <a href="/memes">memes</a> and examples in the repository. The original Python package is listed in <a href="https://github.com/cleder/awesome-python-testing" target="_blank" rel="noreferrer">awesome-python-testing</a>.</p></section>
+      <section className="section wrap" id="ecosystem" aria-labelledby="ecosystem-heading"><div className="section-heading"><p className="eyebrow">Built by QualityMax</p><h2 id="ecosystem-heading">Open source, with room to contribute.</h2><p>9lives is part of the QualityMax ecosystem. Help improve tests, qualify more devices, or contribute to the framework. Choose the companion tools for hosted management, a QA terminal, and separate quality reviews.</p></div><div className="ecosystem-grid">{ecosystem.map(item => <a href={item.href} key={item.title}><h3>{item.title}<span aria-hidden="true">↗</span></h3><p>{item.copy}</p></a>)}</div><p className="section-note">Featured in <a href="https://aiinqa.com/ai-in-qa-issue-18/" target="_blank" rel="noreferrer">AI in QA — Issue #18</a>. Read <a href="/research">9lives Research</a> for native driver case studies. Find community <a href="/memes">memes</a> and examples in the repository. The original Python package is listed in <a href="https://github.com/cleder/awesome-python-testing" target="_blank" rel="noreferrer">awesome-python-testing</a>.</p></section>
       <section className="closing wrap"><p className="eyebrow">Build with 9lives</p><h2>Bring your project.<br />Keep the evidence.</h2><div className="actions"><a className="button primary" href={documentation}>Start with the quickstart ↗</a><a className="button secondary" href={repository}>Explore the repository ↗</a></div></section>
       <div className="wrap community-links">
         <a href={productHunt}>Product Hunt ↗</a> · <a href={launchThread}>Launch story ↗</a>
       </div>
     </main>
-    <footer className="wrap"><div className="footer-top"><Brand /><p>9lives · Open-source testing framework<br /><span>Built by QualityMax. Apache-2.0.</span></p><a href={`${repository}/issues`}>Questions &amp; feedback ↗</a></div><nav aria-label="Legal information"><a href="https://qualitymax.io/legal">Imprint / Impressum</a><a href="https://qualitymax.io/privacy">Privacy / Datenschutz</a><a href="https://qualitymax.io/terms">Terms / Nutzungsbedingungen</a><button type="button" data-qm-cookie-settings hidden>Cookie Settings</button></nav><details><summary>QualityMax service contract information</summary><p><a href="https://qualitymax.io/legal/widerruf">Withdrawal / Widerruf</a> · <a href="https://qualitymax.io/cancel-contract">Cancel contract / Vertrag kündigen</a></p></details><p className="small-note">© 2026 QualityMax · Legal information is maintained on qualitymax.io.</p></footer>
+    <SiteFooter />
   </>;
 }

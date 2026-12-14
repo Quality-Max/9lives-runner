@@ -1,0 +1,121 @@
+os,flow,stack,attempt,outcome,flow_ms,wall_s,open_or_connect_ms,reset_or_prepare_ms,network_probe_ms
+Android,Login & onboarding,9lives x3,1,passed,13241,50.3,30617,4318,33
+Android,Login & onboarding,9lives x3,2,passed,13996,46.2,26432,4220,18
+Android,Login & onboarding,9lives x3,3,passed,12881,46.1,27092,4344,34
+Android,Login & onboarding,9lives x3,4,passed,13342,46.2,26865,4421,34
+Android,Login & onboarding,9lives x3,5,passed,13581,47.2,26678,4895,34
+Android,Activation,9lives x3,1,passed,20897,54.2,27254,4184,28
+Android,Activation,9lives x3,2,passed,22905,58.3,29495,3824,21
+Android,Activation,9lives x3,3,passed,21675,55.2,27705,4363,20
+Android,Activation,9lives x3,4,passed,21862,56.1,27882,4471,34
+Android,Activation,9lives x3,5,passed,20341,54,26775,4723,25
+Android,Deep link,9lives x3,1,passed,9287,42,26303,4538,22
+Android,Deep link,9lives x3,2,failed,,72,27714,2506,11020
+Android,Deep link,9lives x3,3,passed,7917,42.1,28048,4421,26
+Android,Deep link,9lives x3,4,passed,8549,42,27159,4040,29
+Android,Deep link,9lives x3,5,passed,8038,41.1,26698,4684,25
+Android,Save & sign out,9lives x3,1,passed,30583,64.2,27235,4214,27
+Android,Save & sign out,9lives x3,2,passed,28758,65,29238,4789,31
+Android,Save & sign out,9lives x3,3,passed,28466,62.2,26808,4893,35
+Android,Save & sign out,9lives x3,4,passed,27948,61.2,26741,4604,32
+Android,Save & sign out,9lives x3,5,failed,,73.2,28102,2479,11122
+Android,Password reset,9lives x3,1,passed,20738,53,26113,3876,46
+Android,Password reset,9lives x3,2,passed,19893,53.1,26880,4722,30
+Android,Password reset,9lives x3,3,passed,20155,54.1,27896,4243,75
+Android,Password reset,9lives x3,4,passed,21278,56.1,28530,4297,32
+Android,Password reset,9lives x3,5,passed,21713,56.9,27855,5103,35
+Android,WebSocket recovery,9lives x3,1,passed,49402,84.2,28270,4832,27
+Android,WebSocket recovery,9lives x3,2,failed,,74.2,28147,2673,11048
+Android,WebSocket recovery,9lives x3,3,passed,40827,73.2,25948,4736,25
+Android,WebSocket recovery,9lives x3,4,passed,42076,75.4,27346,4247,21
+Android,WebSocket recovery,9lives x3,5,passed,41421,75.3,27544,4642,23
+Android,Login & onboarding,Appium Flutter,1,passed,24935,39.8,13879,24,
+Android,Login & onboarding,Appium Flutter,2,passed,26638,32,4385,306,
+Android,Login & onboarding,Appium Flutter,3,passed,27171,32.8,4826,49,
+Android,Login & onboarding,Appium Flutter,4,passed,26967,32.7,4385,301,
+Android,Login & onboarding,Appium Flutter,5,passed,27485,32.7,4634,29,
+Android,Activation,Appium Flutter,1,passed,52211,57.3,4705,46,
+Android,Activation,Appium Flutter,2,passed,52774,57.8,4613,29,
+Android,Activation,Appium Flutter,3,passed,52471,57.5,4378,296,
+Android,Activation,Appium Flutter,4,passed,52677,57.8,4757,32,
+Android,Activation,Appium Flutter,5,passed,52478,57.6,4741,29,
+Android,Deep link,Appium Flutter,1,passed,11078,16.2,4763,20,
+Android,Deep link,Appium Flutter,2,passed,10722,15.9,4816,15,
+Android,Deep link,Appium Flutter,3,passed,10642,15.9,4938,24,
+Android,Deep link,Appium Flutter,4,passed,10816,16,4809,34,
+Android,Deep link,Appium Flutter,5,passed,10798,16.1,4881,46,
+Android,Save & sign out,Appium Flutter,1,passed,66936,74.2,4253,145,
+Android,Save & sign out,Appium Flutter,2,passed,67259,74,4804,47,
+Android,Save & sign out,Appium Flutter,3,passed,68310,76.2,4418,178,
+Android,Save & sign out,Appium Flutter,4,passed,71268,77,4400,170,
+Android,Save & sign out,Appium Flutter,5,passed,66938,73.7,4944,51,
+Android,Password reset,Appium Flutter,1,passed,39102,44.8,4999,29,
+Android,Password reset,Appium Flutter,2,passed,39195,45,4582,290,
+Android,Password reset,Appium Flutter,3,passed,39167,44.5,4697,28,
+Android,Password reset,Appium Flutter,4,passed,42080,47.6,4478,313,
+Android,Password reset,Appium Flutter,5,passed,38307,43.9,4869,40,
+Android,WebSocket recovery,Appium Flutter,1,passed,74235,79.7,4805,28,
+Android,WebSocket recovery,Appium Flutter,2,passed,74442,79.9,4436,128,
+Android,WebSocket recovery,Appium Flutter,3,passed,75189,80.8,4821,20,
+Android,WebSocket recovery,Appium Flutter,4,passed,73957,79.4,4743,46,
+Android,WebSocket recovery,Appium Flutter,5,passed,74097,79.4,4420,137,
+iOS,Login & onboarding,9lives x4,1,passed,20671,58.7,29608,4059,
+iOS,Login & onboarding,9lives x4,2,passed,21717,56.3,25935,4312,
+iOS,Login & onboarding,9lives x4,3,passed,20676,54.4,25524,3843,
+iOS,Login & onboarding,9lives x4,4,passed,19927,54.3,26156,3975,
+iOS,Login & onboarding,9lives x4,5,passed,20250,54,25620,3831,
+iOS,Activation,9lives x4,1,passed,44826,78.2,25424,3661,
+iOS,Activation,9lives x4,2,passed,45823,81.6,27351,4173,
+iOS,Activation,9lives x4,3,passed,48004,81.6,25483,3873,
+iOS,Activation,9lives x4,4,passed,48233,81.8,25311,4052,
+iOS,Activation,9lives x4,5,passed,48057,82,25675,4025,
+iOS,Deep link,9lives x4,1,passed,8852,43.4,26151,4129,
+iOS,Deep link,9lives x4,2,passed,8981,42,24836,3899,
+iOS,Deep link,9lives x4,3,passed,9797,42.7,24913,3752,
+iOS,Deep link,9lives x4,4,passed,8616,41.5,24779,3851,
+iOS,Deep link,9lives x4,5,passed,8837,41.6,24616,3862,
+iOS,Save & sign out,9lives x4,1,passed,54533,87.4,24644,3903,
+iOS,Save & sign out,9lives x4,2,passed,55364,89.6,25855,4097,
+iOS,Save & sign out,9lives x4,3,passed,55363,89,25477,3867,
+iOS,Save & sign out,9lives x4,4,passed,54066,87.8,25339,4072,
+iOS,Save & sign out,9lives x4,5,passed,58852,93.3,25788,4362,
+iOS,Password reset,9lives x4,1,passed,30829,65.5,25732,4530,
+iOS,Password reset,9lives x4,2,passed,30617,64.3,25415,4017,
+iOS,Password reset,9lives x4,3,passed,32878,66.2,25005,3895,
+iOS,Password reset,9lives x4,4,passed,32075,66,25775,3890,
+iOS,Password reset,9lives x4,5,passed,30366,64.7,26104,3908,
+iOS,WebSocket recovery,9lives x4,1,passed,50836,85.6,26303,4152,
+iOS,WebSocket recovery,9lives x4,2,passed,51361,85.5,25550,4295,
+iOS,WebSocket recovery,9lives x4,3,passed,55190,89.3,25812,3992,
+iOS,WebSocket recovery,9lives x4,4,passed,52109,85.7,25071,4228,
+iOS,WebSocket recovery,9lives x4,5,passed,52123,85.3,25173,3759,
+iOS,Login & onboarding,Appium XCUITest,1,passed,32716,46.4,10879,2698,
+iOS,Login & onboarding,Appium XCUITest,2,passed,31822,36.5,1307,3269,
+iOS,Login & onboarding,Appium XCUITest,3,passed,31777,36.4,1291,3223,
+iOS,Login & onboarding,Appium XCUITest,4,passed,31762,36.5,1313,3256,
+iOS,Login & onboarding,Appium XCUITest,5,passed,31832,36.5,1318,3257,
+iOS,Activation,Appium XCUITest,1,passed,63023,67.7,1302,3247,
+iOS,Activation,Appium XCUITest,2,passed,65593,70,1027,3248,
+iOS,Activation,Appium XCUITest,3,passed,63655,68,1026,3227,
+iOS,Activation,Appium XCUITest,4,passed,65569,69.9,1024,3227,
+iOS,Activation,Appium XCUITest,5,passed,66004,70.4,1018,3217,
+iOS,Deep link,Appium XCUITest,1,passed,12465,16.9,1025,3251,
+iOS,Deep link,Appium XCUITest,2,passed,12499,16.9,1025,3258,
+iOS,Deep link,Appium XCUITest,3,passed,12087,16.5,1035,3227,
+iOS,Deep link,Appium XCUITest,4,passed,12350,16.8,1036,3256,
+iOS,Deep link,Appium XCUITest,5,passed,12157,16.6,1034,3257,
+iOS,Save & sign out,Appium XCUITest,1,failed,,81.9,1019,3262,
+iOS,Save & sign out,Appium XCUITest,2,failed,,82,1104,3253,
+iOS,Save & sign out,Appium XCUITest,3,failed,,82,1106,3255,
+iOS,Save & sign out,Appium XCUITest,4,failed,,82.2,1082,3230,
+iOS,Save & sign out,Appium XCUITest,5,failed,,82,1145,3234,
+iOS,Password reset,Appium XCUITest,1,passed,45923,50.4,1097,3245,
+iOS,Password reset,Appium XCUITest,2,passed,46046,50.7,1304,3226,
+iOS,Password reset,Appium XCUITest,3,passed,46427,51.2,1299,3338,
+iOS,Password reset,Appium XCUITest,4,passed,46311,51.3,1589,3223,
+iOS,Password reset,Appium XCUITest,5,passed,46360,51.2,1478,3249,
+iOS,WebSocket recovery,Appium XCUITest,1,passed,74520,79.4,1466,3249,
+iOS,WebSocket recovery,Appium XCUITest,2,passed,74337,79.2,1479,3242,
+iOS,WebSocket recovery,Appium XCUITest,3,passed,74011,78.9,1478,3246,
+iOS,WebSocket recovery,Appium XCUITest,4,passed,74154,79,1454,3236,
+iOS,WebSocket recovery,Appium XCUITest,5,passed,73960,78.8,1464,3244,
