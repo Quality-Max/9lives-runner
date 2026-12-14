@@ -23,6 +23,13 @@ SDK versions.
   an Android 15 emulator and iOS 18.6 and 26.5 Simulators. See
   [Flutter semantics](docs/device-protocol.md#flutter-semantics) (#392).
 
+### Fixed
+
+- The Android agent checks that a Flutter fill survives input method
+  attachment. The iOS agent waits for a stable frame before tapping.
+  A control that disappears between lookup and visibility in a readable
+  app now answers invisible on both platforms (#392).
+
 ## 0.9.0 — 2026-12-13
 
 9lives adds experimental native Android and iOS Simulator drivers, reports

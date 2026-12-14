@@ -43,7 +43,19 @@ class _LoginPageState extends State<LoginPage> {
             child: Column(children: [
               Semantics(
                 identifier: 'username',
-                child: TextField(controller: username, decoration: const InputDecoration(hintText: 'Email address')),
+                child: TextField(
+                  controller: username,
+                  decoration: const InputDecoration(hintText: 'Email address'),
+                  // Reproduce a field that briefly echoes a write and then
+                  // loses it on a later frame while the IME is attaching.
+                  onChanged: (value) {
+                    if (value == 'transient-input') {
+                      Timer(const Duration(milliseconds: 200), () {
+                        if (mounted && username.text == value) username.clear();
+                      });
+                    }
+                  },
+                ),
               ),
               const SizedBox(height: 16),
               Semantics(

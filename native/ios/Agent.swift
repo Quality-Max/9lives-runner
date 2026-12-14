@@ -101,6 +101,31 @@ final class Agent: XCTestCase {
         return shown.count == value.count && shown != item.placeholderValue
     }
 
+    // An appearing control can already be hittable while the transition
+    // still consumes touches. Sample its frame before sending a single tap.
+    @MainActor private func ready(_ query: XCUIElementQuery, _ id: String,
+                                  _ check: () throws -> Void) throws -> XCUIElement {
+        let start = ProcessInfo.processInfo.systemUptime
+        var since = start
+        var last = CGRect.zero
+        while ProcessInfo.processInfo.systemUptime - start < 1.5 {
+            try check()
+            guard query.count == 1 else { throw Failure.changed }
+            let element = query.element
+            guard let item = try? element.snapshot(), item.identifier == id else { throw Failure.changed }
+            let now = ProcessInfo.processInfo.systemUptime
+            if item.frame != last || item.frame.isEmpty || !item.isEnabled {
+                last = item.frame
+                since = now
+            } else if now - since >= 0.3 && element.isHittable {
+                try check()
+                return element
+            }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+        throw Failure.notHittable
+    }
+
     @MainActor private func perform(_ op: String, _ args: [String], _ app: XCUIApplication,
                                     _ device: String, _ bundle: String, _ check: () throws -> Void) throws -> [String] {
         switch (op, args.count) {
@@ -141,14 +166,17 @@ final class Agent: XCTestCase {
         let query = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@", id))
         let count = query.count
         if op == "count" { return [String(min(2, count))] }
+        // The control may disappear after count. Only a fresh, successful
+        // read in the foreground app can establish that it is absent.
+        if op == "visible", count == 0, app.state == .runningForeground { return ["false"] }
         guard count == 1 else { throw count == 0 ? Failure.missing : Failure.ambiguous }
         let element = query.element
         guard element.identifier == id else { throw Failure.changed }
         switch op {
         case "tap":
-            guard element.isEnabled, element.isHittable else { throw Failure.notHittable }
+            let button = try ready(query, id, check)
             try check()
-            element.tap()
+            button.tap()
         case "fill":
             let value = args[1]
             let kind = element.elementType
@@ -157,9 +185,10 @@ final class Agent: XCTestCase {
             if kind == .textField, let hint = element.placeholderValue, !hint.isEmpty, value.isEmpty || value == hint {
                 throw Failure.unsupported
             }
-            guard element.isEnabled, element.isHittable else { throw Failure.notHittable }
+            let field = try ready(query, id, check)
+            guard field.elementType == kind else { throw Failure.changed }
             try check()
-            element.tap()
+            field.tap()
             // Flutter replaces a password field with a secure one when it takes
             // the focus. Every later step resolves the identifier again, and
             // only one field under it, plain or secure, is typed into.

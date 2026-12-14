@@ -34,6 +34,12 @@ test('Flutter login through the device agent', async ({app}, testInfo) => {
   await app.open({timeoutMs: testInfo.project.name.startsWith('android:') ? 180000 : 300000});
   await app.reset({timeoutMs: 30000});
   await app.getByTestId('login.status').toHaveText('Signed out', 30000);
+  if (testInfo.project.name.startsWith('android:')) {
+    // Check the rejection directly so the test can continue on this channel.
+    const request = {signal: AbortSignal.timeout(15000), deadlineMs: Date.now() + 15000};
+    const [field] = await driver.observeTestId('username', request);
+    await assert.rejects(field.fill('transient-input', request), {code: 'changed'});
+  }
   await app.getByTestId('username').fill('ada@example.com', {timeoutMs: 15000});
   // A password of the right length and the wrong content: the agent can
   // compare only the mask's length, so the app's own verdict is the check

@@ -43,13 +43,22 @@ they follow it only where it has the Flutter shape:
   text field does not). The agent acts on the named node if it takes the
   action, else on its only descendant that does. Two candidates are refused,
   and the agent never goes up the tree.
+- A missing child during a bare-name traversal makes the read inconclusive.
+  The agent fails it instead of treating a partial tree as proof of absence
+  or uniqueness. An ambiguous actionable descendant fails immediately.
 - A Flutter label is the node's content description. `text` returns it
   under a bare name.
 - A Flutter field has no focus action: the agent focuses it through its
   click. Focus and new text arrive with a later frame, so under a bare name
-  the agent waits for the focus (3 s at most) and for the written text (2 s
-  at most) instead of reading once. A tap waits up to 2 s for the clickable
+  the agent waits up to 3 s for focus. On new focus it allows up to 1.5 s
+  for the input method window and 300 ms for attachment. The value must
+  appear within 20 polls 100 ms apart and still match 500 ms later.
+  A lost value fails the fill. The agent never sends the write twice. A tap waits up to 2 s for the clickable
   node of a control whose own node is already there.
+- Before tapping or focusing a field on iOS, the agent requires an enabled,
+  hittable target with a nonempty frame unchanged for at least 300 ms.
+  It samples for up to 1.5 s subject to the operation deadline. This also
+  applies to UIKit controls. A moving control can fail as `notHittable`.
 - On iOS, Flutter replaces a password field with a secure field when it
   takes the focus. After the focusing tap the agent resolves the identifier
   again and types only when exactly one plain or secure field carries it.
@@ -337,6 +346,11 @@ mutation retry. A malformed response, wrong sequence, wrong operation or
 interrupted frame closes the channel. The worker closes an in-flight call
 on cancellation or deadline. Each agent checks the deadline and peer before
 each input. Input already delivered to the app cannot be undone.
+
+A control can disappear between `count` and `visible`. Both agents answer
+`false` on a fresh zero-match lookup in the target app. An unavailable
+app, failed lookup or ambiguous result still fails the operation. This
+distinction matters for both visibility queries and hidden assertions.
 
 ## Evidence and limits
 
