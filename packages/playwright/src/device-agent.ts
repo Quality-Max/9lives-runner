@@ -55,7 +55,7 @@ export async function connectDeviceAgent(socket: string, identity: string, app: 
 
 export function deviceAgentActions(current: () => DeviceChannel, appProcess: ProcessProbe, platform: 'ios' | 'android',
     buttonLabels: Record<string, string> = {}):
-    Pick<TargetDriver, 'observeTestId' | 'keyboardShown' | 'probe'> {
+    Pick<TargetDriver, 'observeTestId' | 'keyboardShown' | 'answerAlert' | 'probe'> {
   // Copy the explicit mapping once. A label never participates in ordinary
   // ID lookup and never appears in a step title, receipt or error.
   if (!buttonLabels || typeof buttonLabels !== 'object' || Array.isArray(buttonLabels) ||
@@ -76,7 +76,18 @@ export function deviceAgentActions(current: () => DeviceChannel, appProcess: Pro
       return fields[0];
     } catch (error) { failed = true; throw error; }
   };
+  const fill = async (op: 'fill' | 'fill-submit', id: string, value: string, ctx: TargetContext) => {
+    if (typeof value !== 'string' || Buffer.byteLength(value) > 4096 || /[\x00-\x1f\x7f-\x9f\ud800-\udfff]/u.test(value)) throw fail('invalid_value');
+    await call(ctx, op, id, value);
+  };
   return {
+    ...(platform === 'ios' ? {
+      async answerAlert(button: string, c: TargetContext) {
+        if (typeof button !== 'string' || !button.trim() || button.length > 64 ||
+            /[\x00-\x1f\x7f-\x9f\ud800-\udfff]/u.test(button)) throw fail('invalid_value');
+        await call(c, 'answer-alert', button);
+      },
+    } : {}),
     async keyboardShown(c) { return await call(c, 'keyboard') === 'true'; },
     async observeTestId(id, c) {
       if (!controlPattern.test(id)) throw fail('invalid_control');
@@ -96,10 +107,10 @@ export function deviceAgentActions(current: () => DeviceChannel, appProcess: Pro
       }));
       return Array.from({length: Number(n)}, (): TargetHandle => ({
         async tap(ctx) { await call(ctx, 'tap', id); },
-        async fill(value, ctx) {
-          if (typeof value !== 'string' || Buffer.byteLength(value) > 4096 || /[\x00-\x1f\x7f-\x9f]/.test(value)) throw fail('invalid_value');
-          await call(ctx, 'fill', id, value);
-        },
+        fill: (value, ctx) => fill('fill', id, value, ctx),
+        ...(platform === 'ios' ? {
+          fillAndSubmit: (value: string, ctx: TargetContext) => fill('fill-submit', id, value, ctx),
+        } : {}),
         async visible(ctx) { return await call(ctx, 'visible', id) === 'true'; },
         async text(ctx) { return call(ctx, 'text', id); },
         async state(name, ctx) {

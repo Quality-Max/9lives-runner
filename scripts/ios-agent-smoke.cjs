@@ -19,7 +19,7 @@ const failures = {
   'agent-lost': ['operation_failed', 'automation', 'unread'],
   'app-stopped': ['operation_timeout', 'app', 'unread'],
 };
-const cases = smokeCases(process.argv.slice(2), ['healthy', 'defect'], failures);
+const cases = smokeCases(process.argv.slice(2), ['healthy', 'defect'], failures, ['login']);
 assert.equal(process.platform, 'darwin', 'requires Xcode and an installed iOS Simulator runtime');
 requireBranch(root, 'smoke:ios-agent');
 fs.mkdirSync(path.join(root, '.context'), {recursive: true});
@@ -92,6 +92,17 @@ for (const mode of cases) {
   const raw = fs.readFileSync(receipt.evidence.stdoutPath, 'utf8');
   assert(!['Sent $', 'Pending', 'Documents/started', 'hierarchy'].some(value => raw.includes(value)), 'app content in evidence');
   const steps = raw.trim().split('\n').map(JSON.parse).filter(f => f.type === 'step_end' && f.operation);
+  if (mode === 'login') {
+    for (const value of ['Allow', 'Turn on notifications', 'Notifications on', 'ada@example.com', 'correct-horse']) {
+      assert(!raw.includes(value) && !run.stdout.includes(value), 'login or alert content in evidence');
+    }
+    assert.deepEqual(steps.map(f => f.operation), ['open', 'fill', 'fill', 'assert-visible', 'assert-keyboard',
+      'tap', 'answer-alert', 'assert-text']);
+    assert(steps.every(f => f.status === 'passed'));
+    assert.equal(receipt.targetAssertions, 3);
+    console.log(`login passed smoke checks on Xcode ${xcode}, iOS ${os}`);
+    continue;
+  }
   const expected = ['open'];
   if (fault) expected.push('reset');
   expected.push('assert-visible');

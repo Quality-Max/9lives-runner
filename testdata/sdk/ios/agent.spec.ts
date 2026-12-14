@@ -6,7 +6,7 @@ import {readdirSync, readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 
 const mode = process.env.NINELIVES_IOS_CASE ?? 'healthy';
-if (!['healthy', 'defect', 'ambiguous', 'label-only', 'agent-lost', 'app-stopped'].includes(mode)) throw new Error('invalid fixture');
+if (!['healthy', 'login', 'defect', 'ambiguous', 'label-only', 'agent-lost', 'app-stopped'].includes(mode)) throw new Error('invalid fixture');
 const fault = mode === 'agent-lost' || mode === 'app-stopped';
 const os = process.env.NINELIVES_IOS_OS ?? '27.0';
 if (!/^[0-9]{1,3}(\.[0-9]{1,5}){1,2}$/.test(os)) throw new Error('invalid runtime');
@@ -55,7 +55,23 @@ function injectFault() {
 
 // Bound the whole case, including a slow first Simulator boot.
 test.describe.configure({timeout: 720000});
-test('9lives XCTest agent transfers the entered amount', async ({app}) => {
+if (mode === 'login') {
+  test('Return submits a password and an explicit alert answer enables notifications', async ({app}) => {
+    await app.open({timeoutMs: 600000});
+    await app.getByTestId('username').fill('ada@example.com', {timeoutMs: 60000});
+    await app.getByTestId('password').fill('correct-horse', {submit: true, timeoutMs: 30000});
+    await app.getByTestId('home.title').toBeVisible(15000);
+    await app.toHaveKeyboard(false, 15000);
+    await app.getByTestId('notify').tap({timeoutMs: 15000});
+    // A real button on the underlying screen cannot answer the alert.
+    await assert.rejects(driver.answerAlert!('Turn on notifications', context()), {code: 'missing'});
+    // Joined emoji must reach the exact-label lookup, even for an absent choice.
+    await assert.rejects(driver.answerAlert!('Not Now 👩‍💻', context()), {code: 'missing'});
+    await app.answerAlert('Allow', {timeoutMs: 15000});
+    // @9l-outcome notifications-allowed
+    await app.getByTestId('home.status').toHaveText('Notifications on', 15000);
+  });
+} else test('9lives XCTest agent transfers the entered amount', async ({app}) => {
   await app.open({timeoutMs: 600000});
   if (fault) await app.reset();
   // A foreground app can still be laying out the form. Wait for the

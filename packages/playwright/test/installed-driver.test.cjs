@@ -44,7 +44,8 @@ test('installed driver lookup rejects stale, missing and escaping manifests', t 
   const driver = nativeIOSTargetDriver({appId: 'finance', app: 'Finance.app', appSHA256: 'c'.repeat(64),
     bundleId: 'dev.ninelives.fixture', runtime: 'com.apple.CoreSimulator.SimRuntime.iOS-27-0',
     deviceType: 'com.apple.CoreSimulator.SimDeviceType.iPhone-16'});
-  assert.equal(driver.answerAlert, undefined);
+  assert.equal(typeof driver.answerAlert, 'function');
+  assert.equal(driver.hideKeyboard, undefined);
 });
 
 test('installed Android agent is pinned before any device starts and partial overrides are rejected', async t => {

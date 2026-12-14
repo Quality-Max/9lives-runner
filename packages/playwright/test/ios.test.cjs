@@ -557,7 +557,7 @@ test('native iOS requires local agent products and exposes only supported action
   assert.throws(() => iosTargetDriver(options), /invalid_options/);
   const driver = nativeIOSTargetDriver(options);
   assert.equal(typeof driver.keyboardShown, 'function');
-  assert.equal(driver.answerAlert, undefined);
+  assert.equal(typeof driver.answerAlert, 'function');
   assert.equal(driver.hideKeyboard, undefined);
   assert.equal(driver.setup(), undefined);
   const opening = driver.open({signal: AbortSignal.abort(), deadlineMs: Date.now() + 1000});
