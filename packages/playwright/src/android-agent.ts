@@ -19,11 +19,13 @@ case "$result" in
   rc=1) echo no-reply;;
   rc=2|*"Network is unreachable
 rc=2")
-    if ip route get 10.0.2.2 2>&1 | head -c 1024 | grep -qF "Network is unreachable"; then
-      echo no-reply
-    else
-      echo unknown
-    fi;;
+    route=$({ LC_ALL=C ip route get 10.0.2.2 2>&1; echo "rc=$?"; } | head -c 1024)
+    case "$route" in
+      "Network is unreachable
+rc=2"|"RTNETLINK answers: Network is unreachable
+rc=2") echo no-reply;;
+      *) echo unknown;;
+    esac;;
   *) echo unknown;;
 esac`;
 

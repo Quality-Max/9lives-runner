@@ -35,6 +35,10 @@ test('gateway classification keeps local errors distinct from missing replies', 
   assert.equal(probe('echo reply; return 0'), 'ready');
   assert.equal(probe('echo "0 received"; return 1'), 'no-reply');
   assert.equal(probe('return 2', 'echo "Network is unreachable" >&2; return 2'), 'no-reply');
+  assert.equal(probe('return 2', 'echo "RTNETLINK answers: Network is unreachable" >&2; return 2'), 'no-reply');
+  for (const tail of ['return 0', 'return 143', 'exit 2', 'printf "%2048s" x >&2; return 2']) {
+    assert.equal(probe('return 2', 'echo "Network is unreachable" >&2; ' + tail), 'unknown', tail);
+  }
   assert.equal(probe('return 2'), 'unknown');
   assert.equal(probe('echo "ping: recvmsg: error" >&2; return 2',
     'echo "Network is unreachable" >&2; return 2'), 'unknown');
