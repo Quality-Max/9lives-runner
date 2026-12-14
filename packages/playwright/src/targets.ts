@@ -1,4 +1,5 @@
 import {test as base, type Locator, type Page, type TestInfo} from '@playwright/test';
+import {DeviceDisconnectedError} from './device-protocol';
 import {browserTest} from './origins';
 import {setTimeout as delay} from 'node:timers/promises';
 import {createHash} from 'node:crypto';
@@ -524,6 +525,9 @@ export class TargetApp {
         // (a lost transport, a driver-level ambiguity) ends it.
         if (mode !== 'assertion' || error instanceof TargetStopped || context.signal.aborted) throw error;
         last = error;
+        // Do not spend the remaining assertion budget polling a dead agent.
+        // Preserve any completed mismatch through the normal exit below.
+        if (error instanceof DeviceDisconnectedError) break;
       }
       slowest = Math.max(slowest, Date.now() - started);
       const reserve = observedFalse ? Math.min(margin, timeoutMs / 10) : 0;

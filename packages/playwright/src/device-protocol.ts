@@ -15,6 +15,12 @@ export function deviceRequestContext(c: TargetContext): TargetContext {
   return {signal: c.signal, deadlineMs: Math.min(c.deadlineMs, Date.now() + maxDeviceRequestMs)};
 }
 
+// A session has exactly one connection. No later observation can succeed
+// after it closes, unlike a rejected read on a live channel.
+export class DeviceDisconnectedError extends Error {
+  constructor(code: 'connection_closed' | 'unavailable') { super(`9lives device: ${code}`); }
+}
+
 // Only a validated error reply establishes that the agent rejected a read.
 export class DeviceReplyError extends Error {
   constructor(readonly code: string) { super(`9lives device: ${code}`); }
@@ -71,7 +77,7 @@ export class DeviceChannel {
 
   close() {
     this.socket.destroy();
-    this.pending?.reject(fail('connection_closed'));
+    this.pending?.reject(new DeviceDisconnectedError('connection_closed'));
     this.clearBuffer();
   }
 
@@ -89,7 +95,8 @@ export class DeviceChannel {
 
   async call(c: TargetContext, ...request: DeviceRequest): Promise<string[]> {
     const ms = c.deadlineMs - Date.now();
-    if (this.pending || this.socket.destroyed) throw fail('unavailable');
+    if (this.socket.destroyed) throw new DeviceDisconnectedError('unavailable');
+    if (this.pending) throw fail('unavailable');
     if (c.signal.aborted || !Number.isSafeInteger(ms) || ms < 1 || ms > maxDeviceRequestMs) throw fail('deadline');
     const [op, ...args] = request;
     if ((this.sequence === 0) !== (op === 'hello')) throw fail('handshake');

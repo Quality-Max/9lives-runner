@@ -60,7 +60,11 @@ if (mode === 'login') {
   test('Return submits a password and an explicit alert answer enables notifications', async ({app}) => {
     await app.open({timeoutMs: 600000});
     await app.getByTestId('username').fill('ada@example.com', {timeoutMs: 60000});
+    // Observe the actual form on both sides of navigation. The same agent
+    // must still answer after Return replaces the root view controller.
+    await app.getByTestId('log-in').toBeVisible(15000);
     await app.getByTestId('password').fill('correct-horse', {submit: true, timeoutMs: 30000});
+    await app.getByTestId('log-in').toBeHidden(15000);
     await app.getByTestId('home.title').toBeVisible(15000);
     await app.toHaveKeyboard(false, 15000);
     await app.getByTestId('notify').tap({timeoutMs: 15000});

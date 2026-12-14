@@ -95,6 +95,45 @@ test('iOS dispatches fill with Return once and answers only explicitly requested
   assert.deepEqual(peer.sent.map(r => r[2]), ['hello', 'count', 'count', 'fill-submit', 'answer-alert']);
 });
 
+test('hidden assertions stop on a disconnected device but retry stale snapshots on a live session', async t => {
+  const {test: base} = require('@playwright/test');
+  const {TargetApp, targetCapabilities} = require('../dist/targets');
+  const {targetVersion} = require('../dist/protocol');
+  t.mock.method(base, 'step', (_, body) => body());
+  for (const [scenario, reason, expected] of [
+    ['lost', 'operation_failed', 1],
+    ['closed', 'operation_failed', 1],
+    ['visible-then-lost', 'assertion_failed', 2],
+    ['changed-then-absent', undefined, 2],
+  ]) {
+    const {peer, channel} = await connected();
+    let lookups = 0;
+    if (scenario === 'closed') channel.close();
+    peer.write = line => {
+      Peer.prototype.write.call(peer, line);
+      const op = peer.sent.at(-1)[2];
+      if (op === 'count') {
+        if (scenario === 'lost' || (scenario === 'visible-then-lost' && lookups > 1)) channel.close();
+        else peer.answer('ok', lookups === 1 ? '1' : '0');
+      } else if (op === 'visible') {
+        if (scenario === 'changed-then-absent') peer.answer('error', 'changed');
+        else peer.answer('ok', 'true');
+      } else channel.close();
+    };
+    const actions = deviceAgentActions(() => channel, async () => 'running', 'ios');
+    const driver = {version: targetVersion, kind: 'ios', appId: 'test', capabilities: targetCapabilities,
+      async observeTestId(...args) { lookups++; return actions.observeTestId(...args); },
+      async close() { channel.close(); }};
+    const app = new TargetApp(driver, driver, {deadlineMs: Date.now() + 5000});
+    try {
+      const hidden = app.getByTestId('submit').toBeHidden(1000);
+      if (reason) await assert.rejects(hidden, new RegExp(reason));
+      else await hidden;
+      assert.equal(lookups, expected, scenario);
+    } finally { await app.close(); }
+  }
+});
+
 test('clean open never falls back to open or reset and keeps the open deadline', async t => {
   const {test: base} = require('@playwright/test');
   const {TargetApp, targetCapabilities} = require('../dist/targets');
