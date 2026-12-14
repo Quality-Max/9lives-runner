@@ -2,6 +2,8 @@ import {createTargetTest} from '@9l/playwright';
 import {nativeIOSTargetDriver} from '@9l/playwright/ios';
 import {nativeAndroidTargetDriver} from '@9l/playwright/android';
 import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {setTimeout as delay} from 'node:timers/promises';
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 
@@ -40,7 +42,7 @@ test('Flutter login through the device agent', async ({app}, testInfo) => {
     // Check the rejection directly so the test can continue on this channel.
     const request = {signal: AbortSignal.timeout(15000), deadlineMs: Date.now() + 15000};
     const [field] = await driver.observeTestId('username', request);
-    await assert.rejects(field.fill('transient-input', request), {code: 'changed'});
+    await assert.rejects(field.fill('transient-input', request), {code: 'notPersisted'});
   }
   await app.getByTestId('username').fill('ada@example.com', {timeoutMs: 15000});
   // A password of the right length and the wrong content: the agent can
@@ -85,4 +87,48 @@ test('Flutter login through the device agent', async ({app}, testInfo) => {
   await app.getByTestId('dismiss').toBeHidden(15000);
   assert.equal(await close.visible(request()), false);
   assert.equal(await password.visible(request()), false);
+
+  if (testInfo.project.name.startsWith('android:')) {
+    const serial = app.deviceSerial();
+    assert.match(serial, /^emulator-[0-9]+$/);
+    const shell = (...args: string[]) => execFileSync(resolve(process.env.ANDROID_HOME!, 'platform-tools/adb'),
+      ['-s', serial, 'shell', ...args], {timeout: 10000, stdio: 'ignore'});
+    const until = async (probe: () => Promise<boolean>) => {
+      const end = Date.now() + 15000;
+      do {
+        if (await probe()) return;
+        await delay(250);
+      } while (Date.now() < end);
+      assert.fail('Device state did not settle');
+    };
+
+    // Rotate only this disposable phone. A landscape-only coordinate must
+    // be accepted even though the recorded launch geometry was portrait.
+    const portrait = await driver.viewport!(request());
+    assert(portrait.height > portrait.width);
+    shell('wm', 'user-rotation', 'lock', '1');
+    await until(async () => (await driver.viewport!(request())).width > portrait.width);
+    const {width, height} = await driver.viewport!(request());
+    assert(width > height);
+    await assert.rejects(driver.tapAt!({x: 10, y: height}, request()), /invalid_point/);
+    await driver.tapAt!({x: width - 80, y: Math.floor(height / 2)}, request());
+    shell('wm', 'user-rotation', 'lock', '0');
+    await until(async () => (await driver.viewport!(request())).width === portrait.width);
+
+    // Both strings are visible in one System UI row. Only the title can
+    // select it. A body match must never authorize a tap.
+    shell('cmd', 'notification', 'post', '-t', 'FixtureTitle', 'fixture', 'FixtureBody');
+    shell('cmd', 'statusbar', 'expand-notifications');
+    await until(async () => {
+      try { return await driver.notificationVisible!('FixtureTitle', request()); }
+      catch (error) {
+        if ((error as {code?: string}).code === 'changed') return false;
+        throw error;
+      }
+    });
+    assert.equal(await driver.notificationVisible!('FixtureBody', request()), false);
+    await assert.rejects(driver.tapNotification!('FixtureBody', request()), {code: 'missing'});
+    assert.equal(await driver.notificationVisible!('FixtureTitle', request()), true);
+    shell('cmd', 'statusbar', 'collapse');
+  }
 });

@@ -314,12 +314,25 @@ public final class Agent extends Instrumentation {
         return node != null && node.getPackageName() != null && pkg.contentEquals(node.getPackageName());
     }
 
+    // RemoteViews may belong to the sender. Only a framework title inside
+    // a System UI notification row can select that row.
+    private AccessibilityNodeInfo notificationRow(AccessibilityNodeInfo title, int windowId) throws Exception {
+        AccessibilityNodeInfo parent = title;
+        for (int i = 0; i < 12; i++) {
+            check();
+            parent = parent.getParent();
+            if (parent == null) return null;
+            if (parent.getWindowId() != windowId) throw new Failure("changed");
+            if ("com.android.systemui:id/expandableNotificationRow".equals(parent.getViewIdResourceName()))
+                return inPackage(parent, "com.android.systemui") && parent.isVisibleToUser() ? parent : null;
+        }
+        return null;
+    }
+
     private String[] notification(String title, boolean tap) throws Exception {
         if (title.trim().isEmpty() || title.length() > 64 || title.matches("(?s).*\\p{Cc}.*")) throw new Failure("invalid");
         String pkg = "com.android.systemui";
-        AccessibilityNodeInfo hit = null;
-        // A notification can contain RemoteViews owned by the sender. Scope
-        // the search to the System UI window, then match the exact title text.
+        AccessibilityNodeInfo row = null;
         AccessibilityNodeInfo shade = ui.getRootInActiveWindow();
         if (inPackage(shade, pkg)) {
             ArrayDeque<AccessibilityNodeInfo> queue = new ArrayDeque<>();
@@ -329,10 +342,14 @@ public final class Agent extends Instrumentation {
                 check();
                 AccessibilityNodeInfo item = queue.remove();
                 if (item.getWindowId() != shade.getWindowId()) throw new Failure("changed");
-                if (!item.isPassword() && !item.isEditable() && item.isVisibleToUser()
+                if ("android:id/title".equals(item.getViewIdResourceName())
+                        && !item.isPassword() && !item.isEditable() && item.isVisibleToUser()
                         && item.getText() != null && title.contentEquals(item.getText())) {
-                    if (hit != null) throw new Failure("ambiguous");
-                    hit = item;
+                    AccessibilityNodeInfo candidate = notificationRow(item, shade.getWindowId());
+                    if (candidate != null) {
+                        if (row != null && !row.equals(candidate)) throw new Failure("ambiguous");
+                        row = candidate;
+                    }
                 }
                 int children = item.getChildCount();
                 if (children > remaining) throw new Failure("unsupported");
@@ -344,17 +361,12 @@ public final class Agent extends Instrumentation {
                 }
             }
         }
-        if (!tap) return bool(hit != null);
-        if (hit == null) throw new Failure("missing");
-        int windowId = hit.getWindowId();
-        for (int i = 0; i < 12 && hit != null && hit.getWindowId() == windowId; i++, hit = hit.getParent()) {
-            if (!hit.isClickable()) continue;
-            if (!hit.isVisibleToUser() || !hit.isEnabled()) throw new Failure("notHittable");
-            check();
-            if (!hit.performAction(AccessibilityNodeInfo.ACTION_CLICK)) throw new Failure("changed");
-            return new String[0];
-        }
-        throw new Failure("notHittable");
+        if (!tap) return bool(row != null);
+        if (row == null) throw new Failure("missing");
+        if (!row.isClickable() || !row.isVisibleToUser() || !row.isEnabled()) throw new Failure("notHittable");
+        check();
+        if (!row.performAction(AccessibilityNodeInfo.ACTION_CLICK)) throw new Failure("changed");
+        return new String[0];
     }
 
     private String[] allowNotifications(AccessibilityNodeInfo root) throws Exception {

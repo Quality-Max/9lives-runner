@@ -91,7 +91,7 @@ final class Agent: XCTestCase {
         let result: String?
         switch item.elementType {
         case .secureTextField: throw Failure.unsupported
-        case .textField, .textView:
+        case .textField, .textView, .searchField:
             result = item.value as? String
             if let hint = item.placeholderValue, !hint.isEmpty, result == hint { throw Failure.unsupported }
         default: result = item.label
@@ -312,6 +312,8 @@ final class Agent: XCTestCase {
                   safari.frame == window, safari.state == .runningForeground else { throw Failure.changed }
             let point = safari.coordinate(withNormalizedOffset: .zero)
                 .withOffset(CGVector(dx: frame.midX - window.minX, dy: frame.midY - window.minY))
+            // The address bar can stay fixed underneath a newly presented dialog.
+            guard safari.alerts.count == 0, safari.sheets.count == 0 else { throw Failure.notHittable }
             try check()
             point.tap()
             return []
@@ -445,7 +447,8 @@ final class Agent: XCTestCase {
         case "fill", "fill-submit", "fill-only", "fill-only-submit":
             let value = args[only ? 0 : 1]
             let kind = initial.elementType
-            guard kind == .textField || kind == .secureTextField || kind == .textView, value.utf8.count <= 4096,
+            guard kind == .textField || kind == .secureTextField || kind == .textView || kind == .searchField,
+                  value.utf8.count <= 4096,
                   !hasControl(value) else { throw Failure.unsupported }
             if kind != .secureTextField, let hint = element.placeholderValue, !hint.isEmpty, value.isEmpty || value == hint {
                 throw Failure.unsupported

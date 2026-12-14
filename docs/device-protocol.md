@@ -38,7 +38,7 @@ is still focused, unique and editable before setting text once. This can
 trigger focus-loss validation on the previous field. It does not simulate
 individual keystrokes or guarantee that the keyboard opens.
 
-iOS reads text fields and text views through their string value. XCTest
+iOS reads text fields, search fields and text views through their string value. XCTest
 can report a placeholder as the value of an empty field. When the value
 matches a nonempty hint, the agent returns `unsupported` even if someone
 typed that exact text. Fill rejects clearing a field with a nonempty hint
@@ -178,6 +178,9 @@ Check the resulting state with an assertion on the app.
   Keep identifiers and labels private.
 - `app.tapAt({x, y})` records a coordinate action in Android pixels or iOS
   points. For a drag in the Simulator, use `driver.touch(from, context, to)`.
+  Android reads the current logical display size on each native viewport
+  query and coordinate tap. If unavailable, the operation fails. The runtime
+  record keeps its original setup dimensions.
   Verify the destination screen. The UI can move between reading and tapping.
 - `emulatorRoot: true` in the native Android factory requests a root shell
   on the disposable emulator before installation. It is off by default.
@@ -186,7 +189,9 @@ Check the resulting state with an assertion on the app.
 - `driver.allowNotifications(context)` taps the positive button on an English
   Android notification prompt. `notificationVisible(title, context)` and
   `tapNotification(title, context)` require an already open system shade.
-  Use unique titles. Matching text cannot authenticate the sender.
+  Only an `android:id/title` inside a System UI `expandableNotificationRow`
+  can select a notification. A tap targets the row itself. Custom layouts
+  without these IDs are unsupported. Matching text cannot authenticate the sender.
 - `driver.browserAddress(context, fixturePackage)` reads a URL displayed in
   an Android test browser. On iOS omit the package. `browserState(context)`
   distinguishes Safari from the app and other windows. `focusAddress(context)`
@@ -616,7 +621,7 @@ single code.
 | `terminate` | iOS only. No fields. Used during reset before reinstalling the checked app. |
 | `count id` | `0`, `1` or `2` (two or more) matches by exact iOS accessibility identifier or Android resource ID. |
 | `tap id`, `fill id value` | No fields. Recheck uniqueness and platform action preconditions. Fill verifies the resulting value. |
-| `text id` | iOS label, plain text field or text view value, or Android node text, up to 4,096 UTF-8 bytes. |
+| `text id` | iOS label, plain text field, search field or text view value, or Android node text, up to 4,096 UTF-8 bytes. |
 | `enabled id`, `visible id`, `keyboard` | `true` or `false`. iOS checks frame intersection. Android uses visibility reported by accessibility. Neither establishes that the control is unobstructed. |
 | `keyboard-done` | iOS only. Tap one keyboard button labeled Done, done or Fertig. False if absent. This explicit action may submit the field. |
 | `checked id` | Android checkable node or iOS control with a binary string value. Other nodes return `unsupported`. |

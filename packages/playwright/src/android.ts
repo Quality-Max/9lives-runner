@@ -425,12 +425,18 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
   // A dump cut at its byte bound may have lost a display, so it names none:
   // only output ending in the completion marker is discovery data.
   const displaysEnd = '9l-displays-end';
-  const readDisplays = async (c: TargetContext) => {
+  const readActiveDisplay = async (c: TargetContext, requireLogical: boolean) => {
     const output = await adbRun(shell(`{ dumpsys display 2>/dev/null | grep -E "${displayPattern}"; echo ${displaysEnd}; } | head -c 32768`), c);
     const dump = output.endsWith(displaysEnd) ? output.slice(0, -displaysEnd.length) : '';
-    display = activeDisplay(parseDisplays(dump));
-    const logical = display && parseLogicalDisplays(dump).get(display.id);
-    if (display && logical) display = {...display, ...logical};
+    const active = activeDisplay(parseDisplays(dump));
+    if (!active) return undefined;
+    const logical = parseLogicalDisplays(dump).get(active.id);
+    if (logical) return {...active, ...logical};
+    // Physical dimensions do not follow rotation. Only setup metadata may use them.
+    return requireLogical ? undefined : active;
+  };
+  const readDisplays = async (c: TargetContext) => {
+    display = await readActiveDisplay(c, false);
     posture = parsePosture(await adbRun(shell(`dumpsys device_state 2>&1 | grep -E "${posturePattern}" | head -c 2048`), c));
     if (requires?.posture !== undefined && posture !== requires.posture) throw new TargetSetupError({classification: 'mismatch', reason: 'posture', stage: 'open'});
     if (requires?.minWidthDp !== undefined && (!display || Math.floor(display.width * 160 / display.density) < requires.minWidthDp)) throw new TargetSetupError({classification: 'mismatch', reason: 'display-width', stage: 'open'});
@@ -1423,20 +1429,27 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
     if (!agent || closed) throw failure('session_unavailable');
     return agent;
   };
+  // Keep the setup evidence immutable. The activity can rotate after open
+  // and again between a viewport observation and a coordinate action.
+  const viewport = async (c: TargetContext): Promise<TargetSize> => {
+    check(c);
+    current();
+    const live = await readActiveDisplay(c, true);
+    if (!live?.on || !live.width || !live.height) throw failure('display_unavailable');
+    return {width: live.width, height: live.height};
+  };
   return {kind, appId, version, capabilities, open, openClean: c => open(c, true), reset, runtime, close,
     deviceSerial: () => agent && !closed ? serial : undefined,
-    async viewport(c) {
-      check(c);
-      if (!agent || !display || !display.width || !display.height) throw failure('session_unavailable');
-      return {width: display.width, height: display.height};
-    },
+    viewport,
     async tapAt(point, c) {
-      if (!display || !pixel(point.x) || !pixel(point.y) || point.x >= display.width || point.y >= display.height)
-        throw failure('invalid_point');
+      const {x, y} = point;
+      if (!pixel(x) || !pixel(y)) throw failure('invalid_point');
+      const {width, height} = await viewport(c);
+      if (x >= width || y >= height) throw failure('invalid_point');
       // Confirm our app has a readable active window before this explicit coordinate input.
       if ((await current().call(c, 'snapshot'))[0] !== 'true') throw failure('window_changed');
       check(c);
-      await adbRun(['shell', 'input', 'tap', String(point.x), String(point.y)], c);
+      await adbRun(['shell', 'input', 'tap', String(x), String(y)], c);
     },
     ...deviceAgentActions(current, appProcess, 'android', native.buttonLabels, native.textLabels)};
 }

@@ -80,7 +80,7 @@ extension Agent {
     @MainActor static func exerciseToolbar() throws {
         defer { XCUIApplication.configureSafari = nil }
         let app = XCUIApplication(bundleIdentifier: "fixture")
-        for mode in ["stable", "moved", "alert", "sheet", "offscreen", "content", "cancelled"] {
+        for mode in ["stable", "moved", "alert", "sheet", "lateAlert", "lateSheet", "offscreen", "content", "cancelled"] {
             ProcessInfo.processInfo.systemUptime = 0
             var browser: XCUIApplication!
             XCUIApplication.configureSafari = { safari in
@@ -97,6 +97,10 @@ extension Agent {
             do {
                 _ = try Agent().perform("focus-address", [], app, "device", "fixture") {
                     if mode == "cancelled" { throw Failure.expired }
+                    if ProcessInfo.processInfo.systemUptime >= 0.3 {
+                        if mode == "lateAlert" { browser.alerts.count = 1 }
+                        if mode == "lateSheet" { browser.sheets.count = 1 }
+                    }
                     if mode == "moved" { browser.query.element.toolbar?.origin.x += 1 }
                 }
                 precondition(mode == "stable" && browser.origin.taps == [CGVector(dx: 200, dy: 730)])
@@ -105,6 +109,21 @@ extension Agent {
                 precondition(mode != "stable" && error == expected && browser.origin.taps.isEmpty)
             }
             precondition(browser.query.element.taps.isEmpty)
+        }
+    }
+
+    @MainActor static func exerciseSearchField() throws {
+        for op in ["fill-only", "fill"] {
+            ProcessInfo.processInfo.systemUptime = 0
+            let agent = Agent()
+            let app = XCUIApplication(bundleIdentifier: "fixture")
+            let field = app.query.element
+            field.elementType = .searchField
+            field.settles = true
+            let args = op == "fill" ? [field.identifier, "sample"] : ["sample"]
+            _ = try agent.perform(op, args, app, "device", "fixture", {})
+            let value = try agent.perform("text", [field.identifier], app, "device", "fixture", {})
+            precondition(field.taps.count == 1 && field.label != "sample" && value == ["sample"])
         }
     }
 
@@ -134,5 +153,6 @@ extension Agent {
     @MainActor static func main() throws {
         try Agent.exerciseMotion()
         try Agent.exerciseToolbar()
+        try Agent.exerciseSearchField()
     }
 }
