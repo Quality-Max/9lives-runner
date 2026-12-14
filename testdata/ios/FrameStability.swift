@@ -14,20 +14,31 @@ enum Thread {
     }
 }
 
+typealias XCUIElementSnapshot = XCUIElement
+final class XCUICoordinate {
+    var target = CGVector.zero
+    var taps = [CGVector]()
+    func withOffset(_ vector: CGVector) -> XCUICoordinate { target = vector; return self }
+    func press(forDuration: TimeInterval, thenDragTo: XCUICoordinate) { fatalError() }
+    func tap() { taps.append(target) }
+}
 final class XCUIElement {
-    enum Kind: UInt { case any, textField, secureTextField, textView, searchField, button }
+    var children = [XCUIElement]()
+    enum Kind: UInt { case any, textField, secureTextField, textView, searchField, button, image, keyboard, scrollView, staticText, `switch` }
     typealias ElementType = Kind
     enum Modifier { case command }
     enum Key { case delete }
     var elementType = Kind.button
-    let identifier = "moving"
+    var identifier = "moving"
     let label = "Button"
-    let isHittable = true, isEnabled = true, exists = true
+    var isHittable = true, isEnabled = true, exists = true
     let placeholderValue: String? = nil
     var value: Any?
     var settles = false
     var taps = [Double]()
+    var toolbar: CGRect?
     var frame: CGRect {
+        if let toolbar { return toolbar }
         let now = ProcessInfo.processInfo.systemUptime
         return CGRect(x: 10 + (settles ? min(now, 0.6) : now) * 50, y: 0, width: 40, height: 40)
     }
@@ -39,7 +50,8 @@ final class XCUIElement {
     var buttons: XCUIElementQuery { fatalError() }
 }
 final class XCUIElementQuery {
-    let count = 1, element = XCUIElement()
+    var count = 1
+    let element = XCUIElement()
     func matching(_ predicate: NSPredicate) -> XCUIElementQuery { self }
     func descendants(matching: XCUIElement.Kind) -> XCUIElementQuery { fatalError() }
 }
@@ -47,19 +59,55 @@ final class XCUIApplication {
     enum State { case runningForeground }
     let state = State.runningForeground
     let query = XCUIElementQuery()
-    init(bundleIdentifier: String) {}
+    static var configureSafari: ((XCUIApplication) -> Void)?
+    init(bundleIdentifier: String) {
+        if bundleIdentifier == "com.apple.mobilesafari" { Self.configureSafari?(self) }
+    }
     func descendants(matching: XCUIElement.Kind) -> XCUIElementQuery { query }
     func snapshot() throws -> XCUIElement { fatalError() }
     var keyboards: XCUIElementQuery { fatalError() }
     var buttons: XCUIElementQuery { fatalError() }
-    var sheets: XCUIElementQuery { fatalError() }
-    var alerts: XCUIElementQuery { fatalError() }
-    var frame: CGRect { fatalError() }
+    let sheets = XCUIElementQuery(), alerts = XCUIElementQuery()
+    let frame = CGRect(x: 0, y: 0, width: 400, height: 800)
+    let origin = XCUICoordinate()
+    func coordinate(withNormalizedOffset: CGVector) -> XCUICoordinate { origin }
+    func activate() { fatalError() }
     func terminate() { fatalError() }
     func wait(for state: State, timeout: Double) -> Bool { fatalError() }
 }
 
 extension Agent {
+    @MainActor static func exerciseToolbar() throws {
+        defer { XCUIApplication.configureSafari = nil }
+        let app = XCUIApplication(bundleIdentifier: "fixture")
+        for mode in ["stable", "moved", "alert", "sheet", "offscreen", "content", "cancelled"] {
+            ProcessInfo.processInfo.systemUptime = 0
+            var browser: XCUIApplication!
+            XCUIApplication.configureSafari = { safari in
+                browser = safari
+                safari.sheets.count = mode == "sheet" ? 1 : 0
+                safari.alerts.count = mode == "alert" ? 1 : 0
+                let field = safari.query.element
+                field.elementType = .textField
+                field.identifier = "TabBarItemTitle"
+                field.isHittable = false
+                let y: CGFloat = mode == "offscreen" ? -20 : mode == "content" ? 400 : 710
+                field.toolbar = CGRect(x: 50, y: y, width: 300, height: 40)
+            }
+            do {
+                _ = try Agent().perform("focus-address", [], app, "device", "fixture") {
+                    if mode == "cancelled" { throw Failure.expired }
+                    if mode == "moved" { browser.query.element.toolbar?.origin.x += 1 }
+                }
+                precondition(mode == "stable" && browser.origin.taps == [CGVector(dx: 200, dy: 730)])
+            } catch let error as Failure {
+                let expected: Failure = mode == "moved" ? .changed : mode == "cancelled" ? .expired : .notHittable
+                precondition(mode != "stable" && error == expected && browser.origin.taps.isEmpty)
+            }
+            precondition(browser.query.element.taps.isEmpty)
+        }
+    }
+
     @MainActor static func exerciseMotion() throws {
         for op in ["tap", "fill"] {
             for settles in [true, false] {
@@ -82,4 +130,9 @@ extension Agent {
         }
     }
 }
-@main struct FrameStability { @MainActor static func main() throws { try Agent.exerciseMotion() } }
+@main struct FrameStability {
+    @MainActor static func main() throws {
+        try Agent.exerciseMotion()
+        try Agent.exerciseToolbar()
+    }
+}

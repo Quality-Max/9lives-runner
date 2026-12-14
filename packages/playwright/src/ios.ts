@@ -249,7 +249,7 @@ export type NativeIOSTargetOptions = Pick<IOSTargetOptions, 'appId' | 'app' | 'a
   templateUDID?: string;
   /** Test ID aliases for exact accessible button labels. No implicit fallback. */
   buttonLabels?: Record<string, string>;
-  /** Exact accessible text, or a read-only literal substring for visibility checks. */
+  /** Exact accessible text or a read-only literal prefix or substring. */
   textLabels?: TextLabels;
 };
 
@@ -926,9 +926,16 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
   };
   if (agentProducts) {
     const {kind, appId, version, capabilities, open, close, runtime, setup, reset} = driver;
+    const actions = deviceAgentActions(currentAgent, appProcess, 'ios', buttonLabels, textLabels);
     // Native open already installs into a new Simulator or a system-only clone.
     return {kind, appId, version, capabilities, open, openClean: open, close, runtime, setup, reset,
-      ...deviceAgentActions(currentAgent, appProcess, 'ios', buttonLabels, textLabels)};
+      ...actions,
+      async viewport(c) {
+        const [width, height] = await currentAgent().call(c, 'viewport');
+        return {width: Number(width), height: Number(height)};
+      },
+      async activate(c) { await currentAgent().call(c, 'activate'); },
+      tapAt: (point, c) => actions.touch!(point, c)};
   }
   return driver;
 }

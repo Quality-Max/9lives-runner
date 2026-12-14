@@ -115,14 +115,14 @@ test('text aliases keep substring matches read-only and preserve multiline label
     const {channel, peer} = await connected();
     const make = texts => deviceAgentActions(() => channel, async () => 'running', platform, {tab: 'Library\nTab 2 of 5'}, texts);
     for (const bad of [null, [], {tab: 'conflict'}, {link: '\n'}, {link: {contains: ''}},
-      {link: {contains: 'text', extra: true}}, {link: {contains: 1}}, {link: 'bad\tlabel'}, {link: 'x'.repeat(257)}]) {
+      {link: {contains: 'text', extra: true}}, {link: {contains: 1}}, {x: {prefix:''}}, {x:{prefix:'a',contains:'b'}}, {link: 'bad\tlabel'}, {link: 'x'.repeat(257)}]) {
       assert.throws(() => make(bad), /invalid_text_labels/);
     }
     assert.throws(() => make({link: 'private\rvalue'}), {message: '9lives device: invalid_text_labels: link'});
-    const texts = {hint: {contains: 'sample'}, link: 'Open'};
+    const texts = {hint: {contains: 'sample'}, prefix: {prefix: 'Enter '}, link: 'Open'};
     const actions = make(texts);
     texts.hint.contains = 'changed';
-    for (const [id, op, label] of [['tab', 'button', 'Library\nTab 2 of 5'], ['hint', 'contains', 'sample'], ['link', 'text', 'Open']]) {
+    for (const [id, op, label] of [['tab', 'button', 'Library\nTab 2 of 5'], ['hint', 'contains', 'sample'], ['prefix', 'prefix', 'Enter '], ['link', 'text', 'Open']]) {
       const lookup = actions.observeTestId(id, context());
       assert.equal(peer.sent.at(-1)[2], op + '-count');
       assert.deepEqual(peer.sent.at(-1).slice(4), [label]);
@@ -134,7 +134,7 @@ test('text aliases keep substring matches read-only and preserve multiline label
       assert.equal(await visible, true);
       const before = peer.sent.length;
       await assert.rejects(handle.fill('ignored', context()), /unsupported/);
-      if (op === 'contains') {
+      if (op === 'contains' || op === 'prefix') {
         await assert.rejects(handle.tap(context()), /unsupported/);
         assert.equal(peer.sent.length, before);
       } else {
@@ -146,6 +146,99 @@ test('text aliases keep substring matches read-only and preserve multiline label
       }
     }
     channel.close();
+  }
+});
+
+test('a stale observation needs a fresh result, and an ambiguous read or failed input stops immediately', async () => {
+  for (const platform of ['android', 'ios']) {
+    const {channel, peer} = await connected();
+    const actions = deviceAgentActions(() => channel, async () => 'running', platform);
+    const lookup = actions.observeTestId('hint', context());
+    peer.answer('ok', '1');
+    const [handle] = await lookup;
+    let attempts = 0;
+    peer.write = line => {
+      Peer.prototype.write.call(peer, line);
+      if (attempts++ === 0) peer.answer('error', 'changed');
+      else if (attempts === 2) peer.answer('ok', 'false');
+      else if (attempts === 3) peer.answer('error', 'ambiguous');
+      else peer.answer('error', 'changed');
+    };
+    assert.equal(await handle.visible(context()), false);
+    await assert.rejects(handle.visible(context()), {code:'ambiguous'});
+    await assert.rejects(handle.tap(context()), {code:'changed'});
+    await assert.rejects(actions.fillOnlyField('example', context()), {code:'changed'});
+    await assert.rejects(handle.visible(context()), {code:'changed'});
+    assert.deepEqual(peer.sent.slice(2).map(r => r[2]), ['visible', 'visible', 'visible', 'tap', 'fill-only', ...Array(4).fill('visible')]);
+    channel.close();
+  }
+});
+
+test('native screen projection rejects incomplete nodes, invalid bounds and invalid booleans', async () => {
+  const valid = ['Button', 'add', 'Add', '10', '-12', '80', '24', 'true', 'false', 'true'];
+  for (const node of [valid, valid.slice(1), valid.with(3, '1.5'), valid.with(5,'-1'), valid.with(7,'yes')]) {
+    const {channel, peer} = await connected();
+    const actions = deviceAgentActions(() => channel, async () => 'running', 'ios');
+    const result = actions.screenElements(context());
+    peer.answer('ok', ...node);
+    if (node !== valid) await assert.rejects(result, /connection_closed/);
+    else assert.deepEqual(await result, [{kind:'Button', id:'add', label:'Add', x:10, y:-12, width:80, height:24,
+      enabled:true, scrollable:false, clickable:true}]);
+    channel.close();
+  }
+});
+
+test('single-field writes, checkbox reads and gestures stay explicit and bounded', async () => {
+  const {channel, peer} = await connected();
+  const actions = deviceAgentActions(() => channel, async () => 'running', 'ios');
+  const lookup = actions.observeTestId('agree', context());
+  peer.answer('ok', '1');
+  const [handle] = await lookup;
+  const checked = handle.state('checked', context());
+  peer.answer('ok', 'true');
+  assert.equal(await checked, true);
+  await assert.rejects(actions.fillOnlyField('x\n', context()), /invalid_value/);
+  const write = actions.fillOnlyField('example', context(), true);
+  peer.answer('error', 'ambiguous');
+  await assert.rejects(write, {code:'ambiguous'});
+  await assert.rejects(actions.touch({x:-1,y:0}, context()), /invalid_value/);
+  const drag = actions.touch({x:4,y:300}, context(), {x:4,y:120});
+  peer.answer('ok');
+  await drag;
+  assert.deepEqual(peer.sent.slice(2).map(r => [r[2], ...r.slice(4)]),
+    [['checked','agree'], ['fill-only-submit','example'], ['drag','4,300','4,120']]);
+  channel.close();
+});
+
+test('system controls use platform-specific commands and reject malformed reads before accepting a link', async () => {
+  for (const platform of ['android', 'ios']) {
+    const {channel,peer} = await connected();
+    const actions = deviceAgentActions(() => channel, async () => 'running', platform);
+    if (platform === 'android') {
+      await assert.rejects(actions.browserAddress(context(), 'bad name'), /invalid_value/);
+      await assert.rejects(actions.tapNotification('', context()), /invalid_value/);
+      const allowed = actions.allowNotifications(context());
+      peer.answer('ok','false');
+      assert.equal(await allowed, false);
+      const pending = actions.tapNotification('Example', context());
+      peer.answer('error','ambiguous');
+      await assert.rejects(pending, {code:'ambiguous'});
+      assert.deepEqual(peer.sent.slice(1).map(r=>r[2]), ['allow-notifications','notification-tap']);
+      assert.equal(actions.focusAddress, undefined);
+      assert.equal(actions.keyboardDone, undefined);
+    } else {
+      assert.equal(actions.tapNotification, undefined);
+      const done = actions.keyboardDone(context());
+      peer.answer('ok','false');
+      assert.equal(await done, false);
+      const state = actions.browserState(context());
+      peer.answer('ok','browser');
+      assert.equal(await state, 'browser');
+    }
+    const result = actions.browserAddress(context(), 'dev.example.fixture');
+    if (platform === 'ios') peer.answer('ok', 'random field', 'text');
+    else peer.answer('ok', 'not a link');
+    await assert.rejects(result, /connection_closed/);
   }
 });
 
@@ -393,7 +486,7 @@ test('a handle rejects invalid input locally and propagates lost uniqueness with
   peer.answer('ok', '1');
   const [handle] = await lookup;
   for (const value of ['line\nbreak', 'é'.repeat(2049)]) await assert.rejects(handle.fill(value, context()), /invalid_value/);
-  await assert.rejects(handle.state('checked', context()), /unsupported_state/);
+  await assert.rejects(handle.state('invalid', context()), /unsupported_state/);
   const tap = handle.tap(context());
   peer.answer('error', 'ambiguous');
   await assert.rejects(tap, /ambiguous/);
@@ -688,12 +781,13 @@ test('native Android refuses phone and Appium options and rejects an unpinned ag
     apkSHA256:createHash('sha256').update('fixture').digest('hex'),
     agentAPK:apk, agentSHA256:'a'.repeat(64)};
   for (const change of [{agentAPK:'relative'}, {agentSHA256:undefined}, {appPackage:'dev.ninelives.agent'},
-    {deviceSerial:'device'}, {appTree:'flutter'}, {toolsRoot:dir}, {avd:undefined}, {controls:{}}]) {
+    {deviceSerial:'device'}, {emulatorRoot:'true'}, {emulatorRoot:1}, {appTree:'flutter'}, {toolsRoot:dir}, {avd:undefined}, {controls:{}}]) {
     assert.throws(() => nativeAndroidTargetDriver({...options,...change}), /invalid_configuration/);
   }
   assert.throws(() => androidTargetDriver(options), /invalid_configuration/);
   const driver = nativeAndroidTargetDriver(options);
-  assert.equal(driver.tapAt, undefined);
+  await assert.rejects(driver.tapAt({x:1, y:1}, context()), /invalid_point|session_unavailable/);
+  await assert.rejects(driver.viewport(context()), /session_unavailable/);
   assert.equal(driver.fingerprint, undefined);
   await assert.rejects(driver.open(context()), e => /open_failed_agent_artifact/.test(e.message) && /agent_digest_mismatch/.test(e.cause?.message));
   await driver.close();

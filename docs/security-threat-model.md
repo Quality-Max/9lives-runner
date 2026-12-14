@@ -84,6 +84,27 @@ accessibility tree locally and checks package ownership on every lookup.
 The SDK keeps tree contents, adb output and instrumentation logs out of
 receipts. System logs and diagnostics can still contain app data.
 
+`emulatorRoot: true` gives every adb client with access to the disposable
+emulator a root shell until teardown. Use an isolated adb server and a
+trusted, debuggable AVD. The worker verifies that the guest boot ID remains
+the same across the restart and checks the shell UID before installing
+either APK. Physical devices cannot opt in.
+
+An explicit `screenElements` call returns a bounded projection to the local
+worker. It skips editable fields and their children. Labels, identifiers and
+browser URLs can still contain private data. Keep them out of attachments,
+logs and error messages. These commands do not run during failure probes.
+Coordinate gestures may strike an overlay or a moving target. Choose them
+only when the test can check the resulting state.
+
+Explicit Android notification commands inspect the permission controller
+or System UI. A matching title or permission prompt does not authenticate
+the sending or requesting app. Run only trusted software on a fresh emulator.
+The Android browser command reads a displayed URL in a package named by
+the test. The iOS browser commands inspect or focus Safari's URL field on
+the disposable Simulator. Test navigation may contact external services.
+Point test links at an isolated fixture.
+
 Only an explicit iOS `answerAlert` request may search SpringBoard for an
 alert or sheet. The command can grant a Simulator permission. The caller
 must trust the test and the app to present the expected dialog. A matching

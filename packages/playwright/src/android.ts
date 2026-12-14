@@ -229,10 +229,12 @@ export type NativeAndroidTargetOptions = Pick<AndroidTargetOptions,
   avd: string; apk: string; apkSHA256: string;
   /** Test ID aliases for exact accessible button labels. No implicit fallback. */
   buttonLabels?: Record<string, string>;
-  /** Exact accessible text, or a read-only literal substring for visibility checks. */
+  /** Exact accessible text or a read-only literal prefix or substring. */
   textLabels?: TextLabels;
   /** Require stable ICMP replies from the emulator's host alias before launch and reset. */
   requireHostGateway?: boolean;
+  /** Restart adbd as root on the owned disposable emulator before starting instrumentation. */
+  emulatorRoot?: boolean;
   /** Dedicated clean AVD only. Pin the saved guest boot to detect silent cold boots. */
   snapshot?: {name: string; bootIdSHA256: string};
 } & (
@@ -243,8 +245,9 @@ export type NativeAndroidTargetOptions = Pick<AndroidTargetOptions,
 /** Experimental self-instrumentation, only on an owned read-only emulator. */
 export function nativeAndroidTargetDriver(options: NativeAndroidTargetOptions): TargetDriver {
   const allowed = ['appId', 'sdkRoot', 'appPackage', 'activity', 'expected', 'requires', 'headless',
-    'avd', 'apk', 'apkSHA256', 'agentAPK', 'agentSHA256', 'buttonLabels', 'textLabels', 'requireHostGateway', 'snapshot'];
+    'avd', 'apk', 'apkSHA256', 'agentAPK', 'agentSHA256', 'buttonLabels', 'textLabels', 'requireHostGateway', 'emulatorRoot', 'snapshot'];
   if (Object.keys(options).some(key => !allowed.includes(key)) || typeof options.avd !== 'string' ||
+      (options.emulatorRoot !== undefined && typeof options.emulatorRoot !== 'boolean') ||
       (options.requireHostGateway !== undefined && typeof options.requireHostGateway !== 'boolean') ||
       !options.apk || !options.apkSHA256 || options.appPackage === agentPackage) throw failure('invalid_configuration');
   const {snapshot, buttonLabels, textLabels, requireHostGateway} = options;
@@ -252,7 +255,7 @@ export function nativeAndroidTargetDriver(options: NativeAndroidTargetOptions): 
       Object.keys(snapshot).length !== 2 || !Object.hasOwn(snapshot, 'name') || !Object.hasOwn(snapshot, 'bootIdSHA256') ||
       typeof snapshot.name !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/.test(snapshot.name) ||
       typeof snapshot.bootIdSHA256 !== 'string' || !/^[a-f0-9]{64}$/.test(snapshot.bootIdSHA256))) throw failure('invalid_configuration');
-  const settings = {buttonLabels, textLabels, requireHostGateway, snapshot: snapshot && {...snapshot}};
+  const settings = {emulatorRoot: options.emulatorRoot, buttonLabels, textLabels, requireHostGateway, snapshot: snapshot && {...snapshot}};
   if (!('agentAPK' in options) && !('agentSHA256' in options)) {
     const installed = installedDriver('android');
     return createAndroidDriver(options, {agentAPK: installed.path, agentSHA256: installed.sha256, ...settings});
@@ -263,7 +266,7 @@ export function nativeAndroidTargetDriver(options: NativeAndroidTargetOptions): 
 }
 
 function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: string; agentSHA256: string} &
-    Pick<NativeAndroidTargetOptions, 'buttonLabels' | 'textLabels' | 'requireHostGateway' | 'snapshot'>): TargetDriver {
+    Pick<NativeAndroidTargetOptions, 'buttonLabels' | 'textLabels' | 'requireHostGateway' | 'emulatorRoot' | 'snapshot'>): TargetDriver {
   const physical = options.deviceSerial !== undefined;
   const controls = structuredClone(options.controls ?? {});
   if (!/^[a-zA-Z0-9_-]{1,64}$/.test(options.appId) ||
@@ -967,6 +970,16 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
               const enrolled = [...(await adbRun(shell('dumpsys fingerprint 2>/dev/null | head -c 4096'), c)).matchAll(/"count":([0-9]{1,4})/g)].reduce((sum, m) => sum + Number(m[1]), 0);
               if (state !== 'unlocked' || enrolled < 1) throw new TargetSetupError({classification: 'mismatch', reason: 'biometrics-unavailable', stage: 'open'});
             }
+            if (native?.emulatorRoot) {
+              // Restarting adbd after connecting instrumentation would break its reverse socket.
+              const identity = ['shell', 'cat', '/proc/sys/kernel/random/boot_id'];
+              const before = await adbRun(identity, c);
+              if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(before)) throw failure('unknown_boot');
+              await adbRun(['root'], c);
+              await adbRun(['wait-for-device'], c);
+              if (await adbRun(identity, c) !== before || await adbRun(['shell', 'id', '-u'], c) !== '0')
+                throw failure('emulator_root_unavailable');
+            }
             stage = 'displays';
             await readDisplays(c);
             stage = 'apk_install';
@@ -1412,6 +1425,19 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
   };
   return {kind, appId, version, capabilities, open, openClean: c => open(c, true), reset, runtime, close,
     deviceSerial: () => agent && !closed ? serial : undefined,
+    async viewport(c) {
+      check(c);
+      if (!agent || !display || !display.width || !display.height) throw failure('session_unavailable');
+      return {width: display.width, height: display.height};
+    },
+    async tapAt(point, c) {
+      if (!display || !pixel(point.x) || !pixel(point.y) || point.x >= display.width || point.y >= display.height)
+        throw failure('invalid_point');
+      // Confirm our app has a readable active window before this explicit coordinate input.
+      if ((await current().call(c, 'snapshot'))[0] !== 'true') throw failure('window_changed');
+      check(c);
+      await adbRun(['shell', 'input', 'tap', String(point.x), String(point.y)], c);
+    },
     ...deviceAgentActions(current, appProcess, 'android', native.buttonLabels, native.textLabels)};
 }
 

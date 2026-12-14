@@ -17,7 +17,7 @@ export const targetCapabilities = ['open', 'reset', 'test-id', 'tap', 'fill', 'v
   'back', 'keyboard', 'scroll', 'tap-at', 'bounds', 'viewport', 'terminate', 'activate', 'screen-digest',
   'foreground', 'device-serial', 'fingerprint', 'biometric', 'answer-alert'] as const;
 export type ScrollDirection = 'up' | 'down' | 'left' | 'right';
-/** Integer device coordinates: physical pixels on Android, CSS pixels in the web viewport. */
+/** Integer device coordinates: physical pixels on Android, points on iOS, CSS pixels in the web viewport. */
 export type TargetPoint = {x: number; y: number};
 export type TargetRect = TargetPoint & {width: number; height: number};
 export type TargetSize = {width: number; height: number};
@@ -73,7 +73,24 @@ export interface TargetHandle {
    * where `text`, kept for toHaveText, reads textContent. */
   readText?(context: TargetContext): Promise<unknown>;
 }
+export interface NativeElement {
+  kind: string; id: string; label: string;
+  x: number; y: number; width: number; height: number;
+  enabled: boolean; scrollable: boolean; clickable: boolean;
+}
 export interface TargetDriver extends TargetIdentity {
+  /** Native driver primitives. Screen data is transient and never included in receipts. */
+  /** Explicit system UI operations on disposable simulators/emulators only. */
+  keyboardDone?(context: TargetContext): Promise<boolean>;
+  browserState?(context: TargetContext): Promise<'app' | 'browser' | 'other'>;
+  browserAddress?(context: TargetContext, fixturePackage?: string): Promise<{id: string; value: string} | undefined>;
+  focusAddress?(context: TargetContext): Promise<void>;
+  notificationVisible?(title: string, context: TargetContext): Promise<boolean>;
+  tapNotification?(title: string, context: TargetContext): Promise<void>;
+  allowNotifications?(context: TargetContext): Promise<boolean>;
+  screenElements?(context: TargetContext): Promise<NativeElement[]>;
+  fillOnlyField?(value: string, context: TargetContext, submit?: boolean): Promise<void>;
+  touch?(point: TargetPoint, context: TargetContext, to?: TargetPoint): Promise<void>;
   version: typeof targetVersion;
   capabilities: readonly string[];
   open(context: TargetContext): Promise<void>;
