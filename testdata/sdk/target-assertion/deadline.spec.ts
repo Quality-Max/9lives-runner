@@ -70,12 +70,12 @@ for (const [kind, operation, timeoutMs] of [
   });
 }
 
-for (const reason of ['operation_timeout', 'deadline']) {
-  test(`iOS open keeps the active phase when ${reason} beats the driver's rejection`, async () => {
+for (const kind of ['android', 'ios'] as const) for (const reason of ['operation_timeout', 'deadline']) {
+  test(`${kind} open keeps the active phase when ${reason} beats the driver's rejection`, async () => {
     let closed = 0;
     const setup = {stage: 'open', classification: 'unknown', reason: 'device-state-unknown', phase: 'bootstatus'} as const;
     const driver: TargetDriver = {
-      kind: 'ios', appId: 'startup', version: '9l.target/7', capabilities: targetCapabilities,
+      kind, appId: 'startup', version: '9l.target/7', capabilities: targetCapabilities,
       open: async context => { await blocked(context); },
       setup: () => closed ? undefined : setup,
       reset: async () => {}, close: async () => { closed++; }, observeTestId: async () => [],
@@ -90,6 +90,24 @@ for (const reason of ['operation_timeout', 'deadline']) {
     expect(closed).toBe(1);
   });
 }
+
+test('Android open preserves the original failure and accepts only a closed phase', async () => {
+  const phase = {stage: 'open', classification: 'unknown', reason: 'device-state-unknown', phase: 'agent-start'} as const;
+  for (const record of [phase, {...phase, phase: 'arbitrary text'}, {...phase, extra: true}]) {
+    const driver: TargetDriver = {
+      kind: 'android', appId: 'startup', version: '9l.target/7', capabilities: targetCapabilities,
+      open: async () => { throw new Error('local transport failure'); },
+      setup: () => record as typeof phase,
+      reset: async () => {}, close: async () => {}, observeTestId: async () => [],
+    };
+    const app = new TargetApp(driver, driver, {deadlineMs: Date.now() + 3000});
+    try {
+      await expect(app.open()).rejects.toThrow('operation_failed');
+    } finally { await app.close(); }
+  }
+  const records = test.info().attachments.filter(a => a.name === '9l.target-setup');
+  expect(records.map(a => JSON.parse(a.body!.toString()))).toEqual([phase]);
+});
 
 test('a completed false observation rejects the assertion at its polling bound', async () => {
   let reads = 0;

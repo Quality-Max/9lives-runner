@@ -1226,6 +1226,7 @@ test('owned emulator verifies snapshots before any install or session', {skip: p
         const emulator = spawned[0];
         assert.ok(emulator.includes('-read-only'));
         assert.equal(emulator.includes('-no-snapshot'), !chosen);
+        assert.equal(emulator.includes('-no-boot-anim'), !chosen);
         assert.equal(emulator.join(' ').includes('-snapshot clean -no-snapshot-save'), !!chosen);
         assert.equal(commands.some(cmd => cmd.includes('boot_id')), !!chosen);
         assert.equal(commands.some(cmd => cmd.endsWith(' root')), false);
@@ -1477,6 +1478,12 @@ test('owned emulator checks the APK against the device, replaces a blocking inst
         try {
           await assert.rejects(clean ? native.openClean(context()) : native.open(context()), e => e.message.endsWith('open_failed_' + stage));
         } finally { await native.close(); }
+        const phase = stage === 'clear_app_data' && reply === 'Success' ? 'broadcast-barrier' : {agent_install: 'agent-install', clear_app_data: 'clear-data', app_launch: 'launch'}[stage];
+        assert.deepEqual(native.setup(), {stage:'open', phase, classification:'unknown', reason:'device-state-unknown'});
+        const durations = native.openTimings();
+        assert.equal(Object.keys(durations).at(-1), phase);
+        assert.equal('broadcast-barrier' in durations, !!clears && reply === 'Success');
+        assert.equal('clear-data' in durations, !!clears);
         assert.equal(ran('shell pm clear '), clears);
         assert.equal(ran('shell am wait-for-broadcast-barrier'), Number(clears && reply === 'Success'));
         assert.equal(ran('shell am start '), launches);
@@ -1491,6 +1498,82 @@ test('owned emulator checks the APK against the device, replaces a blocking inst
             if (launches) assert.ok(wait < commands.findIndex(cmd => cmd.startsWith('shell am start ')));
           }
         }
+      }
+    });
+
+    // The barrier prints a "Test barrier failed due to <queue>" progress line
+    // about once a second while any broadcast queue is behind, naming device
+    // processes. Only a final "Test barrier passed" lets the app start; a
+    // barrier that errors, is interrupted or ends on anything else stops the
+    // open before launch, is never retried, and no device text is surfaced.
+    await t.test('native clean open launches only after a final barrier confirmation', async t => {
+      const {nativeAndroidTargetDriver} = require('../dist/android');
+      const {toolsRoot, ...emulator} = options;
+      const previous = process.env.NINELIVES_TARGET_SOCKET_DIR;
+      process.env.NINELIVES_TARGET_SOCKET_DIR = dir;
+      t.after(() => {
+        if (previous === undefined) delete process.env.NINELIVES_TARGET_SOCKET_DIR;
+        else process.env.NINELIVES_TARGET_SOCKET_DIR = previous;
+      });
+      t.mock.method(require('../dist/android-agent'), 'connectAndroidAgent', async () => ({close() {}}));
+      const progress = 'Test barrier failed due to 1234:com.example.private.queue/u0a99 runnable';
+      let barrier, held;
+      t.mock.method(cp, 'execFile', (file, args, opts, callback) => {
+        const cmd = args.slice(2).join(' ');
+        let result;
+        if (args.at(-1)?.endsWith('agent.apk') && /aapt2$/.test(file)) result = "package: name='dev.ninelives.agent'";
+        else if (/apksigner$/.test(file)) result = 'Signer #1 certificate SHA-256 digest: ' + apkSHA256;
+        else if (cmd.startsWith('shell pm path ')) result = 'package:/data/app/test/base.apk';
+        else if (cmd.startsWith('shell sha256sum ')) result = apkSHA256;
+        else if (cmd.startsWith('shell pm clear ')) result = 'Success';
+        else if (cmd.startsWith('shell am wait-for-broadcast-barrier')) {
+          commands.push(cmd);
+          if (barrier === 'hold') {
+            // Like execFile with a signal: the child ends only when aborted.
+            opts.signal.addEventListener('abort', () => callback(Object.assign(new Error('aborted'), {name: 'AbortError', code: 'ABORT_ERR'}), '', ''), {once: true});
+            held();
+          } else if (barrier instanceof Error) queueMicrotask(() => callback(barrier, 'Error: Unknown command: wait-for-broadcast-barrier', ''));
+          else queueMicrotask(() => callback(null, barrier, ''));
+          return new EventEmitter();
+        }
+        else if (cmd.startsWith('shell am start ')) result = 'Status: timeout';
+        else return real(file, args, opts, callback);
+        commands.push(cmd);
+        queueMicrotask(() => callback(null, result, ''));
+        return new EventEmitter();
+      });
+      const exitError = Object.assign(new Error('Command failed'), {code: 255});
+      for (const [label, reply, stage] of [
+        ['progress, then passed', `${progress}\n${progress}\nTest barrier passed`, 'app_launch'],
+        ['CRLF progress, then passed', `${progress}\r\nTest barrier passed\r\n`, 'app_launch'],
+        ['passed, then progress', `Test barrier passed\n${progress}`, 'clear_app_data'],
+        ['progress only', progress, 'clear_app_data'],
+        ['passed with trailing text', 'Test barrier passed early', 'clear_app_data'],
+        ['idle, not barrier', 'All broadcast queues are idle!', 'clear_app_data'],
+        ['command exits nonzero', exitError, 'clear_app_data'],
+        ['interrupted while waiting', 'hold', undefined],
+      ]) {
+        commands = []; barrier = reply;
+        const controller = new AbortController();
+        held = () => setImmediate(() => controller.abort());
+        const native = nativeAndroidTargetDriver({...emulator, agentAPK: apk, agentSHA256: apkSHA256});
+        let error;
+        try {
+          await assert.rejects(native.openClean({signal: controller.signal, deadlineMs: Date.now() + 30000}), e => (error = e, true), label);
+        } finally { await native.close(); }
+        assert.equal(native.setup().phase, stage === 'app_launch' ? 'launch' : 'broadcast-barrier', label);
+        if (stage) assert.ok(error.message.endsWith('open_failed_' + stage), `${label}: ${error.message}`);
+        if (reply === exitError) assert.match(String(error.cause?.message ?? ''), /device_command_failed/, label);
+        for (const leaked of ['com.example.private', 'Unknown command', 'u0a99']) {
+          assert.ok(!error.message.includes(leaked) && !String(error.cause?.message ?? '').includes(leaked), `${label}: no device text`);
+        }
+        assert.equal(ran('shell pm clear '), 1, `${label}: one clear`);
+        assert.equal(ran('shell am wait-for-broadcast-barrier'), 1, `${label}: barrier never retried`);
+        assert.equal(ran('shell am start '), stage === 'app_launch' ? 1 : 0, `${label}: launch only after a final confirmation`);
+        assert.equal(ran('shell am force-stop'), 0, label);
+        const wait = commands.findIndex(cmd => cmd.startsWith('shell am wait-for-broadcast-barrier'));
+        assert.ok(commands.indexOf('shell pm clear dev.ninelives.fixture') < wait, `${label}: clear precedes barrier`);
+        assert.ok(commands.slice(wait + 1).every(cmd => !cmd.startsWith('shell pm clear ')), `${label}: nothing clears after the barrier`);
       }
     });
   } finally {

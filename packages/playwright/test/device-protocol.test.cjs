@@ -789,8 +789,10 @@ test('native Android refuses phone and Appium options and rejects an unpinned ag
   await assert.rejects(driver.tapAt({x:1, y:1}, context()), /invalid_point|session_unavailable/);
   await assert.rejects(driver.viewport(context()), /session_unavailable/);
   assert.equal(driver.fingerprint, undefined);
+  assert.equal(driver.setup(), undefined);
   await assert.rejects(driver.open(context()), e => /open_failed_agent_artifact/.test(e.message) && /agent_digest_mismatch/.test(e.cause?.message));
   await driver.close();
+  assert.deepEqual(driver.setup(), {stage:'open', phase:'agent-artifact', classification:'unknown', reason:'device-state-unknown'});
   assert.deepEqual(fs.readdirSync(dir), ['fixture.apk']);
 });
 
@@ -850,4 +852,25 @@ test('Android closes an accepted peer if it cannot remove the reverse route',
   }, () => {}), /remove failed/);
   await closed;
   assert.deepEqual(seen, ['hello']);
+});
+
+test('open timings accumulate repeated work without counting teardown or sharing mutable data', () => {
+  const {OpenTimings} = require('../dist/open-timings');
+  let now = 500;
+  const times = new OpenTimings(() => now);
+  assert.deepEqual(times.snapshot(), {});
+  times.enter('artifact');
+  now += 20;
+  times.enter('agent-artifact');
+  now += 10;
+  times.enter('artifact');
+  now += 15;
+  times.enter('clear-data');
+  now += 55;
+  times.enter('broadcast-barrier');
+  now += 3220;
+  times.finish();
+  now += 2000;
+  times.snapshot().artifact = 42;
+  assert.deepEqual(times.snapshot(), {artifact: 35, 'agent-artifact': 10, 'clear-data': 55, 'broadcast-barrier': 3220});
 });

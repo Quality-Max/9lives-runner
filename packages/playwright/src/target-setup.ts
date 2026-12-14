@@ -19,7 +19,8 @@ export const setupReasons: Record<SetupClassification, readonly string[]> = {
   unknown: ['device-state-unknown'],
 };
 /** The fixed parts of a driver's open; Go rejects any other value. */
-export const setupPhases = ['tools', 'artifact', 'wda', 'runtime', 'create', 'boot', 'bootstatus', 'architecture', 'install', 'server', 'session', 'metadata'] as const;
+export const setupPhases = ['tools', 'artifact', 'wda', 'runtime', 'create', 'boot', 'bootstatus', 'architecture', 'install', 'server', 'session', 'metadata',
+  'agent-artifact', 'snapshot', 'root', 'display', 'build-identity', 'agent-install', 'host-gateway', 'agent-start', 'clear-data', 'broadcast-barrier', 'launch', 'focus'] as const;
 export type SetupPhase = typeof setupPhases[number];
 export type TargetSetupRecord = {
   classification: SetupClassification;

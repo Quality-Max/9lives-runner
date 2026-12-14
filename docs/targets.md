@@ -101,9 +101,10 @@ the bound or the alert offers no such button. The [native iOS agent](device-prot
 also offers `answerAlertIfShown(button, {waitMs, timeoutMs}?)` and
 `declineSavePassword({waitMs, timeoutMs}?)`. Each returns whether it handled
 the optional dialog. The first checks once by default, the second waits up
-to four seconds for an English password offer. The Android-only operations include
-`terminate()`,
-`activate()`, `foreground({timeoutMs}?)`, `deviceSerial()` and
+to four seconds for an English password offer. `terminate()` and
+`activate()` stop and restart the app on Android and on the native iOS agent
+(see [restarting the iOS app](ios-driver.md#restarting-the-app)). The
+Android-only operations include `foreground({timeoutMs}?)`, `deviceSerial()` and
 `fingerprint(finger, {timeoutMs}?)` (a touch of an owned emulator's virtual
 fingerprint sensor with finger 1-10, only where the driver declares
 biometrics; see [biometrics](android-driver.md#biometrics-on-an-owned-emulator)).
@@ -169,13 +170,16 @@ test left behind), `mismatch`, `observer` (the accessibility snapshot
 disagreed with the window manager) or `unknown`, and the reason is one of a
 closed list the engine checks. An `open` record may also name the fixed
 `phase` of open that failed (`tools`, `artifact`, `wda`, `runtime`, `create`,
-`boot`, `bootstatus`, `architecture`, `install`, `server`, `session` or
-`metadata`); the receipt keeps it, and `9l run` prints it. Two optional hooks complete it: `setup()` is
-read after a successful open and returns the record of a declared recovery
-that restored the baseline, so the receipt shows the test ran from it; and
-`recheck(context)` is called after a completed assertion failure while the
-driver is still open, returning a `stage: 'recheck'` record when the device
-became unavailable meanwhile, or nothing. A recheck only reads state, runs
+`boot`, `bootstatus`, `architecture`, `install`, `server`, `session`,
+`metadata` or a [native Android phase](device-protocol.md#android-open-diagnostics)).
+The receipt keeps it and `9l run` prints it. During native startup the SDK
+can sample `setup()` to report the phase at interruption. A native Android
+driver can also retain it for an ordinary open failure. The original stop
+reason remains available alongside the phase. After a successful open,
+`setup()` reports only a declared recovery that restored the baseline.
+After a completed assertion failure, the SDK calls `recheck(context)` while
+the driver is still open. It returns a `stage: 'recheck'` record if the
+device became unavailable, or nothing. A recheck only reads state, runs
 under its own five-second bound, and its errors or a late result are
 ignored. The test still fails; the record is attached as `9l.target-setup`
 and reaches Go as a `target_setup` frame: at most one made before the test
@@ -207,8 +211,8 @@ assertions default to 5 seconds and accept up to 60 seconds on the web and
 up to 180 seconds on Android and iOS, always capped by Go's worker deadline.
 iOS `open` defaults to 300 seconds and accepts an explicit timeout up to
 600 seconds for a cold Simulator. iOS `reset` defaults to 60 seconds. Android
-`open` defaults to 180 seconds, and Android `reset`, `terminate` and
-`activate` default to 60 seconds, since an emulator relaunches or clears an
+`open` defaults to 180 seconds, and `terminate` and `activate` (Android and
+native iOS) and Android `reset` default to 60 seconds, since an emulator relaunches or clears an
 app in tens of seconds. A timeout outside the accepted range stops the
 session as `invalid_timeout`, and the local error names the range.
 Assertions make at most 200 observations. For a synchronous result,

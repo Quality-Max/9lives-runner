@@ -273,7 +273,10 @@ type TargetSetup struct {
 }
 
 // SetupPhases is the closed set of open phases a driver may report.
-var SetupPhases = []string{"tools", "artifact", "wda", "runtime", "create", "boot", "bootstatus", "architecture", "install", "server", "session", "metadata"}
+var SetupPhases = []string{
+	"tools", "artifact", "wda", "runtime", "create", "boot", "bootstatus", "architecture", "install", "server", "session", "metadata",
+	"agent-artifact", "snapshot", "root", "display", "build-identity", "agent-install", "host-gateway", "agent-start", "clear-data", "broadcast-barrier", "launch", "focus",
+}
 
 // TargetDiagnostic is one opt-in failure diagnostic of a native target
 // operation; see Receipt.TargetDiagnostics. Windows and focus are the app's

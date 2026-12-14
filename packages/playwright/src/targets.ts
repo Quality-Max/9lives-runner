@@ -9,7 +9,7 @@ import {engineIdentity, selectedTarget, targetStepFile, targetVersion} from './p
 import {validIOSRuntime, iosRuntimeType, type IOSRuntime} from './ios-runtime';
 import {validAndroidRuntime, androidRuntimeType, type AndroidRuntime} from './android-runtime';
 import {TargetSetupError, targetSetupType, validTargetSetup, targetDiagnosticType, validTargetDiagnostic, failureCaptureLimits, failureCaptureAttachments,
-  targetLayerType, validTargetLayer, validTargetLayerEvidence, classifyLayer, layerProbeMs, type TargetSetupRecord, type TargetDiagnostic, type TargetLayer, type TargetLayerEvidence} from './target-setup';
+  targetLayerType, validTargetLayer, validTargetLayerEvidence, classifyLayer, layerProbeMs, type TargetSetupRecord, type SetupPhase, type TargetDiagnostic, type TargetLayer, type TargetLayerEvidence} from './target-setup';
 export {TargetSetupError, validTargetSetup, validTargetDiagnostic, failureCaptureLimits, failureCaptureAttachments, validTargetLayer, validTargetLayerEvidence, classifyLayer, failureLayers, layerEvidence,
   type TargetSetupRecord, type SetupClassification, type SetupPhase, type TargetDiagnostic, type WindowObservation, type TargetLayer, type TargetLayerEvidence, type FailureLayer} from './target-setup';
 
@@ -135,14 +135,18 @@ export interface TargetDriver extends TargetIdentity {
   /** SHA-256 of a screenshot of the target display, computed in memory. The
    * image itself is never returned, written or attached. */
   screenDigest?(context: TargetContext): Promise<string>;
-  /** Stop and relaunch the configured app, keeping its data. Android only. */
+  /** Stop the configured app, keeping its data. Android and native iOS. */
   terminate?(context: TargetContext): Promise<void>;
+  /** Bring the configured app to the foreground, launching it if stopped.
+   * Native iOS also waits for its first frame. Android and native iOS. */
   activate?(context: TargetContext): Promise<void>;
   close(): Promise<void>;
   runtime?(): AndroidRuntime | IOSRuntime | undefined;
-  /** During iOS startup, the active open phase if interrupted. After a
+  /** During native startup, the last open phase on interruption or failure. After a
    * successful open, only a declared recovery that restored the baseline. */
   setup?(): TargetSetupRecord | undefined;
+  /** Local elapsed milliseconds per phase after native open settles. Excludes teardown. */
+  openTimings?(): Readonly<Partial<Record<SetupPhase, number>>>;
   /** After a completed assertion failure, while the driver is still open:
    * classify the device state (a locked phone, for example) so the failure
    * reads as inconclusive setup, never as an application defect. It must only
@@ -266,13 +270,12 @@ export class TargetApp {
   /** Permanently stop this session, including a pending mutation. */
   cancel() { this.stop('canceled'); }
 
-  private interruptedSetup(operation: string): TargetSetupRecord | undefined {
-    if (operation !== 'open' || this.driver.kind !== 'ios' ||
-        (this.reason !== 'operation_timeout' && this.reason !== 'deadline')) return;
+  private openFailureSetup(operation: string): TargetSetupRecord | undefined {
+    if (operation !== 'open' || (this.driver.kind !== 'ios' && this.driver.kind !== 'android')) return;
     try {
       const setup = this.driver.setup?.();
       if (validTargetSetup(setup) && setup.classification === 'unknown' && setup.phase) return {...setup};
-    } catch { /* a missing diagnostic must not mask the timeout */ }
+    } catch { /* a missing diagnostic must not mask the original failure */ }
   }
 
   /** Opt-in failure diagnostics: ask the driver once per test, while it is
@@ -441,7 +444,8 @@ export class TargetApp {
             abort = () => {
               reject(stopped(this.reason));
               // Both timers abort here, before teardown can clear the phase.
-              interruptedSetup = this.interruptedSetup(operation);
+              if (this.reason === 'operation_timeout' || this.reason === 'deadline')
+                interruptedSetup = this.openFailureSetup(operation);
             };
             signal.addEventListener('abort', abort, {once: true});
             if (signal.aborted) abort();
@@ -481,7 +485,12 @@ export class TargetApp {
           await attachSetup(error.record);
           throw stopped(this.reason, error);
         }
+        // An unclassified Android driver failure can still identify the phase.
+        // Preserve the operation reason and never infer a device or app fault.
+        const failedSetup = this.driver.kind === 'android' && !(error instanceof TargetStopped)
+          ? this.openFailureSetup(operation) : undefined;
         this.stop(error instanceof TargetStopped ? error.reason : 'operation_failed', false);
+        if (failedSetup) await attachSetup(failedSetup);
         // A gesture diagnostic reads the viewport and changes the driver's
         // last command. Collect the failed operation's evidence first.
         await this.probeLayer(operation, this.reason, control);
@@ -680,9 +689,11 @@ export class TargetApp {
       return digest;
     }, options.timeoutMs);
   }
-  /** Stop the configured app without clearing its data. Android only. */
+  /** Stop the configured app without clearing its data. Android and native iOS. */
   terminate(options: TargetOperationOptions = {}) { return this.perform('terminate', context => this.optional('terminate')(context), options.timeoutMs === undefined ? this.lifecycleMs : options.timeoutMs); }
-  /** Bring the configured app back to the foreground. Android only. */
+  /** Bring the configured app back to the foreground. Android and native
+   * iOS, where it also waits for the first frame. Assert the expected screen
+   * afterwards: the foreground alone proves nothing about it. */
   activate(options: TargetOperationOptions = {}) { return this.perform('activate', context => this.optional('activate')(context), options.timeoutMs === undefined ? this.lifecycleMs : options.timeoutMs); }
 
   /** Which window has input focus: the app's, another package's (a system
