@@ -176,6 +176,22 @@ test('a deadline before any completed observation stays inconclusive', async () 
   finally { await app.close(); }
 });
 
+test('a failed read allows recovery but cannot hide a stalled retry', async () => {
+  for (const stall of [false, true]) {
+    let reads = 0;
+    const app = appWithText(async context => {
+      if (++reads === 1) throw new Error('synthetic unavailable read');
+      return stall ? blocked(context) : 'wanted';
+    }, 60_000);
+    try {
+      const result = app.getByTestId('receipt').toHaveText('wanted', 500);
+      if (stall) await expect(result).rejects.toThrow('operation_timeout');
+      else await result;
+      expect(reads).toBe(2);
+    } finally { await app.close(); }
+  }
+});
+
 test('cancellation after a false observation keeps cancellation', async () => {
   let reads = 0;
   const app = appWithText(async context => {

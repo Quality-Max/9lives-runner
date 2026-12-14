@@ -561,7 +561,10 @@ export class TargetApp {
         if (error instanceof DeviceDisconnectedError) break;
       }
       slowest = Math.max(slowest, Date.now() - started);
-      const reserve = observedFalse ? Math.min(margin, timeoutMs / 10) : 0;
+      // An immediate read error also needs time to propagate. Starting a
+      // final retry with no headroom can turn a series of rejected reads
+      // into a timer failure. A genuinely stalled read still times out.
+      const reserve = Math.min(observedFalse ? margin : 25, timeoutMs / 10);
       if (poll + 1 >= observations || Date.now() + interval + Math.max(reserve, slowest * 1.5) >= context.deadlineMs) break;
       await delay(interval, undefined, {signal: context.signal});
       if (reserve && Date.now() + reserve >= context.deadlineMs) break;
