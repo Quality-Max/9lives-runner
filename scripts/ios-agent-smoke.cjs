@@ -38,6 +38,16 @@ function prepare(file, args) {
 }
 const xcode = /^Xcode ([0-9.]+)\n/.exec(prepare('/usr/bin/xcodebuild', ['-version']))?.[1];
 assert.ok(xcode, 'full Xcode required');
+// Exercise the real tap and fill dispatch with a virtual clock and a
+// moving, always-hittable control. Only the private host copy uses doubles.
+const motion = path.join(work, 'FrameStability.swift');
+const agentSource = fs.readFileSync(path.join(root, 'native/ios/Agent.swift'), 'utf8');
+const doubles = fs.readFileSync(path.join(root, 'testdata/ios/FrameStability.swift'), 'utf8');
+fs.writeFileSync(motion, agentSource.replace(/^import XCTest$/m, '') + '\n' + doubles);
+const exercise = path.join(work, 'frame-stability');
+prepare('/usr/bin/xcrun', ['swiftc', '-parse-as-library', motion, '-o', exercise]);
+prepare(exercise, []);
+
 // Start CoreSimulator outside the short doctor probe on a cold CI host.
 const runtimeID = `com.apple.CoreSimulator.SimRuntime.iOS-${os.replaceAll('.', '-')}`;
 const {runtimes} = JSON.parse(prepare('/usr/bin/xcrun', ['simctl', 'list', 'runtimes', '-j']));
