@@ -23,8 +23,8 @@ with that SDK factory.
 
 | Driver and SDK factory | Tested environments | Limits |
 | --- | --- | --- |
-| [9lives Android](device-protocol.md#android-instrumentation) · `nativeAndroidTargetDriver` | Android Views on API 35 emulators, arm64 on one Mac and x86_64 on Ubuntu 24.04 in CI | Attached phones, Compose, Flutter semantics and split APKs are unqualified |
-| [9lives iOS](device-protocol.md#ios-simulator) · `nativeIOSTargetDriver` | UIKit on iPhone 16 Simulator. CI uses iOS 18.5 with Xcode 16.4 on macOS 15. One Apple silicon Mac ran iOS 27.0 with Xcode 27.1 | Other runtime and Xcode combinations, other UI frameworks and physical iPhones are unqualified |
+| [9lives Android](device-protocol.md#android-instrumentation) · `nativeAndroidTargetDriver` | Android Views on API 35 emulators, arm64 on one Mac and x86_64 on Ubuntu 24.04 in CI. A debug Flutter login on the same API level on one Mac | Attached phones, Compose, split APKs and Flutter beyond [that login](device-protocol.md#flutter-semantics) are unqualified |
+| [9lives iOS](device-protocol.md#ios-simulator) · `nativeIOSTargetDriver` | UIKit on iPhone 16 Simulator. CI uses iOS 18.5 with Xcode 16.4 on macOS 15. One Apple silicon Mac ran iOS 27.0 with Xcode 27.1, and a debug Flutter login on iOS 18.6 and 26.5 with Xcode 27.2 | Other runtime and Xcode combinations, other UI frameworks, Flutter beyond [that login](device-protocol.md#flutter-semantics) and physical iPhones are unqualified |
 | [Appium Android](android-driver.md) · `androidTargetDriver` | Appium 3.8.0 with UiAutomator2 8.7.0 on API 35 emulators (arm64 on macOS, x86_64 in Linux CI) and one attached Android 17 foldable | Other phones and Android versions, fold transitions, cancellation on a phone and Windows hosts are unqualified |
 | [Appium iOS](ios-driver.md) · `iosTargetDriver` | Appium 3.8.0 with XCUITest 10.43.1 on iPhone 16 Simulator, iOS 18.6 and Xcode 27.2 on one Apple silicon Mac | Requires a source checkout. Hosted CI and physical iPhones are unqualified |
 

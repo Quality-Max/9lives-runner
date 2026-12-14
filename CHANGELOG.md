@@ -11,6 +11,17 @@ SDK versions.
 - The [shared transfer example](demo/transfer/README.md) shows one test passing
   on Chromium, Android and iOS Simulator, then catching a wrong amount on all
   three targets. The README and website include recordings from 0.9.0.
+- The native Android and iOS agents sign in to a Flutter app. Android finds
+  a `Semantics(identifier:)` reported as a bare name, acts on the one
+  descendant that takes the click or the text when the identifier has a node
+  of its own, reads a label from the node's description and waits a frame
+  for focus and text. iOS types into the secure field Flutter puts in place
+  of a password field once it has the focus, and `open` waits for the app's
+  first frame. Both agents now fill a password field and compare only the
+  length of its mask; reading one stays `unsupported`. Checked on the
+  synthetic Flutter login by the opt-in `scripts/flutter-agent-smoke.cjs` on
+  an Android 15 emulator and iOS 18.6 and 26.5 Simulators. See
+  [Flutter semantics](docs/device-protocol.md#flutter-semantics) (#392).
 
 ## 0.9.0 — 2026-12-13
 

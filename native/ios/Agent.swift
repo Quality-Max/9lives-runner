@@ -91,13 +91,31 @@ final class Agent: XCTestCase {
         return value
     }
 
+    // Whether a field shows what was typed, from one snapshot. A secure field
+    // shows its mask: only the length can be compared, and never to its hint.
+    @MainActor private func shows(_ element: XCUIElement, _ id: String, _ value: String) throws -> Bool {
+        guard let item = try? element.snapshot(), item.identifier == id else { throw Failure.changed }
+        guard item.elementType == .secureTextField else { return try text(element, id) == value }
+        let shown = item.value as? String ?? ""
+        if value.isEmpty { return shown.isEmpty || shown == item.placeholderValue }
+        return shown.count == value.count && shown != item.placeholderValue
+    }
+
     @MainActor private func perform(_ op: String, _ args: [String], _ app: XCUIApplication,
                                     _ device: String, _ bundle: String, _ check: () throws -> Void) throws -> [String] {
         switch (op, args.count) {
         case ("hello", 0): return [device, bundle]
         case ("viewport", 0):
             guard app.wait(for: .runningForeground, timeout: 15) else { throw Failure.missing }
-            let size = app.frame.size
+            // An app is in the foreground before it has drawn: a Flutter debug
+            // build reports an empty frame until its first one. The caller's
+            // deadline bounds the wait.
+            var size = app.frame.size
+            while size.width < 1 || size.height < 1 {
+                try check()
+                Thread.sleep(forTimeInterval: 0.25)
+                size = app.frame.size
+            }
             return [String(Int(size.width)), String(Int(size.height))]
         case ("terminate", 0): try check(); app.terminate(); return []
         case ("ping", 0): return []
@@ -133,20 +151,31 @@ final class Agent: XCTestCase {
             element.tap()
         case "fill":
             let value = args[1]
-            guard element.elementType == .textField, value.utf8.count <= 4096,
+            let kind = element.elementType
+            guard kind == .textField || kind == .secureTextField, value.utf8.count <= 4096,
                   !value.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else { throw Failure.unsupported }
-            if let hint = element.placeholderValue, !hint.isEmpty, value.isEmpty || value == hint {
+            if kind == .textField, let hint = element.placeholderValue, !hint.isEmpty, value.isEmpty || value == hint {
                 throw Failure.unsupported
             }
             guard element.isEnabled, element.isHittable else { throw Failure.notHittable }
             try check()
             element.tap()
+            // Flutter replaces a password field with a secure one when it takes
+            // the focus. Every later step resolves the identifier again, and
+            // only one field under it, plain or secure, is typed into.
             try check()
-            element.typeKey("a", modifierFlags: .command)
-            try check()
+            func focusedField() throws -> XCUIElement {
+                guard query.count == 1, let item = try? query.element.snapshot(), item.identifier == id,
+                      item.isEnabled, item.elementType == kind || (kind == .textField && item.elementType == .secureTextField)
+                      else { throw Failure.changed }
+                try check()
+                return query.element
+            }
+            try focusedField().typeKey("a", modifierFlags: .command)
+            let element = try focusedField()
             if value.isEmpty { element.typeKey(.delete, modifierFlags: []) }
             else { element.typeText(value) }
-            guard try text(element, id) == value else { throw Failure.changed }
+            guard try shows(element, id, value) else { throw Failure.changed }
         case "visible":
             let rect = element.frame
             return [String(element.exists && !rect.isEmpty && app.frame.intersects(rect))]

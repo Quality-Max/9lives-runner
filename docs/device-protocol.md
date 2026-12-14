@@ -19,8 +19,49 @@ iOS reads text fields and text views through their string value. XCTest
 can report a placeholder as the value of an empty field. When the value
 matches a nonempty hint, the agent returns `unsupported` even if someone
 typed that exact text. Fill rejects clearing a field with a nonempty hint
-or entering the hint itself before sending input. Secure fields cannot be
-read or filled.
+or entering the hint itself before sending input.
+
+A password field is filled like any other on both platforms and is never
+read: `text` on it stays `unsupported`. It shows a mask, so after the write
+the agent compares only the length of what the field shows, and on iOS
+never accepts the field's hint as that content.
+
+## Flutter semantics
+
+Flutter draws its own widgets and describes them to the OS through a
+semantics bridge. The tree the agents meet differs from a native app's, and
+they follow it only where it has the Flutter shape:
+
+- Android reports `Semantics(identifier: 'send')` as the bare name `send`
+  on a virtual node, which the framework's lookup by view ID never finds.
+  When that lookup finds nothing, the agent walks the active window for the
+  bare name, 4,096 nodes at most; a larger window is `unsupported`, because
+  a walk that stops early cannot say a control is absent. A name with the
+  package prefix is always preferred.
+- Under a bare name the identifier can sit on a node of its own, above the
+  node that takes the click, the text or the check (a button does this, a
+  text field does not). The agent acts on the named node if it takes the
+  action, else on its only descendant that does. Two candidates are refused,
+  and the agent never goes up the tree.
+- A Flutter label is the node's content description. `text` returns it
+  under a bare name.
+- A Flutter field has no focus action: the agent focuses it through its
+  click. Focus and new text arrive with a later frame, so under a bare name
+  the agent waits for the focus (3 s at most) and for the written text (2 s
+  at most) instead of reading once. A tap waits up to 2 s for the clickable
+  node of a control whose own node is already there.
+- On iOS, Flutter replaces a password field with a secure field when it
+  takes the focus. After the focusing tap the agent resolves the identifier
+  again and types only when exactly one plain or secure field carries it.
+- iOS `open` waits, within its own time, until the app reports a frame: an
+  app is in the foreground before it has drawn.
+
+The opt-in `node scripts/flutter-agent-smoke.cjs <ios|android>` builds the
+synthetic Flutter login (`testdata/flutter/main.dart`) for debug and signs in
+through the agent alone: a label read, two fills, one of them a password, a
+tap and the text of the screen after it. It needs a Flutter SDK besides what
+the platform's agent smoke needs. Scrolling, a keyboard that covers a
+control, system sheets and controls without an identifier are not covered.
 
 ## Install and check drivers
 
@@ -187,13 +228,16 @@ incomplete tree, changed window or exhausted node limit fails the snapshot.
 No node data leaves the device.
 
 `getByTestId('send')` requires exactly one `<appPackage>:id/send` in the
-active app's accessibility tree. Input uses `ACTION_CLICK`, `ACTION_FOCUS`
+active app's accessibility tree, or exactly one node with the bare name
+`send` when no prefixed one exists ([Flutter](#flutter-semantics)). Input uses `ACTION_CLICK`, `ACTION_FOCUS`
 and `ACTION_SET_TEXT` on visible, enabled nodes. The agent refreshes the
 field and checks the resulting value. These semantic actions do not test
 touch hit areas, occlusion or keyboard events. Text
 labels never authorize input. The Android Views fixture has run on Android
 15 (API 35, arm64-v8a) on one Mac and on the [CI emulator](#native-driver-ci).
-Attached phones, Flutter semantics, Compose and split APKs are unqualified.
+The Flutter login has run on the same API level on one Mac only.
+Attached phones, Compose and split APKs are unqualified, as is Flutter
+beyond [that login](#flutter-semantics).
 
 ## iOS Simulator
 
@@ -325,7 +369,9 @@ can still be reported within the eight-second limit.
 The first local transfer ran on one arm64 Mac with Xcode 27.1, an iPhone 16
 Simulator and iOS 27.0. The [CI Simulator](#native-driver-ci) runs the same
 UIKit fixture. Broader compatibility and real devices remain unqualified.
-Fill accepts a plain text
-field and control-free text up to 4,096 UTF-8 bytes. Secure fields, Return
-submission, keyboard dismissal, alerts, biometrics, Flutter semantics and
-physical devices are outside this first implementation.
+Fill accepts a plain or secure text
+field and control-free text up to 4,096 UTF-8 bytes. The Flutter login has
+run on iOS 18.6 and iOS 26.5 Simulators on one Mac. Return
+submission, keyboard dismissal, alerts, biometrics, Flutter beyond
+[that login](#flutter-semantics) and
+physical devices are outside this implementation.
