@@ -1,0 +1,12 @@
+--- demo/transfer/transfer.spec.ts
++++ demo/transfer/paced.spec.ts
+@@ -45,7 +45,9 @@
+   await app.open(info.project.name === 'ios:finance' ? {timeoutMs: 600_000} : {});
+   await app.getByTestId('amount').toBeVisible(60_000);
++  await new Promise(resolve => setTimeout(resolve, 450));
+   if (android) await app.getByTestId('recipient').fill('Ada');
+   await app.getByTestId('amount').fill('5', {timeoutMs: 60_000});
++  await new Promise(resolve => setTimeout(resolve, 450));
+   await app.getByTestId('send').tap({timeoutMs: 15_000});
+   await app.getByTestId('receipt').toBeVisible(10_000);
+   // Android shows a focus-change message until the click handler finishes.

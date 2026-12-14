@@ -1,0 +1,62 @@
+import { researchMetadata, timings, transfer } from './studies';
+
+const description = 'How long does a mobile test take, and what did it prove? Explore our native driver experiments, inspect individual runs and try the public demo.';
+export const metadata = researchMetadata({ path: '/research', title: '9lives Research', description });
+
+function Orbits() {
+  return <svg className="orbits" aria-hidden="true" viewBox="-230 -155 460 310" fill="none">
+    <circle r="105" stroke="currentColor" strokeDasharray="2 7" opacity=".55" />
+    {[0, 60, 120].map(angle => <g key={angle} transform={'rotate(' + (angle - 15) + ')'}>
+      {[0, 1, 2, 3].map(n => <ellipse key={n} rx={143 - n * 4} ry={41 + n * 3} opacity={.85 - n * .2} stroke="currentColor" />)}
+      <circle cx="112" cy="-25.5" r="5" fill={angle === 60 ? 'var(--sea)' : 'currentColor'} />
+    </g>)}
+    <circle r="28" fill="var(--accent-primary)" />
+    <text y="12" textAnchor="middle" fill="white" fontSize="36" fontWeight="700">9</text>
+  </svg>;
+}
+
+export default function Research() {
+  return <>
+    <header className="research-intro">
+      <div>
+        <p className="eyebrow">QualityMax engineering</p>
+        <h1>9lives <span>Research</span></h1>
+        <p className="intro">{description}</p>
+      </div>
+      <Orbits />
+    </header>
+    <section aria-labelledby="cases">
+      <div className="case-heading"><h2 id="cases">Case studies</h2><time dateTime="2026-12-14">14 Dec 2026</time></div>
+      <div className="cases">
+        <a href={timings.path}>
+          <div className="preview" aria-hidden="true">
+            <span>Median gap · Android activation</span>
+            <div className="preview-line"><span>Test steps</span><i style={{width: '100%'}} /><strong>30.8 s</strong></div>
+            <div className="preview-line"><span>Full command</span><i style={{width: '7.79%'}} /><strong>2.4 s</strong></div>
+          </div>
+          <div className="case-copy">
+            <p className="eyebrow">{timings.label}</p>
+            <h3>{timings.title}</h3>
+            <p>{timings.description}</p>
+            <strong>Explore 120 attempts →</strong>
+          </div>
+        </a>
+        <a href={transfer.path}>
+          <div className="preview" aria-hidden="true">
+            <div className="verdicts">
+              {['Blocked', 'Detected', 'Blocked'].map((state, i) => <div key={i}>
+                <span>Run 0{i + 1}</span><b>{state}</b>
+              </div>)}
+            </div>
+          </div>
+          <div className="case-copy">
+            <p className="eyebrow">{transfer.label}</p>
+            <h3>{transfer.title}</h3>
+            <p>{transfer.description}</p>
+            <strong>Inspect 14 runs →</strong>
+          </div>
+        </a>
+      </div>
+    </section>
+  </>;
+}

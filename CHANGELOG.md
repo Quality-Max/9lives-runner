@@ -6,13 +6,27 @@ SDK versions.
 
 ## Unreleased
 
+### Added
+
+- [9lives Research](https://9lives.run/research) shares native driver case
+  studies with interactive Flutter timings and a reproducible transfer demo.
 - Native Android and iOS support [accessible text aliases](docs/device-protocol.md#text-without-identifiers),
-  literal substring visibility checks and multiline button labels. Reinstall
+  literal prefix and substring checks and multiline button labels. Reinstall
   the agents to use these operations (#392).
 - Native iOS adds [`answerAlertIfShown()`](docs/device-protocol.md#submitting-a-field-and-answering-an-alert)
   for optional dialogs. It and `declineSavePassword()` accept `waitMs`
   to control polling for appearance. Reinstall the iOS agent to use the
   new commands (#392).
+- The experimental native drivers can read a bounded set of screen elements,
+  fill a single editable field and tap coordinates. Android adds notification
+  controls and opt-in `emulatorRoot` on disposable emulators. iOS adds drag
+  gestures, activation, a keyboard action and Safari address checks (#392).
+
+### Fixed
+
+- A stale count or visibility read can now recover during UI transitions.
+  Android waits for Flutter input controls to become ready and reports
+  failures when a write does not persist. Inputs are never replayed (#392).
 
 ## 0.10.0 — 2026-12-14
 

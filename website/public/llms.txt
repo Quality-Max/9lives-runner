@@ -487,6 +487,12 @@ These results describe one synthetic app in Chromium. They do not qualify other 
 - [Native Tier 2 healing](https://raw.githubusercontent.com/Quality-Max/9lives-runner/main/docs/native-tier2.md): Healing proposals, isolated verification and subscription providers.
 - [QualityMax coding sessions](https://raw.githubusercontent.com/Quality-Max/9lives-runner/main/docs/qualitymax-coding-sessions.md): How QualityMax runs a pinned 9lives in hosted sessions and reads its receipts.
 
+## 9lives Research
+
+- [Research index](https://9lives.run/research) — Engineering case studies with anonymized data and experimental limits.
+- [Flutter driver timings](https://9lives.run/research/flutter-driver-timings) — A modified native prototype and Appium on one app, with separate flow and command timers.
+- [Transfer defect](https://9lives.run/research/transfer-defect) — A public synthetic fixture distinguishes receipt assertion failures from blocked attempts.
+
 ## Optional
 
 - [Repository](https://github.com/Quality-Max/9lives-runner): Source, issues and pull requests.

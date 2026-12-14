@@ -36,7 +36,7 @@ export default function Memes() {
     <a className="skip-link" href="#main">Skip to content</a>
     <header className="site-header wrap">
       <div className="brand-lockup"><Brand /><a className="product-logo" href="/" aria-label="9lives home">9<span>lives</span></a></div>
-      <nav aria-label="Primary navigation"><a href="/">Home</a><a href="/demo.html#proof">Demo</a><a href="/memes" aria-current="page">Memes</a><a href="https://github.com/Quality-Max/9lives-runner">GitHub ↗</a></nav>
+      <nav aria-label="Primary navigation"><a href="/">Home</a><a href="/demo.html#proof">Demo</a><a href="/research">Research</a><a href="/memes" aria-current="page">Memes</a><a href="https://github.com/Quality-Max/9lives-runner">GitHub ↗</a></nav>
       <ThemeToggle />
     </header>
     <main id="main" className="wrap">
