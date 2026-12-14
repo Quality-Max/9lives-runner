@@ -75,7 +75,11 @@ Only an explicit iOS `answerAlert` request may search SpringBoard for an
 alert or sheet. The command can grant a Simulator permission. The caller
 must trust the test and the app to present the expected dialog. A matching
 button label alone does not authenticate the requesting app or permission.
-No background handler answers prompts.
+The separate, opt-in `declineSavePassword` action stays in the foreground
+app and checks an English password sheet title and both button labels.
+It can only tap **Not Now**. The app can imitate that sheet, so the caller
+must trust the app and choose when to invoke the action. No background
+handler answers prompts.
 
 The socket carries identifiers, field input, explicit button labels and
 assertion text in memory. A button label can authorize a tap only through

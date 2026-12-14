@@ -95,6 +95,38 @@ test('iOS dispatches fill with Return once and answers only explicitly requested
   assert.deepEqual(peer.sent.map(r => r[2]), ['hello', 'count', 'count', 'fill-submit', 'answer-alert']);
 });
 
+test('declining password save is an explicit iOS alert action with one boolean reply and no retry', async t => {
+  const {test: base} = require('@playwright/test');
+  const {TargetApp, targetCapabilities} = require('../dist/targets');
+  const {targetVersion} = require('../dist/protocol');
+  const titles = [];
+  t.mock.method(base, 'step', (title, body) => { titles.push(title); return body(); });
+  for (const [platform, reply, expected] of [
+    ['ios', ['ok', 'true'], true], ['ios', ['ok', 'false'], false],
+    ['ios', ['error', 'changed'], /operation_failed/],
+    ['ios', ['ok', 'yes'], /operation_failed/],
+    ['android', null, /unsupported_operation/],
+  ]) {
+    const {peer, channel} = await connected();
+    const {declineSavePassword} = deviceAgentActions(() => channel, async () => 'running', platform);
+    const driver = {version: targetVersion, kind: platform, appId: 'test', capabilities: targetCapabilities,
+      declineSavePassword, async close() { channel.close(); }};
+    const app = new TargetApp(driver, driver, {deadlineMs: Date.now() + 20000});
+    peer.write = line => {
+      Peer.prototype.write.call(peer, line);
+      peer.answer(...reply);
+    };
+    try {
+      const result = app.declineSavePassword();
+      if (typeof expected === 'boolean') assert.equal(await result, expected);
+      else await assert.rejects(result, expected);
+      assert.deepEqual(peer.sent.slice(1).map(frame => [frame[2], ...frame.slice(4)]),
+        reply ? [['decline-save-password']] : []);
+      assert.equal(titles.pop(), '9l target answer-alert');
+    } finally { await app.close(); }
+  }
+});
+
 test('hidden assertions stop on a disconnected device but retry stale snapshots on a live session', async t => {
   const {test: base} = require('@playwright/test');
   const {TargetApp, targetCapabilities} = require('../dist/targets');
