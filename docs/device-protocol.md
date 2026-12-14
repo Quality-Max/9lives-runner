@@ -417,8 +417,25 @@ regular button behind an alert is ineligible. A dialog presented as some
 other element type is unsupported. No permission is granted implicitly.
 Install matching drivers before using these operations.
 
+After a login, use `const declined = await app.declineSavePassword()` to
+decline an optional English password offer in the foreground app. This
+native iOS action looks for up to four seconds, returns `false` if no
+matching sheet appears and returns `true` after tapping **Not Now** once
+and verifying dismissal. It requires a single **Save Password?** sheet
+with exactly two buttons, **Not Now** and either **Save Password** or
+**Save**. A conflicting dialog, changed controls or a failed dismissal
+fails the action. It never searches SpringBoard or taps an ordinary button.
+The operation timeout (15 seconds by default) includes observation and
+dismissal. A shorter deadline may expire before observation completes.
+
+The receipt records an `answer-alert` action. Assert the next screen
+separately. No background handler runs. A matching title and buttons do
+not establish which component presented a sheet. Other languages and
+non-sheet presentations are outside this helper's scope.
+
 Run `npm run smoke:ios-agent -- login` on an English Simulator to exercise
-Return, a notification request, rejection of an underlying button and
+Return, a password sheet, an unrelated sheet with identical buttons,
+a notification request, rejection of an underlying button and
 the app's own confirmation. This case is also in the local `--all` set.
 
 ## Wire contract
@@ -450,6 +467,7 @@ single code.
 | `enabled id`, `visible id`, `keyboard` | `true` or `false`. iOS checks frame intersection. Android uses visibility reported by accessibility. Neither establishes that the control is unobstructed. |
 | `checked id` | Android only. A boolean for a checkable node. Other nodes return `unsupported`. |
 | `fill-submit id value` | iOS only. Verify the fill before pressing Return once. |
+| `decline-save-password` | Native iOS only. Return `true` after declining the matching sheet or `false` when absent. |
 | `answer-alert label` | iOS only. Answer an alert or sheet by exact button label (up to 64 UTF-16 units) and verify dismissal. |
 | `button-count label`, `button-visible label`, `button-enabled label`, `button-tap label` | As for the corresponding ID commands, scoped to an exact button label from a declared alias. |
 | `label id`, `snapshot` | Diagnostic booleans. A label match never authorizes an action. The tree stays on the device. |

@@ -93,6 +93,8 @@ export interface TargetDriver extends TargetIdentity {
   /** Answer the system alert in front of the app with the named button,
    * once. No alert within the bound, or no such button, fails. iOS only. */
   answerAlert?(button: string, context: TargetContext): Promise<void>;
+  /** Native iOS only. Return whether the optional password sheet was declined. */
+  declineSavePassword?(context: TargetContext): Promise<boolean>;
   /** One touch down/up at device coordinates. */
   tapAt?(point: TargetPoint, context: TargetContext): Promise<void>;
   viewport?(context: TargetContext): Promise<TargetSize>;
@@ -579,7 +581,7 @@ export class TargetApp {
     }
   }
 
-  private optional<K extends 'openClean' | 'back' | 'keyboardShown' | 'hideKeyboard' | 'tapAt' | 'viewport' | 'terminate' | 'activate' | 'screenDigest' | 'foreground' | 'fingerprint' | 'biometric' | 'answerAlert'>(name: K): NonNullable<TargetDriver[K]> {
+  private optional<K extends 'openClean' | 'back' | 'keyboardShown' | 'hideKeyboard' | 'tapAt' | 'viewport' | 'terminate' | 'activate' | 'screenDigest' | 'foreground' | 'fingerprint' | 'biometric' | 'answerAlert' | 'declineSavePassword'>(name: K): NonNullable<TargetDriver[K]> {
     const method = this.driver[name];
     if (typeof method !== 'function') throw stopped('unsupported_operation');
     return method.bind(this.driver) as NonNullable<TargetDriver[K]>;
@@ -603,6 +605,13 @@ export class TargetApp {
       if (typeof button !== 'string' || !button || button.length > 64 || /[\u0000-\u001f]/.test(button)) throw stopped('invalid_value');
       await this.optional('answerAlert')(button, context);
     }, options.timeoutMs);
+  }
+  /** Native iOS only. Look for an English Save Password prompt for four
+   * seconds. Return true after declining it once and verifying dismissal,
+   * false when absent. Recorded as an alert action, never an assertion. */
+  declineSavePassword(options: TargetOperationOptions = {}) {
+    return this.perform('answer-alert', context => this.optional('declineSavePassword')(context),
+      options.timeoutMs === undefined ? 15000 : options.timeoutMs);
   }
   /** Assert the software keyboard is shown or hidden. Android and iOS. */
   toHaveKeyboard(visible: boolean, timeoutMs?: number) {

@@ -134,6 +134,46 @@ final class Agent: XCTestCase {
         throw Failure.notHittable
     }
 
+    // Only an explicit request can decline a save offer. A "Not Now"
+    // elsewhere in the hierarchy never qualifies. Keep the query scoped
+    // through the tap so a navigation cannot redirect it to another button.
+    @MainActor private func declineSavePassword(_ app: XCUIApplication, _ check: () throws -> Void) throws -> Bool {
+        let until = ProcessInfo.processInfo.systemUptime + 4
+        let sheets = app.sheets.matching(NSPredicate(format: "label == %@", "Save Password?"))
+        while true {
+            try check()
+            let count = sheets.count
+            guard app.state == .runningForeground else { throw Failure.missing }
+            if count > 0 {
+                guard count == 1, app.sheets.count == 1 else { throw Failure.ambiguous }
+                break
+            }
+            if ProcessInfo.processInfo.systemUptime >= until { return false }
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+
+        let buttons = sheets.descendants(matching: .button)
+        let decline = buttons.matching(NSPredicate(format: "label == %@", "Not Now"))
+        let save = buttons.matching(NSPredicate(format: "label IN %@", ["Save Password", "Save"]))
+        func validate() throws {
+            guard app.sheets.count == 1, app.alerts.count == 0, buttons.count == 2,
+                  save.count == 1, decline.count == 1 else { throw Failure.changed }
+        }
+        try validate()
+        let button = try ready(decline, "Not Now", buttonLabel: true, check)
+        try validate()
+        guard app.state == .runningForeground else { throw Failure.missing }
+        try check()
+        button.tap()
+        while true {
+            try check()
+            let remaining = app.sheets.count
+            guard app.state == .runningForeground else { throw Failure.missing }
+            if remaining == 0 { return true }
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+    }
+
     // Only the explicit answer-alert command may look outside the app.
     // Never use a named button elsewhere on the screen as a fallback.
     @MainActor private func answerAlert(_ app: XCUIApplication, _ label: String,
@@ -209,6 +249,7 @@ final class Agent: XCTestCase {
             guard let item = try? buttons.element.snapshot(), item.elementType == .button, item.label == label else { throw Failure.changed }
             if op == "button-enabled" { return [String(item.isEnabled)] }
             return [String(!item.frame.isEmpty && app.frame.intersects(item.frame))]
+        case ("decline-save-password", 0): return [String(try declineSavePassword(app, check))]
         case ("answer-alert", 1):
             try answerAlert(app, args[0], check)
             return []

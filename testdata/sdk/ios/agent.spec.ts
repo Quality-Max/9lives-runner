@@ -67,6 +67,12 @@ if (mode === 'login') {
     await app.getByTestId('log-in').toBeHidden(15000);
     await app.getByTestId('home.title').toBeVisible(15000);
     await app.toHaveKeyboard(false, 15000);
+    await app.getByTestId('unrelated').tap({timeoutMs: 15000});
+    assert.equal(await app.declineSavePassword(), false);
+    await app.answerAlert('Not Now', {timeoutMs: 15000});
+    await app.getByTestId('offer').tap({timeoutMs: 15000});
+    assert.equal(await app.declineSavePassword(), true);
+    await app.getByTestId('home.status').toHaveText('Declined', 15000);
     await app.getByTestId('notify').tap({timeoutMs: 15000});
     // A real button on the underlying screen cannot answer the alert.
     await assert.rejects(driver.answerAlert!('Turn on notifications', context()), {code: 'missing'});

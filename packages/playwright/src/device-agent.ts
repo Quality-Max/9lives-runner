@@ -55,7 +55,7 @@ export async function connectDeviceAgent(socket: string, identity: string, app: 
 
 export function deviceAgentActions(current: () => DeviceChannel, appProcess: ProcessProbe, platform: 'ios' | 'android',
     buttonLabels: Record<string, string> = {}):
-    Pick<TargetDriver, 'observeTestId' | 'keyboardShown' | 'answerAlert' | 'probe'> {
+    Pick<TargetDriver, 'observeTestId' | 'keyboardShown' | 'answerAlert' | 'declineSavePassword' | 'probe'> {
   // Copy the explicit mapping once. A label never participates in ordinary
   // ID lookup and never appears in a step title, receipt or error.
   if (!buttonLabels || typeof buttonLabels !== 'object' || Array.isArray(buttonLabels) ||
@@ -82,6 +82,9 @@ export function deviceAgentActions(current: () => DeviceChannel, appProcess: Pro
   };
   return {
     ...(platform === 'ios' ? {
+      async declineSavePassword(c: TargetContext) {
+        return await call(c, 'decline-save-password') === 'true';
+      },
       async answerAlert(button: string, c: TargetContext) {
         if (typeof button !== 'string' || !button.trim() || button.length > 64 ||
             /[\x00-\x1f\x7f-\x9f\ud800-\udfff]/u.test(button)) throw fail('invalid_value');

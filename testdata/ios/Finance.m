@@ -23,6 +23,14 @@
   [notify setTitle:@"Turn on notifications" forState:UIControlStateNormal];
   [notify addTarget:self action:@selector(notify:) forControlEvents:UIControlEventTouchUpInside];
   [self.view addSubview:notify];
+  for (NSString *name in @[@"offer", @"unrelated"]) {
+    UIButton *sheet = [UIButton buttonWithType:UIButtonTypeSystem];
+    sheet.frame = CGRectMake(30, [name isEqual:@"offer"] ? 330 : 390, 300, 50);
+    sheet.accessibilityIdentifier = name;
+    [sheet setTitle:name forState:UIControlStateNormal];
+    [sheet addTarget:self action:@selector(showSheet:) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:sheet];
+  }
   CGFloat bottom = UIScreen.mainScreen.bounds.size.height;
   UIButton *next = [UIButton buttonWithType:UIButtonTypeSystem];
   next.frame = CGRectMake(30,bottom-140,300,50); next.accessibilityIdentifier = @"continue";
@@ -35,6 +43,19 @@
 // Return keeps the keyboard up, as many real forms do.
 - (BOOL)textFieldShouldReturn:(UITextField *)field { self.status.text = [@"Noted " stringByAppendingString:field.text]; return NO; }
 - (void)next:(id)sender { self.status.text = @"Continued"; }
+// Same buttons, different titles. Only the password sheet may be declined.
+- (void)showSheet:(UIButton *)sender {
+  BOOL offer = [sender.accessibilityIdentifier isEqual:@"offer"];
+  NSString *title = offer ? @"Save Password?" : @"Save changes?";
+  UIAlertController *sheet = [UIAlertController alertControllerWithTitle:title message:nil preferredStyle:UIAlertControllerStyleActionSheet];
+  [sheet addAction:[UIAlertAction actionWithTitle:@"Save Password" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+    self.status.text = @"Saved";
+  }]];
+  [sheet addAction:[UIAlertAction actionWithTitle:@"Not Now" style:UIAlertActionStyleCancel handler:^(UIAlertAction *action) {
+    self.status.text = offer ? @"Declined" : @"Closed";
+  }]];
+  [self presentViewController:sheet animated:YES completion:nil];
+}
 - (void)notify:(id)sender {
   [UNUserNotificationCenter.currentNotificationCenter requestAuthorizationWithOptions:UNAuthorizationOptionAlert completionHandler:^(BOOL granted, NSError *error) {
     dispatch_async(dispatch_get_main_queue(), ^{ self.status.text = granted ? @"Notifications on" : @"Notifications off"; });
