@@ -58,6 +58,8 @@ it('displays successful medians and pass counts from all 120 attempts, including
 
 it('distinguishes a receipt assertion from earlier failures and separates the diagnostic runs', () => {
   render(<TransferDefect />);
+  expect(screen.getByLabelText('One TypeScript test on Android, iOS and Chromium').tagName).toBe('VIDEO');
+  expect(screen.getByText(/recorded demo used extra pauses/)).toBeTruthy();
   const runs = data('transfer');
   const android = runs.filter(row => row[2] === 'Android' && row[4] === 'tagged');
   expect(android.filter(row => row[6] === 'blocked')).toHaveLength(4);

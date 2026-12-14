@@ -1,0 +1,26 @@
+WEBVTT
+
+00:02.195 --> 00:05.898
+One TypeScript test.
+Two native drivers. One browser.
+
+00:06.315 --> 00:09.145
+Send five dollars.
+Check all three receipts.
+
+00:10.675 --> 00:12.178
+Now, let’s break the build.
+
+00:12.925 --> 00:14.929
+Same test. Watch the amounts.
+
+00:15.585 --> 00:17.025
+Would your test catch this?
+
+00:17.875 --> 00:21.821
+On iOS, five dollars became
+nine hundred and ninety-nine.
+
+00:21.985 --> 00:24.500
+9lives caught all three
+at the receipt check.

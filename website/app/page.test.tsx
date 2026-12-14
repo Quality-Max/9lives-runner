@@ -49,15 +49,22 @@ it('retains nine page checks, legal information, and ecosystem references', () =
 
 it('pairs each transfer run with playback options, a text summary and agent instructions', () => {
   render(<Home />);
-  for (const name of ['healthy', 'defect']) {
-    const video = document.querySelector(`video[poster="/transfer/${name}.png"]`) as HTMLVideoElement;
+  for (const name of ['native', 'defect']) {
+    const video = document.querySelector(`video[poster^="/transfer/${name}."]`) as HTMLVideoElement;
     expect(video.controls).toBe(true);
     expect(video.autoplay).toBe(false);
+    expect(video.preload).toBe('none');
     expect([...video.querySelectorAll('source')].map(source => source.getAttribute('src')))
       .toEqual([`/transfer/${name}.webm`, `/transfer/${name}.mp4`]);
     const caption = document.getElementById(video.getAttribute('aria-describedby')!);
-    expect(caption?.textContent).toContain(name === 'healthy' ? 'pass the receipt check' : 'All three assertions fail');
+    expect(caption?.textContent).toContain(name === 'native' ? 'simulated $5 transfer' : 'All three assertions fail');
   }
+  const demo = document.querySelector('.hero video') as HTMLVideoElement;
+  expect(demo.muted).toBe(false);
+  expect(demo.querySelector('track[kind="captions"][srclang="en"]')?.getAttribute('src')).toBe('/transfer/native.en.vtt');
+  expect(screen.getByRole('link', {name: /Watch on YouTube/}).getAttribute('href')).toBe('https://youtu.be/w33YLAvL3wc');
+  expect(screen.getByRole('link', {name: /Compare the passing run/}).getAttribute('href')).toBe('/transfer/healthy.mp4');
+  expect(screen.getByText(/pass the receipt check/)).toBeTruthy();
   for (const command of ['install android', 'install ios', 'list', 'doctor']) {
     expect(screen.getByText(`9l driver ${command}`)).toBeTruthy();
   }

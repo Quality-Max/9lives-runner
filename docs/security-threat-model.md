@@ -11,6 +11,10 @@ as the same OS user share that user's privileges.
 
 ## Assets and trust boundaries
 
+The transfer demo serves its poster, video and captions from the site itself.
+The optional YouTube link opens an external site without a referrer. The
+player does not embed YouTube or send viewer data to it during playback.
+
 [`9l driver install`](device-protocol.md#install-and-check-drivers) builds
 embedded sources with trusted local SDKs, Xcode and JDK tools. It runs
 tools with selected environment keys and discards build output. Android

@@ -17,7 +17,7 @@ function policy(path) {
     const path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
     const file = resolve(root, 'docs/explainer', '.' + (path === '/' ? '/index.html' : path));
     if (!file.startsWith(resolve(root, 'docs/explainer') + '/') || !existsSync(file)) return res.writeHead(404).end();
-    const type = { '.html': 'text/html', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png', '.webm': 'video/webm', '.mp4': 'video/mp4' }[extname(file)];
+    const type = { '.html': 'text/html', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png', '.webm': 'video/webm', '.mp4': 'video/mp4', '.vtt': 'text/vtt', '.webp': 'image/webp' }[extname(file)];
     res.writeHead(200, { 'content-type': type || 'application/octet-stream' });
     res.end(readFileSync(file));
   });
