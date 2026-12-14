@@ -1,11 +1,17 @@
+import {setTimeout as delay} from 'node:timers/promises';
 import type {ChildProcess} from 'node:child_process';
 import {createServer} from 'node:net';
 import {once} from 'node:events';
 import {DeviceChannel, DeviceReplyError, deviceRequestContext, type DeviceRequest} from './device-protocol';
-import {controlPattern, type TargetContext, type TargetDriver, type TargetHandle, type TargetLayerEvidence} from './targets';
+import {controlPattern, validAlertWait, type TargetContext, type TargetDriver, type TargetHandle, type TargetLayerEvidence} from './targets';
 
 type ProcessProbe = (c: TargetContext) => Promise<TargetLayerEvidence['appProcess']>;
 const fail = (code: string) => new Error(`9lives device: ${code}`);
+
+function validateButton(button: string) {
+  if (typeof button !== 'string' || !button.trim() || button.length > 64 ||
+      /[\x00-\x1f\x7f-\x9f\ud800-\udfff]/u.test(button)) throw fail('invalid_value');
+}
 
 // A host process sampler can take longer to exit than its command timeout.
 // Cancel it within its share and keep any independent agent observations.
@@ -53,20 +59,41 @@ export async function connectDeviceAgent(socket: string, identity: string, app: 
   } finally { listener.close(); }
 }
 
+export type TextLabels = Record<string, string | {contains: string} | {prefix: string}>;
+type Label = {kind: 'button' | 'text' | 'contains' | 'prefix'; value: string};
+
+function aliases(buttons: Record<string, string>, texts: TextLabels) {
+  const result = new Map<string, Label>();
+  for (const [kind, entries] of [['button', buttons], ['text', texts]] as const) {
+    const code = 'invalid_' + kind + '_labels';
+    if (!entries || typeof entries !== 'object' || Array.isArray(entries) ||
+        ![null, Object.prototype].includes(Object.getPrototypeOf(entries))) throw fail(code);
+    for (const [id, raw] of Object.entries(entries)) {
+      if (!controlPattern.test(id) || result.size >= 128) throw fail(code);
+      const partial = kind === 'text' && raw && typeof raw === 'object' && !Array.isArray(raw) &&
+        Object.keys(raw).length === 1;
+      const match = partial && Object.hasOwn(raw, 'contains') && 'contains' in raw ? {kind: 'contains', value: raw.contains} as const :
+        partial && Object.hasOwn(raw, 'prefix') && 'prefix' in raw ? {kind: 'prefix', value: raw.prefix} as const : {kind, value: raw};
+      const {value} = match;
+      if (result.has(id) || typeof value !== 'string' || !value.trim() || Buffer.byteLength(value) > 256 ||
+          /[\x00-\x09\x0b-\x1f\x7f-\x9f\ud800-\udfff]/u.test(value)) throw fail(code + ': ' + id);
+      result.set(id, {kind: match.kind, value});
+    }
+  }
+  return result;
+}
+
 export function deviceAgentActions(current: () => DeviceChannel, appProcess: ProcessProbe, platform: 'ios' | 'android',
-    buttonLabels: Record<string, string> = {}):
-    Pick<TargetDriver, 'observeTestId' | 'keyboardShown' | 'answerAlert' | 'declineSavePassword' | 'probe'> {
+    buttonLabels: Record<string, string> = {}, textLabels: TextLabels = {}):
+    Pick<TargetDriver, 'keyboardDone' | 'browserState' | 'browserAddress' | 'focusAddress' | 'notificationVisible' | 'tapNotification' | 'allowNotifications' |
+      'observeTestId' | 'screenElements' | 'touch' | 'fillOnlyField' | 'keyboardShown' | 'answerAlert' | 'answerAlertIfShown' | 'declineSavePassword' | 'probe'> {
   // Copy the explicit mapping once. A label never participates in ordinary
   // ID lookup and never appears in a step title, receipt or error.
-  if (!buttonLabels || typeof buttonLabels !== 'object' || Array.isArray(buttonLabels) ||
-      ![null, Object.prototype].includes(Object.getPrototypeOf(buttonLabels))) throw fail('invalid_button_labels');
-  const buttons = new Map(Object.entries(buttonLabels));
-  if (buttons.size > 128) throw fail('invalid_button_labels');
-  for (const [id, label] of buttons) {
-    if (!controlPattern.test(id) || typeof label !== 'string' || !label.trim() || Buffer.byteLength(label) > 256 ||
-        /[\x00-\x1f\x7f-\x9f\ud800-\udfff]/u.test(label)) throw fail('invalid_button_labels');
-  }
-  const count = (id: string): DeviceRequest => buttons.has(id) ? ['button-count', buttons.get(id)!] : ['count', id];
+  const labels = aliases(buttonLabels, textLabels);
+  const count = (id: string): DeviceRequest => {
+    const label = labels.get(id);
+    return label ? [`${label.kind}-count`, label.value] : ['count', id];
+  };
   let lookupBefore: TargetLayerEvidence['lookupBefore'] = 'none';
   let failed = false;
   const call = async (c: TargetContext, ...args: DeviceRequest) => {
@@ -76,18 +103,89 @@ export function deviceAgentActions(current: () => DeviceChannel, appProcess: Pro
       return fields[0];
     } catch (error) { failed = true; throw error; }
   };
-  const fill = async (op: 'fill' | 'fill-submit', id: string, value: string, ctx: TargetContext) => {
+  // A transition can invalidate a lookup between count and visibility. Only a
+  // fresh successful read can establish absence. Never replay any input.
+  const read = async (c: TargetContext, ...request: DeviceRequest) => {
+    for (let i = 0; ; i++) {
+      try { return await call(c, ...request); }
+      catch (error) {
+        if (i >= 3 || !(error instanceof DeviceReplyError) ||
+            !(error.code === 'changed' || (platform === 'android' && error.code === 'missing')) ||
+            c.deadlineMs - Date.now() <= 150) throw error;
+        await delay(100, undefined, {signal: c.signal});
+      }
+    }
+  };
+  const validateInput = (value: string) => {
     if (typeof value !== 'string' || Buffer.byteLength(value) > 4096 || /[\x00-\x1f\x7f-\x9f\ud800-\udfff]/u.test(value)) throw fail('invalid_value');
+  };
+  const fill = async (op: 'fill' | 'fill-submit', id: string, value: string, ctx: TargetContext) => {
+    validateInput(value);
     await call(ctx, op, id, value);
   };
   return {
+    ...(platform === 'android' ? {
+      async allowNotifications(c: TargetContext) { return await call(c, 'allow-notifications') === 'true'; },
+      async notificationVisible(title: string, c: TargetContext) {
+        validateButton(title);
+        return await call(c, 'notification-visible', title) === 'true';
+      },
+      async tapNotification(title: string, c: TargetContext) {
+        validateButton(title);
+        await call(c, 'notification-tap', title);
+      },
+      async browserAddress(c: TargetContext, pkg?: string) {
+        if (!pkg || pkg.length > 200 || !/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$/.test(pkg)) throw fail('invalid_value');
+        const value = await call(c, 'browser-link', pkg);
+        return value ? {id: '', value} : undefined;
+      },
+    } : {
+      async keyboardDone(c: TargetContext) { return await call(c, 'keyboard-done') === 'true'; },
+      async browserState(c: TargetContext) { return await call(c, 'browser-state') as 'app' | 'browser' | 'other'; },
+      async browserAddress(c: TargetContext) {
+        const [id, value] = await current().call(c, 'safari-address');
+        return id ? {id, value} : undefined;
+      },
+      async focusAddress(c: TargetContext) { await call(c, 'focus-address'); },
+    }),
+    async screenElements(c) {
+      const fields = await current().call(c, 'elements');
+      const nodes = [];
+      for (let i = 0; i < fields.length; i += 10) {
+        const [kind, id, label, x, y, width, height, enabled, scrollable, clickable] = fields.slice(i, i + 10);
+        nodes.push({kind, id, label, x: Number(x), y: Number(y), width: Number(width), height: Number(height),
+          enabled: enabled === 'true', scrollable: scrollable === 'true', clickable: clickable === 'true'});
+      }
+      return nodes;
+    },
+    async fillOnlyField(value, c, submit = false) {
+      validateInput(value);
+      if (typeof submit !== 'boolean' || (submit && platform !== 'ios')) throw fail('unsupported_operation');
+      await call(c, submit ? 'fill-only-submit' : 'fill-only', value);
+    },
     ...(platform === 'ios' ? {
-      async declineSavePassword(c: TargetContext) {
+      async touch(point: {x: number; y: number}, c: TargetContext, to?: {x: number; y: number}) {
+        const encode = ({x, y}: typeof point) => {
+          if (![x, y].every(n => Number.isInteger(n) && n >= 0 && n < 100000)) throw fail('invalid_value');
+          return [x, y].join(',');
+        };
+        if (to !== undefined) await call(c, 'drag', encode(point), encode(to));
+        else await call(c, 'touch', encode(point));
+      },
+      async declineSavePassword(c: TargetContext, waitMs?: number) {
+        if (waitMs !== undefined) {
+          if (!validAlertWait(waitMs)) throw fail('invalid_value');
+          return await call(c, 'decline-save-password', String(waitMs)) === 'true';
+        }
         return await call(c, 'decline-save-password') === 'true';
       },
+      async answerAlertIfShown(button: string, c: TargetContext, waitMs: number) {
+        validateButton(button);
+        if (!validAlertWait(waitMs)) throw fail('invalid_value');
+        return await call(c, 'answer-alert-if-shown', button, String(waitMs)) === 'true';
+      },
       async answerAlert(button: string, c: TargetContext) {
-        if (typeof button !== 'string' || !button.trim() || button.length > 64 ||
-            /[\x00-\x1f\x7f-\x9f\ud800-\udfff]/u.test(button)) throw fail('invalid_value');
+        validateButton(button);
         await call(c, 'answer-alert', button);
       },
     } : {}),
@@ -95,15 +193,18 @@ export function deviceAgentActions(current: () => DeviceChannel, appProcess: Pro
     async observeTestId(id, c) {
       if (!controlPattern.test(id)) throw fail('invalid_control');
       let n: string;
-      try { n = await call(c, ...count(id)); lookupBefore = 'ok'; }
+      try { n = await read(c, ...count(id)); lookupBefore = 'ok'; }
       catch (error) { lookupBefore = 'failed'; throw error; }
-      const label = buttons.get(id);
+      const label = labels.get(id);
       if (label !== undefined) return Array.from({length: Number(n)}, (): TargetHandle => ({
-        async tap(ctx) { await call(ctx, 'button-tap', label); },
-        async visible(ctx) { return await call(ctx, 'button-visible', label) === 'true'; },
+        async tap(ctx) {
+          if ((label.kind === 'contains' || label.kind === 'prefix')) throw fail('unsupported_operation');
+          await call(ctx, `${label.kind}-tap`, label.value);
+        },
+        async visible(ctx) { return await read(ctx, `${label.kind}-visible`, label.value) === 'true'; },
         async state(name, ctx) {
-          if (name !== 'enabled') throw fail('unsupported_state');
-          return await call(ctx, 'button-enabled', label) === 'true';
+          if (name !== 'enabled' || (label.kind === 'contains' || label.kind === 'prefix')) throw fail('unsupported_state');
+          return await call(ctx, `${label.kind}-enabled`, label.value) === 'true';
         },
         async text() { throw fail('unsupported_operation'); },
         async fill() { throw fail('unsupported_operation'); },
@@ -114,10 +215,10 @@ export function deviceAgentActions(current: () => DeviceChannel, appProcess: Pro
         ...(platform === 'ios' ? {
           fillAndSubmit: (value: string, ctx: TargetContext) => fill('fill-submit', id, value, ctx),
         } : {}),
-        async visible(ctx) { return await call(ctx, 'visible', id) === 'true'; },
+        async visible(ctx) { return await read(ctx, 'visible', id) === 'true'; },
         async text(ctx) { return call(ctx, 'text', id); },
         async state(name, ctx) {
-          if (name !== 'enabled' && !(platform === 'android' && name === 'checked')) throw fail('unsupported_state');
+          if (name !== 'enabled' && name !== 'checked') throw fail('unsupported_state');
           return await call(ctx, name, id) === 'true';
         },
       }));
@@ -159,7 +260,7 @@ export function deviceAgentActions(current: () => DeviceChannel, appProcess: Pro
         } catch (error) {
           if (rejected(error)) result.control = 'failed';
         }
-        if (result.control === 'absent' && !buttons.has(failure.control) && available()) {
+        if (result.control === 'absent' && !labels.has(failure.control) && available()) {
           try {
             if ((await channel.call(request, 'label', failure.control))[0] === 'true') result.twin = 'label';
           } catch { /* Optional label evidence stays unread. */ }

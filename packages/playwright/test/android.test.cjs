@@ -1137,6 +1137,7 @@ test('owned emulator verifies snapshots before any install or session', {skip: p
         "package: name='dev.ninelives.agent'" : "package: name='dev.ninelives.fixture' versionCode='7'";
       else if (args.includes('sys.boot_completed')) result = '1';
       else if (args.includes('/proc/sys/kernel/random/boot_id')) result = device.boot;
+      else if (args.includes('id') && args.includes('-u')) result = device.user;
       else if (args.includes('packages')) result = device.packages;
       else if (script.includes('dumpsys window; dumpsys power')) result = device.state;
       else if (script.includes('dumpsys fingerprint')) result = device.fingerprint;
@@ -1190,6 +1191,20 @@ test('owned emulator verifies snapshots before any install or session', {skip: p
         {...snapshot, unknown:true}, {...snapshot, name:'x'.repeat(65)}, {...snapshot, bootIdSHA256:'short'}]) {
         assert.throws(() => nativeAndroidTargetDriver({...config, snapshot:bad}), /invalid_configuration/);
       }
+      for (const user of ['0', '2000']) {
+        device = {boot, user};
+        commands.length = 0;
+        const instance = nativeAndroidTargetDriver({...config, emulatorRoot:true});
+        try {
+          // The fake signer stops the successful root case at build identity.
+          await assert.rejects(instance.open(context()));
+        } finally { await instance.close(); }
+        const root = commands.findIndex(cmd => cmd.endsWith(' root'));
+        const reconnect = commands.findIndex(cmd => cmd.endsWith(' wait-for-device'));
+        assert(root >= 0 && reconnect > root);
+        assert.equal(commands.filter(cmd => cmd.includes('boot_id')).length, 2);
+        assert.equal(commands.some(cmd => cmd.includes(' install ')), user === '0');
+      }
       const clean = 'package:android\npackage:com.android.settings';
       for (const [saved, packages, stage] of [
         [boot.replace('0', '1'), clean, 'snapshot_boot'], ['', clean, 'snapshot_boot'],
@@ -1213,6 +1228,7 @@ test('owned emulator verifies snapshots before any install or session', {skip: p
         assert.equal(emulator.includes('-no-snapshot'), !chosen);
         assert.equal(emulator.join(' ').includes('-snapshot clean -no-snapshot-save'), !!chosen);
         assert.equal(commands.some(cmd => cmd.includes('boot_id')), !!chosen);
+        assert.equal(commands.some(cmd => cmd.endsWith(' root')), false);
         assert.equal(commands.some(cmd => cmd.includes(' install ')), stage === 'build_identity');
         assert.equal(commands.some(cmd => cmd.includes('am start')), false);
       }

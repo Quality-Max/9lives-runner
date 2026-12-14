@@ -99,7 +99,7 @@ for (const mode of cases) {
       assert(!raw.includes(value) && !run.stdout.includes(value), 'login or alert content in evidence');
     }
     assert.deepEqual(steps.map(f => f.operation), ['open', 'fill', 'assert-visible', 'fill', 'assert-hidden',
-      'assert-visible', 'assert-keyboard', 'tap', 'answer-alert', 'answer-alert', 'tap', 'answer-alert',
+      'assert-visible', 'assert-keyboard', 'answer-alert', 'tap', 'answer-alert', 'answer-alert', 'tap', 'answer-alert',
       'assert-text', 'tap', 'answer-alert', 'assert-text']);
     assert(steps.every(f => f.status === 'passed'));
     assert.equal(receipt.targetAssertions, 6);

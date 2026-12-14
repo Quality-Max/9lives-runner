@@ -2,6 +2,8 @@ import {createTargetTest} from '@9l/playwright';
 import {nativeIOSTargetDriver} from '@9l/playwright/ios';
 import {nativeAndroidTargetDriver} from '@9l/playwright/android';
 import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {setTimeout as delay} from 'node:timers/promises';
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 
@@ -16,17 +18,19 @@ const fixture = (platform: string) => JSON.parse(readFileSync(resolve(context, `
 const os = process.env.NINELIVES_IOS_OS ?? '18.6';
 if (!/^[0-9]{1,3}(\.[0-9]{1,5}){1,2}$/.test(os)) throw new Error('invalid NINELIVES_IOS_OS');
 
-const buttonLabels = {dismiss: 'Close ✓ 👩‍💻', duplicate: 'Duplicate', partial: 'Close'};
+const buttonLabels = {dismiss: 'Close ✓ 👩‍💻', duplicate: 'Duplicate', partial: 'Close', tab: 'Library\nTab 2 of 5'};
+const textLabels = {summary: 'Ready for review', fragment: {contains: 'for review'}, link: 'Show details',
+  tabResult: 'Tab opened', linkResult: 'Link opened', twin: 'Close ✓ 👩‍💻'};
 let driver: ReturnType<typeof nativeIOSTargetDriver> | ReturnType<typeof nativeAndroidTargetDriver>;
 const test = createTargetTest({native: target => {
   if (target.kind === 'ios') {
     const built = fixture('ios');
-    return driver = nativeIOSTargetDriver({buttonLabels, appId: target.appId, app: built.app, appSHA256: built.appSHA256, bundleId: built.bundleId,
+    return driver = nativeIOSTargetDriver({buttonLabels, textLabels, appId: target.appId, app: built.app, appSHA256: built.appSHA256, bundleId: built.bundleId,
       runtime: `com.apple.CoreSimulator.SimRuntime.iOS-${os.replaceAll('.', '-')}`,
       deviceType: process.env.NINELIVES_IOS_DEVICE_TYPE ?? 'com.apple.CoreSimulator.SimDeviceType.iPhone-16'});
   }
   const built = fixture('android');
-  return driver = nativeAndroidTargetDriver({buttonLabels, appId: target.appId, avd: process.env.NINELIVES_ANDROID_AVD!,
+  return driver = nativeAndroidTargetDriver({buttonLabels, textLabels, appId: target.appId, avd: process.env.NINELIVES_ANDROID_AVD!,
     apk: built.apk, apkSHA256: built.apkSHA256, appPackage: built.appPackage, activity: built.activity});
 }});
 
@@ -38,7 +42,7 @@ test('Flutter login through the device agent', async ({app}, testInfo) => {
     // Check the rejection directly so the test can continue on this channel.
     const request = {signal: AbortSignal.timeout(15000), deadlineMs: Date.now() + 15000};
     const [field] = await driver.observeTestId('username', request);
-    await assert.rejects(field.fill('transient-input', request), {code: 'changed'});
+    await assert.rejects(field.fill('transient-input', request), {code: 'notPersisted'});
   }
   await app.getByTestId('username').fill('ada@example.com', {timeoutMs: 15000});
   // A password of the right length and the wrong content: the agent can
@@ -60,6 +64,18 @@ test('Flutter login through the device agent', async ({app}, testInfo) => {
   await app.getByTestId('home.title').toHaveText('Welcome', 15000);
   await app.getByTestId('dismiss').toBeVisible(15000);
   const request = () => ({signal: AbortSignal.timeout(15000), deadlineMs: Date.now() + 15000});
+  await app.getByTestId('summary').toBeVisible(15000);
+  await app.getByTestId('fragment').toBeVisible(15000);
+  const [fragment] = await driver.observeTestId('fragment', request());
+  await assert.rejects(fragment.tap(request()), /unsupported_operation/);
+  const twins = await driver.observeTestId('twin', request());
+  assert.equal(twins.length, 2);
+  await assert.rejects(twins[0].tap(request()), {code: 'ambiguous'});
+  await app.getByTestId('tab').tap({timeoutMs: 15000});
+  await app.getByTestId('tabResult').toBeVisible(15000);
+  await app.getByTestId('fragment').toBeHidden(15000);
+  await app.getByTestId('link').tap({timeoutMs: 15000});
+  await app.getByTestId('linkResult').toBeVisible(15000);
   assert.equal((await driver.observeTestId('partial', request())).length, 0);
   const duplicates = await driver.observeTestId('duplicate', request());
   assert.equal(duplicates.length, 2);
@@ -71,4 +87,48 @@ test('Flutter login through the device agent', async ({app}, testInfo) => {
   await app.getByTestId('dismiss').toBeHidden(15000);
   assert.equal(await close.visible(request()), false);
   assert.equal(await password.visible(request()), false);
+
+  if (testInfo.project.name.startsWith('android:')) {
+    const serial = app.deviceSerial();
+    assert.match(serial, /^emulator-[0-9]+$/);
+    const shell = (...args: string[]) => execFileSync(resolve(process.env.ANDROID_HOME!, 'platform-tools/adb'),
+      ['-s', serial, 'shell', ...args], {timeout: 10000, stdio: 'ignore'});
+    const until = async (probe: () => Promise<boolean>) => {
+      const end = Date.now() + 15000;
+      do {
+        if (await probe()) return;
+        await delay(250);
+      } while (Date.now() < end);
+      assert.fail('Device state did not settle');
+    };
+
+    // Rotate only this disposable phone. A landscape-only coordinate must
+    // be accepted even though the recorded launch geometry was portrait.
+    const portrait = await driver.viewport!(request());
+    assert(portrait.height > portrait.width);
+    shell('wm', 'user-rotation', 'lock', '1');
+    await until(async () => (await driver.viewport!(request())).width > portrait.width);
+    const {width, height} = await driver.viewport!(request());
+    assert(width > height);
+    await assert.rejects(driver.tapAt!({x: 10, y: height}, request()), /invalid_point/);
+    await driver.tapAt!({x: width - 80, y: Math.floor(height / 2)}, request());
+    shell('wm', 'user-rotation', 'lock', '0');
+    await until(async () => (await driver.viewport!(request())).width === portrait.width);
+
+    // Both strings are visible in one System UI row. Only the title can
+    // select it. A body match must never authorize a tap.
+    shell('cmd', 'notification', 'post', '-t', 'FixtureTitle', 'fixture', 'FixtureBody');
+    shell('cmd', 'statusbar', 'expand-notifications');
+    await until(async () => {
+      try { return await driver.notificationVisible!('FixtureTitle', request()); }
+      catch (error) {
+        if ((error as {code?: string}).code === 'changed') return false;
+        throw error;
+      }
+    });
+    assert.equal(await driver.notificationVisible!('FixtureBody', request()), false);
+    await assert.rejects(driver.tapNotification!('FixtureBody', request()), {code: 'missing'});
+    assert.equal(await driver.notificationVisible!('FixtureTitle', request()), true);
+    shell('cmd', 'statusbar', 'collapse');
+  }
 });

@@ -70,6 +70,9 @@ final class Agent: XCTestCase {
                 }
                 try check()
                 let result = try perform(frame[2], Array(frame.dropFirst(4)), app, device, bundle, check)
+                if frame[2] == "elements", try JSONEncoder().encode(result).count + 128 >= maxBytes {
+                    throw Failure.unsupported
+                }
                 reply += ["ok"] + result
             } catch let failure as Failure {
                 reply += ["error", failure.rawValue]
@@ -88,7 +91,7 @@ final class Agent: XCTestCase {
         let result: String?
         switch item.elementType {
         case .secureTextField: throw Failure.unsupported
-        case .textField, .textView:
+        case .textField, .textView, .searchField:
             result = item.value as? String
             if let hint = item.placeholderValue, !hint.isEmpty, result == hint { throw Failure.unsupported }
         default: result = item.label
@@ -109,7 +112,7 @@ final class Agent: XCTestCase {
 
     // An appearing control can already be hittable while the transition
     // still consumes touches. Sample its frame before sending a single tap.
-    @MainActor private func ready(_ query: XCUIElementQuery, _ id: String, buttonLabel: Bool = false,
+    @MainActor private func ready(_ query: XCUIElementQuery, _ id: String, buttonLabel: Bool = false, textLabel: Bool = false,
                                   _ check: () throws -> Void) throws -> XCUIElement {
         let start = ProcessInfo.processInfo.systemUptime
         var since = start
@@ -119,7 +122,8 @@ final class Agent: XCTestCase {
             guard query.count == 1 else { throw Failure.changed }
             let element = query.element
             guard let item = try? element.snapshot(),
-                  buttonLabel ? (item.elementType == .button && item.label == id) : item.identifier == id
+                  buttonLabel ? (item.elementType == .button && item.label == id) :
+                    textLabel ? item.label == id : item.identifier == id
                   else { throw Failure.changed }
             let now = ProcessInfo.processInfo.systemUptime
             if item.frame != last || item.frame.isEmpty || !item.isEnabled {
@@ -134,11 +138,16 @@ final class Agent: XCTestCase {
         throw Failure.notHittable
     }
 
+    private func alertWait(_ raw: String) throws -> TimeInterval {
+        guard let ms = Int(raw), (0...10000).contains(ms), String(ms) == raw else { throw Failure.invalid }
+        return Double(ms) / 1000
+    }
+
     // Only an explicit request can decline a save offer. A "Not Now"
     // elsewhere in the hierarchy never qualifies. Keep the query scoped
     // through the tap so a navigation cannot redirect it to another button.
-    @MainActor private func declineSavePassword(_ app: XCUIApplication, _ check: () throws -> Void) throws -> Bool {
-        let until = ProcessInfo.processInfo.systemUptime + 4
+    @MainActor private func declineSavePassword(_ app: XCUIApplication, wait: TimeInterval = 4, _ check: () throws -> Void) throws -> Bool {
+        let until = ProcessInfo.processInfo.systemUptime + wait
         let sheets = app.sheets.matching(NSPredicate(format: "label == %@", "Save Password?"))
         while true {
             try check()
@@ -148,8 +157,9 @@ final class Agent: XCTestCase {
                 guard count == 1, app.sheets.count == 1 else { throw Failure.ambiguous }
                 break
             }
-            if ProcessInfo.processInfo.systemUptime >= until { return false }
-            Thread.sleep(forTimeInterval: 0.2)
+            let left = until - ProcessInfo.processInfo.systemUptime
+            if left <= 0 { return false }
+            Thread.sleep(forTimeInterval: min(left, 0.2))
         }
 
         let buttons = sheets.descendants(matching: .button)
@@ -174,12 +184,13 @@ final class Agent: XCTestCase {
         }
     }
 
-    // Only the explicit answer-alert command may look outside the app.
+    // The explicit answer-alert command may look for system dialogs.
     // Never use a named button elsewhere on the screen as a fallback.
-    @MainActor private func answerAlert(_ app: XCUIApplication, _ label: String,
-                                       _ check: () throws -> Void) throws {
+    @MainActor private func answerAlert(_ app: XCUIApplication, _ label: String, wait: TimeInterval? = nil,
+                                       _ check: () throws -> Void) throws -> Bool {
         guard !label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, label.utf16.count <= 64,
               !hasControl(label) else { throw Failure.invalid }
+        let until = wait.map { ProcessInfo.processInfo.systemUptime + $0 }
         let hosts = [app, XCUIApplication(bundleIdentifier: "com.apple.springboard")]
         while true {
             for host in hosts {
@@ -200,11 +211,52 @@ final class Agent: XCTestCase {
                     try check()
                     Thread.sleep(forTimeInterval: 0.1)
                 }
-                return
+                return true
             }
             try check()
-            Thread.sleep(forTimeInterval: 0.2)
+            if let until {
+                guard app.state == .runningForeground else { throw Failure.missing }
+                let left = until - ProcessInfo.processInfo.systemUptime
+                if left <= 0 { return false }
+                Thread.sleep(forTimeInterval: min(left, 0.2))
+            } else {
+                Thread.sleep(forTimeInterval: 0.2)
+            }
         }
+    }
+
+    @MainActor private func elements(_ app: XCUIApplication, _ check: () throws -> Void) throws -> [String] {
+        guard let root = try? app.snapshot(), !root.frame.isEmpty else { throw Failure.changed }
+        var stack: [XCUIElementSnapshot] = [root]
+        var result = [String]()
+        var remaining = 4096
+        while let node = stack.popLast() {
+            try check()
+            remaining -= 1
+            guard stack.count + node.children.count <= remaining else { throw Failure.unsupported }
+            let frame = node.frame.integral
+            let kind: String
+            switch node.elementType {
+            case .textField, .secureTextField, .textView, .searchField: continue
+            case .keyboard: kind = "Keyboard"
+            case .button: kind = "Button"
+            case .image: kind = "Image"
+            case .scrollView: kind = "ScrollView"
+            case .staticText: kind = "StaticText"
+            case .switch: kind = "Switch"
+            default: kind = "Other"
+            }
+            if node.elementType != .keyboard { stack.append(contentsOf: node.children.reversed()) }
+            if frame.isEmpty || !root.frame.intersects(frame) { continue }
+            let coords = [frame.minX, frame.minY, frame.width, frame.height]
+            guard coords.allSatisfy({ abs($0) < 1000000 }), result.count < 2560,
+                  node.label.utf8.count <= 4096, node.identifier.utf8.count <= 256 else { throw Failure.unsupported }
+            result += [kind, kind == "Keyboard" ? "" : node.identifier, kind == "Keyboard" ? "" : node.label]
+            result += coords.map { String(Int($0)) }
+            result += [String(node.isEnabled), String(kind == "ScrollView"), String(kind == "Button")]
+        }
+        guard app.state == .runningForeground else { throw Failure.changed }
+        return result
     }
 
     @MainActor private func perform(_ op: String, _ args: [String], _ app: XCUIApplication,
@@ -212,7 +264,7 @@ final class Agent: XCTestCase {
         switch (op, args.count) {
         case ("hello", 0): return [device, bundle]
         case ("viewport", 0):
-            guard app.wait(for: .runningForeground, timeout: 15) else { throw Failure.missing }
+            guard app.state == .runningForeground || app.wait(for: .runningForeground, timeout: 15) else { throw Failure.missing }
             // An app is in the foreground before it has drawn: a Flutter debug
             // build reports an empty frame until its first one. The caller's
             // deadline bounds the wait.
@@ -223,6 +275,53 @@ final class Agent: XCTestCase {
                 size = app.frame.size
             }
             return [String(Int(size.width)), String(Int(size.height))]
+        case ("browser-state", 0):
+            let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+            if safari.state == .runningForeground { return ["browser"] }
+            return [app.state == .runningForeground ? "app" : "other"]
+        case ("safari-address", 0), ("focus-address", 0):
+            let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+            guard safari.state == .runningForeground else { throw Failure.missing }
+            let fields = safari.descendants(matching: .textField)
+                .matching(NSPredicate(format: "identifier IN %@", ["URL", "TabBarItemTitle"]))
+            let count = fields.count
+            if count == 0 && op == "safari-address" { return [] }
+            guard count == 1, let item = try? fields.element.snapshot(), item.elementType == .textField,
+                  ["URL", "TabBarItemTitle"].contains(item.identifier) else { throw Failure.changed }
+            if op == "safari-address" {
+                guard let value = item.value as? String, value.utf8.count <= 4096 else { return [] }
+                return [item.identifier, value]
+            }
+            if fields.element.isHittable {
+                guard safari.state == .runningForeground else { throw Failure.changed }
+                try check()
+                fields.element.tap()
+                return []
+            }
+            // A first-run tip can cover Safari's address bar on a fresh Simulator.
+            // Permit one explicit tap at the stable bar, never a dialog button.
+            let frame = item.frame
+            let window = safari.frame
+            guard window.contains(frame), frame.width >= 44, frame.height >= 12, frame.height <= 88,
+                  frame.midY - window.minY < 180 || window.maxY - frame.midY < 180,
+                  safari.alerts.count == 0, safari.sheets.count == 0 else { throw Failure.notHittable }
+            Thread.sleep(forTimeInterval: 0.3)
+            try check()
+            guard fields.count == 1, let latest = try? fields.element.snapshot(),
+                  latest.identifier == item.identifier, latest.frame == frame,
+                  safari.frame == window, safari.state == .runningForeground else { throw Failure.changed }
+            let point = safari.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: frame.midX - window.minX, dy: frame.midY - window.minY))
+            // The address bar can stay fixed underneath a newly presented dialog.
+            guard safari.alerts.count == 0, safari.sheets.count == 0 else { throw Failure.notHittable }
+            try check()
+            point.tap()
+            return []
+        case ("activate", 0):
+            try check()
+            app.activate()
+            guard app.state == .runningForeground else { throw Failure.missing }
+            return []
         case ("terminate", 0): try check(); app.terminate(); return []
         case ("ping", 0): return []
         default: break
@@ -230,44 +329,96 @@ final class Agent: XCTestCase {
         // An unavailable app cannot prove absence, even for a negative assertion.
         guard app.state == .runningForeground else { throw Failure.missing }
         switch (op, args.count) {
-        case ("button-count", 1), ("button-visible", 1), ("button-enabled", 1), ("button-tap", 1):
+        case ("elements", 0): return try elements(app, check)
+        case ("touch", 1), ("drag", 2):
+            let size = app.frame.size
+            let origin = app.coordinate(withNormalizedOffset: .zero)
+            func point(_ raw: String) throws -> XCUICoordinate {
+                let parts = raw.split(separator: ",", omittingEmptySubsequences: false)
+                guard parts.count == 2, let x = Int(parts[0]), let y = Int(parts[1]),
+                      x >= 0, y >= 0, CGFloat(x) < size.width, CGFloat(y) < size.height else { throw Failure.invalid }
+                return origin.withOffset(CGVector(dx: x, dy: y))
+            }
+            let from = try point(args[0])
+            let to = args.count == 2 ? try point(args[1]) : nil
+            guard app.state == .runningForeground else { throw Failure.changed }
+            try check()
+            if let end = to { from.press(forDuration: 0.3, thenDragTo: end) }
+            else { from.tap() }
+            return []
+        case ("button-count", 1), ("button-visible", 1), ("button-enabled", 1), ("button-tap", 1),
+             ("text-count", 1), ("text-visible", 1), ("text-enabled", 1), ("text-tap", 1),
+             ("contains-count", 1), ("contains-visible", 1), ("prefix-count", 1), ("prefix-visible", 1):
             let label = args[0]
             guard !label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, label.utf8.count <= 256,
-                  !hasControl(label) else { throw Failure.invalid }
-            let buttons = app.buttons.matching(NSPredicate(format: "label == %@", label))
-            let count = buttons.count
+                  !hasControl(label.replacingOccurrences(of: "\n", with: "")) else { throw Failure.invalid }
+            let button = op.hasPrefix("button-"), partial = op.hasPrefix("contains-"), prefix = op.hasPrefix("prefix-")
+            let query: XCUIElementQuery
+            if button {
+                query = app.buttons.matching(NSPredicate(format: "label == %@", label))
+            } else {
+                let fields = [XCUIElement.ElementType.textField, .secureTextField, .textView, .searchField].map { $0.rawValue }
+                let predicate = NSPredicate(format: partial ? "label CONTAINS %@" : prefix ? "label BEGINSWITH %@" : "label == %@", label)
+                query = app.descendants(matching: .any).matching(NSPredicate(format: "NOT (elementType IN %@)", fields))
+                    .matching(predicate)
+            }
+            let count = query.count
             if count == 0, app.state != .runningForeground { throw Failure.missing }
-            if op == "button-count" { return [String(min(2, count))] }
-            if op == "button-visible", count == 0 { return ["false"] }
+            if op.hasSuffix("-count") { return [String(min(2, count))] }
+            if op.hasSuffix("-visible"), count == 0 { return ["false"] }
             guard count == 1 else { throw count == 0 ? Failure.missing : Failure.ambiguous }
-            if op == "button-tap" {
-                let button = try ready(buttons, label, buttonLabel: true, check)
+            if op.hasSuffix("-tap") {
+                let target = try ready(query, label, buttonLabel: button, textLabel: !button, check)
                 try check()
-                button.tap()
+                target.tap()
                 return []
             }
-            guard let item = try? buttons.element.snapshot(), item.elementType == .button, item.label == label else { throw Failure.changed }
-            if op == "button-enabled" { return [String(item.isEnabled)] }
+            guard let item = try? query.element.snapshot(), !button || item.elementType == .button,
+                  partial ? item.label.contains(label) : prefix ? item.label.hasPrefix(label) : item.label == label,
+                  app.state == .runningForeground else { throw Failure.changed }
+            if op.hasSuffix("-enabled") { return [String(item.isEnabled)] }
             return [String(!item.frame.isEmpty && app.frame.intersects(item.frame))]
         case ("decline-save-password", 0): return [String(try declineSavePassword(app, check))]
+        case ("decline-save-password", 1):
+            return [String(try declineSavePassword(app, wait: alertWait(args[0]), check))]
+        case ("answer-alert-if-shown", 2):
+            return [String(try answerAlert(app, args[0], wait: alertWait(args[1]), check))]
         case ("answer-alert", 1):
-            try answerAlert(app, args[0], check)
+            _ = try answerAlert(app, args[0], check)
             return []
+        case ("keyboard-done", 0):
+            let keys = app.keyboards.descendants(matching: .button)
+                .matching(NSPredicate(format: "label IN %@", ["Done", "done", "Fertig"]))
+            let count = keys.count
+            if count == 0 { return ["false"] }
+            guard count == 1, let item = try? keys.element.snapshot(),
+                  ["Done", "done", "Fertig"].contains(item.label) else { throw Failure.ambiguous }
+            guard keys.element.isHittable, app.state == .runningForeground else { throw Failure.notHittable }
+            try check()
+            keys.element.tap()
+            return ["true"]
         case ("keyboard", 0): return [String(app.keyboards.count > 0)]
         case ("snapshot", 0):
             // Only the success bit leaves XCTest. Never export the tree or error text.
             return [String((try? app.snapshot()) != nil)]
-        case ("label", 1), ("count", 1), ("tap", 1), ("visible", 1), ("text", 1), ("enabled", 1), ("fill", 2), ("fill-submit", 2): break
+        case ("fill-only", 1), ("fill-only-submit", 1), ("checked", 1), ("label", 1), ("count", 1), ("tap", 1), ("visible", 1), ("text", 1), ("enabled", 1), ("fill", 2), ("fill-submit", 2): break
         default: throw Failure.invalid
         }
-        let id = args[0]
-        guard id.range(of: #"\A[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}\z"#, options: .regularExpression) != nil else { throw Failure.invalid }
+        let only = op == "fill-only" || op == "fill-only-submit"
+        let id = only ? "" : args[0]
+        guard only || id.range(of: #"\A[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}\z"#, options: .regularExpression) != nil else { throw Failure.invalid }
         if op == "label" {
             let matches = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", id))
             return [String(matches.count > 0)]
         }
         // A named query also matches labels. Only the raw identifier is authoritative.
-        let query = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@", id))
+        let query: XCUIElementQuery
+        if only {
+            let fields = [XCUIElement.ElementType.textField, .secureTextField, .textView, .searchField].map { $0.rawValue }
+            query = app.descendants(matching: .any).matching(NSPredicate(format: "elementType IN %@", fields))
+        } else {
+            query = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@", id))
+        }
         let count = query.count
         // A zero count can satisfy a hidden assertion without a visibility call.
         if count == 0, app.state != .runningForeground { throw Failure.missing }
@@ -283,21 +434,26 @@ final class Agent: XCTestCase {
                   app.state == .runningForeground else { throw Failure.changed }
             return [String(!item.frame.isEmpty && app.frame.intersects(item.frame))]
         }
-        guard element.identifier == id else { throw Failure.changed }
+        guard let initial = try? element.snapshot(), only || initial.identifier == id else { throw Failure.changed }
+        let fieldID = initial.identifier
         switch op {
         case "tap":
             let button = try ready(query, id, check)
             try check()
             button.tap()
-        case "fill", "fill-submit":
-            let value = args[1]
-            let kind = element.elementType
-            guard kind == .textField || kind == .secureTextField, value.utf8.count <= 4096,
+        case "checked":
+            guard let state = initial.value as? String, state == "0" || state == "1" else { throw Failure.unsupported }
+            return [String(state == "1")]
+        case "fill", "fill-submit", "fill-only", "fill-only-submit":
+            let value = args[only ? 0 : 1]
+            let kind = initial.elementType
+            guard kind == .textField || kind == .secureTextField || kind == .textView || kind == .searchField,
+                  value.utf8.count <= 4096,
                   !hasControl(value) else { throw Failure.unsupported }
-            if kind == .textField, let hint = element.placeholderValue, !hint.isEmpty, value.isEmpty || value == hint {
+            if kind != .secureTextField, let hint = element.placeholderValue, !hint.isEmpty, value.isEmpty || value == hint {
                 throw Failure.unsupported
             }
-            let field = try ready(query, id, check)
+            let field = try ready(query, fieldID, check)
             guard field.elementType == kind else { throw Failure.changed }
             try check()
             field.tap()
@@ -307,7 +463,7 @@ final class Agent: XCTestCase {
             try check()
             var expectedKind = kind
             func focusedField() throws -> XCUIElement {
-                guard query.count == 1, let item = try? query.element.snapshot(), item.identifier == id,
+                guard query.count == 1, let item = try? query.element.snapshot(), item.identifier == fieldID,
                       item.isEnabled, item.elementType == expectedKind ||
                         (expectedKind == .textField && item.elementType == .secureTextField)
                       else { throw Failure.changed }
@@ -320,10 +476,10 @@ final class Agent: XCTestCase {
             let element = try focusedField()
             if value.isEmpty { element.typeKey(.delete, modifierFlags: []) }
             else { element.typeText(value) }
-            guard try shows(element, id, value) else { throw Failure.changed }
+            guard try shows(element, fieldID, value) else { throw Failure.changed }
             // Only submit on explicit request. Return can navigate or submit
             // the form, so it must never be used just to hide a keyboard.
-            if op == "fill-submit" {
+            if op == "fill-submit" || op == "fill-only-submit" {
                 try focusedField().typeText("\n")
             }
         case "enabled": return [String(element.isEnabled)]

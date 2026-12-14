@@ -3,6 +3,7 @@ package dev.ninelives.agent;
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.Instrumentation;
 import android.app.UiAutomation;
+import android.graphics.Rect;
 import android.net.LocalSocket;
 import android.net.LocalSocketAddress;
 import android.os.Bundle;
@@ -102,6 +103,11 @@ public final class Agent extends Instrumentation {
                 try {
                     check();
                     String[] result = perform(frame.get(2), frame.subList(4, frame.size()));
+                    if (frame.get(2).equals("elements")) {
+                        int bytes = 128;
+                        for (String part : result) bytes += 3 + org.json.JSONObject.quote(part).getBytes(StandardCharsets.UTF_8).length;
+                        if (bytes >= LIMIT) throw new Failure("unsupported");
+                    }
                     writer.value("ok");
                     for (String value : result) writer.value(value);
                 } catch (Failure e) {
@@ -136,18 +142,25 @@ public final class Agent extends Instrumentation {
         for (AccessibilityNodeInfo match : matches)
             if (!owned(match) || !resource.equals(match.getViewIdResourceName())) throw new Failure("changed");
         if (!matches.isEmpty()) return matches;
-        return walk(root, id, false);
+        return walk(root, id, Match.ID);
     }
 
-    private static boolean buttonLabel(AccessibilityNodeInfo node, String label) {
-        if (node.isPassword() || node.isEditable() || !"android.widget.Button".contentEquals(
+    private enum Match { ID, BUTTON, TEXT, CONTAINS, PREFIX, FIELD, ALL }
+
+    private static boolean matches(AccessibilityNodeInfo node, String label, Match mode) {
+        if (mode == Match.ALL) return true;
+        if (mode == Match.FIELD) return node.isEditable() && node.isVisibleToUser();
+        if (mode == Match.ID) return label.equals(node.getViewIdResourceName());
+        if (node.isPassword() || node.isEditable()) return false;
+        if (mode == Match.BUTTON && !"android.widget.Button".contentEquals(
                 node.getClassName() == null ? "" : node.getClassName())) return false;
         CharSequence description = node.getContentDescription();
         CharSequence name = description == null || description.length() == 0 ? node.getText() : description;
-        return name != null && label.contentEquals(name);
+        return name != null && (mode == Match.CONTAINS ? name.toString().contains(label) :
+                mode == Match.PREFIX ? name.toString().startsWith(label) : label.contentEquals(name));
     }
 
-    private List<AccessibilityNodeInfo> walk(AccessibilityNodeInfo root, String value, boolean button) throws Exception {
+    private List<AccessibilityNodeInfo> walk(AccessibilityNodeInfo root, String value, Match mode) throws Exception {
         List<AccessibilityNodeInfo> matches = new ArrayList<>();
         ArrayDeque<AccessibilityNodeInfo> queue = new ArrayDeque<>();
         queue.add(root);
@@ -155,7 +168,8 @@ public final class Agent extends Instrumentation {
         while (!queue.isEmpty()) {
             check();
             AccessibilityNodeInfo node = queue.remove();
-            if (owned(node) && (button ? buttonLabel(node, value) : value.equals(node.getViewIdResourceName()))) matches.add(node);
+            if (mode == Match.ALL && (!owned(node) || node.isEditable() || node.isPassword())) continue;
+            if (owned(node) && matches(node, value, mode)) matches.add(node);
             int count = node.getChildCount();
             // A walk that stops early cannot say the control is absent.
             if (count > remaining) throw new Failure("unsupported");
@@ -268,37 +282,175 @@ public final class Agent extends Instrumentation {
         return false;
     }
 
+    // A flat, bounded projection of visible app nodes. Never return field content.
+    private String[] elements(AccessibilityNodeInfo root) throws Exception {
+        List<String> values = new ArrayList<>();
+        Rect rect = new Rect();
+        for (AccessibilityNodeInfo node : walk(root, "", Match.ALL)) {
+            if (!node.isVisibleToUser() || node.isEditable() || node.isPassword()) continue;
+            node.getBoundsInScreen(rect);
+            if (rect.isEmpty()) continue;
+            CharSequence desc = node.getContentDescription();
+            if (desc == null || desc.length() == 0) desc = node.getText();
+            String label = desc == null ? "" : desc.toString();
+            String id = node.getViewIdResourceName();
+            if (values.size() >= 2560 || label.getBytes(StandardCharsets.UTF_8).length > 4096 ||
+                    (id != null && id.getBytes(StandardCharsets.UTF_8).length > 256)) throw new Failure("unsupported");
+            values.add(String.valueOf(node.getClassName()));
+            values.add(id == null ? "" : id);
+            values.add(label);
+            values.add(Integer.toString(rect.left));
+            values.add(Integer.toString(rect.top));
+            values.add(Integer.toString(rect.width()));
+            values.add(Integer.toString(rect.height()));
+            values.add(Boolean.toString(node.isEnabled()));
+            values.add(Boolean.toString(node.isScrollable()));
+            values.add(Boolean.toString(node.isClickable()));
+        }
+        return values.toArray(new String[0]);
+    }
+
+    private static boolean inPackage(AccessibilityNodeInfo node, String pkg) {
+        return node != null && node.getPackageName() != null && pkg.contentEquals(node.getPackageName());
+    }
+
+    // RemoteViews may belong to the sender. Only a framework title inside
+    // a System UI notification row can select that row.
+    private AccessibilityNodeInfo notificationRow(AccessibilityNodeInfo title, int windowId) throws Exception {
+        AccessibilityNodeInfo parent = title;
+        for (int i = 0; i < 12; i++) {
+            check();
+            parent = parent.getParent();
+            if (parent == null) return null;
+            if (parent.getWindowId() != windowId) throw new Failure("changed");
+            if ("com.android.systemui:id/expandableNotificationRow".equals(parent.getViewIdResourceName()))
+                return inPackage(parent, "com.android.systemui") && parent.isVisibleToUser() ? parent : null;
+        }
+        return null;
+    }
+
+    private String[] notification(String title, boolean tap) throws Exception {
+        if (title.trim().isEmpty() || title.length() > 64 || title.matches("(?s).*\\p{Cc}.*")) throw new Failure("invalid");
+        String pkg = "com.android.systemui";
+        AccessibilityNodeInfo row = null;
+        AccessibilityNodeInfo shade = ui.getRootInActiveWindow();
+        if (inPackage(shade, pkg)) {
+            ArrayDeque<AccessibilityNodeInfo> queue = new ArrayDeque<>();
+            queue.add(shade);
+            int remaining = 4095;
+            while (!queue.isEmpty()) {
+                check();
+                AccessibilityNodeInfo item = queue.remove();
+                if (item.getWindowId() != shade.getWindowId()) throw new Failure("changed");
+                if ("android:id/title".equals(item.getViewIdResourceName())
+                        && !item.isPassword() && !item.isEditable() && item.isVisibleToUser()
+                        && item.getText() != null && title.contentEquals(item.getText())) {
+                    AccessibilityNodeInfo candidate = notificationRow(item, shade.getWindowId());
+                    if (candidate != null) {
+                        if (row != null && !row.equals(candidate)) throw new Failure("ambiguous");
+                        row = candidate;
+                    }
+                }
+                int children = item.getChildCount();
+                if (children > remaining) throw new Failure("unsupported");
+                remaining -= children;
+                for (int i = 0; i < children; i++) {
+                    AccessibilityNodeInfo child = item.getChild(i);
+                    if (child == null) throw new Failure("changed");
+                    queue.add(child);
+                }
+            }
+        }
+        if (!tap) return bool(row != null);
+        if (row == null) throw new Failure("missing");
+        if (!row.isClickable() || !row.isVisibleToUser() || !row.isEnabled()) throw new Failure("notHittable");
+        check();
+        if (!row.performAction(AccessibilityNodeInfo.ACTION_CLICK)) throw new Failure("changed");
+        return new String[0];
+    }
+
+    private String[] allowNotifications(AccessibilityNodeInfo root) throws Exception {
+        String pkg = "com.android.permissioncontroller";
+        if (!inPackage(root, pkg)) {
+            pkg = "com.google.android.permissioncontroller";
+            if (!inPackage(root, pkg)) return bool(false);
+        }
+        // Google images may use the AOSP resource namespace. Verify both the
+        // request and its exact positive button in the permission controller.
+        boolean notification = false;
+        for (AccessibilityNodeInfo message : root.findAccessibilityNodeInfosByText("notifications")) {
+            if (inPackage(message, pkg) && message.isVisibleToUser() && message.getText() != null &&
+                    message.getText().toString().contains("send you notifications")) notification = true;
+        }
+        if (!notification) return bool(false);
+        List<AccessibilityNodeInfo> buttons = root.findAccessibilityNodeInfosByViewId("com.android.permissioncontroller:id/permission_allow_button");
+        if (buttons.isEmpty() && pkg.startsWith("com.google."))
+            buttons = root.findAccessibilityNodeInfosByViewId(pkg + ":id/permission_allow_button");
+        if (buttons.size() != 1) return bool(false);
+        AccessibilityNodeInfo button = buttons.get(0);
+        if (!inPackage(button, pkg) || !button.isVisibleToUser() || !button.isEnabled()) return bool(false);
+        check();
+        if (!button.performAction(AccessibilityNodeInfo.ACTION_CLICK)) throw new Failure("changed");
+        return bool(true);
+    }
+
+    private String[] browserLink(AccessibilityNodeInfo root, String pkg) throws Exception {
+        if (pkg.length() > 200 || !pkg.matches("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+")) throw new Failure("invalid");
+        if (!inPackage(root, pkg)) throw new Failure("missing");
+        String link = null;
+        for (AccessibilityNodeInfo item : root.findAccessibilityNodeInfosByText("http")) {
+            if (!inPackage(item, pkg) || !item.isVisibleToUser() || item.isPassword() || item.isEditable() ||
+                    item.getText() == null || !"android.widget.TextView".contentEquals(String.valueOf(item.getClassName()))) continue;
+            String value = item.getText().toString();
+            if (!value.matches("https?://\\S+")) continue;
+            if (value.getBytes(StandardCharsets.UTF_8).length > 4096) throw new Failure("unsupported");
+            if (link != null) throw new Failure("ambiguous");
+            link = value;
+        }
+        return link == null ? new String[0] : new String[]{link};
+    }
+
     private String[] perform(String op, List<String> args) throws Exception {
         if (args.isEmpty() && op.equals("hello")) return new String[]{session, target};
         if (args.isEmpty() && op.equals("clock")) return new String[]{Long.toString(System.currentTimeMillis())};
         if (args.isEmpty() && op.equals("ping")) return new String[0];
         if (!ui.clearCache()) throw new Failure("changed");
         AccessibilityNodeInfo root = ui.getRootInActiveWindow();
+        if (args.isEmpty() && op.equals("allow-notifications")) return allowNotifications(root);
+        if (args.size() == 1 && (op.equals("notification-visible") || op.equals("notification-tap")))
+            return notification(args.get(0), op.equals("notification-tap"));
+        if (args.size() == 1 && op.equals("browser-link")) return browserLink(root, args.get(0));
         if (!owned(root)) throw new Failure("missing");
         if (args.isEmpty() && op.equals("keyboard")) return bool(keyboardVisible());
         if (args.isEmpty() && op.equals("snapshot")) return bool(snapshot(root));
-        if (op.startsWith("button-")) {
+        if (args.isEmpty() && op.equals("elements")) return elements(root);
+        if (op.startsWith("button-") || op.startsWith("text-") || op.startsWith("contains-") || op.startsWith("prefix-")) {
             if (args.size() != 1 || args.get(0).trim().isEmpty() || args.get(0).getBytes(StandardCharsets.UTF_8).length > 256 ||
-                    args.get(0).matches("(?s).*\\p{Cc}.*")) throw new Failure("invalid");
-            List<AccessibilityNodeInfo> buttons = walk(root, args.get(0), true);
-            if (op.equals("button-count")) return new String[]{Integer.toString(Math.min(2, buttons.size()))};
-            if (op.equals("button-visible") && buttons.isEmpty()) return bool(false);
-            if (buttons.size() != 1) throw new Failure(buttons.isEmpty() ? "missing" : "ambiguous");
-            AccessibilityNodeInfo button = buttons.get(0);
-            switch (op) {
-                case "button-visible": return bool(button.isVisibleToUser());
-                case "button-enabled": return bool(button.isEnabled());
-                case "button-tap":
-                    if (!button.isClickable() || !button.isEnabled() || !button.isVisibleToUser()) throw new Failure("notHittable");
+                    args.get(0).replace("\n", "").matches("(?s).*\\p{Cc}.*")) throw new Failure("invalid");
+            Match mode = op.startsWith("button-") ? Match.BUTTON : op.startsWith("text-") ? Match.TEXT :
+                    op.startsWith("prefix-") ? Match.PREFIX : Match.CONTAINS;
+            String action = op.substring(op.indexOf('-') + 1);
+            if ((mode == Match.CONTAINS || mode == Match.PREFIX) && !action.equals("count") && !action.equals("visible")) throw new Failure("invalid");
+            List<AccessibilityNodeInfo> found = walk(root, args.get(0), mode);
+            if (action.equals("count")) return new String[]{Integer.toString(Math.min(2, found.size()))};
+            if (action.equals("visible") && found.isEmpty()) return bool(false);
+            if (found.size() != 1) throw new Failure(found.isEmpty() ? "missing" : "ambiguous");
+            AccessibilityNodeInfo item = found.get(0);
+            switch (action) {
+                case "visible": return bool(item.isVisibleToUser());
+                case "enabled": return bool(item.isEnabled());
+                case "tap":
+                    if (!item.isClickable() || !item.isEnabled() || !item.isVisibleToUser()) throw new Failure("notHittable");
                     check();
-                    if (!button.performAction(AccessibilityNodeInfo.ACTION_CLICK)) throw new Failure("changed");
+                    if (!item.performAction(AccessibilityNodeInfo.ACTION_CLICK)) throw new Failure("changed");
                     return new String[0];
                 default: throw new Failure("invalid");
             }
         }
-        if (args.size() != (op.equals("fill") ? 2 : 1) || !args.get(0).matches("[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}"))
+        boolean only = op.equals("fill-only");
+        if (args.size() != (op.equals("fill") ? 2 : 1) || !only && !args.get(0).matches("[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}"))
             throw new Failure("invalid");
-        String id = args.get(0);
+        String id = only ? "" : args.get(0);
         if (op.equals("label")) {
             for (AccessibilityNodeInfo n : root.findAccessibilityNodeInfosByText(id)) {
                 if (owned(n) && !n.isPassword() && ((n.getText() != null && id.contentEquals(n.getText())) ||
@@ -307,14 +459,14 @@ public final class Agent extends Instrumentation {
             return bool(false);
         }
         String resource = target + ":id/" + id;
-        List<AccessibilityNodeInfo> matches = named(root, resource, id);
+        List<AccessibilityNodeInfo> matches = only ? walk(root, "", Match.FIELD) : named(root, resource, id);
         if (op.equals("count")) return new String[]{Integer.toString(Math.min(2, matches.size()))};
         // Count and visibility are separate requests. An absent control in
         // a readable, owned window is invisible. A missing window is an error.
         if (op.equals("visible") && matches.isEmpty()) return bool(false);
         if (matches.size() != 1) throw new Failure(matches.isEmpty() ? "missing" : "ambiguous");
         AccessibilityNodeInfo node = matches.get(0);
-        boolean bare = id.equals(node.getViewIdResourceName());
+        boolean bare = only || id.equals(node.getViewIdResourceName());
         switch (op) {
             case "visible": return bool(node.isVisibleToUser());
             case "enabled": return bool(node.isEnabled());
@@ -354,9 +506,22 @@ public final class Agent extends Instrumentation {
                 check();
                 if (!button.performAction(AccessibilityNodeInfo.ACTION_CLICK)) throw new Failure("changed");
                 return new String[0];
+            case "fill-only":
             case "fill":
-                String value = args.get(1);
+                String value = args.get(only ? 0 : 1);
                 AccessibilityNodeInfo field = acting(node, bare, EDIT);
+                // On the first Flutter frame only the wrapper may exist. Resolve the
+                // one editable child before any focus event, as for a button.
+                for (int i = 0; bare && field == null && i < 20; i++) {
+                    check();
+                    Thread.sleep(100);
+                    if (!ui.clearCache()) continue;
+                    root = ui.getRootInActiveWindow();
+                    if (!owned(root) || root.getWindowId() != node.getWindowId()) throw new Failure("changed");
+                    matches = named(root, resource, id);
+                    if (matches.size() != 1 || !id.equals(matches.get(0).getViewIdResourceName())) throw new Failure("changed");
+                    field = acting(matches.get(0), true, EDIT);
+                }
                 if (field == null || value.getBytes(StandardCharsets.UTF_8).length > 4096 ||
                         value.matches("(?s).*\\p{Cc}.*")) throw new Failure("unsupported");
                 // A password field shows its mask: the write is checked by length only.
@@ -369,12 +534,12 @@ public final class Agent extends Instrumentation {
                 boolean focusing = !field.isFocused();
                 if (focusing && !field.performAction(AccessibilityNodeInfo.ACTION_FOCUS)) {
                     check();
-                    if (!bare || !field.performAction(AccessibilityNodeInfo.ACTION_CLICK)) throw new Failure("changed");
+                    if (!bare || !field.performAction(AccessibilityNodeInfo.ACTION_CLICK)) throw new Failure("focusRefused");
                 }
                 for (int i = 0; ; i++) {
                     check();
                     if (ui.clearCache() && field.refresh() && field.isFocused()) break;
-                    if (!bare || i == 30) throw new Failure("changed");
+                    if (!bare || i == 30) throw new Failure("focusLost");
                     Thread.sleep(100);
                 }
                 // A Flutter input connection can still be attaching after
@@ -386,29 +551,30 @@ public final class Agent extends Instrumentation {
                         if (keyboardVisible()) break;
                         Thread.sleep(100);
                     }
-                    Thread.sleep(300);
+                    Thread.sleep(500);
                     check();
-                    if (!ui.clearCache() || !field.refresh() || !field.isFocused()) throw new Failure("changed");
+                    if (!ui.clearCache() || !field.refresh() || !field.isFocused()) throw new Failure("focusDetached");
                 }
                 if (!owned(field) || !field.isVisibleToUser() || !field.isEnabled() || !field.isEditable() || field.isPassword() != secret ||
-                        (!bare && !resource.equals(field.getViewIdResourceName()))) throw new Failure("changed");
+                        (!bare && !resource.equals(field.getViewIdResourceName()))) throw new Failure("fieldChanged");
                 root = ui.getRootInActiveWindow();
-                if (!owned(root)) throw new Failure("changed");
-                matches = named(root, resource, id);
-                if (matches.size() != 1 || !field.equals(acting(matches.get(0), bare, EDIT))) throw new Failure("changed");
+                if (!owned(root)) throw new Failure("windowChanged");
+                matches = only ? walk(root, "", Match.FIELD) : named(root, resource, id);
+                if (matches.size() != 1 || !field.equals(acting(matches.get(0), bare, EDIT))) throw new Failure("fieldReplaced");
                 Bundle input = new Bundle();
                 input.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value);
                 check();
-                if (!field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, input)) throw new Failure("changed");
+                if (!field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, input)) throw new Failure("writeRefused");
+                final AccessibilityNodeInfo written = field;
                 boolean persisted = textPersists(bare, new Observation() {
                     @Override boolean matches() throws Exception {
                         check();
-                        if (!ui.clearCache() || !field.refresh() || !owned(field) || field.isPassword() != secret ||
-                                !field.isEditable() || (!bare && !resource.equals(field.getViewIdResourceName()))) throw new Failure("changed");
-                        return shows(field, value);
+                        if (!ui.clearCache() || !written.refresh() || !owned(written) || written.isPassword() != secret ||
+                                !written.isEditable() || (!bare && !resource.equals(written.getViewIdResourceName()))) throw new Failure("readChanged");
+                        return shows(written, value);
                     }
                 });
-                if (!persisted) throw new Failure("changed");
+                if (!persisted) throw new Failure("notPersisted");
                 return new String[0];
             default: throw new Failure("invalid");
         }

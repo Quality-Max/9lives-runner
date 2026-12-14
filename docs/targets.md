@@ -97,10 +97,11 @@ fails as `keyboard_not_hidden` rather than being closed through a control of
 the app); `answerAlert(button, {timeoutMs}?)` on iOS, which answers the system
 alert in front of the app (a permission request, a save-password sheet) with
 the button named exactly as shown, once, and fails when no alert comes within
-the bound or the alert offers no such button. For an optional English
-password sheet the [native iOS agent](device-protocol.md) also offers
-`declineSavePassword({timeoutMs}?)`, which returns whether it declined
-the offer. The Android-only operations include
+the bound or the alert offers no such button. The [native iOS agent](device-protocol.md#submitting-a-field-and-answering-an-alert)
+also offers `answerAlertIfShown(button, {waitMs, timeoutMs}?)` and
+`declineSavePassword({waitMs, timeoutMs}?)`. Each returns whether it handled
+the optional dialog. The first checks once by default, the second waits up
+to four seconds for an English password offer. The Android-only operations include
 `terminate()`,
 `activate()`, `foreground({timeoutMs}?)`, `deviceSerial()` and
 `fingerprint(finger, {timeoutMs}?)` (a touch of an owned emulator's virtual

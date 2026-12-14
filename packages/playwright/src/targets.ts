@@ -17,7 +17,7 @@ export const targetCapabilities = ['open', 'reset', 'test-id', 'tap', 'fill', 'v
   'back', 'keyboard', 'scroll', 'tap-at', 'bounds', 'viewport', 'terminate', 'activate', 'screen-digest',
   'foreground', 'device-serial', 'fingerprint', 'biometric', 'answer-alert'] as const;
 export type ScrollDirection = 'up' | 'down' | 'left' | 'right';
-/** Integer device coordinates: physical pixels on Android, CSS pixels in the web viewport. */
+/** Integer device coordinates: physical pixels on Android, points on iOS, CSS pixels in the web viewport. */
 export type TargetPoint = {x: number; y: number};
 export type TargetRect = TargetPoint & {width: number; height: number};
 export type TargetSize = {width: number; height: number};
@@ -32,6 +32,7 @@ export type TargetForeground = 'app' | 'foreign' | 'none';
 export type BiometricOutcome = 'match' | 'nomatch';
 /** Per-call bound, capped by Go's worker deadline. */
 export type TargetOperationOptions = {timeoutMs?: number};
+export const validAlertWait = (ms: number) => Number.isSafeInteger(ms) && ms >= 0 && ms <= 10000;
 /** Opt-in failure capture: the target display's image as PNG bytes and the
  * native view hierarchy as XML, each optional. Screen content: a driver
  * returns it only when its user opted in. */
@@ -72,7 +73,24 @@ export interface TargetHandle {
    * where `text`, kept for toHaveText, reads textContent. */
   readText?(context: TargetContext): Promise<unknown>;
 }
+export interface NativeElement {
+  kind: string; id: string; label: string;
+  x: number; y: number; width: number; height: number;
+  enabled: boolean; scrollable: boolean; clickable: boolean;
+}
 export interface TargetDriver extends TargetIdentity {
+  /** Native driver primitives. Screen data is transient and never included in receipts. */
+  /** Explicit system UI operations on disposable simulators/emulators only. */
+  keyboardDone?(context: TargetContext): Promise<boolean>;
+  browserState?(context: TargetContext): Promise<'app' | 'browser' | 'other'>;
+  browserAddress?(context: TargetContext, fixturePackage?: string): Promise<{id: string; value: string} | undefined>;
+  focusAddress?(context: TargetContext): Promise<void>;
+  notificationVisible?(title: string, context: TargetContext): Promise<boolean>;
+  tapNotification?(title: string, context: TargetContext): Promise<void>;
+  allowNotifications?(context: TargetContext): Promise<boolean>;
+  screenElements?(context: TargetContext): Promise<NativeElement[]>;
+  fillOnlyField?(value: string, context: TargetContext, submit?: boolean): Promise<void>;
+  touch?(point: TargetPoint, context: TargetContext, to?: TargetPoint): Promise<void>;
   version: typeof targetVersion;
   capabilities: readonly string[];
   open(context: TargetContext): Promise<void>;
@@ -93,8 +111,10 @@ export interface TargetDriver extends TargetIdentity {
   /** Answer the system alert in front of the app with the named button,
    * once. No alert within the bound, or no such button, fails. iOS only. */
   answerAlert?(button: string, context: TargetContext): Promise<void>;
+  /** Native iOS only. A missing dialog is a negative observation. */
+  answerAlertIfShown?(button: string, context: TargetContext, waitMs: number): Promise<boolean>;
   /** Native iOS only. Return whether the optional password sheet was declined. */
-  declineSavePassword?(context: TargetContext): Promise<boolean>;
+  declineSavePassword?(context: TargetContext, waitMs?: number): Promise<boolean>;
   /** One touch down/up at device coordinates. */
   tapAt?(point: TargetPoint, context: TargetContext): Promise<void>;
   viewport?(context: TargetContext): Promise<TargetSize>;
@@ -581,7 +601,7 @@ export class TargetApp {
     }
   }
 
-  private optional<K extends 'openClean' | 'back' | 'keyboardShown' | 'hideKeyboard' | 'tapAt' | 'viewport' | 'terminate' | 'activate' | 'screenDigest' | 'foreground' | 'fingerprint' | 'biometric' | 'answerAlert' | 'declineSavePassword'>(name: K): NonNullable<TargetDriver[K]> {
+  private optional<K extends 'openClean' | 'back' | 'keyboardShown' | 'hideKeyboard' | 'tapAt' | 'viewport' | 'terminate' | 'activate' | 'screenDigest' | 'foreground' | 'fingerprint' | 'biometric' | 'answerAlert' | 'answerAlertIfShown' | 'declineSavePassword'>(name: K): NonNullable<TargetDriver[K]> {
     const method = this.driver[name];
     if (typeof method !== 'function') throw stopped('unsupported_operation');
     return method.bind(this.driver) as NonNullable<TargetDriver[K]>;
@@ -606,12 +626,24 @@ export class TargetApp {
       await this.optional('answerAlert')(button, context);
     }, options.timeoutMs);
   }
+  /** Native iOS only. Check once by default. A present dialog must have
+   * the requested button and dismiss successfully, even in optional mode. */
+  answerAlertIfShown(button: string, options: TargetOperationOptions & {waitMs?: number} = {}) {
+    return this.perform('answer-alert', async context => {
+      const {waitMs = 0} = options;
+      if (typeof button !== 'string' || !button || button.length > 64 || /[\u0000-\u001f]/.test(button) ||
+          !validAlertWait(waitMs)) throw stopped('invalid_value');
+      return this.optional('answerAlertIfShown')(button, context, waitMs);
+    }, options.timeoutMs === undefined ? 15000 : options.timeoutMs);
+  }
   /** Native iOS only. Look for an English Save Password prompt for four
-   * seconds. Return true after declining it once and verifying dismissal,
-   * false when absent. Recorded as an alert action, never an assertion. */
-  declineSavePassword(options: TargetOperationOptions = {}) {
-    return this.perform('answer-alert', context => this.optional('declineSavePassword')(context),
-      options.timeoutMs === undefined ? 15000 : options.timeoutMs);
+   * seconds by default. Return true after a verified dismissal, false when absent. */
+  declineSavePassword(options: TargetOperationOptions & {waitMs?: number} = {}) {
+    return this.perform('answer-alert', async context => {
+      const {waitMs} = options;
+      if (waitMs !== undefined && !validAlertWait(waitMs)) throw stopped('invalid_value');
+      return this.optional('declineSavePassword')(context, waitMs);
+    }, options.timeoutMs === undefined ? 15000 : options.timeoutMs);
   }
   /** Assert the software keyboard is shown or hidden. Android and iOS. */
   toHaveKeyboard(visible: boolean, timeoutMs?: number) {
