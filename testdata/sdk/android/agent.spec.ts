@@ -10,6 +10,7 @@ if (!fault && !['healthy', 'defect', 'state-defect', 'ambiguous', 'missing'].inc
 const base = resolve(__dirname, '../../../.context');
 const fixture = JSON.parse(readFileSync(resolve(base, 'android-fixture', fault ? 'healthy' : mode, 'build.json'), 'utf8'));
 const test = createTargetTest({native: target => nativeAndroidTargetDriver({
+  requireHostGateway: process.env.NINELIVES_ANDROID_REQUIRE_HOST_GATEWAY === '1',
   appId: target.appId, avd: process.env.NINELIVES_ANDROID_AVD!,
   apk: fixture.apk, apkSHA256: fixture.apkSHA256, appPackage: fixture.appPackage, activity: fixture.activity,
 })});

@@ -26,6 +26,60 @@ async function connected() {
   return {peer, channel};
 }
 
+test('gateway classification keeps local errors distinct from missing replies', {skip: process.platform === 'win32'}, async () => {
+  const {execFileSync} = require('node:child_process');
+  const {hostGatewayProbe, waitForHostGateway} = require('../dist/android-agent');
+  // Run the device script against stub commands. No network or emulator.
+  const probe = (body, route = 'return 0') => execFileSync('/bin/sh', ['-c',
+    `ping() { ${body}; }\nip() { ${route}; }\n${hostGatewayProbe}`], {encoding:'utf8'}).trim();
+  assert.equal(probe('echo reply; return 0'), 'ready');
+  assert.equal(probe('echo "0 received"; return 1'), 'no-reply');
+  assert.equal(probe('return 2', 'echo "Network is unreachable" >&2; return 2'), 'no-reply');
+  assert.equal(probe('return 2', 'echo "RTNETLINK answers: Network is unreachable" >&2; return 2'), 'no-reply');
+  for (const tail of ['return 0', 'return 143', 'exit 2', 'printf "%2048s" x >&2; return 2']) {
+    assert.equal(probe('return 2', 'echo "Network is unreachable" >&2; ' + tail), 'unknown', tail);
+  }
+  assert.equal(probe('return 2'), 'unknown');
+  assert.equal(probe('echo "ping: recvmsg: error" >&2; return 2',
+    'echo "Network is unreachable" >&2; return 2'), 'unknown');
+  for (const body of ['echo "ping: recvmsg: local error" >&2; return 1',
+      'printf "%2048s" x >&2; return 1', 'return 127']) {
+    const reply = probe(body);
+    assert.equal(reply, 'unknown');
+    await assert.rejects(waitForHostGateway(context(1500), async () => reply),
+      {message:'9lives Android: gateway_probe_failed'});
+  }
+});
+
+test('an opted-in emulator waits for a host reply within one fixed startup budget', async () => {
+  const {waitForHostGateway} = require('../dist/android-agent');
+  const c = context(120000);
+  const calls = [];
+  const start = Date.now();
+  await waitForHostGateway(c, async budget => {
+    calls.push(budget);
+    return calls.length === 2 ? 'no-reply' : 'ready';
+  });
+  assert.equal(calls.length, 4);
+  assert.equal(new Set(calls.map(c => c.deadlineMs)).size, 1);
+  assert.equal(calls[0].signal, c.signal);
+  assert.equal(calls[0].deadlineMs, calls[1].deadlineMs);
+  assert.ok(calls[0].deadlineMs >= start + 30000 && calls[0].deadlineMs < c.deadlineMs);
+  await assert.rejects(waitForHostGateway(context(1500), async () => 'no-reply'), {
+    record: {classification: 'blocked', stage: 'open', phase: 'boot', reason: 'host-gateway-unreachable'},
+  });
+  await assert.rejects(waitForHostGateway(context(1500), async () => 'no-reply', 'reset'), /reset_gateway_unreachable/);
+  await assert.rejects(waitForHostGateway(context(1500), async () => 'ready'), {message:'9lives Android: gateway_deadline'});
+  await assert.rejects(waitForHostGateway(context(), async () => 'unknown'), /gateway_probe_failed/);
+  await assert.rejects(waitForHostGateway(context(), async () => { throw Error('adb failed'); }), /adb failed/);
+  await assert.rejects(waitForHostGateway(context(-1), async () => assert.fail('expired probe')), /gateway_deadline/);
+  const controller = new AbortController();
+  await assert.rejects(waitForHostGateway(context(5000, controller.signal), async () => {
+    controller.abort();
+    return 'ready';
+  }), {name: 'AbortError'});
+});
+
 test('explicit button labels are bounded, isolated from test IDs and never replay a tap', async () => {
   for (const platform of ['android', 'ios']) {
     const {peer, channel} = await connected();

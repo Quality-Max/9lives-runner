@@ -816,7 +816,7 @@ func decodeEvent(raw []byte) (event, error) {
 // setupReasons lists the closed reasons a driver may report per
 // classification. A reason outside its classification is invalid evidence.
 var setupReasons = map[string][]string{
-	runner.SetupBlocked: {"device-locked", "screen-off"},
+	runner.SetupBlocked: {"device-locked", "screen-off", "host-gateway-unreachable"},
 	runner.SetupDirty:   {"extra-window", "foreign-focus", "ime-showing"},
 	runner.SetupMismatch: {"posture", "display-width", "build-digest", "build-version", "build-signer", "biometrics-unavailable", "build-sdk", "build-abi",
 		"build-installed", "build-tree", "build-platform", "runtime-metadata"},
@@ -861,6 +861,9 @@ func validTargetSetup(s runner.TargetSetup) bool {
 		return false
 	}
 	if s.Phase != "" && (s.Stage != runner.SetupStageOpen || s.Recovery != nil || !oneOf(s.Phase, runner.SetupPhases...)) {
+		return false
+	}
+	if s.Reason == "host-gateway-unreachable" && (s.Stage != runner.SetupStageOpen || s.Phase != "boot") {
 		return false
 	}
 	if s.Classification == runner.SetupObserver && s.Stage != runner.SetupStageRecheck {

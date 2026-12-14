@@ -73,7 +73,7 @@ async function main() {
     const run = command(engine, ['run', spec, '--sdk', '--config', 'testdata/sdk/android.config.ts', '--target', 'android:finance',
       '--agent-provenance', provenance, '--timeout', '5m', '--deadline', '6m', '--attempts', '3',
       '--receipt-dir', path.join(work, mode), '--format', 'json',
-      '--pass-env', 'NINELIVES_DRIVER_DIR,NINELIVES_ANDROID_CASE,NINELIVES_ANDROID_AVD,ANDROID_HOME,ANDROID_AVD_HOME,JAVA_HOME'],
+      '--pass-env', 'NINELIVES_DRIVER_DIR,NINELIVES_ANDROID_CASE,NINELIVES_ANDROID_REQUIRE_HOST_GATEWAY,NINELIVES_ANDROID_AVD,ANDROID_HOME,ANDROID_AVD_HOME,JAVA_HOME'],
       {env: {...process.env, NINELIVES_ANDROID_CASE: mode}});
     fs.writeFileSync(path.join(work, mode + '.json'), run.stdout, {mode: 0o600});
     // adb can keep the exited emulator in its offline list while the

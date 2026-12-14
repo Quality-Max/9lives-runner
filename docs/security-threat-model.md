@@ -66,7 +66,10 @@ socket. The agent echoes a session identifier and the expected package
 before any UI request. The worker removes the route after the handshake
 and discards the emulator on teardown. The identifiers prevent mix-ups.
 They do not authenticate a peer against a compromised host or emulator.
-The agent requests no Internet permission. It reads the active app's
+The agent requests no Internet permission. With `requireHostGateway`
+the worker runs a bounded ICMP check through adb on the owned emulator
+before launch. The only destination is the emulator host alias
+`10.0.2.2`. No app data is sent and the command discards ping output. It reads the active app's
 accessibility tree locally and checks package ownership on every lookup.
 The SDK keeps tree contents, adb output and instrumentation logs out of
 receipts. System logs and diagnostics can still contain app data.

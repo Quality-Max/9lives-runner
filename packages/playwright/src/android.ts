@@ -14,7 +14,7 @@ export {TargetSetupError, type TargetSetupRecord} from './targets';
 import {deviceProtocol, type DeviceChannel} from './device-protocol';
 import {installedDriver} from './installed-driver';
 import {deviceAgentActions} from './device-agent';
-import {agentPackage, androidAgentSocket, connectAndroidAgent} from './android-agent';
+import {agentPackage, androidAgentSocket, androidFailure as failure, connectAndroidAgent, hostGatewayProbe, waitForHostGateway} from './android-agent';
 import {androidVersions, validAndroidRuntime, type AndroidRuntime} from './android-runtime';
 import {androidDefaults, androidToolPaths, androidToolingPaths} from './android-env';
 export {androidVersions, androidRuntimeType, validAndroidRuntime, type AndroidRuntime} from './android-runtime';
@@ -123,7 +123,6 @@ export type AndroidTargetOptions = {
   deviceSerial: string; avd?: never; apk?: never; headless?: never; biometrics?: never;
 });
 
-const failure = (reason: string) => new Error(`9lives Android: ${reason}`);
 // AF_UNIX paths on macOS hold 103 bytes, but the emulator cannot connect to
 // a console socket path of 103 bytes; 102 works (#389).
 const maxConsoleSocketBytes = 102;
@@ -230,6 +229,8 @@ export type NativeAndroidTargetOptions = Pick<AndroidTargetOptions,
   avd: string; apk: string; apkSHA256: string;
   /** Test ID aliases for exact accessible button labels. No implicit fallback. */
   buttonLabels?: Record<string, string>;
+  /** Require stable ICMP replies from the emulator's host alias before launch and reset. */
+  requireHostGateway?: boolean;
 } & (
   // Omit both to use the driver installed by the matching CLI.
   {agentAPK: string; agentSHA256: string} | {agentAPK?: never; agentSHA256?: never}
@@ -238,20 +239,21 @@ export type NativeAndroidTargetOptions = Pick<AndroidTargetOptions,
 /** Experimental self-instrumentation, only on an owned read-only emulator. */
 export function nativeAndroidTargetDriver(options: NativeAndroidTargetOptions): TargetDriver {
   const allowed = ['appId', 'sdkRoot', 'appPackage', 'activity', 'expected', 'requires', 'headless',
-    'avd', 'apk', 'apkSHA256', 'agentAPK', 'agentSHA256', 'buttonLabels'];
+    'avd', 'apk', 'apkSHA256', 'agentAPK', 'agentSHA256', 'buttonLabels', 'requireHostGateway'];
   if (Object.keys(options).some(key => !allowed.includes(key)) || typeof options.avd !== 'string' ||
+      (options.requireHostGateway !== undefined && typeof options.requireHostGateway !== 'boolean') ||
       !options.apk || !options.apkSHA256 || options.appPackage === agentPackage) throw failure('invalid_configuration');
   if (!('agentAPK' in options) && !('agentSHA256' in options)) {
     const installed = installedDriver('android');
-    return createAndroidDriver(options, {agentAPK: installed.path, agentSHA256: installed.sha256, buttonLabels: options.buttonLabels});
+    return createAndroidDriver(options, {agentAPK: installed.path, agentSHA256: installed.sha256, buttonLabels: options.buttonLabels, requireHostGateway: options.requireHostGateway});
   }
   if (typeof options.agentAPK !== 'string' || !isAbsolute(options.agentAPK) ||
       typeof options.agentSHA256 !== 'string' || !/^[a-f0-9]{64}$/.test(options.agentSHA256)) throw failure('invalid_configuration');
-  const {agentAPK, agentSHA256, buttonLabels, ...emulator} = options;
-  return createAndroidDriver(emulator, {agentAPK, agentSHA256, buttonLabels});
+  const {agentAPK, agentSHA256, buttonLabels, requireHostGateway, ...emulator} = options;
+  return createAndroidDriver(emulator, {agentAPK, agentSHA256, buttonLabels, requireHostGateway});
 }
 
-function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: string; agentSHA256: string; buttonLabels?: Record<string, string>}): TargetDriver {
+function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: string; agentSHA256: string; buttonLabels?: Record<string, string>; requireHostGateway?: boolean}): TargetDriver {
   const physical = options.deviceSerial !== undefined;
   const controls = structuredClone(options.controls ?? {});
   if (!/^[a-zA-Z0-9_-]{1,64}$/.test(options.appId) ||
@@ -483,6 +485,10 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
     if (closed || children().some(child => child.exitCode !== null || child.signalCode !== null)) throw failure('runtime_unavailable');
   };
   const adbRun = (args: string[], c: TargetContext) => command(adb, ['-s', serial, ...args], c, env);
+  const requireGateway = (c: TargetContext, stage: 'open' | 'reset') => waitForHostGateway(c, async budget => {
+    check(budget);
+    return adbRun(shell(hostGatewayProbe), budget);
+  }, stage);
   // For the layer probe: how the last lookup and the last command ended, and
   // the class and bounds each control last had. Driver memory only.
   let flutterRead: Promise<void> | undefined;
@@ -973,6 +979,11 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
               const digest = await adbRun(['shell', 'sha256sum', await installedPath(c, pkg)], c);
               if (digest.split(/\s+/)[0] !== expected) throw failure('installed_digest_mismatch');
             }
+            if (native.requireHostGateway) {
+              stage = 'host_gateway';
+              await requireGateway(c, 'open');
+              check(c);
+            }
             stage = 'agent_start';
             agent = await connectAndroidAgent(socket, adb, serial, options.appPackage, env, c, adbRun, child => { server = child; });
             check(c);
@@ -1101,6 +1112,10 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
       if (physical) throw failure('reset_unsupported_on_attached_device');
       check(c);
       if (!session && !agent) throw failure('session_unavailable');
+      if (native?.requireHostGateway) {
+        await requireGateway(c, 'reset');
+        check(c);
+      }
       await adbRun(['shell', 'am', 'force-stop', options.appPackage], c);
       await clearAppData(c);
       // The relaunch must be reported and must reach input focus: on a slow

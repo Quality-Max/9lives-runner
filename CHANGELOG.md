@@ -17,6 +17,9 @@ SDK versions.
   by its exact button label. Both require an explicit request (#392).
 - Native drivers accept explicit [button labels](docs/device-protocol.md#buttons-without-identifiers)
   for buttons without IDs. Only one exact match can take the tap (#392).
+- Android native tests can opt into `requireHostGateway` to check the
+  emulator's route to its host before app launch. An unanswered ping can
+  now block setup instead of surfacing later as a missing control (#392).
 - The [shared transfer example](demo/transfer/README.md) shows one test passing
   on Chromium, Android and iOS Simulator, then catching a wrong amount on all
   three targets. The README and website include recordings from 0.9.0.
