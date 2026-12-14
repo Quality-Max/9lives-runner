@@ -1464,6 +1464,24 @@ test('owned emulator checks the APK against the device, replaces a blocking inst
         queueMicrotask(() => callback(null, result, ''));
         return new EventEmitter();
       });
+      // Only a completed mismatch can name an incompatible build. A package
+      // manager code or free-form detail must stay out of the public phase.
+      const nativeOptions = {...emulator, agentAPK: apk, agentSHA256: apkSHA256};
+      badging = `${base}sdkVersion:'99'\n`;
+      const incompatible = nativeAndroidTargetDriver(nativeOptions);
+      try {
+        await assert.rejects(incompatible.open(context()), e => {
+          assert.deepEqual(e.record, {classification: 'mismatch', reason: 'build-sdk', stage: 'open', phase: 'install'});
+          return true;
+        });
+      } finally { await incompatible.close(); }
+      badging = `${base}sdkVersion:'26'\n`;
+      installs = [{ok: false, stderr: 'Failure [INSTALL_FAILED_INSUFFICIENT_STORAGE: synthetic detail]'}];
+      const refused = nativeAndroidTargetDriver(nativeOptions);
+      try {
+        await assert.rejects(refused.open(context()), /open_failed_apk_install_insufficient_storage$/);
+        assert.deepEqual(refused.setup(), {stage: 'open', phase: 'install', classification: 'unknown', reason: 'device-state-unknown'});
+      } finally { await refused.close(); }
       for (const [clean, reply, hash, stage, clears, launches, barrier = 'Test barrier passed'] of [
         [true, 'Success', 'f'.repeat(64), 'agent_install', 0, 0],
         [true, 'Failed', apkSHA256, 'clear_app_data', 1, 0],
@@ -1474,12 +1492,13 @@ test('owned emulator checks the APK against the device, replaces a blocking inst
         [false, 'Failed', apkSHA256, 'app_launch', 0, 1],
       ]) {
         commands = []; clearReply = reply; barrierReply = barrier; digest = hash;
-        const native = nativeAndroidTargetDriver({...emulator, agentAPK:apk, agentSHA256:apkSHA256});
-        try {
-          await assert.rejects(clean ? native.openClean(context()) : native.open(context()), e => e.message.endsWith('open_failed_' + stage));
-        } finally { await native.close(); }
+        const native = nativeAndroidTargetDriver(nativeOptions);
         const phase = stage === 'clear_app_data' && reply === 'Success' ? 'broadcast-barrier' : {agent_install: 'agent-install', clear_app_data: 'clear-data', app_launch: 'launch'}[stage];
-        assert.deepEqual(native.setup(), {stage:'open', phase, classification:'unknown', reason:'device-state-unknown'});
+        try {
+          assert.equal(native.setup(), undefined);
+          await assert.rejects(clean ? native.openClean(context()) : native.open(context()), e => e.message.endsWith('open_failed_' + stage));
+          assert.deepEqual(native.setup(), {stage: 'open', phase, classification: 'unknown', reason: 'device-state-unknown'});
+        } finally { await native.close(); }
         const durations = native.openTimings();
         assert.equal(Object.keys(durations).at(-1), phase);
         assert.equal('broadcast-barrier' in durations, !!clears && reply === 'Success');

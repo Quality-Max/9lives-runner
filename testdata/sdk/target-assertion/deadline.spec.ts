@@ -70,10 +70,10 @@ for (const [kind, operation, timeoutMs] of [
   });
 }
 
-for (const kind of ['android', 'ios'] as const) for (const reason of ['operation_timeout', 'deadline']) {
+for (const kind of ['ios', 'android'] as const) for (const reason of ['operation_timeout', 'deadline']) {
   test(`${kind} open keeps the active phase when ${reason} beats the driver's rejection`, async () => {
     let closed = 0;
-    const setup = {stage: 'open', classification: 'unknown', reason: 'device-state-unknown', phase: 'bootstatus'} as const;
+    const setup = {stage: 'open', classification: 'unknown', reason: 'device-state-unknown', phase: kind === 'ios' ? 'bootstatus' : 'gateway'} as const;
     const driver: TargetDriver = {
       kind, appId: 'startup', version: '9l.target/7', capabilities: targetCapabilities,
       open: async context => { await blocked(context); },
@@ -92,7 +92,7 @@ for (const kind of ['android', 'ios'] as const) for (const reason of ['operation
 }
 
 test('Android open preserves the original failure and accepts only a closed phase', async () => {
-  const phase = {stage: 'open', classification: 'unknown', reason: 'device-state-unknown', phase: 'agent-start'} as const;
+  const phase = {stage: 'open', classification: 'unknown', reason: 'device-state-unknown', phase: 'instrumentation'} as const;
   for (const record of [phase, {...phase, phase: 'arbitrary text'}, {...phase, extra: true}]) {
     const driver: TargetDriver = {
       kind: 'android', appId: 'startup', version: '9l.target/7', capabilities: targetCapabilities,

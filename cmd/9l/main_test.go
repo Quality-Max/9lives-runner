@@ -165,15 +165,17 @@ func TestPrintResultShowsTheFailureSummaryWithoutDetails(t *testing.T) {
 		Status: runner.StatusFailed, Spec: "tests/pay.spec.ts", FailureCount: 22,
 		FailureSummary: &runner.FailureSummary{Stop: runner.StopTestFailed, FailedTests: 22, TestsTruncated: true, Tests: []runner.FailedTestSummary{
 			{TestID: id, Class: runner.FailureSetup, Status: "failed", Step: "assertion", Operation: "assert-text", Reason: "assertion_failed", Setup: runner.SetupBlocked},
+			{TestID: id, Class: runner.FailureActionTimeout, Status: "failed", Step: "action", Operation: "open", Reason: "operation_timeout", Setup: runner.SetupUnknown, SetupPhase: "gateway"},
 			{TestID: id, Class: runner.FailureTimeout, Status: "timedOut", Step: "browser"},
 			{Class: runner.FailureAssertion, Status: "failed", Step: "assertion"},
 		}},
 	}}})
 	want := "  FAILED   tests/pay.spec.ts\n" +
 		"           ✗ test c2c2c2c2c2c2 [setup] in assert-text: assertion_failed (setup blocked)\n" +
+		"           ✗ test c2c2c2c2c2c2 [action-timeout] in open: operation_timeout (setup unknown) in phase gateway\n" +
 		"           ✗ test c2c2c2c2c2c2 [timeout] timed out in a failed browser step\n" +
 		"           ✗ test [assertion] in a failed assertion step\n" +
-		"           … 19 more failed test(s) not listed\n" +
+		"           … 18 more failed test(s) not listed\n" +
 		"           --failure-details adds each failed test's title, line and error\n"
 	if !strings.Contains(out.String(), want) {
 		t.Fatalf("text summary:\n%s", out.String())

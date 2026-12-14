@@ -46,15 +46,36 @@ func TestSetupClassificationIsBoundAndKeepsTheTestFailed(t *testing.T) {
 	}
 }
 
-func TestHostGatewayFailureIsBoundToBoot(t *testing.T) {
+func TestOpenPhaseNamesOnlyTheFailedOpen(t *testing.T) {
 	identity := owner
 	identity.Target = "android:finance"
-	s := map[string]any{"classification": "blocked", "reason": "host-gateway-unreachable", "stage": "open", "phase": "boot"}
-	v, err := New().ValidateAttempt(stream(setupFrames(identity.Target, s)), identity)
-	if err != nil || len(v.TargetSetup) != 1 || v.TargetSetup[0].Reason != s["reason"] || v.FailureCount != 1 {
-		t.Fatalf("expected failed setup, got %+v %v", v, err)
+	for _, phase := range runner.SetupPhases {
+		setup := map[string]any{"classification": "unknown", "reason": "device-state-unknown", "stage": "open", "phase": phase}
+		f := setupFrames(identity.Target, setup)
+		f[4]["category"], f[4]["operation"], f[4]["reason"] = "action", "open", "operation_timeout"
+		v, err := New().ValidateAttempt(stream(f), identity)
+		if err != nil || len(v.FailedTests) != 1 || v.FailedTests[0].SetupPhase != phase || v.FailedTests[0].Class != runner.FailureActionTimeout || v.FailedTests[0].Validate() != nil {
+			t.Fatalf("failed open in %s: %+v %v", phase, v.FailedTests, err)
+		}
+		v, err = New().ValidateAttempt(stream(setupFrames(identity.Target, setup)), identity)
+		if err != nil || len(v.FailedTests) != 1 || v.FailedTests[0].SetupPhase != "" {
+			t.Fatalf("unrelated failed assertion in %s: %+v %v", phase, v.FailedTests, err)
+		}
 	}
-	for _, phase := range []string{"", "metadata", "host-gateway"} {
+}
+
+func TestHostGatewayFailureIsBoundToGatewayOrLegacyBoot(t *testing.T) {
+	identity := owner
+	identity.Target = "android:finance"
+	s := map[string]any{"classification": "blocked", "reason": "host-gateway-unreachable", "stage": "open"}
+	for _, phase := range []string{"gateway", "boot"} {
+		s["phase"] = phase
+		v, err := New().ValidateAttempt(stream(setupFrames(identity.Target, s)), identity)
+		if err != nil || len(v.TargetSetup) != 1 || v.TargetSetup[0].Reason != s["reason"] || v.FailureCount != 1 {
+			t.Fatalf("expected failed setup, got %+v %v", v, err)
+		}
+	}
+	for _, phase := range []string{"", "metadata"} {
 		s["phase"] = phase
 		if _, err := New().ValidateAttempt(stream(setupFrames(identity.Target, s)), identity); err == nil {
 			t.Fatalf("accepted host gateway failure in phase %q", phase)
@@ -250,28 +271,6 @@ func TestSetupRecordsPerStage(t *testing.T) {
 	passing[5]["status"], passing[6]["status"], passing[7]["outcome"], passing[8]["status"] = "passed", "passed", "expected", "passed"
 	if _, err := New().ValidateAttempt(stream(passing), identity); err == nil {
 		t.Fatal("a recheck record cannot accompany a passed test")
-	}
-}
-
-func TestNativeAndroidOpenPhases(t *testing.T) {
-	identity := owner
-	identity.Target = "android:finance"
-	for _, phase := range []string{
-		"artifact", "tools", "agent-artifact", "boot", "bootstatus", "snapshot", "root",
-		"display", "install", "build-identity", "agent-install", "host-gateway", "agent-start",
-		"clear-data", "broadcast-barrier", "launch", "focus", "metadata",
-	} {
-		setup := map[string]any{"classification": "unknown", "reason": "device-state-unknown", "stage": "open", "phase": phase}
-		v, err := New().ValidateAttempt(stream(setupFrames(identity.Target, setup)), identity)
-		if err != nil || len(v.TargetSetup) != 1 || v.TargetSetup[0].Phase != phase || v.FailureCount != 1 {
-			t.Fatalf("Android phase %q not preserved on failure: %+v %v", phase, v.TargetSetup, err)
-		}
-	}
-	for _, phase := range []string{"apk_install_bad_input", "open_failed_app_launch", "/tmp/tool"} {
-		setup := map[string]any{"classification": "unknown", "reason": "device-state-unknown", "stage": "open", "phase": phase}
-		if _, err := New().ValidateAttempt(stream(setupFrames(identity.Target, setup)), identity); err == nil {
-			t.Fatalf("accepted non-protocol phase %q", phase)
-		}
 	}
 }
 

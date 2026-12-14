@@ -158,51 +158,6 @@ An alias must be unique across both maps. Validation errors for invalid
 values name the valid alias without quoting the label. Choose opaque aliases
 since receipts may include them. Reinstall the native agents before use.
 
-## Android open diagnostics
-
-With matching CLI and SDK builds, a failed native Android open can include
-`targetSetup[].phase` in the receipt. This identifies the last observed
-part of startup. It does not establish why a device or command stopped
-responding. The local exception, installation output, paths and device
-identifiers stay out of this record.
-
-| Phase | Work in progress |
-| --- | --- |
-| `artifact`, `tools`, `agent-artifact` | Validate the app, prepare the workspace or verify the agent |
-| `boot`, `bootstatus` | Start the emulator and receive its console port, then wait for guest boot completion |
-| `snapshot`, `root`, `display` | Check a pinned snapshot, restart adbd when requested or read display information |
-| `install`, `build-identity`, `agent-install` | Install the app, verify its identity or install the agent and check digests |
-| `host-gateway`, `agent-start` | Probe the gateway or connect to instrumentation |
-| `clear-data`, `broadcast-barrier` | Clear app data, then wait for the pending broadcasts |
-| `launch`, `focus` | Start the activity or wait for input focus |
-| `metadata` | Collect and validate runtime evidence |
-
-An unclassified failure reports `unknown` with `device-state-unknown`.
-The failing step retains `operation_failed`, `operation_timeout` or
-`deadline`. For example, an interrupted gateway check reports the
-`host-gateway` phase. Only a completed negative probe series can report
-`host-gateway-unreachable`, which retains its existing `boot` phase.
-A successful open adds no phase record. An older CLI can reject unknown
-phases, so update the CLI and SDK together.
-
-### Measuring native startup
-
-After a native Android or iOS open settles, call `driver.openTimings?.()`
-on the driver returned by the native factory. It returns a local copy of
-elapsed milliseconds by phase, including time spent in a failed phase.
-Repeated phases accumulate. A missing phase was never reached. The SDK
-uses a monotonic clock and excludes teardown, subsequent resets and test
-actions. It does not send these timings to the engine. Measure the first
-successful control assertion separately to include UI readiness.
-
-On Android, compare `bootstatus`, `clear-data` and `broadcast-barrier`
-separately. The barrier waits for pending work across process queues.
-A long wait alone cannot identify the responsible process. A progress
-message is never sufficient to proceed. The final confirmation is required
-before the app starts. Native cold boots skip the emulator boot animation.
-The driver still waits for guest boot completion and uses the configured
-AVD core count. Snapshot restores use the original launch flags.
-
 ## Explicit native operations
 
 The native factories expose lower-level operations on `TargetDriver`.
@@ -336,10 +291,8 @@ job with `npm run smoke:ios-agent -- agent-lost app-stopped`.
 Every case must reach a live session, produce one validated receipt on
 the first attempt and restore the device inventory. A seeded failure must
 stop at the expected operation with the expected reason and layer. A boot
-timeout fails the job. If iOS startup times out, the smoke reports the
-last known phase, timeout reason and elapsed attempt time. On native iOS,
-`server` covers the XCTest connection and identity check, `session` covers
-the app launch, and `metadata` covers the viewport read and validation.
+timeout fails the job. If Android or iOS startup fails, the smoke reports the
+last known phase when available, the stop or setup reason and elapsed attempt time.
 If a live transfer exits unexpectedly, including a wrong-amount case that stops
 before its text assertion, the smoke reports the runner stop,
 the first failed test's classification and step,
@@ -350,6 +303,56 @@ duration, agent, command, lookup, control, snapshot and process states.
 The workflow leaves raw receipts and device files on the ephemeral runner.
 Hosted runs are experimental and separate from
 the Appium qualification matrix and release checks.
+
+## Native startup diagnostics
+
+When `open` fails, read `targetSetup[].phase` in the receipt or
+`failureSummary.tests[].setupPhase` for the failed operation. Match entries
+by `testId`. A phase identifies the last step the driver reached. For example,
+`instrumentation` covers starting the Android agent and waiting for it to
+connect. That observation alone cannot distinguish a slow connection from
+a crashed agent.
+
+| Native Android phase | What the driver was doing |
+| --- | --- |
+| `artifact`, `agent-artifact` | Preparing the app and checking the agent package |
+| `boot`, `bootstatus` | Starting the emulator and waiting for Android to finish booting |
+| `snapshot-boot`, `snapshot-packages` | Checking the restored boot and installed packages |
+| `emulator-root`, `displays` | Checking optional root access and the active display |
+| `install`, `build-identity`, `agent-install` | Checking compatibility, installing the app, verifying the build or installing the agent |
+| `gateway`, `instrumentation` | Checking the optional host gateway or connecting the agent |
+| `clear-data`, `broadcast-barrier` | Clearing app data for a clean open and waiting for pending broadcasts |
+| `launch`, `focus` | Launching the app or waiting for input focus |
+| `metadata` | Reading and validating runtime identity |
+
+On iOS the phases are `tools`, `artifact`, `wda`, `runtime`, `create`, `boot`,
+`bootstatus`, `architecture`, `install`, `server`, `session` and `metadata`.
+For native iOS, `server` covers the XCTest connection and identity check,
+`session` covers app launch and `metadata` covers viewport validation.
+
+If the driver only knows the phase, setup stays `unknown`. The failed step
+keeps its reason, such as `operation_failed`, `operation_timeout` or `deadline`.
+An explicit block or mismatch retains its own classification and reason.
+A worker killed before it reports the phase can leave this field absent.
+A phase never establishes a successful launch or a test assertion.
+
+### Measuring native startup
+
+After a native Android or iOS open settles, call `driver.openTimings?.()`
+on the driver returned by the native factory. It returns a local copy of
+elapsed milliseconds by phase, including time spent in a failed phase.
+Repeated phases accumulate. A missing phase was never reached. The SDK
+uses a monotonic clock and excludes teardown, subsequent resets and test
+actions. It does not send these timings to the engine. Measure the first
+successful control assertion separately to include UI readiness.
+
+On Android, compare `bootstatus`, `clear-data` and `broadcast-barrier`
+separately. The barrier waits for pending work across process queues.
+A long wait alone cannot identify the responsible process. A progress
+message is never sufficient to proceed. The final confirmation is required
+before the app starts. Native cold boots skip the emulator boot animation.
+The driver still waits for guest boot completion and uses the configured
+AVD core count. Snapshot restores use the original launch flags.
 
 ## Android instrumentation
 
@@ -414,8 +417,9 @@ two consecutive ICMP echo replies one second apart from the emulator's
 fixed host alias `10.0.2.2`. It repeats this check before clearing app
 data on reset. Each check gets up to 30 seconds within its caller's deadline.
 A completed series of negative probes blocks setup with
-`host-gateway-unreachable` in phase `boot`. An interrupted probe, ADB
-failure or unsupported ping result cannot establish an unreachable host.
+`host-gateway-unreachable` in phase `gateway`. The engine also accepts
+`boot` from earlier SDKs. An interrupted probe, ADB failure or unsupported
+ping result cannot establish an unreachable host.
 A local read error can share the exit code for a missing reply. The worker
 checks bounded diagnostics on the emulator and receives only the outcome.
 The probe does not test DNS, a service port, the Internet or continued
@@ -667,9 +671,9 @@ single code.
 | `hello` (first request only) | Simulator UDID and bundle ID on iOS, per-attempt session ID and app package on Android. Both fields must match. |
 | `clock` | Android only. Current Unix time in milliseconds. After the handshake the worker uses one sample to translate subsequent deadlines into emulator time. An offset over five seconds in either direction stops setup. The host deadline is unchanged. |
 | `ping` | No fields. Tests the agent independently of the app. |
-| `viewport` | iOS only. Width and height in points after the app reaches the foreground and draws its first frame. Neither wait outlasts the request's deadline. |
-| `activate` | iOS only. Bring the target app to the foreground with XCTest, launching it if it is not running. |
-| `terminate` | iOS only. No fields. Stops the app through XCTest during reset and for [the supported restart](ios-driver.md#restarting-the-app). |
+| `viewport` | iOS only. Width and height in points after the app reaches the foreground. |
+| `activate` | iOS only. Bring the target app to the foreground with XCTest. |
+| `terminate` | iOS only. No fields. Used during reset before reinstalling the checked app. |
 | `count id` | `0`, `1` or `2` (two or more) matches by exact iOS accessibility identifier or Android resource ID. |
 | `tap id`, `fill id value` | No fields. Recheck uniqueness and platform action preconditions. Fill verifies the resulting value. |
 | `text id` | iOS label, plain text field, search field or text view value, or Android node text, up to 4,096 UTF-8 bytes. |

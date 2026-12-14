@@ -106,6 +106,7 @@ type testState struct {
 	failedAttempt failedStep
 	failedFinal   failedStep
 	setupClass    string
+	setupPhase    string
 }
 
 // failedStep is the step a test's failure is attributed to, with the number
@@ -271,6 +272,7 @@ func validate(raw []byte, identity runner.AttemptIdentity, skipPins map[string]b
 			if frame.Setup.Recovery == nil || !frame.Setup.Recovery.Restored {
 				state.setupUnrecovered = true
 				state.setupClass = frame.Setup.Classification
+				state.setupPhase = frame.Setup.Phase
 			}
 			frame.Setup.TestID = frame.TestID
 			validation.TargetSetup = append(validation.TargetSetup, *frame.Setup)
@@ -518,10 +520,15 @@ func validate(raw []byte, identity runner.AttemptIdentity, skipPins map[string]b
 // digest, final status, attributed step and setup classification.
 func failedTest(id string, state *testState) runner.FailedTestSummary {
 	step := state.failedFinal
+	var phase string
+	if step.operation == "open" {
+		phase = state.setupPhase
+	}
 	return runner.FailedTestSummary{
 		TestID: id, Status: state.finalStatus,
 		Class: runner.EngineFailureClass(state.finalStatus, step.category, step.reason, state.setupClass),
-		Step:  step.category, Operation: step.operation, Control: step.control, Reason: step.reason, Setup: state.setupClass,
+		Step:  step.category, Operation: step.operation, Control: step.control, Reason: step.reason,
+		Setup: state.setupClass, SetupPhase: phase,
 		Layer:       failedLayer(step, state),
 		FailedSteps: min(step.count, runner.MaxFailureSummaryCount), Attempts: len(state.statuses),
 	}
@@ -863,7 +870,7 @@ func validTargetSetup(s runner.TargetSetup) bool {
 	if s.Phase != "" && (s.Stage != runner.SetupStageOpen || s.Recovery != nil || !oneOf(s.Phase, runner.SetupPhases...)) {
 		return false
 	}
-	if s.Reason == "host-gateway-unreachable" && (s.Stage != runner.SetupStageOpen || s.Phase != "boot") {
+	if s.Reason == "host-gateway-unreachable" && (s.Stage != runner.SetupStageOpen || (s.Phase != "gateway" && s.Phase != "boot")) {
 		return false
 	}
 	if s.Classification == runner.SetupObserver && s.Stage != runner.SetupStageRecheck {

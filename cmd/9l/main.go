@@ -1836,6 +1836,9 @@ func printFailureSummary(w io.Writer, summary runner.FailureSummary) {
 		}
 		if test.Setup != "" {
 			line += " (setup " + test.Setup + ")"
+			if test.SetupPhase != "" {
+				line += " in phase " + test.SetupPhase
+			}
 		}
 		if test.Layer != "" {
 			line += " (layer " + test.Layer + ")"

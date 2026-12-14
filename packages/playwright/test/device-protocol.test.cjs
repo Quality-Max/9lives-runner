@@ -66,7 +66,7 @@ test('an opted-in emulator waits for a host reply within one fixed startup budge
   assert.equal(calls[0].deadlineMs, calls[1].deadlineMs);
   assert.ok(calls[0].deadlineMs >= start + 30000 && calls[0].deadlineMs < c.deadlineMs);
   await assert.rejects(waitForHostGateway(context(1500), async () => 'no-reply'), {
-    record: {classification: 'blocked', stage: 'open', phase: 'boot', reason: 'host-gateway-unreachable'},
+    record: {classification: 'blocked', stage: 'open', phase: 'gateway', reason: 'host-gateway-unreachable'},
   });
   await assert.rejects(waitForHostGateway(context(1500), async () => 'no-reply', 'reset'), /reset_gateway_unreachable/);
   await assert.rejects(waitForHostGateway(context(1500), async () => 'ready'), {message:'9lives Android: gateway_deadline'});

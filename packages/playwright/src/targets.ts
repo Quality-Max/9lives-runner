@@ -135,14 +135,12 @@ export interface TargetDriver extends TargetIdentity {
   /** SHA-256 of a screenshot of the target display, computed in memory. The
    * image itself is never returned, written or attached. */
   screenDigest?(context: TargetContext): Promise<string>;
-  /** Stop the configured app, keeping its data. Android and native iOS. */
+  /** Stop and relaunch the configured app, keeping its data. Android only. */
   terminate?(context: TargetContext): Promise<void>;
-  /** Bring the configured app to the foreground, launching it if stopped.
-   * Native iOS also waits for its first frame. Android and native iOS. */
   activate?(context: TargetContext): Promise<void>;
   close(): Promise<void>;
   runtime?(): AndroidRuntime | IOSRuntime | undefined;
-  /** During native startup, the last open phase on interruption or failure. After a
+  /** During native startup, the last open phase on failure or interruption. After a
    * successful open, only a declared recovery that restored the baseline. */
   setup?(): TargetSetupRecord | undefined;
   /** Local elapsed milliseconds per phase after native open settles. Excludes teardown. */
@@ -270,7 +268,7 @@ export class TargetApp {
   /** Permanently stop this session, including a pending mutation. */
   cancel() { this.stop('canceled'); }
 
-  private openFailureSetup(operation: string): TargetSetupRecord | undefined {
+  private openSetup(operation: string): TargetSetupRecord | undefined {
     if (operation !== 'open' || (this.driver.kind !== 'ios' && this.driver.kind !== 'android')) return;
     try {
       const setup = this.driver.setup?.();
@@ -444,8 +442,7 @@ export class TargetApp {
             abort = () => {
               reject(stopped(this.reason));
               // Both timers abort here, before teardown can clear the phase.
-              if (this.reason === 'operation_timeout' || this.reason === 'deadline')
-                interruptedSetup = this.openFailureSetup(operation);
+              if (this.reason === 'operation_timeout' || this.reason === 'deadline') interruptedSetup = this.openSetup(operation);
             };
             signal.addEventListener('abort', abort, {once: true});
             if (signal.aborted) abort();
@@ -485,12 +482,11 @@ export class TargetApp {
           await attachSetup(error.record);
           throw stopped(this.reason, error);
         }
-        // An unclassified Android driver failure can still identify the phase.
-        // Preserve the operation reason and never infer a device or app fault.
-        const failedSetup = this.driver.kind === 'android' && !(error instanceof TargetStopped)
-          ? this.openFailureSetup(operation) : undefined;
         this.stop(error instanceof TargetStopped ? error.reason : 'operation_failed', false);
-        if (failedSetup) await attachSetup(failedSetup);
+        if (this.reason === 'operation_failed' && this.driver.kind === 'android') {
+          const setup = this.openSetup(operation);
+          if (setup) await attachSetup(setup);
+        }
         // A gesture diagnostic reads the viewport and changes the driver's
         // last command. Collect the failed operation's evidence first.
         await this.probeLayer(operation, this.reason, control);
@@ -692,11 +688,9 @@ export class TargetApp {
       return digest;
     }, options.timeoutMs);
   }
-  /** Stop the configured app without clearing its data. Android and native iOS. */
+  /** Stop the configured app without clearing its data. Android only. */
   terminate(options: TargetOperationOptions = {}) { return this.perform('terminate', context => this.optional('terminate')(context), options.timeoutMs === undefined ? this.lifecycleMs : options.timeoutMs); }
-  /** Bring the configured app back to the foreground. Android and native
-   * iOS, where it also waits for the first frame. Assert the expected screen
-   * afterwards: the foreground alone proves nothing about it. */
+  /** Bring the configured app back to the foreground. Android only. */
   activate(options: TargetOperationOptions = {}) { return this.perform('activate', context => this.optional('activate')(context), options.timeoutMs === undefined ? this.lifecycleMs : options.timeoutMs); }
 
   /** Which window has input focus: the app's, another package's (a system

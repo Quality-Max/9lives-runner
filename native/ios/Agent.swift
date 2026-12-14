@@ -69,10 +69,7 @@ final class Agent: XCTestCase {
                     guard poll(&pollState, 1, 0) == 0 else { throw Failure.invalid }
                 }
                 try check()
-                // Seconds left before the caller's deadline, less half a second
-                // so an answer arrives before the worker gives up on the reply.
-                func left() -> TimeInterval { Double(deadline - Int64(Date().timeIntervalSince1970 * 1000)) / 1000 - 0.5 }
-                let result = try perform(frame[2], Array(frame.dropFirst(4)), app, device, bundle, check, left)
+                let result = try perform(frame[2], Array(frame.dropFirst(4)), app, device, bundle, check)
                 if frame[2] == "elements", try JSONEncoder().encode(result).count + 128 >= maxBytes {
                     throw Failure.unsupported
                 }
@@ -263,22 +260,17 @@ final class Agent: XCTestCase {
     }
 
     @MainActor private func perform(_ op: String, _ args: [String], _ app: XCUIApplication,
-                                    _ device: String, _ bundle: String, _ check: () throws -> Void,
-                                    _ left: () -> TimeInterval) throws -> [String] {
+                                    _ device: String, _ bundle: String, _ check: () throws -> Void) throws -> [String] {
         switch (op, args.count) {
         case ("hello", 0): return [device, bundle]
         case ("viewport", 0):
-            // Never wait past the caller's deadline: a reply that comes after it
-            // closes the session and hides whether the app reached the front.
-            guard app.state == .runningForeground ||
-                  app.wait(for: .runningForeground, timeout: max(0, min(15, left()))) else { throw Failure.missing }
+            guard app.state == .runningForeground || app.wait(for: .runningForeground, timeout: 15) else { throw Failure.missing }
             // An app is in the foreground before it has drawn: a Flutter debug
             // build reports an empty frame until its first one. The caller's
             // deadline bounds the wait.
             var size = app.frame.size
             while size.width < 1 || size.height < 1 {
                 try check()
-                guard left() > 0 else { throw Failure.expired }
                 Thread.sleep(forTimeInterval: 0.25)
                 size = app.frame.size
             }

@@ -1,3 +1,4 @@
+import {OpenTimings} from './open-timings';
 import {spawn, type ChildProcess, execFile} from 'node:child_process';
 import {createHash, randomUUID} from 'node:crypto';
 import {mkdir, mkdtemp, readFile, rm, symlink, writeFile, stat} from 'node:fs/promises';
@@ -6,13 +7,11 @@ import {homedir} from 'node:os';
 import {createServer} from 'node:net';
 import {setTimeout as delay} from 'node:timers/promises';
 import {targetVersion} from './protocol';
-import {targetCapabilities, failureCaptureLimits, TargetSetupError, type TargetContext, type TargetFailureCapture, type TargetDriver, type TargetHandle, type TargetSetupRecord, type TargetRect, type TargetSize, type TargetDiagnostic, type WindowObservation, type BiometricOutcome, type TargetLayerEvidence} from './targets';
+import {targetCapabilities, failureCaptureLimits, TargetSetupError, type TargetContext, type TargetFailureCapture, type TargetDriver, type TargetHandle, type SetupPhase, type TargetSetupRecord, type TargetRect, type TargetSize, type TargetDiagnostic, type WindowObservation, type BiometricOutcome, type TargetLayerEvidence} from './targets';
 import {vmServiceAddress, flutterHasIdentifier} from './flutter-semantics';
 import {activeDisplay, deviceStatePattern, emulatorVersion, displayPattern, imePattern, inputFocusPattern, launchReported, packagePattern, parseDeviceState, parseDisplays, parseIme, parseInputFocus, parseLogicalDisplays, parsePackageVersion, parsePosture, parseSigner, parseWindows, posturePattern, windowPattern, type DisplayInfo, type InputFocus, type Posture} from './android-device';
 export {TargetSetupError, type TargetSetupRecord} from './targets';
 
-import type {SetupPhase} from './target-setup';
-import {OpenTimings} from './open-timings';
 import {deviceProtocol, type DeviceChannel} from './device-protocol';
 import {installedDriver} from './installed-driver';
 import {deviceAgentActions, type TextLabels} from './device-agent';
@@ -267,6 +266,16 @@ export function nativeAndroidTargetDriver(options: NativeAndroidTargetOptions): 
   return createAndroidDriver(options, {agentAPK: options.agentAPK, agentSHA256: options.agentSHA256, ...settings});
 }
 
+// Only these local stages have a public phase. In particular, adb install
+// codes may refine the local error but never enter the receipt.
+const nativePhases: Partial<Record<string, SetupPhase>> = {
+  configuration: 'artifact', agent_artifact: 'agent-artifact', emulator_boot: 'boot', guest_boot: 'bootstatus',
+  snapshot_boot: 'snapshot-boot', snapshot_packages: 'snapshot-packages', emulator_root: 'emulator-root',
+  displays: 'displays', apk_install: 'install', build_identity: 'build-identity', agent_install: 'agent-install',
+  host_gateway: 'gateway', agent_start: 'instrumentation', clear_app_data: 'clear-data',
+  app_launch: 'launch', input_focus: 'focus', runtime_identity: 'metadata',
+};
+
 function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: string; agentSHA256: string} &
     Pick<NativeAndroidTargetOptions, 'buttonLabels' | 'textLabels' | 'requireHostGateway' | 'emulatorRoot' | 'snapshot'>): TargetDriver {
   const physical = options.deviceSerial !== undefined;
@@ -417,10 +426,6 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
   };
   const dirty = (reading: Awaited<ReturnType<typeof readBaseline>>): reading is 'foreign-focus' | 'extra-window' | 'ime-showing' => reading !== 'clean' && reading !== 'unknown';
   let setupRecord: TargetSetupRecord | undefined;
-  // Retain the last active native phase through teardown. Never serialize
-  // local stage strings, which can include a dynamic install failure code.
-  let openPhase: SetupPhase | undefined;
-  const timings = new OpenTimings();
   // The display the session targets. Screenshots name it explicitly, so a
   // multi-display device never answers with its first display by default.
   // The recorded size and density are the display's current logical layout
@@ -815,6 +820,16 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
     if (barrier.split(/\r?\n/).at(-1) !== 'Test barrier passed') throw failure('clear_barrier_failed');
     check(c);
   };
+  const timings = new OpenTimings();
+  let stage = 'configuration';
+  let phase: SetupPhase | undefined;
+  const enter = (next: string, part = nativePhases[next]) => {
+    stage = next;
+    if (native && part) {
+      phase = part;
+      timings.enter(part);
+    }
+  };
   const driver = {
     kind: 'android', appId: options.appId, version: targetVersion, capabilities: targetCapabilities,
     runtime: () => evidence,
@@ -823,16 +838,9 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
       const c = {...context, signal: AbortSignal.any([context.signal, controller.signal])};
       opening = (async () => {
         check(c);
-        let stage = 'configuration';
-        const enter = (local: string, phase: SetupPhase) => {
-          stage = local;
-          if (native) {
-            openPhase = phase;
-            timings.enter(phase);
-          }
-        };
+        enter('configuration');
+        let installDetail = '';
         try {
-          enter('configuration', 'artifact');
           let apkBytes: Buffer | undefined;
           if (expected?.apk !== undefined) {
             const artifact = resolve(expected.apk);
@@ -850,7 +858,6 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
             apkBytes = await readFile(apk);
             if (createHash('sha256').update(apkBytes).digest('hex') !== expectedDigest) throw new TargetSetupError({classification: 'mismatch', reason: 'build-digest', stage: 'open'});
           }
-          enter('configuration', 'tools');
           const scratch = process.env.NINELIVES_TARGET_SCRATCH_DIR;
           if (!scratch) throw failure('missing_owned_scratch');
           directory = await mkdtemp(join(scratch, 'android-'));
@@ -858,7 +865,7 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
           env.TMPDIR = directory;
           const agentAPK = join(directory, 'agent.apk');
           if (native) {
-            enter('agent_artifact', 'agent-artifact');
+            enter('agent_artifact');
             const info = await stat(native.agentAPK);
             if (!info.isFile() || info.size > 8 * 1024 * 1024) throw failure('invalid_agent');
             const bytes = await readFile(native.agentAPK);
@@ -866,7 +873,7 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
             await writeFile(agentAPK, bytes, {mode: 0o400});
             const badging = await command(sdkTools.aapt2, ['dump', 'badging', agentAPK], c, env);
             if (/^package: name='([^']+)'/.exec(badging)?.[1] !== agentPackage) throw failure('agent_package_mismatch');
-            enter('configuration', 'artifact');
+            enter('configuration');
           } else {
             const appiumPkg = JSON.parse(await readFile(tooling.appium, 'utf8'));
             const driverPkg = JSON.parse(await readFile(tooling.uiautomator2, 'utf8'));
@@ -902,7 +909,7 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
             await mkdir(lock, {mode: 0o700}); lease = lock;
             await installedBuild(c);
             // Version and signer are checked before any device change or session.
-            stage = 'build_identity';
+            enter('build_identity');
             await buildIdentity(c);
             stage = 'device_state';
             // A phone that cannot be read before the test is in an unknown
@@ -914,7 +921,7 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
               throw new TargetSetupError({classification: 'unknown', reason: 'device-state-unknown', stage: 'open'});
             }
             if (state === 'locked' || state === 'screen-off') throw new TargetSetupError({classification: 'blocked', reason: state === 'locked' ? 'device-locked' : 'screen-off', stage: 'open'});
-            stage = 'displays';
+            enter('displays');
             await readDisplays(c);
             stage = 'device_attach';
             if (await adbRun(['shell', 'sh', '-c', "'pidof io.appium.uiautomator2.server io.appium.uiautomator2.server.test || true'"], c)) throw failure('device_automation_in_use');
@@ -939,7 +946,7 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
             // lease blocks reuse rather than silently abandoning device changes.
             await writeFile(join(lease, 'recovery.json'), JSON.stringify({policies: Object.fromEntries(policies), mockPermission, mockStorePresent, mockBackup}), {mode: 0o600});
           } else {
-            enter('emulator_boot', 'boot');
+            enter('emulator_boot');
             // The engine gives a short private directory for the console
             // socket, in /tmp when the temporary path is long; a worker
             // started by an older engine uses its scratch directory.
@@ -961,7 +968,7 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
             // The handshake is over and its socket closed.
             if (consoleDirectory) { await rm(consoleDirectory, {recursive: true, force: true}); consoleDirectory = undefined; }
             serial = `emulator-${port}`;
-            enter('emulator_boot', 'bootstatus');
+            if (native) enter('guest_boot');
             for (;;) {
               check(c);
               try {
@@ -975,13 +982,13 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
             if (native?.snapshot) {
               // A missing/incompatible snapshot can silently fall back to a
               // cold boot. Check the guest before installing either package.
-              enter('snapshot_boot', 'snapshot');
+              enter('snapshot_boot');
               const boot = await adbRun(['shell', 'cat', '/proc/sys/kernel/random/boot_id'], c);
               if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(boot) ||
                   createHash('sha256').update(boot).digest('hex') !== native.snapshot.bootIdSHA256) {
                 throw failure('snapshot_not_restored');
               }
-              stage = 'snapshot_packages';
+              enter('snapshot_packages');
               const packages = (await adbRun(['shell', 'pm', 'list', 'packages', '-u'], c)).split(/\r?\n/);
               if (!packages.includes('package:android') || packages.some(line => !/^package:[A-Za-z0-9_.]+$/.test(line)) ||
                   packages.includes('package:' + options.appPackage) || packages.includes('package:' + agentPackage)) {
@@ -998,7 +1005,7 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
               if (state !== 'unlocked' || enrolled < 1) throw new TargetSetupError({classification: 'mismatch', reason: 'biometrics-unavailable', stage: 'open'});
             }
             if (native?.emulatorRoot) {
-              enter('emulator_root', 'root');
+              enter('emulator_root');
               // Restarting adbd after connecting instrumentation would break its reverse socket.
               const identity = ['shell', 'cat', '/proc/sys/kernel/random/boot_id'];
               const before = await adbRun(identity, c);
@@ -1008,9 +1015,9 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
               if (await adbRun(identity, c) !== before || await adbRun(['shell', 'id', '-u'], c) !== '0')
                 throw failure('emulator_root_unavailable');
             }
-            enter('displays', 'display');
+            enter('displays');
             await readDisplays(c);
-            enter('apk_install', 'install');
+            enter('apk_install');
             if (apkNeeds) {
               // An unreadable property decides nothing; the install itself is the check then.
               const sdk = await adbRun(['shell', 'getprop', 'ro.build.version.sdk'], c);
@@ -1029,14 +1036,14 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
             }
             // Only adb's own failure code is named; nothing else it printed is kept.
             if (code !== undefined) {
-              if (code !== 'unknown') stage = `apk_install_${code.slice('INSTALL_FAILED_'.length).toLowerCase()}`;
+              if (code !== 'unknown') installDetail = `_${code.slice('INSTALL_FAILED_'.length).toLowerCase()}`;
               throw failure('apk_install_failed');
             }
-            enter('build_identity', 'build-identity');
+            enter('build_identity');
             await buildIdentity(c, installedAPK);
           }
           if (native) {
-            enter('agent_install', 'agent-install');
+            enter('agent_install');
             const sockets = process.env.NINELIVES_TARGET_SOCKET_DIR;
             if (!sockets || !isAbsolute(sockets)) throw failure('missing_owned_scratch');
             const socket = androidAgentSocket(sockets);
@@ -1047,22 +1054,22 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
               if (digest.split(/\s+/)[0] !== expected) throw failure('installed_digest_mismatch');
             }
             if (native.requireHostGateway) {
-              enter('host_gateway', 'host-gateway');
+              enter('host_gateway');
               await requireGateway(c, 'open');
               check(c);
             }
-            enter('agent_start', 'agent-start');
+            enter('agent_start');
             agent = await connectAndroidAgent(socket, adb, serial, options.appPackage, env, c, adbRun, child => { server = child; });
             check(c);
             // An in-place APK install can preserve data from the base AVD.
             // Clear only the verified app on this disposable emulator.
             if (clean) {
-              enter('clear_app_data', 'clear-data');
+              enter('clear_app_data');
               await clearAppData(c, () => enter('clear_app_data', 'broadcast-barrier'));
             }
-            enter('app_launch', 'launch');
+            enter('app_launch');
             if (!launchReported(await adbRun(launch, c))) throw failure('launch_failed');
-            enter('app_launch', 'focus');
+            enter('input_focus');
             await untilInputFocus(c);
           } else {
             const appiumPort = await freePort();
@@ -1105,7 +1112,7 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
             if (typeof value.sessionId !== 'string' || !/^[a-zA-Z0-9-]{1,128}$/.test(value.sessionId) || returnedUDID !== serial) throw failure('foreign_session');
             session = value.sessionId;
           }
-          enter('runtime_identity', 'metadata');
+          enter('runtime_identity');
           let identity: {emulator: string} | {device: 'physical'; deviceHash: string};
           if (physical) {
             await installedBuild(c);
@@ -1158,22 +1165,22 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
           };
           if (native) {
             if (!('emulator' in identity)) throw failure('foreign_session');
-            evidence = {...metadata, emulator: identity.emulator, deviceProtocol, agentSHA256: native.agentSHA256};
-            if (!validAndroidRuntime(evidence)) throw failure('invalid_runtime_metadata');
+            const runtime = {...metadata, emulator: identity.emulator, deviceProtocol, agentSHA256: native.agentSHA256};
+            if (!validAndroidRuntime(runtime)) throw failure('invalid_runtime_metadata');
             check(c);
+            evidence = runtime;
           } else evidence = {...metadata, ...identity, ...androidVersions};
           timings.finish();
-          openPhase = undefined;
         } catch (error) {
           timings.finish();
           closed = true; await cleanup();
           if (error instanceof TargetSetupError) {
-            if (!openPhase || error.record.phase || error.record.recovery) throw error;
-            throw new TargetSetupError({...error.record, phase: openPhase}, error.cause);
+            if (native && !error.record.phase) throw new TargetSetupError({...error.record, phase}, error.cause);
+            throw error;
           }
           // The stage stays the reason; the driver's own, more specific
           // reason (emulator_exited_before_console...) becomes its cause.
-          const reason = failure(`open_failed_${stage}`);
+          const reason = failure(`open_failed_${stage}${installDetail}`);
           const cause = ownReason(error);
           if (cause && cause.message !== reason.message) reason.cause = cause;
           throw reason;
@@ -1468,10 +1475,10 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
     return {width: live.width, height: live.height};
   };
   return {kind, appId, version, capabilities, open, openClean: c => open(c, true), reset, runtime, close,
-    deviceSerial: () => agent && !closed ? serial : undefined,
     openTimings: () => timings.snapshot(),
-    setup: () => openPhase
-      ? {stage: 'open', phase: openPhase, classification: 'unknown', reason: 'device-state-unknown'} : undefined,
+    setup: () => opening && !evidence && phase
+      ? {stage: 'open', phase, classification: 'unknown', reason: 'device-state-unknown'} : undefined,
+    deviceSerial: () => agent && !closed ? serial : undefined,
     viewport,
     async tapAt(point, c) {
       const {x, y} = point;

@@ -259,12 +259,12 @@
   status. See [results relabeled while the test ran](sdk-bridge.md#results-relabeled-while-the-test-ran). Without
   `--sdk`, Playwright's JSON reporter carries only `test.step` steps, so the
   counts are absent. See [sdk-bridge.md](sdk-bridge.md).
-- Native setup classifications: with `--sdk --target android:<alias>`, a
-  driver that found the device locked, state left by a previous test, or a
-  state it could not read records `targetSetup` in the receipt; `9l run`
-  and `9l result` print `setup blocked: device-locked (...)` lines under the
-  job, and with `--failure-details` the failure's class is `setup`. Such a
-  failure is inconclusive, not an application defect. With the driver's
+- Native Android and iOS drivers record setup observations in `targetSetup`.
+  For example, a locked Android phone produces `setup blocked: device-locked`
+  in `9l run` and `9l result`. An explicit `setup_*` stop has class `setup`
+  with `--failure-details`. An interrupted startup can include the last
+  observed phase even when the device state is unknown. The test has yet to
+  establish whether the application works. With the driver's
   opt-in diagnostics, a failed operation also records `targetDiagnostics`
   (timing, requested point, viewport, window counts), printed as
   `diagnostic <operation>: ...`. See [Android](android-driver.md).
@@ -360,14 +360,16 @@
   `control` it addressed (the failed control's test ID, when that is an
   identifier: letters, digits, `_`, `.` and `-`, at most 64), its stop
   `reason` (such as `assertion_failed`, `operation_timeout`, `deadline`,
-  `operation_failed`, `setup_blocked`), an unrecovered `setup` classification, the
-  `layer` a native driver probed for that step, and the
+  `operation_failed`, `setup_blocked`), an unrecovered `setup` classification,
+  the last observed [`setupPhase`](device-protocol.md#native-startup-diagnostics)
+  when `open` failed, the `layer` a native driver probed for that step, and the
   `failedSteps` and Playwright `attempts` of the test. The class is derived
   from those facts alone: a stop reason `assertion_failed` or a failed
   `expect` is `assertion`, `operation_timeout` (the operation's own bound)
-  and `deadline` (the worker deadline) are `action-timeout`, a `setup_*`
-  reason or unrecovered setup record is `setup`, a timed-out test is
-  `timeout`, and any other stop reason is `other`. Without `--sdk` an entry
+  and `deadline` (the worker deadline) are `action-timeout` even if the driver
+  reported the setup state as `unknown`. A timed-out test is
+  `timeout`. A `setup_*` reason or other unrecovered setup record gives
+  `setup`. Other stop reasons give `other`. Without `--sdk` an entry
   keeps only the class and status of the report's failure. The summary holds
   closed tokens, counts and digests only, never titles, locations, messages,
   stack frames, page or app text, URLs, selector values, environment values

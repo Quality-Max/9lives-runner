@@ -275,7 +275,8 @@ type TargetSetup struct {
 // SetupPhases is the closed set of open phases a driver may report.
 var SetupPhases = []string{
 	"tools", "artifact", "wda", "runtime", "create", "boot", "bootstatus", "architecture", "install", "server", "session", "metadata",
-	"agent-artifact", "snapshot", "root", "display", "build-identity", "agent-install", "host-gateway", "agent-start", "clear-data", "broadcast-barrier", "launch", "focus",
+	"agent-artifact", "snapshot-boot", "snapshot-packages", "emulator-root", "displays", "build-identity", "agent-install",
+	"gateway", "instrumentation", "clear-data", "broadcast-barrier", "launch", "focus",
 }
 
 // TargetDiagnostic is one opt-in failure diagnostic of a native target
@@ -632,6 +633,8 @@ type FailedTestSummary struct {
 	// Setup is the driver's setup classification of the test (blocked,
 	// dirty, mismatch, observer or unknown) when one was not recovered.
 	Setup string `json:"setup,omitempty"`
+	// SetupPhase is the last observed phase of a failed open, not its cause.
+	SetupPhase string `json:"setupPhase,omitempty"`
 	// Layer is the layer the failed native operation stopped at, from the
 	// driver's probes (automation, app-accessibility, test, app or
 	// unknown); the receipt's targetLayers entry for the test has the
