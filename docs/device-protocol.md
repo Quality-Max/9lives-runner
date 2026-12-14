@@ -616,9 +616,9 @@ single code.
 | `hello` (first request only) | Simulator UDID and bundle ID on iOS, per-attempt session ID and app package on Android. Both fields must match. |
 | `clock` | Android only. Current Unix time in milliseconds. After the handshake the worker uses one sample to translate subsequent deadlines into emulator time. An offset over five seconds in either direction stops setup. The host deadline is unchanged. |
 | `ping` | No fields. Tests the agent independently of the app. |
-| `viewport` | iOS only. Width and height in points after the app reaches the foreground. |
-| `activate` | iOS only. Bring the target app to the foreground with XCTest. |
-| `terminate` | iOS only. No fields. Used during reset before reinstalling the checked app. |
+| `viewport` | iOS only. Width and height in points after the app reaches the foreground and draws its first frame. Neither wait outlasts the request's deadline. |
+| `activate` | iOS only. Bring the target app to the foreground with XCTest, launching it if it is not running. |
+| `terminate` | iOS only. No fields. Stops the app through XCTest: during reset before reinstalling the checked app, and for [the supported restart](ios-driver.md#restarting-the-app). |
 | `count id` | `0`, `1` or `2` (two or more) matches by exact iOS accessibility identifier or Android resource ID. |
 | `tap id`, `fill id value` | No fields. Recheck uniqueness and platform action preconditions. Fill verifies the resulting value. |
 | `text id` | iOS label, plain text field, search field or text view value, or Android node text, up to 4,096 UTF-8 bytes. |

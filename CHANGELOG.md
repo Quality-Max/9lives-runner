@@ -21,12 +21,21 @@ SDK versions.
   fill a single editable field and tap coordinates. Android adds notification
   controls and opt-in `emulatorRoot` on disposable emulators. iOS adds drag
   gestures, activation, a keyboard action and Safari address checks (#392).
+- Native iOS offers `terminate()` and a supported restart: `activate()`
+  launches the stopped app through XCTest in the same session and waits for
+  its first frame. A restart that does not finish is diagnosed within the
+  original bound as a failed launch, an exit, a live background process, a
+  missing frame or an unavailable observer
+  ([restarting the app](docs/ios-driver.md#restarting-the-app), #432).
 
 ### Fixed
 
 - A stale count or visibility read can now recover during UI transitions.
   Android waits for Flutter input controls to become ready and reports
   failures when a write does not persist. Inputs are never replayed (#392).
+- The iOS agent's foreground wait before a first frame no longer outlasts
+  the request's deadline, which closed the session and hid the app's
+  state (#432).
 
 ## 0.10.0 — 2026-12-14
 

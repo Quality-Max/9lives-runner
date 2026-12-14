@@ -135,8 +135,10 @@ export interface TargetDriver extends TargetIdentity {
   /** SHA-256 of a screenshot of the target display, computed in memory. The
    * image itself is never returned, written or attached. */
   screenDigest?(context: TargetContext): Promise<string>;
-  /** Stop and relaunch the configured app, keeping its data. Android only. */
+  /** Stop the configured app, keeping its data. Android and native iOS. */
   terminate?(context: TargetContext): Promise<void>;
+  /** Bring the configured app to the foreground, launching it if stopped.
+   * Native iOS also waits for its first frame. Android and native iOS. */
   activate?(context: TargetContext): Promise<void>;
   close(): Promise<void>;
   runtime?(): AndroidRuntime | IOSRuntime | undefined;
@@ -680,9 +682,11 @@ export class TargetApp {
       return digest;
     }, options.timeoutMs);
   }
-  /** Stop the configured app without clearing its data. Android only. */
+  /** Stop the configured app without clearing its data. Android and native iOS. */
   terminate(options: TargetOperationOptions = {}) { return this.perform('terminate', context => this.optional('terminate')(context), options.timeoutMs === undefined ? this.lifecycleMs : options.timeoutMs); }
-  /** Bring the configured app back to the foreground. Android only. */
+  /** Bring the configured app back to the foreground. Android and native
+   * iOS, where it also waits for the first frame. Assert the expected screen
+   * afterwards: the foreground alone proves nothing about it. */
   activate(options: TargetOperationOptions = {}) { return this.perform('activate', context => this.optional('activate')(context), options.timeoutMs === undefined ? this.lifecycleMs : options.timeoutMs); }
 
   /** Which window has input focus: the app's, another package's (a system
