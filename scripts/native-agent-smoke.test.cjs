@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {test} = require('node:test');
-const {smokeCases, installDriver, checkedReceipt, checkedProbe} = require('./native-agent-smoke.cjs');
+const {smokeCases, installDriver, checkedReceipt, checkedProbe, startupTrace} = require('./native-agent-smoke.cjs');
 
 test('nightly selection includes every declared fault and rejects mixed or unknown cases', () => {
   const cases = args => smokeCases(args, ['healthy', 'defect'], {defect: [], 'agent-lost': []});
@@ -162,4 +162,27 @@ test('a seeded defect requires a first-attempt failure in a live session', () =>
     /unknown \/ operation_timeout, 317000 ms/);
   assert.throws(() => check(1, [{...stopped, failureSummary: {tests: [{reason: 'arbitrary text'}]}}]),
     /unknown \/ unknown, 317000 ms/);
+});
+
+test('a startup trace names the phase an unsettled open stopped in', () => {
+  const lines = entries => entries.map(entry => JSON.stringify(entry)).join('\n');
+  // A worker stopped at its deadline during the server phase.
+  assert.deepEqual(startupTrace(lines([{ms: 0, event: 'open'}, {ms: 0, event: 'phase', phase: 'tools'},
+    {ms: 41000, event: 'phase', phase: 'boot'}, {ms: 98000, event: 'phase', phase: 'server'}])),
+  ['open: tools@0ms boot@41000ms server@98000ms not settled']);
+  // A settled open, then a second attempt that failed.
+  assert.deepEqual(startupTrace(lines([{ms: 0, event: 'open'}, {ms: 0, event: 'phase', phase: 'tools'},
+    {ms: 52000, event: 'opened', phases: {tools: 900, boot: 30000, session: 21100}},
+    {ms: 0, event: 'open'}, {ms: 5, event: 'phase', phase: 'metadata'}, {ms: 335406, event: 'failed', phases: {}}])),
+  ['open: tools@0ms opened after 52000ms (tools=900, boot=30000, session=21100)',
+    'open: metadata@5ms failed after 335406ms (no totals)']);
+});
+
+test('a startup trace prints only known phases and integer milliseconds', () => {
+  const text = ['not json', JSON.stringify({ms: 1, event: 'phase', phase: 'tools'}), JSON.stringify({ms: 0, event: 'open'}),
+    JSON.stringify({ms: 2, event: 'phase', phase: '/Users/someone/App.app'}), JSON.stringify({ms: -1, event: 'phase', phase: 'boot'}),
+    JSON.stringify({ms: 3, event: 'phase', phase: 'boot', extra: 'private'}),
+    JSON.stringify({ms: 4, event: 'opened', phases: {boot: 3, secret: 9, server: 'slow', session: 1.5}})].join('\n');
+  assert.deepEqual(startupTrace(text), ['open: boot@3ms opened after 4ms (boot=3)']);
+  assert.deepEqual(startupTrace(''), []);
 });
