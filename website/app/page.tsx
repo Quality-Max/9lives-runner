@@ -1,4 +1,4 @@
-import { results, pairs, scheduled, wins } from './research/react-native-typescript/results';
+import { results, matched, scheduled, wins } from './research/android-stability/results';
 import { SharedSpec } from './shared-spec';
 import { TransferDemo } from './transfer-demo';
 import { SiteFooter } from './site-footer';
@@ -118,8 +118,8 @@ export default function Home() {
         <div className="section-heading">
           <p className="eyebrow">9lives Research · React Native on Android 15</p>
           <h2 id="sdk-heading">How does it compare with Appium?</h2>
-          <p>Both TypeScript tests used the same APK and local service. 9lives finished sooner in {wins} of {pairs.length} matched pairs. We timed only blocks where both tools finished all four scenarios.</p>
-          <a className="text-link" href="/research/react-native-typescript">See setup times, methods and CSV →</a>
+          <p>We scheduled 100 journeys per tool on the same APK. A local 9lives build finished sooner in {wins} of {matched} matched pairs. We timed only blocks where both tools completed all four journeys.</p>
+          <a className="text-link" href="/research/android-stability">Explore the comparison and follow-up →</a>
         </div>
         <figure>
           <figcaption>Matched median · email focus to sign-in form return</figcaption>
@@ -127,7 +127,7 @@ export default function Home() {
             <strong>{r.tool} <small> · {r.passed}/{scheduled} verified</small></strong><b>{r.median.toFixed(2)} s</b>
             <span><i style={{width: 100 * r.median / Math.max(...results.map(item => item.median)) + '%'}} /></span>
           </div>)}
-          <p className="small-note">Android emulator · SwiftShader · Four cold starts per stack. Counts include every scheduled scenario.</p>
+          <p className="small-note">Android emulator · SwiftShader · 25 cold starts per stack. Counts include every scheduled scenario.</p>
         </figure>
       </section>
 

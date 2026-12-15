@@ -490,6 +490,7 @@ These results describe one synthetic app in Chromium. They do not qualify other 
 ## 9lives Research
 
 - [Research index](https://9lives.run/research) — Engineering case studies with anonymized data and experimental limits.
+- [100 Android journeys per tool](https://9lives.run/research/android-stability) — A paired comparison of a local 9lives build with Appium and WebdriverIO, followed by a separate 9lives-only series on a reviewed Android driver. Includes both CSVs.
 - [React Native TypeScript comparison](https://9lives.run/research/react-native-typescript) — The public 9lives Playwright fixture and Appium with WebdriverIO on the same APK, including incomplete runs and paired timing data.
 - [Flutter driver timings](https://9lives.run/research/flutter-driver-timings) — A modified native prototype and Appium on one app, with separate flow and command timers.
 - [Transfer defect](https://9lives.run/research/transfer-defect) — A public synthetic fixture distinguishes receipt assertion failures from blocked attempts.
