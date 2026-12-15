@@ -64,24 +64,34 @@ never started by checking the failed operation and failure class.
 
 ## How did the TypeScript SDK compare with Appium?
 
-We ran the same two journeys on one React Native app with a local backend.
-Both stacks used the same Android 15 emulator configuration, test IDs, text
-checks and visibility checks before taps. We maintain 9lives.
+We scheduled 100 journeys per tool on the same React Native APK with a
+local backend. Each Android 15 emulator ran four journeys per cold start.
+We used a [local 9lives build](https://github.com/Quality-Max/9lives-runner/commit/ca1d71aef41ed56bbe5b0724c50ab6ab7a264e76).
+We maintain 9lives.
 
-| Android · SwiftShader | @9l/playwright 0.10.0 | Appium 3.8.0 + WebdriverIO 10.2.0 |
+| Android · SwiftShader | @9l/playwright | Appium 3.8.0 + WebdriverIO 10.2.0 |
 | --- | ---: | ---: |
-| Verified scenarios out of 16 scheduled | 13/16 | 16/16 |
-| Median scenario time in complete pairs | 7.19 s | 11.94 s |
-| Median four-scenario suite including boot | 54.07 s | 82.88 s |
+| Verified journeys | 97/100 | 100/100 |
+| Median journey | 8.11 s | 12.73 s |
+| Journey p90 | 11.22 s | 16.17 s |
+| Median four-journey suite including boot | 60.77 s | 92.59 s |
 
-9lives finished sooner in 12 of 12 matched pairs. One 9lives tap failed
-after sign-in and two later scenarios could not start. We excluded that
-block from both timing samples and kept every slot in the completion counts.
-The scenario clock runs from email focus to the return of the sign-in form.
-The full timer includes emulator shutdown only for 9lives.
+9lives finished sooner in **93 of 96 matched pairs**. Its median took
+36.3% less time. One 9lives journey lost contact with the agent during a
+visibility check and two could not start. All three count toward completion.
+We excluded the whole four-pair block from timing for both tools. Journeys
+ran from email focus to the return of the sign-in form. Only the 9lives
+suite timer included emulator shutdown.
 
-[Method and results](https://9lives.run/research/react-native-typescript) ·
-[All 32 scheduled scenarios](website/public/research/react-native-typescript.csv)
+**Separate 9lives follow-up.** The [reviewed Android driver](https://github.com/Quality-Max/9lives-runner/pull/439)
+verified **100/100** journeys without retries across 25 cold starts.
+The median was 6.64 s and p90 was 8.95 s. This later series had different
+host load and no Appium comparison. The earlier disconnect remains unexplained.
+
+[Method and interactive results](https://9lives.run/research/android-stability) ·
+[Paired CSV](website/public/research/android-stability-paired.csv) ·
+[Follow-up CSV](website/public/research/android-stability-confirmation.csv) ·
+[Earlier 16-slot study](https://9lives.run/research/react-native-typescript)
 
 ## Four Android runs at real speed
 
