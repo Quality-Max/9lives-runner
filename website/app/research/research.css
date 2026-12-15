@@ -62,7 +62,7 @@
 .case-copy h3 { font-size: clamp(25px, 2.4vw, 32px); text-wrap: balance; }
 .case-copy h3 + p { margin: 16px 0 24px; color: var(--copy); }
 .case-copy strong { margin-top: auto; font-size: 15px; color: var(--ink); }
-.study { max-width: 800px; margin: 36px auto 0; color: var(--copy); font-size: 17px; line-height: 1.72; }
+.study { overflow-wrap: anywhere; max-width: 800px; margin: 36px auto 0; color: var(--copy); font-size: 17px; line-height: 1.72; }
 .study :is(h1,h2,h3,strong,summary,th,code) { color: var(--text-primary); }
 .study h1 { text-wrap: balance; }
 .study .intro { max-width: none; }
@@ -121,4 +121,11 @@
   .research-intro h1 { font-size: 10.9vw; }
   .reading { font-size: 13px; }
   .reading strong { font-size: 12px; }
+}
+
+.cases .latest-case { grid-column: 1 / -1; }
+.latest-case .preview-line { grid-template-columns: 13ch 1fr 7ch; }
+@media (min-width: 860px) {
+  .cases .latest-case { display: grid; grid-template-columns: 1fr 1fr; }
+  .latest-case .preview { height: 100%; }
 }

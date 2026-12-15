@@ -3,7 +3,7 @@
 | Guide | Start here when |
 | --- | --- |
 | [Quickstart](run-existing-project.md) | You want to run one existing Playwright spec without adding the SDK |
-| [One spec, three targets](../demo/transfer/README.md) | You want to run the same transfer test on Chromium, Android and iOS Simulator and inspect each result |
+| [One TypeScript spec, three targets](../demo/transfer/README.md) | You want to use the Playwright Test `app` fixture to run a transfer on Chromium, Android and iOS Simulator and inspect each result |
 | [Runnable first example](../demo/first-run/README.md) | You want a passing local checkout, a missed fault, and the assertion that catches it |
 | [Interactive demo](https://9lives.run/demo.html#proof) | You want to inspect recorded agent runs, before/after receipts, and caught faults |
 | [Release lab](../demo/release-lab/README.md) | You want to execute the eight-chapter local walkthrough |

@@ -1,4 +1,5 @@
-import { researchMetadata, timings, transfer } from './studies';
+import { results } from './react-native-typescript/results';
+import { researchMetadata, timings, transfer, nativeTS } from './studies';
 
 const description = 'How long does a mobile test take, and what did it prove? Explore our native driver experiments, inspect individual runs and try the public demo.';
 export const metadata = researchMetadata({ path: '/research', title: '9lives Research', description });
@@ -26,8 +27,24 @@ export default function Research() {
       <Orbits />
     </header>
     <section aria-labelledby="cases">
-      <div className="case-heading"><h2 id="cases">Case studies</h2><time dateTime="2026-12-14">14 Dec 2026</time></div>
+      <div className="case-heading"><h2 id="cases">Case studies</h2><time dateTime="2026-12-15">15 Dec 2026</time></div>
       <div className="cases">
+        <a className="latest-case" href={nativeTS.path}>
+          <div className="preview" aria-hidden="true">
+            <span>Matched median · Android 15</span>
+            {results.map(r => <div className="preview-line" key={r.tool}>
+              <span>{r.tool === '9lives' ? '9lives' : 'Appium + WDIO'}</span>
+              <i style={{width: 100 * r.median / Math.max(...results.map(item => item.median)) + '%'}} />
+              <strong>{r.median.toFixed(2)} s</strong>
+            </div>)}
+          </div>
+          <div className="case-copy">
+            <p className="eyebrow">{nativeTS.label}</p>
+            <h3>{nativeTS.title}</h3>
+            <p>{nativeTS.description}</p>
+            <strong>Inspect timing and incomplete runs →</strong>
+          </div>
+        </a>
         <a href={timings.path}>
           <div className="preview" aria-hidden="true">
             <span>Median gap · Android activation</span>

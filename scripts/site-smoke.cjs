@@ -63,6 +63,13 @@ function policy(path) {
         await page.setViewportSize({ width: 390, height: 844 });
         await page.screenshot({ path: resolve(root, `.context/9lives-${name}-${selected}-mobile.png`), fullPage: true });
       }
+      assert.equal(await page.locator('.passing-results').isVisible(), true);
+      await page.locator('label[for="defect-build"]').click();
+      assert.equal(await page.locator('.broken-results').isVisible(), true);
+      assert.equal(await page.locator('.passing-results').isVisible(), false);
+      assert.match(await page.locator('.broken-results').innerText(), /Sent \$999/);
+      await page.locator('label[for="healthy-build"]').click();
+      assert.equal(await page.locator('.passing-results').isVisible(), true);
       const recordings = page.locator('video');
       assert.equal(await recordings.count(), name === 'home' ? 3 : 2);
       if (name === 'home') {

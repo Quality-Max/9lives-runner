@@ -1,3 +1,5 @@
+import { results, pairs, scheduled, wins } from './research/react-native-typescript/results';
+import { SharedSpec } from './shared-spec';
 import { TransferDemo } from './transfer-demo';
 import { SiteFooter } from './site-footer';
 import Image from 'next/image';
@@ -73,32 +75,60 @@ export default function Home() {
     <a className="skip-link" href="#main">Skip to content</a>
     <header className="site-header wrap">
       <div className="brand-lockup"><Brand /><a className="product-logo" href="#main" aria-label="9lives home">9<span>lives</span></a></div>
-      <nav aria-label="Primary navigation"><a href="#framework">Framework</a><a href="#dashboard">Dashboard</a><a href="#demo">Demo</a><a href="/research">Research</a><a href="#cloud">Cloud</a><a href="#start">Get started</a><a href={documentation}>Quickstart</a><a href={repository}>GitHub <span aria-hidden="true">↗</span></a></nav>
+      <nav aria-label="Primary navigation"><a href="#framework">TypeScript</a><a href="#dashboard">Dashboard</a><a href="#demo">Demo</a><a href="/research">Research</a><a href="#cloud">Cloud</a><a href="#start">Get started</a><a href={documentation}>Quickstart</a><a href={repository}>GitHub <span aria-hidden="true">↗</span></a></nav>
       <ThemeToggle />
     </header>
     <main id="main">
       <section className="hero wrap" aria-labelledby="hero-title">
         <div className="hero-content">
-          <p className="eyebrow">Open-source testing for coding agents</p>
-          <h1 id="hero-title">One test framework for <span>web, Android and iOS.</span></h1>
-          <p className="hero-copy">Your coding agent can run the same TypeScript test in a browser and two native apps. One CLI returns a JSON receipt for each platform.</p>
-          <div className="actions"><a className="button primary" href="#start">Run it yourself <span aria-hidden="true">↓</span></a><a className="button secondary" href={`${repository}/blob/main/docs/agent-setup.md`}>Connect your agent ↗</a></div>
-          <p className="small-note">Local execution · No account required · Apache-2.0</p>
+          <p className="eyebrow">Open source · Built for Playwright teams</p>
+          <h1 id="hero-title">One TypeScript test for <span>web, Android and iOS.</span></h1>
+          <p className="hero-copy">Use Playwright Test to check the same user journey in Chromium and two native apps. With <code>@9l/playwright</code>, one <code>app</code> fixture drives all three. No Appium server required.</p>
+          <div className="actions"><a className="button primary" href="#start">Run it yourself <span aria-hidden="true">↓</span></a><a className="button secondary" href="#framework">See the TypeScript ↓</a></div>
+          <p className="small-note">Local runs · No account required · Apache-2.0</p>
           <p className="small-note">Both native drivers are experimental. Use an Android emulator or iOS Simulator.</p>
           <p className="small-note"><a href="#android-demo">Watch four Android runs at real speed ↓</a></p>
         </div>
         <TransferDemo />
       </section>
-      <div className="principles wrap"><span>Existing Playwright specs</span><span>Shared TypeScript fixture</span><span>Explicit assertions</span><span>JSON receipts</span></div>
+      <div className="principles wrap"><span>Playwright Test</span><span>Native Android and iOS drivers</span><span>JSON receipts per target</span><span>Browser tools for coding agents</span></div>
 
       <section className="section wrap" id="framework" aria-labelledby="framework-heading">
-        <div className="section-heading"><p className="eyebrow">One spec, three targets</p><h2 id="framework-heading">How does one test drive three apps?</h2><p>Use <code>createTargetTest</code> from <code>@9l/playwright</code> to map each test ID to a control on each platform. The shared <code>app</code> fixture fills in the amount, taps Send and checks the result.</p></div>
+        <div className="section-heading">
+          <p className="eyebrow">One spec, three targets</p>
+          <h2 id="framework-heading">Did the app send the right amount?</h2>
+          <p>The Send button works on every build. The last line catches the bug. Switch between the recorded results to see what each app displayed.</p>
+        </div>
+        <SharedSpec />
+        <div className="spec-guide">
+          <h3>What carries over from Playwright?</h3>
+          <p>Keep your web specs and configuration. For a shared test, use <code>createTargetTest</code> from <code>@9l/playwright</code> and give the same control a matching test ID on each platform. Use <code>app.getByTestId()</code> for shared steps. Browser-only APIs like <code>page.route()</code> stay in web tests.</p>
+          <a className="text-link" href={transferGuide}>Run the transfer example →</a>
+          <a className="text-link" href={`${repository}/blob/main/docs/targets.md`}>Explore the shared API →</a>
+        </div>
         <div className="status-grid">
-          <article><span className="badge">Web</span><h3>Playwright in Chromium</h3><p>Keep your existing specs and Playwright configuration. Your agent can also inspect pages and reproduce browser failures via MCP.</p><a className="text-link" href={documentation}>Run a Playwright project →</a></article>
-          <article><span className="badge">Android / experimental</span><h3>Android emulator</h3><p>Build the driver with the Android SDK and a JDK. Use a trusted APK to test native controls on an emulator.</p><code>9l driver install android</code></article>
+          <article><span className="badge">Web</span><h3>Playwright in Chromium</h3><p>Use Playwright locators in the browser. Inspect a failed test in the trace viewer or let a coding agent reproduce it with MCP.</p><a className="text-link" href={documentation}>Run a Playwright project →</a></article>
+          <article><span className="badge">Android / experimental</span><h3>Android emulator</h3><p>The Android driver uses instrumentation to interact with native controls. Bring a trusted APK, an Android 15 emulator, the Android SDK and a JDK.</p><code>9l driver install android</code></article>
           <article><span className="badge">iOS / experimental</span><h3>iOS Simulator</h3><p>On a Mac with Xcode, build the XCTest driver and run your test against a trusted Simulator build.</p><code>9l driver install ios</code></article>
         </div>
         <div className="boundary"><strong>How agents run mobile tests</strong><p>MCP’s <code>run_test</code> cannot select mobile targets. In a shell, check the drivers with <code>9l driver list</code> and <code>9l driver doctor</code>. Pick a target with <code>9l run --sdk --target</code>. Add <code>--format json</code> to inspect the outcome of every job.</p><a href={`${repository}/blob/main/docs/device-protocol.md#install-and-check-drivers`}>Driver setup →</a> · <a href={`${repository}/blob/main/docs/agent-prompts.md#native-mobile-tests`}>Agent prompts →</a> · <a href={`${repository}/blob/main/docs/compatibility.md`}>Compatibility →</a></div>
+      </section>
+
+      <section className="section wrap sdk-results" aria-labelledby="sdk-heading">
+        <div className="section-heading">
+          <p className="eyebrow">9lives Research · React Native on Android 15</p>
+          <h2 id="sdk-heading">How does it compare with Appium?</h2>
+          <p>Both TypeScript tests used the same APK and local service. 9lives finished sooner in {wins} of {pairs.length} matched pairs. We timed only blocks where both tools finished all four scenarios.</p>
+          <a className="text-link" href="/research/react-native-typescript">See setup times, methods and CSV →</a>
+        </div>
+        <figure>
+          <figcaption>Matched median · email focus to sign-in form return</figcaption>
+          {results.map(r => <div key={r.tool}>
+            <strong>{r.tool} <small> · {r.passed}/{scheduled} verified</small></strong><b>{r.median.toFixed(2)} s</b>
+            <span><i style={{width: 100 * r.median / Math.max(...results.map(item => item.median)) + '%'}} /></span>
+          </div>)}
+          <p className="small-note">Android emulator · SwiftShader · Four cold starts per stack. Counts include every scheduled scenario.</p>
+        </figure>
       </section>
 
       <section className="section wrap dashboard-grid android-demo" id="android-demo" aria-labelledby="android-heading">
@@ -107,7 +137,7 @@ export default function Home() {
           <h2 id="android-heading">Four test runs at real speed</h2>
           <p>Watch 9lives sign in to QualityMax Mobile, rerun a failed test and recover from a simulated HTTP 503. Each run ends when the session expires and the sign-in form returns.</p>
           <p>All four runs passed. The median was <strong>5.96 seconds</strong> from email focus to the return of the form. Recording began after setup.</p>
-          <p>We used a development build of the experimental driver, an emulator with host GPU rendering, test accounts and a local HTTP service.</p>
+          <p>This separate recording used a development driver with host GPU rendering. The comparison above used the public SDK and SwiftShader. Both used test accounts and a local HTTP service.</p>
           <a className="text-link" href="https://youtube.com/shorts/1byQEvxdytQ" rel="noreferrer">Watch the Android demo on YouTube ↗</a>
         </div>
         <figure className="recording">
@@ -179,7 +209,7 @@ export default function Home() {
       </section>
 
       <section className="section wrap start-section" id="start" aria-labelledby="start-heading">
-        <div className="section-heading"><p className="eyebrow">Start locally</p><h2 id="start-heading">Run your first spec.</h2><p>The CLI uses your local Playwright installation. The SDK is optional for browser tests. For mobile tests, install the matching SDK and follow the <a href={transferGuide}>shared test guide</a>. Ordinary specs run without an AI model.</p><p className="small-note">Native CLI · x64 &amp; ARM64 · Chromium qualified · Experimental Android &amp; iOS Simulator</p></div>
+        <div className="section-heading"><p className="eyebrow">Start locally</p><h2 id="start-heading">Start with a Playwright spec.</h2><p>The CLI uses your local Playwright installation. The SDK is optional for browser tests. For a shared test, install the matching <code>@9l/playwright</code> version and configure each native target. Ordinary specs run without an AI model.</p><p><a className="text-link" href={transferGuide}>Set up the shared TypeScript test →</a></p><p className="small-note">Native CLI · x64 &amp; ARM64 · Chromium qualified · Experimental Android &amp; iOS Simulator</p></div>
         <div className="command-stack"><Command label="01 / Install the CLI on macOS or Linux" value={installCommand} /><Command label="02 / Add the binary to PATH" value={pathCommand} /><Command label="03 / Run one existing Playwright spec" value={runCommand} /><p className="small-note">Replace the spec path with your own. Your project needs Playwright dependencies and browsers. <a href={`${repository}/blob/main/docs/install.md#windows`}>Windows ZIP installation</a> · <a href={`${repository}/blob/main/docs/run-existing-project.md`}>Quickstart</a> · <a href={`${repository}/blob/main/demo/first-run/README.md`}>Runnable example</a></p></div>
         <div className="agent-card"><div><p className="eyebrow">Inside your coding agent</p><h3>Connect the tools through MCP.</h3><p>Try <code>scan_url</code> to inspect a page. The MCP server also lets your agent run a browser test, assess its assertions and compare revisions. The agent guide covers MCP and the QA skill.</p><a className="text-link" href={`${repository}/blob/main/docs/agent-setup.md`}>Set up your agent →</a></div><div><Command label="Example / Claude Code" value={mcpCommand} /><p className="small-note">The SDK adds named steps and bounded goals. Keep explicit assertions because goal completion is unverified.</p><a className="text-link" href={`${repository}/blob/main/docs/goals.md`}>Read goal contracts →</a></div></div>
       </section>
@@ -203,7 +233,7 @@ export default function Home() {
       </section>
 
       <section className="section wrap" id="ecosystem" aria-labelledby="ecosystem-heading"><div className="section-heading"><p className="eyebrow">Built by QualityMax</p><h2 id="ecosystem-heading">Open source, with room to contribute.</h2><p>9lives is part of the QualityMax ecosystem. Help improve tests, qualify more devices, or contribute to the framework. Choose the companion tools for hosted management, a QA terminal, and separate quality reviews.</p></div><div className="ecosystem-grid">{ecosystem.map(item => <a href={item.href} key={item.title}><h3>{item.title}<span aria-hidden="true">↗</span></h3><p>{item.copy}</p></a>)}</div><p className="section-note">Featured in <a href="https://aiinqa.com/ai-in-qa-issue-18/" target="_blank" rel="noreferrer">AI in QA — Issue #18</a>. Read <a href="/research">9lives Research</a> for native driver case studies. Find community <a href="/memes">memes</a> and examples in the repository. The original Python package is listed in <a href="https://github.com/cleder/awesome-python-testing" target="_blank" rel="noreferrer">awesome-python-testing</a>.</p></section>
-      <section className="closing wrap"><p className="eyebrow">Build with 9lives</p><h2>Bring your project.<br />Keep the evidence.</h2><div className="actions"><a className="button primary" href={documentation}>Start with the quickstart ↗</a><a className="button secondary" href={repository}>Explore the repository ↗</a></div></section>
+      <section className="closing wrap"><p className="eyebrow">Build with 9lives</p><h2>Run one test.<br />Check every receipt.</h2><div className="actions"><a className="button primary" href={transferGuide}>Try all three targets ↗</a><a className="button secondary" href={repository}>Explore the repository ↗</a></div></section>
       <div className="wrap community-links">
         <a href={productHunt}>Product Hunt ↗</a> · <a href={launchThread}>Launch story ↗</a>
       </div>

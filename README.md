@@ -4,25 +4,50 @@
 [![CI](https://github.com/Quality-Max/9lives-runner/actions/workflows/ci.yml/badge.svg)](https://github.com/Quality-Max/9lives-runner/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-**One test framework for coding agents across web, Android and iOS.**
+**One TypeScript test for web, Android and iOS.**
 
-9lives (`9l`) runs your existing Playwright specs. With `@9l/playwright`,
-you can also share one TypeScript test across Chromium, an Android emulator
-and iOS Simulator. Your agent runs the CLI locally or in CI and inspects
-a JSON execution receipt for each target. No platform account is required.
+Already using Playwright Test? Keep your existing web specs. For a journey
+you want to check in all three apps, use the `app` fixture from
+[`@9l/playwright`](packages/playwright/README.md). Playwright drives Chromium.
+The experimental Android instrumentation and iOS XCTest drivers run on an
+Android emulator and iOS Simulator without an Appium server.
 
-[Quickstart](#install-and-run) · [Agent setup](docs/agent-setup.md) ·
+[Run the example](demo/transfer/README.md) · [Install the CLI](#install-and-run) ·
 [Native drivers](docs/device-protocol.md#install-and-check-drivers) ·
-[Android demo](#four-android-runs-at-real-speed) · [Compatibility](#compatibility) · [Website](https://9lives.run/)
+[Agent setup](docs/agent-setup.md) · [Compatibility](#compatibility) · [9lives.run](https://9lives.run/)
 
 ## One spec, three targets
 
+Here is the test body from the [transfer demo](demo/transfer/transfer.spec.ts),
+shortened for readability. The spec uses `createTargetTest` to configure the
+web page and native builds. Each app exposes matching test IDs. Android
+also asks who should receive the transfer.
+
+```ts
+test('the receipt shows the amount sent', async ({ app }, info) => {
+  const android = info.project.name === 'android:finance';
+  const expected = android ? 'Sent $5 to Ada' : 'Sent $5';
+
+  await app.open();
+  await app.getByTestId('amount').toBeVisible(60_000);
+  if (android) await app.getByTestId('recipient').fill('Ada');
+  await app.getByTestId('amount').fill('5');
+  await app.getByTestId('send').tap();
+  await app.getByTestId('receipt').toBeVisible(10_000);
+  if (android) await app.getByTestId('confirmed').toHaveState('checked', true);
+  await app.getByTestId('receipt').toHaveText(expected, 15_000, { poll: false });
+});
+```
+
+The [shared API](docs/targets.md) covers actions and checks on controls.
+Browser APIs such as `page.route()` stay in web tests. Each configured
+target gets its own JSON execution receipt, readable by a developer or
+coding agent. Local execution needs no platform account.
+
 [![9lives 0.9.0 sends $5 in Chromium, Android and iOS Simulator. All three applications show the correct amount and the shared assertion passes.](docs/assets/transfer.gif)](https://9lives.run/transfer/healthy.mp4)
 
-The [transfer spec](demo/transfer/transfer.spec.ts) uses `createTargetTest`
-and the same `app` fixture on all three platforms. The test enters an amount,
-taps Send and checks the receipt text. Android also asks for a recipient.
-Both native drivers are experimental and run without Appium.
+The healthy builds show the intended amount. Now change the app to display
+the wrong amount and run the very same spec.
 
 [![The same test sends $5 to the broken builds. Chromium and Android show $6 and iOS shows $999. The final text check fails on each platform.](docs/assets/wrong-amount.gif)](https://9lives.run/transfer/defect.mp4)
 
@@ -34,6 +59,27 @@ never started by checking the failed operation and failure class.
 [Watch the passing run](https://9lives.run/transfer/healthy.mp4) ·
 [Watch the failure](https://9lives.run/transfer/defect.mp4)
 
+## How did the TypeScript SDK compare with Appium?
+
+We ran the same two journeys on one React Native app with a local backend.
+Both stacks used the same Android 15 emulator configuration, test IDs, text
+checks and visibility checks before taps. We maintain 9lives.
+
+| Android · SwiftShader | @9l/playwright 0.10.0 | Appium 3.8.0 + WebdriverIO 10.2.0 |
+| --- | ---: | ---: |
+| Verified scenarios out of 16 scheduled | 13/16 | 16/16 |
+| Median scenario time in complete pairs | 7.19 s | 11.94 s |
+| Median four-scenario suite including boot | 54.07 s | 82.88 s |
+
+9lives finished sooner in 12 of 12 matched pairs. One 9lives tap failed
+after sign-in and two later scenarios could not start. We excluded that
+block from both timing samples and kept every slot in the completion counts.
+The scenario clock runs from email focus to the return of the sign-in form.
+The full timer includes emulator shutdown only for 9lives.
+
+[Method and results](https://9lives.run/research/react-native-typescript) ·
+[All 32 scheduled scenarios](website/public/research/react-native-typescript.csv)
+
 ## Four Android runs at real speed
 
 <a href="https://youtube.com/shorts/1byQEvxdytQ"><img src="website/public/android/real-time.webp" width="360" alt="Watch 9lives rerun a failed React Native test and recover from HTTP 503 on Android 15"></a>
@@ -42,7 +88,7 @@ never started by checking the failed operation and failure class.
 [Play on 9lives.run](https://9lives.run/#android-demo) ·
 [Download MP4](https://9lives.run/android/real-time.mp4)
 
-All four runs passed with 42 UI checks and 71 HTTP requests. The median was
+This separate recording shows four passing runs with 42 text checks and 71 HTTP requests. The median was
 5.96 seconds from email focus until the sign-in form returned. This recording
 starts after setup and uses a development build of the experimental driver,
 an Android 15 emulator with host GPU rendering and a local HTTP service.

@@ -82,6 +82,9 @@ code { font-family: var(--font-code); font-size: .86em; }
 .start-section .section-heading { margin: 0; }
 .command-stack { display: grid; gap: 10px; align-content: start; }
 .dashboard-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 32px; }
+.android-demo { align-items: center; grid-template-columns: minmax(0, 1fr) minmax(0, 510px); gap: clamp(24px, 5vw, 72px); }
+.android-demo .section-heading { margin: 0; }
+.android-demo video { aspect-ratio: 1; }
 .dashboard-grid .command-stack { gap: 16px; }
 .dashboard-grid p, .dashboard-preview figcaption { color: var(--text-secondary); font-size: 13px; }
 .dashboard-preview { display: grid; gap: 10px; margin: 0; }
@@ -180,3 +183,51 @@ footer details { color: var(--text-secondary); font-size: 11px; margin-bottom: 1
   .footer-top p { width: 100%; order: 3; }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* The recorded receipts work with or without the Next.js runtime. */
+.spec-example { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(300px, 1fr); gap: 20px; }
+.spec-source, .receipt-switch { margin: 0; min-width: 0; border-radius: 14px; border: 1px solid var(--border-strong); background: var(--bg-secondary); }
+.spec-source { display: flex; flex-direction: column; }
+.spec-source figcaption { display: flex; justify-content: space-between; gap: 12px; padding: 18px 22px; border-bottom: 1px solid var(--border-default); font: 13px var(--font-code); }
+.spec-source a, .spec-source .keyword { color: var(--text-link); }
+.spec-source .literal { color: var(--success-text); }
+.spec-source pre { margin: auto 0; padding: 24px 20px; font-size: 15px; }
+.spec-line { display: block; white-space: pre-wrap; overflow-wrap: anywhere; padding-left: 2ch; text-indent: -2ch; line-height: 1.85; }
+.spec-line + .spec-line { margin-top: 6px; }
+.spec-source p, .receipt-switch p { font-size: 13px; color: var(--text-secondary); }
+.spec-source p { padding: 14px 22px; border-top: 1px solid var(--border-default); }
+.receipt-switch { padding: 20px; background: var(--bg-elevated); }
+.receipt-switch legend { float: left; width: 100%; margin-bottom: 12px; font-weight: 600; padding: 0; }
+.receipt-switch input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.receipt-switch label { display: inline-block; cursor: pointer; border: 1px solid var(--border-strong); border-radius: 7px; padding: 8px 10px; font-size: 12px; font-weight: 600; margin: 0 6px 6px 0; }
+.receipt-switch input:checked + label { background: var(--info-bg); color: var(--info-text); border-color: var(--text-link); }
+.receipt-switch input:focus-visible + label { outline: 2px solid var(--border-focus); outline-offset: 3px; }
+#healthy-build:checked ~ .broken-results, #defect-build:checked ~ .passing-results { display: none; }
+.receipt-row { display: flex; justify-content: space-between; align-items: center; padding: 11px 0; border-bottom: 1px solid var(--border-default); font-size: 14px; }
+.receipt-row code { display: block; color: var(--text-secondary); }
+.receipt-row b { color: var(--success-text); }
+.broken-results b { color: var(--error-text); }
+.receipt-switch p { margin-top: 12px; }
+.spec-guide { max-width: 780px; margin: 42px 0 26px; }
+.spec-guide p { color: var(--text-secondary); margin: 12px 0; overflow-wrap: anywhere; }
+.spec-guide a { display: inline-block; margin-right: 22px; }
+@media (max-width: 850px) {
+  .spec-example { grid-template-columns: minmax(0, 1fr); }
+  .spec-source figcaption, .spec-source p, .spec-source pre, .receipt-switch { padding: 15px; }
+  .spec-source figcaption { font-size: 11px; }
+  .spec-source pre { font-size: 14px; }
+}
+
+.sdk-results { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 48px; }
+.sdk-results .section-heading, .sdk-results figure { margin: 0; }
+.sdk-results .text-link { display: inline-block; margin-top: 18px; font-size: 14px; }
+.sdk-results figure { border: 1px solid var(--border-strong); border-radius: 14px; background: var(--bg-elevated); padding: clamp(16px, 3vw, 36px); }
+.sdk-results figcaption { color: var(--text-secondary); font-size: 14px; }
+.sdk-results figure div { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 8px; margin: 22px 0; font-size: 15px; }
+.sdk-results figure b { font: 600 18px var(--font-code); }
+.sdk-results figure span { grid-column: 1 / -1; background: var(--border-default); }
+.sdk-results figure i { display: block; height: 13px; background: var(--text-link); }
+.sdk-results figure div + div i { background: var(--text-secondary); }
+@media (max-width: 780px) {
+  .sdk-results { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+}
