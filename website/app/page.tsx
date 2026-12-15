@@ -113,6 +113,7 @@ export default function Home() {
         <figure className="recording">
           <video controls playsInline preload="none" poster="/android/real-time.webp"
             aria-label="Four Android test runs at real speed" aria-describedby="android-caption">
+            <source src="/android/real-time.webm" type="video/webm" />
             <source src="/android/real-time.mp4" type="video/mp4" />
             <track kind="captions" src="/android/real-time.en.vtt" srcLang="en" label="English" />
           </video>
