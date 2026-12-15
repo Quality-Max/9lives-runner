@@ -101,9 +101,10 @@ the bound or the alert offers no such button. The [native iOS agent](device-prot
 also offers `answerAlertIfShown(button, {waitMs, timeoutMs}?)` and
 `declineSavePassword({waitMs, timeoutMs}?)`. Each returns whether it handled
 the optional dialog. The first checks once by default, the second waits up
-to four seconds for an English password offer. The Android-only operations include
-`terminate()`,
-`activate()`, `foreground({timeoutMs}?)`, `deviceSerial()` and
+to four seconds for an English password offer. `terminate()` and
+`activate()` stop and restart the app on Android and on the native iOS agent
+(see [restarting the iOS app](ios-driver.md#restarting-the-app)). The
+Android-only operations include `foreground({timeoutMs}?)`, `deviceSerial()` and
 `fingerprint(finger, {timeoutMs}?)` (a touch of an owned emulator's virtual
 fingerprint sensor with finger 1-10, only where the driver declares
 biometrics; see [biometrics](android-driver.md#biometrics-on-an-owned-emulator)).
@@ -208,8 +209,8 @@ assertions default to 5 seconds and accept up to 60 seconds on the web and
 up to 180 seconds on Android and iOS, always capped by Go's worker deadline.
 iOS `open` defaults to 300 seconds and accepts an explicit timeout up to
 600 seconds for a cold Simulator. iOS `reset` defaults to 60 seconds. Android
-`open` defaults to 180 seconds, and Android `reset`, `terminate` and
-`activate` default to 60 seconds, since an emulator relaunches or clears an
+`open` defaults to 180 seconds, and `terminate` and `activate` (Android and
+native iOS) and Android `reset` default to 60 seconds, since an emulator relaunches or clears an
 app in tens of seconds. A timeout outside the accepted range stops the
 session as `invalid_timeout`, and the local error names the range.
 Assertions make at most 200 observations. For a synchronous result,

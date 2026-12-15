@@ -56,8 +56,11 @@ final class XCUIElementQuery {
     func descendants(matching: XCUIElement.Kind) -> XCUIElementQuery { fatalError() }
 }
 final class XCUIApplication {
-    enum State { case runningForeground }
-    let state = State.runningForeground
+    enum State { case runningForeground, runningBackground }
+    var state = State.runningForeground
+    // The viewport double: when the first frame is drawn, and each wait asked for.
+    var firstFrameAt = 0.0
+    var waits = [Double]()
     let query = XCUIElementQuery()
     static var configureSafari: ((XCUIApplication) -> Void)?
     init(bundleIdentifier: String) {
@@ -68,12 +71,14 @@ final class XCUIApplication {
     var keyboards: XCUIElementQuery { fatalError() }
     var buttons: XCUIElementQuery { fatalError() }
     let sheets = XCUIElementQuery(), alerts = XCUIElementQuery()
-    let frame = CGRect(x: 0, y: 0, width: 400, height: 800)
+    var frame: CGRect {
+        ProcessInfo.processInfo.systemUptime >= firstFrameAt ? CGRect(x: 0, y: 0, width: 400, height: 800) : .zero
+    }
     let origin = XCUICoordinate()
     func coordinate(withNormalizedOffset: CGVector) -> XCUICoordinate { origin }
     func activate() { fatalError() }
     func terminate() { fatalError() }
-    func wait(for state: State, timeout: Double) -> Bool { fatalError() }
+    func wait(for state: State, timeout: Double) -> Bool { waits.append(timeout); return false }
 }
 
 extension Agent {
@@ -95,14 +100,14 @@ extension Agent {
                 field.toolbar = CGRect(x: 50, y: y, width: 300, height: 40)
             }
             do {
-                _ = try Agent().perform("focus-address", [], app, "device", "fixture") {
+                _ = try Agent().perform("focus-address", [], app, "device", "fixture", {
                     if mode == "cancelled" { throw Failure.expired }
                     if ProcessInfo.processInfo.systemUptime >= 0.3 {
                         if mode == "lateAlert" { browser.alerts.count = 1 }
                         if mode == "lateSheet" { browser.sheets.count = 1 }
                     }
                     if mode == "moved" { browser.query.element.toolbar?.origin.x += 1 }
-                }
+                }, { .infinity })
                 precondition(mode == "stable" && browser.origin.taps == [CGVector(dx: 200, dy: 730)])
             } catch let error as Failure {
                 let expected: Failure = mode == "moved" ? .changed : mode == "cancelled" ? .expired : .notHittable
@@ -121,9 +126,36 @@ extension Agent {
             field.elementType = .searchField
             field.settles = true
             let args = op == "fill" ? [field.identifier, "sample"] : ["sample"]
-            _ = try agent.perform(op, args, app, "device", "fixture", {})
-            let value = try agent.perform("text", [field.identifier], app, "device", "fixture", {})
+            _ = try agent.perform(op, args, app, "device", "fixture", {}, { .infinity })
+            let value = try agent.perform("text", [field.identifier], app, "device", "fixture", {}, { .infinity })
             precondition(field.taps.count == 1 && field.label != "sample" && value == ["sample"])
+        }
+    }
+
+    // The foreground wait never outlasts the caller's deadline, and a frame
+    // that never comes is answered as expired before it, not after.
+    @MainActor static func exerciseViewport() throws {
+        for (left, expected) in [(40.0, 15.0), (3.2, 3.2), (-1.0, 0.0)] {
+            let app = XCUIApplication(bundleIdentifier: "fixture")
+            app.state = .runningBackground
+            do {
+                _ = try Agent().perform("viewport", [], app, "device", "fixture", {}, { left })
+                preconditionFailure("a background app has no viewport")
+            } catch Failure.missing {
+                precondition(app.waits == [expected])
+            }
+        }
+        for (drawn, size) in [(0.5, ["400", "800"]), (5.0, [])] {
+            ProcessInfo.processInfo.systemUptime = 0
+            let app = XCUIApplication(bundleIdentifier: "fixture")
+            app.firstFrameAt = drawn
+            let left = { 1.0 - ProcessInfo.processInfo.systemUptime }
+            do {
+                let result = try Agent().perform("viewport", [], app, "device", "fixture", {}, left)
+                precondition(result == size && ProcessInfo.processInfo.systemUptime >= drawn)
+            } catch Failure.expired {
+                precondition(size.isEmpty && ProcessInfo.processInfo.systemUptime <= 1.25 && app.waits.isEmpty)
+            }
         }
     }
 
@@ -137,7 +169,7 @@ extension Agent {
                 element.elementType = op == "tap" ? .button : .textField
                 let args = op == "tap" ? ["moving"] : ["moving", "sample"]
                 do {
-                    _ = try Agent().perform(op, args, app, "device", "fixture", {})
+                    _ = try Agent().perform(op, args, app, "device", "fixture", {}, { .infinity })
                     precondition(settles && element.taps.count == 1)
                     // Motion ends at 600 ms. The frame must then stay fixed for 300 ms.
                     precondition(element.taps[0] >= 0.9 && element.taps[0] < 1.5)
@@ -154,5 +186,6 @@ extension Agent {
         try Agent.exerciseMotion()
         try Agent.exerciseToolbar()
         try Agent.exerciseSearchField()
+        try Agent.exerciseViewport()
     }
 }

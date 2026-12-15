@@ -5,7 +5,8 @@ import {once} from 'node:events';
 import {DeviceChannel, DeviceReplyError, deviceRequestContext, type DeviceRequest} from './device-protocol';
 import {controlPattern, validAlertWait, type TargetContext, type TargetDriver, type TargetHandle, type TargetLayerEvidence} from './targets';
 
-type ProcessProbe = (c: TargetContext) => Promise<TargetLayerEvidence['appProcess']>;
+/** @internal */
+export type ProcessProbe = (c: TargetContext) => Promise<TargetLayerEvidence['appProcess']>;
 const fail = (code: string) => new Error(`9lives device: ${code}`);
 
 function validateButton(button: string) {
@@ -15,7 +16,8 @@ function validateButton(button: string) {
 
 // A host process sampler can take longer to exit than its command timeout.
 // Cancel it within its share and keep any independent agent observations.
-async function processState(probe: ProcessProbe, c: TargetContext): Promise<TargetLayerEvidence['appProcess']> {
+/** @internal */
+export async function processState(probe: ProcessProbe, c: TargetContext): Promise<TargetLayerEvidence['appProcess']> {
   const ms = c.deadlineMs - Date.now();
   if (ms <= 0 || c.signal.aborted) return 'unread';
   const signal = AbortSignal.any([c.signal, AbortSignal.timeout(ms)]);

@@ -384,6 +384,60 @@ node scripts/ios-smoke.cjs biometric biometric-nomatch biometric-unenrolled
 Real iPhones, passcode fallback and the first-use permission alert itself
 are not covered.
 
+## Restarting the app
+
+To stop the app and start it again in the same test (for example after
+signing out), use the native agent's own lifecycle operations and then assert
+the screen you expect:
+
+```ts
+await app.terminate();
+await app.activate();
+await app.getByTestId('sign-in').toBeVisible();
+```
+
+`terminate()` stops the app through XCTest and keeps its data. `activate()`
+asks XCTest to activate the app, which launches it when it is not running,
+then waits for its first frame: a Flutter debug build is in the foreground
+before it has drawn. Both waits run inside the operation's own bound (60
+seconds by default) and keep up to a quarter of it, at most 5 seconds, for a
+diagnosis, so a failure is named within the original deadline rather than
+after it. Nothing is retried and no second launch is made.
+
+The foreground is not an assertion. A restart that succeeds says only that
+the app is in front and has drawn; the following assertion decides whether it
+shows the expected screen.
+
+When the restart does not finish, the driver reads the app's process on the
+Mac (see [the app's process](#the-apps-process)) within the kept share and
+the operation fails with a local cause that names what was observed:
+
+| Cause | Observation |
+| --- | --- |
+| `restart_launch_failed` | XCTest never reported the app in front and no process of it is running: it did not launch, or exited before XCTest saw it. |
+| `restart_exited` | XCTest reported the app in front, then its process was gone. |
+| `restart_background` | XCTest answered that the app is not in front while its process is alive. |
+| `restart_stopped` | The app's process is suspended. |
+| `restart_no_frame` | The app was in front and alive but drew no frame within the bound. |
+| `restart_observer_unavailable` | The agent gave no answer in time, so the foreground is unknown while the process is alive or unread. |
+| `restart_unknown` | The agent answered but the process could not be read. |
+
+These causes stay local, like other driver causes; the receipt records the
+failed operation and, as usual, [which layer failed](#which-layer-failed).
+They carry no process ID, bundle ID, address, screen text or device log.
+
+Terminating the app outside the agent and relaunching it with
+`xcrun simctl launch` is not the supported path. The agent's later
+`browserState()` reads answer `other` for every state except the app or
+Safari in front, so a launch that failed, a process that stayed in the
+background and an observer that has lost track of the app all look the same.
+Whether XCTest can report a stale state after such an external relaunch has
+not been established. `reset()` still relaunches the reinstalled app with
+`simctl` and then waits for its first frame; it is unchanged.
+
+These diagnoses are covered by deterministic unit tests with a scripted agent
+and process reader. They have not yet been qualified on a Simulator.
+
 ## Which layer failed
 
 When an operation fails, the driver probes the live session and the receipt

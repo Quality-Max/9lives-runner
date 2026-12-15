@@ -10,10 +10,10 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {targetVersion} from './protocol';
 import {TargetSetupError, targetCapabilities, type SetupPhase, controlPattern, type TargetContext, type TargetDriver, type TargetHandle, type BiometricOutcome, type TargetLayerEvidence} from './targets';
 import {vmServiceAddress, flutterHasIdentifier} from './flutter-semantics';
-import {deviceProtocol, deviceRequestContext, type DeviceChannel} from './device-protocol';
+import {deviceProtocol, deviceRequestContext, DeviceReplyError, type DeviceChannel} from './device-protocol';
 import {connectIOSAgent} from './ios-agent';
 import {installedDriver} from './installed-driver';
-import {deviceAgentActions, type TextLabels} from './device-agent';
+import {deviceAgentActions, processState, type ProcessProbe, type TextLabels} from './device-agent';
 import {iosVersions, validIOSRuntime, type IOSRuntime} from './ios-runtime';
 export {iosVersions, validIOSRuntime, iosRuntimeType, type IOSRuntime} from './ios-runtime';
 export {setSwitchWhenStable, waitForStableSwitchBounds, StableSwitchError, type StableSwitchDriver, type StableSwitchOptions, type StableSwitchResult, type StableSwitchCode} from './stable-switch';
@@ -206,6 +206,52 @@ export function iosMainThread(text: string): 'running' | 'blocked' | 'busy' | un
   if (frames.some(frame => frame.symbol === '__CFRunLoopServiceMachPort')) return 'running';
   const leaves = frames.filter((frame, i) => i + 1 >= frames.length || frames[i + 1].depth <= frame.depth);
   return leaves.some(leaf => leaf.count >= 0.95 * total) ? 'blocked' : 'busy';
+}
+/** Why a supported restart did not reach the app's first frame, from
+ * independent observations only: whether XCTest reported the app in front,
+ * the agent's own answer (undefined when it gave none in time) and the host's
+ * read of the app's process. A missing process after a reported foreground
+ * is an exit; without one it is a launch that failed (or a process that
+ * exited before XCTest saw it). Closed tokens; no process ID, bundle ID or
+ * screen content.
+ * @internal */
+export type IOSRestartFailure = 'launch_failed' | 'exited' | 'stopped' | 'background' | 'no_frame' | 'observer_unavailable' | 'unknown';
+/** @internal */
+export function iosRestartFailure(foregroundSeen: boolean, reply: string | undefined,
+    process: TargetLayerEvidence['appProcess']): IOSRestartFailure {
+  if (process === 'gone') return foregroundSeen ? 'exited' : 'launch_failed';
+  if (process === 'stopped') return 'stopped';
+  if (reply === undefined) return 'observer_unavailable';
+  if (process === 'unread') return 'unknown';
+  if (reply === 'missing') return 'background';
+  return foregroundSeen && reply === 'expired' ? 'no_frame' : 'unknown';
+}
+/** The supported restart after `terminate`: XCTest activates (and so
+ * launches) the app in the same automation session, then waits for its first
+ * frame. Foreground alone satisfies nothing: the caller still asserts the
+ * screen it expects. Both waits run inside the caller's deadline, less a
+ * share kept for the diagnosis, so a failure is named within the original
+ * bound rather than after it. Never retried, never relaunched by simctl.
+ * @internal */
+export async function iosRestart(agent: () => DeviceChannel, appProcess: ProcessProbe, c: TargetContext): Promise<void> {
+  const reserve = Math.min(5000, Math.max(0, Math.floor((c.deadlineMs - Date.now()) / 4)));
+  const share: TargetContext = {signal: c.signal, deadlineMs: c.deadlineMs - reserve};
+  let foregroundSeen = false;
+  try {
+    await agent().call(deviceRequestContext(share), 'activate');
+    foregroundSeen = true;
+    await agent().call(deviceRequestContext(share), 'viewport');
+    return;
+  } catch (error) {
+    if (c.signal.aborted || reserve < 250) throw error;
+    // A validated reply came from a live XCTest observer; a closed or
+    // silent channel did not, and its foreground state stays unknown.
+    const reply = error instanceof DeviceReplyError ? error.code : undefined;
+    // An early activation failure must not lend the probe unused launch time.
+    const deadlineMs = Math.min(c.deadlineMs - 100, Date.now() + reserve);
+    const process = await processState(appProcess, {signal: c.signal, deadlineMs});
+    throw new Error(`9lives iOS: restart_${iosRestartFailure(foregroundSeen, reply, process)}`, {cause: error});
+  }
 }
 function command(file: string, args: string[], c: TargetContext, env: NodeJS.ProcessEnv, input?: string): Promise<string> {
   return new Promise((yes, no) => {
@@ -945,7 +991,13 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
         const [width, height] = await currentAgent().call(c, 'viewport');
         return {width: Number(width), height: Number(height)};
       },
-      async activate(c) { await currentAgent().call(c, 'activate'); },
+      // Stop the app through XCTest, keeping its data. The launch PID is no
+      // longer a hint for the process probe.
+      async terminate(c) {
+        launch = '';
+        await currentAgent().call(c, 'terminate');
+      },
+      async activate(c) { await iosRestart(currentAgent, appProcess, c); },
       tapAt: (point, c) => actions.touch!(point, c)};
   }
   return driver;
