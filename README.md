@@ -39,6 +39,9 @@ test('the receipt shows the amount sent', async ({ app }, info) => {
 });
 ```
 
+Use the full spec on a cold emulator or Simulator. It allows more time for
+mobile actions and gives iOS startup up to ten minutes.
+
 The [shared API](docs/targets.md) covers actions and checks on controls.
 Browser APIs such as `page.route()` stay in web tests. Each configured
 target gets its own JSON execution receipt, readable by a developer or
@@ -124,6 +127,12 @@ the drivers you need and check each installation.
 9l driver doctor ios
 9l driver list --format json
 ```
+
+After upgrading the CLI and SDK, reinstall the native agents you use. For
+repeat runs, Android can [resume a prepared clean snapshot](docs/device-protocol.md#android-clean-snapshots)
+and iOS can [clone a prepared Simulator template](docs/device-protocol.md#ios-simulator-templates).
+Use [`app.open({clean: true})`](docs/device-protocol.md#clean-first-launch)
+when the test needs fresh app data.
 
 Use the shell for `9l run --sdk --target`. MCP `run_test` cannot choose a
 mobile target. The [shared example](demo/transfer/README.md) includes the
@@ -279,6 +288,9 @@ has run the test fixtures.
 | --- | --- | --- |
 | Android | Android Views on API 35 emulators on macOS and Linux | [API 35 emulators and one attached Android 17 foldable](docs/android-driver.md) |
 | iOS | UIKit on iPhone 16 Simulator with iOS 18.5 in CI and 27.0 locally | [iPhone 16 Simulator with iOS 18.6 on one Mac](docs/ios-driver.md) |
+
+The native drivers also passed one [synthetic Flutter login](docs/device-protocol.md#flutter-semantics)
+on an Android 15 emulator and iOS 18.6 and 26.5 Simulators.
 
 See the [full compatibility matrix](docs/compatibility.md) for exact versions,
 device limits and the SDK handshake.
