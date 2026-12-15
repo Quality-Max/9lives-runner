@@ -1,7 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { blocks, type Outcome } from './blocks';
+import { blocks as recorded, type Block, type Outcome } from './blocks';
+import { eligible, summarize, verdicts } from './summary';
 
 function format(value: Outcome) {
   if (value === 'not_run') return 'Not started';
@@ -9,27 +10,25 @@ function format(value: Outcome) {
   return value.toFixed(2) + ' s';
 }
 
-function outcome(a: Outcome, b: Outcome) {
-  if (typeof a !== 'number' || typeof b !== 'number') return 'excluded';
-  return a < b ? 'sdk' : 'wdio';
-}
-
-export function Explorer() {
-  const [index, setIndex] = useState(9);
+export function Explorer({ blocks = recorded }: { blocks?: Block[] }) {
+  const { counts } = summarize(blocks);
+  // Open on the first excluded block, so the reader sees why it left the timing.
+  const [index, setIndex] = useState(() => Math.max(0, blocks.findIndex(block => !eligible(block))));
   const current = blocks[index];
-  const excluded = current.sdk.some(v => typeof v !== 'number');
+  const excluded = !eligible(current);
   return <section className="experiment block-view" aria-labelledby="block-title">
-    <h2 id="block-title">All 100 scheduled pairs</h2>
+    <h2 id="block-title">All {4 * blocks.length} scheduled pairs</h2>
     <p className="key">Each column is a cold start for each tool. The four squares run from the first journey at the top to the last at the bottom.</p>
     <div className="block-grid" aria-hidden="true">
       {blocks.map((block, i) => <div key={i} className={index === i ? 'selected' : ''}>
-        {block.sdk.map((a, j) => <i key={j} className={block.sdk.some(v => typeof v !== 'number') ? 'excluded' : outcome(a, block.wdio[j])} />)}
+        {verdicts(block).map((verdict, j) => <i key={j} className={verdict} />)}
       </div>)}
     </div>
     <div className="block-key">
-      <span><i className="sdk" />9lives faster · 93</span>
-      <span><i className="wdio" />Appium faster · 3</span>
-      <span><i className="excluded" />Excluded · 4</span>
+      <span><i className="sdk" />9lives faster · {counts.sdk}</span>
+      <span><i className="wdio" />Appium faster · {counts.wdio}</span>
+      {counts.tie > 0 && <span><i className="tie" />Same time · {counts.tie}</span>}
+      <span><i className="excluded" />Excluded · {counts.excluded}</span>
     </div>
     <div className="controls">
       <label>Block

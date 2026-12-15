@@ -160,3 +160,8 @@
   .block-view .block-grid { gap: 3px; }
   .block-grid .selected { outline-width: 1px; outline-offset: 1px; }
 }
+.block-view .tie { background: linear-gradient(135deg, var(--bar) 50%, var(--sea) 50%); }
+.study .schedule { margin-top: 28px; }
+.differences { display: flex; flex-wrap: wrap; gap: 16px 32px; }
+.differences dt { color: var(--text-secondary); font-size: 14px; }
+.differences dd { color: var(--text-primary); font: 600 23px var(--font-code); margin: 0; }
