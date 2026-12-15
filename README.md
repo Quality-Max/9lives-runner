@@ -16,7 +16,7 @@ and returns a JSON receipt showing how many tests ran, what passed and
 where a failure occurred. Missing or invalid evidence cannot produce a
 passing result.
 
-[Run the example](demo/transfer/README.md) · [Install the CLI](#install-and-run) ·
+[Why 9lives?](#why-9lives) · [Run the example](demo/transfer/README.md) · [Install the CLI](#install-and-run) ·
 [Native drivers](docs/device-protocol.md#install-and-check-drivers) ·
 [Agent setup](docs/agent-setup.md) · [Compatibility](#compatibility) · [9lives.run](https://9lives.run/)
 
@@ -66,6 +66,26 @@ never started by checking the failed operation and failure class.
 [Run the example](demo/transfer/README.md) ·
 [Watch the passing run](https://9lives.run/transfer/healthy.mp4) ·
 [Watch the failure](https://9lives.run/transfer/defect.mp4)
+
+## Why 9lives?
+
+Choose 9lives when you want a developer and an AI agent to run the same
+test and agree on the result. In the transfer example, both can tell
+whether the app showed the wrong amount, the device failed to start or
+the test never finished. You can [try this with a broken build](demo/transfer/README.md)
+before moving any existing tests.
+
+| Tool | When it fits | When to choose 9lives |
+| --- | --- | --- |
+| [e2e.com](https://e2e.com/) | You want to mix scripted steps with natural-language instructions and replay cached agent actions. | You already have Playwright Test specs and want an agent to run them through MCP and inspect the validated results. |
+| [Appium](https://appium.io/docs/en/latest/ecosystem/clients/) | Your team relies on WebDriver clients such as Java, Python or WebdriverIO. | You want to use Playwright Test with native Android and iOS Simulator drivers without running an Appium server. |
+| [Detox](https://wix.github.io/Detox/) | Your React Native tests benefit from monitoring asynchronous work inside the app. | You want to run the same TypeScript assertion against a React Native build and a Chromium web app. |
+| [Maestro](https://docs.maestro.dev/) | Your team prefers to read and edit user journeys as YAML flows. | You want typed helpers, fixtures and assertions in the same TypeScript project as your web tests. |
+| [Patrol](https://patrol.leancode.co/) | You write Flutter tests in Dart and need to interact with native UI such as permission dialogs. | You can expose [Flutter semantics](docs/device-protocol.md#flutter-semantics) and want to check the built app from your TypeScript suite. |
+
+Check the [device and platform limits](#compatibility) first. The timing
+comparison below covers Appium with WebdriverIO on one Android app.
+We did not time the other four tools in this study.
 
 ## How did the TypeScript SDK compare with Appium?
 
