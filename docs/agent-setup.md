@@ -33,9 +33,10 @@ provider. The local demo and ordinary assertion execution do not.
 
 ## Native Android and iOS Simulator
 
-Give the agent shell access to the project for these experimental targets.
-The MCP `run_test` tool has no `--target` option. Use the CLI for target
-selection and driver management. Start with `9l version --format json`,
+Use the CLI to manage the experimental drivers. For execution, check
+`tools/list` for the `target` property on [`run_test`](mcp.md#run-one-sdk-target).
+If present, pass one project per call. Otherwise use `9l run --sdk --target`.
+Start with `9l version --format json`,
 `9l doctor --sdk --format json` and `9l driver list --format json`.
 Follow the [native setup guide](device-protocol.md#install-and-check-drivers)
 for the selected platform, then use the [mobile prompts](agent-prompts.md#native-mobile-tests).

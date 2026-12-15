@@ -68,7 +68,9 @@ it('pairs each transfer run with playback options, a text summary and agent inst
   for (const command of ['install android', 'install ios', 'list', 'doctor']) {
     expect(screen.getByText(`9l driver ${command}`)).toBeTruthy();
   }
-  expect(screen.getByText(/cannot select mobile targets/)).toBeTruthy();
+  const instructions = screen.getByText('How agents run mobile tests').parentElement?.textContent;
+  expect(instructions).toContain('If MCP lists target on run_test, call it once per project');
+  expect(instructions).toContain('Otherwise use 9l run --sdk --target');
 });
 
 it('offers a user-initiated Android recording and explains the timing boundary', () => {

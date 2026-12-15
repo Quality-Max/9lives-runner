@@ -105,9 +105,9 @@ entire dirty application. Without a creation record, provenance is unknown.
 
 ### Native Android and iOS Simulator
 
-Use the CLI for these experimental targets. MCP `run_test` cannot select
-`--target`. Verify `9l version --format json` lists `driver`, the SDK matches
-`cliVersion` and `9l doctor --sdk --format json` succeeds. See the
+Use the CLI to set up experimental drivers. Verify `9l version --format json`
+lists `driver`, the SDK matches `cliVersion` and `9l doctor --sdk --format json`
+succeeds. See the
 [native guide](https://github.com/Quality-Max/9lives-runner/blob/main/docs/device-protocol.md)
 for platform prerequisites. Use an Android emulator or iOS Simulator only.
 
@@ -128,6 +128,10 @@ for platform prerequisites. Use an Android emulator or iOS Simulator only.
    or use `--target android:finance`. Keep the project's startup budget and
    provenance flags. Forward only required tool settings and any custom
    `NINELIVES_DRIVER_DIR` with `--pass-env`.
+   For MCP, check `tools/list`. If `run_test` lists `target` and no CLI-only
+   flags are required, send one call per project with `spec`, the exact
+   `target` and any custom `config`. Set `run_timeout` in seconds. Otherwise
+   use the CLI. Never retry a rejected call without its target.
 3. Check the validated receipt's `iosRuntimes` or `androidRuntimes` for
    `deviceProtocol` and `agentSHA256`. Compare `targetAssertions` to the
    required outcomes. On failure inspect `targetLayers` and

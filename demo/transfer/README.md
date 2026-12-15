@@ -93,9 +93,28 @@ jq '.receipts[] | {target, status, validated, executedTests,
   .context/healthy.json .context/defect.json
 ```
 
-Use the shell for target selection. MCP `run_test` cannot choose a mobile
-target. To attach `--agent-provenance`, select one job per invocation and
-follow the [agent guide](../../docs/agent-setup.md).
+### Run from an MCP client
+
+After building the fixtures, start the server in the repository root.
+Forward only the settings for the platforms you plan to use.
+
+```sh
+9l mcp --execution-approval=elicit --allow-env TRANSFER_CASE \
+  --pass-env NINELIVES_DRIVER_DIR,NINELIVES_ANDROID_AVD,ANDROID_HOME,ANDROID_AVD_HOME,JAVA_HOME,NINELIVES_IOS_OS,DEVELOPER_DIR
+```
+
+If `tools/list` includes `target` on [`run_test`](../../docs/mcp.md#run-one-sdk-target),
+pass these arguments to run the healthy iOS fixture.
+
+```json
+{"spec":"demo/transfer/transfer.spec.ts","target":"ios:finance","config":"demo/transfer/playwright.config.ts","env":{"TRANSFER_CASE":"healthy"},"run_timeout":780}
+```
+
+Repeat with `web:finance` and `android:finance`. Change `TRANSFER_CASE` to
+`defect` and check the same operation and class as above for each project.
+Use the CLI commands above if the server lacks `target`. To attach
+`--agent-provenance`, select one job per CLI invocation and follow the
+[agent guide](../../docs/agent-setup.md).
 
 ## About the recordings
 

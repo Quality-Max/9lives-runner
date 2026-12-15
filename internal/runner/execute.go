@@ -58,6 +58,9 @@ type ExecuteOptions struct {
 	// and observed browser origins out of receipts. The adapter still validates
 	// its private protocol and controls whether any of that protocol is persisted.
 	OmitWorkerDiagnostics bool
+	// OmitWorkerStartupErrors suppresses process and stderr text in receipt
+	// errors while retaining validated evidence such as browser origins.
+	OmitWorkerStartupErrors bool
 	// KeepAttachments copies each failed test's attachments into the attempt's
 	// receipt directory. Without it they are only referenced, because they
 	// can hold page content.
@@ -628,6 +631,7 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 	// Keep actual cleanup attempts as local evidence even when the leader
 	// exited normally before its owned descendants were reaped.
 	receipt.Termination = output.Termination
+	omitStartupErrors := opts.OmitWorkerDiagnostics || opts.OmitWorkerStartupErrors
 	if stopped != nil {
 		receipt.Status, receipt.Error = statusFor(stopped), stopped.Error()
 		if receipt.Termination == nil {
@@ -635,7 +639,7 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 		}
 	} else if output.Err != nil && output.ExitCode < 0 {
 		receipt.Status, receipt.Error = StatusError, "worker process failed to start"
-		if !opts.OmitWorkerDiagnostics {
+		if !omitStartupErrors {
 			receipt.Error = output.Err.Error()
 		}
 	}
@@ -666,7 +670,7 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 			}
 			// A runner that exits before writing its report, such as Playwright
 			// with an unknown --project or a broken config, says why on stderr.
-			if !opts.OmitWorkerDiagnostics && validationErr != nil && len(output.Stdout) == 0 && receipt.ExitCode != 0 {
+			if !omitStartupErrors && validationErr != nil && len(output.Stdout) == 0 && receipt.ExitCode != 0 {
 				if reason := runnerErrorLine(output.Stderr); reason != "" {
 					validationErr = fmt.Errorf("%w; the test runner reported: %s", validationErr, reason)
 				}

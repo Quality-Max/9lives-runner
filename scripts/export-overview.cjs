@@ -37,7 +37,7 @@ const { resolve } = require('node:path');
           banner.setAttribute('href', 'https://9lives.run/hunt.html');
           banner.querySelector('img').setAttribute('src', 'assets/hunt-preview.png');
         });
-        node.querySelectorAll('a[href="/memes"]').forEach(a => a.setAttribute('href', 'https://9lives.run/memes'));
+        node.querySelectorAll('a[href="/memes"], a[href="/research"]').forEach(a => a.setAttribute('href', 'https://9lives.run' + a.getAttribute('href')));
         node.querySelectorAll('a[href="/"]').forEach(a => a.setAttribute('href', './'));
         node.querySelectorAll('a[href="https://quality-max.github.io/9lives-runner/"]').forEach(a => a.setAttribute('href', 'https://github.com/Quality-Max/9lives-runner/blob/main/docs/README.md'));
         node.querySelectorAll('[data-qm-cookie-settings]').forEach(el => el.remove());

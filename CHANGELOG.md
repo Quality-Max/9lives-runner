@@ -8,6 +8,9 @@ SDK versions.
 
 ### Added
 
+- MCP `run_test` accepts one SDK `target` per call and an optional Playwright
+  `config`. Agents can select web, Android or iOS Simulator projects and
+  check validated assertion counts and structured failures.
 - [9lives Research](https://9lives.run/research) shares native driver case
   studies with interactive Flutter timings and a reproducible transfer demo.
 - The iOS [stable switch helper](docs/ios-driver.md#a-switch-that-keeps-moving-after-a-scroll)

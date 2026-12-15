@@ -133,7 +133,14 @@ func TestMCPProtocolFraming(t *testing.T) {
 	h.send(t, `{"jsonrpc":"2.0","id":3,"method":"tools/list"}`)
 	var names []string
 	for _, tool := range h.next(t)["result"].(map[string]any)["tools"].([]any) {
-		names = append(names, tool.(map[string]any)["name"].(string))
+		entry := tool.(map[string]any)
+		names = append(names, entry["name"].(string))
+		if entry["name"] == "run_test" {
+			properties := entry["inputSchema"].(map[string]any)["properties"].(map[string]any)
+			if properties["target"] == nil || properties["config"] == nil {
+				t.Fatal("missing target/config in run_test schema")
+			}
+		}
 	}
 	if strings.Join(names, ",") != "prove_wrong_target,run_test,heal_test,assess_test,confirm_finding,scan_url,inspect_page,inspect_screen,generate_playwright_repro" {
 		t.Fatalf("tools %v", names)

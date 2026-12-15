@@ -42,7 +42,7 @@ const (
 
 var mcpProtocols = map[string]bool{"2025-06-18": true, "2025-03-26": true, "2024-11-05": true}
 
-const mcpInstructions = "9lives Go runner. run_test executes one Playwright spec with bounded time and validated receipts; " +
+const mcpInstructions = "9lives Go runner. run_test executes one Playwright spec with bounded time and validated receipts, optionally on one explicit SDK target; " +
 	"only status passed with complete evidence means the test passed. heal_test re-runs a failing spec and repairs a drifted " +
 	"selector (offline Tier 1, then the configured agent CLI or API), verifying the candidate in an isolated copy before " +
 	"saving it as <spec>.healed or, with apply=true, writing it in place. The opt-in competition check requires human review. " +
@@ -78,13 +78,15 @@ var mcpTools = []map[string]any{
 	{
 		"name":        "run_test",
 		"title":       "Run a Playwright spec",
-		"description": "Execute the code in one Playwright spec through the installed project with a bounded timeout. Returns status passed, failed or incomplete, test counts, each failed test with its failing line and error, Playwright's error context for the first failure (error, ARIA snapshot of the page, marked source) and the receipt path. A test.fail() test that passed is listed as failed with expectedStatus failed, status passed and the message 'Expected to fail, but passed.'; it has no error context. incomplete is never a pass.",
+		"description": "Execute one Playwright spec through the installed project with a bounded timeout. Returns status passed, failed or incomplete, test counts and the receipt path. With target, runs one SDK project with retries disabled and reports target, validated, targetAssertions and a metadata-only failureSummary on failure. Ordinary runs include each failed test with its failing line and error, Playwright's error context for the first failure (error, ARIA snapshot of the page, marked source). A test.fail() test that passed is listed as failed with expectedStatus failed, status passed and the message 'Expected to fail, but passed.'; it has no error context. incomplete is never a pass.",
 		"annotations": executionAnnotations,
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"env":         mcpEnvSchema,
 				"spec":        map[string]any{"type": "string", "description": "Path to the spec file"},
+				"target":      map[string]any{"type": "string", "description": "One exact @9l/playwright target project: web:<alias>, android:<alias>, ios:<alias> or android-fake:<alias> (synthetic). Only web targets support --allow-origin."},
+				"config":      map[string]any{"type": "string", "description": "Optional path to the Playwright configuration file for this target. Requires target."},
 				"run_timeout": map[string]any{"type": "integer", "minimum": 1, "description": "Max seconds for the run (default 300, or NINELIVES_RUN_TIMEOUT)"},
 			},
 			"required":             []string{"spec"},
@@ -661,27 +663,11 @@ func (s *mcpServer) runTool(ctx context.Context, name string, raw json.RawMessag
 		}
 		return report, nil
 	case "run_test":
-		var args struct {
-			Env        json.RawMessage `json:"env"`
-			Spec       string          `json:"spec"`
-			RunTimeout *int            `json:"run_timeout"`
-		}
+		var args mcpRunArgs
 		if err := decodeArguments(name, raw, &args); err != nil {
 			return nil, err
 		}
-		timeout, err := s.timeoutArgument(args.RunTimeout)
-		if err != nil {
-			return nil, err
-		}
-		spec, err := s.contained(args.Spec, false)
-		if err != nil {
-			return nil, err
-		}
-		env, err := s.resolveCallEnv(args.Env)
-		if err != nil {
-			return nil, err
-		}
-		return s.runTest(ctx, spec, timeout, env)
+		return s.runTest(ctx, args)
 	case "heal_test":
 		if len(s.allowedOrigins) > 0 {
 			return nil, toolError{"heal_test uses the ordinary Playwright path and is unavailable with --allow-origin"}
@@ -832,7 +818,24 @@ func (s *mcpServer) contained(raw string, allowDir bool) (string, error) {
 	return absolute, nil
 }
 
+type mcpRunArgs struct {
+	Spec       string          `json:"spec"`
+	Env        json.RawMessage `json:"env"`
+	RunTimeout *int            `json:"run_timeout"`
+	// Distinguish omission from null: malformed targeting must never run the default project.
+	Target json.RawMessage `json:"target"`
+	Config json.RawMessage `json:"config"`
+}
+
+type mcpTargetResult struct {
+	Target           string                 `json:"target"`
+	Validated        bool                   `json:"validated"`
+	TargetAssertions int                    `json:"targetAssertions"`
+	FailureSummary   *runner.FailureSummary `json:"failureSummary,omitempty"`
+}
+
 type mcpRunResult struct {
+	*mcpTargetResult
 	BrowserOrigins []runner.BrowserOrigins `json:"browserOrigins,omitempty"`
 	Version        int                     `json:"version"`
 	Spec           string                  `json:"spec"`
@@ -856,19 +859,74 @@ type mcpRunResult struct {
 
 const mcpMaxFailureContext = 8 << 10
 
-func (s *mcpServer) runTest(ctx context.Context, spec string, timeout time.Duration, env mcpCallEnv) (any, error) {
-	adapters := []runner.Adapter{playwright.New()}
-	if len(s.allowedOrigins) > 0 {
-		adapters = []runner.Adapter{playwrightsdk.New().WithOrigins(s.allowedOrigins)}
+func (s *mcpServer) runTestOptions(args mcpRunArgs) (runner.PlanOptions, error) {
+	opts := runner.PlanOptions{
+		MaxJobs: 1, MaxParallel: 1, MaxAttempts: 1, MaxOutputBytes: 4 << 20,
+		Adapters: []runner.Adapter{playwright.New()},
 	}
-	plan, err := runner.BuildPlan([]string{spec}, runner.PlanOptions{MaxJobs: 1, MaxParallel: 1, MaxAttempts: 1, MaxOutputBytes: 4 << 20, Adapters: adapters})
+	if args.Target != nil {
+		var target string
+		if json.Unmarshal(args.Target, &target) != nil || !playwrightsdk.ValidTarget(target) {
+			return runner.PlanOptions{}, toolError{"target must be one exact web:<alias>, android:<alias>, ios:<alias> or android-fake:<alias> project"}
+		}
+		if len(s.allowedOrigins) > 0 && !strings.HasPrefix(target, "web:") {
+			return runner.PlanOptions{}, toolError{"--allow-origin supports web targets only"}
+		}
+		opts.Targets = []string{target}
+	}
+	if args.Config != nil {
+		if len(opts.Targets) == 0 {
+			return runner.PlanOptions{}, toolError{"config requires target"}
+		}
+		var config string
+		if json.Unmarshal(args.Config, &config) != nil || config == "" {
+			return runner.PlanOptions{}, toolError{"config must be a non-empty path"}
+		}
+		path, err := s.contained(config, false)
+		if err != nil {
+			return runner.PlanOptions{}, err
+		}
+		opts.Config = path
+	}
+	if len(opts.Targets) > 0 || len(s.allowedOrigins) > 0 {
+		opts.Adapters = []runner.Adapter{playwrightsdk.New().WithOrigins(s.allowedOrigins)}
+	}
+	return opts, nil
+}
+
+func (s *mcpServer) runTest(ctx context.Context, args mcpRunArgs) (any, error) {
+	timeout, err := s.timeoutArgument(args.RunTimeout)
+	if err != nil {
+		return nil, err
+	}
+	spec, err := s.contained(args.Spec, false)
+	if err != nil {
+		return nil, err
+	}
+	env, err := s.resolveCallEnv(args.Env)
+	if err != nil {
+		return nil, err
+	}
+
+	opts, err := s.runTestOptions(args)
+	if err != nil {
+		return nil, err
+	}
+	plan, err := runner.BuildPlan([]string{spec}, opts)
 	if err != nil {
 		return nil, toolError{"plan: " + err.Error()}
 	}
 	if len(plan.Jobs) != 1 {
+		if len(opts.Targets) > 0 && len(plan.Skipped) == 1 {
+			return nil, toolError{"plan: " + bounded(plan.Skipped[0].Reason)}
+		}
 		return nil, toolError{"not a Playwright spec this runner can execute: " + spec}
 	}
-	options := runner.ExecuteOptions{Workers: 1, Timeout: timeout, MaxAttempts: 1, MaxOutputBytes: 4 << 20, PassEnv: env.Names, PassEnvValues: env.Values, ReceiptDir: s.receiptDir, Adapters: adapters}
+	options := runner.ExecuteOptions{
+		Workers: opts.MaxParallel, Timeout: timeout, MaxAttempts: opts.MaxAttempts, MaxOutputBytes: opts.MaxOutputBytes,
+		PassEnv: env.Names, PassEnvValues: env.Values, ReceiptDir: s.receiptDir, Adapters: opts.Adapters,
+		OmitWorkerStartupErrors: len(opts.Targets) > 0,
+	}
 	approved, err := s.approveExecution(ctx, "run_test", spec, "", nil, []approvalExecution{{Job: plan.Jobs[0], Timeout: options.Timeout, PassEnv: options.PassEnv, PassEnvValues: options.PassEnvValues, BrowserOrigins: s.allowedOrigins}}, nil)
 	if err != nil {
 		return nil, err
@@ -893,6 +951,14 @@ func (s *mcpServer) runTest(ctx context.Context, spec string, timeout time.Durat
 		result.ExecutedTests, result.FailureCount, result.SkippedTests = receipt.ExecutedTests, receipt.FailureCount, receipt.SkippedTests
 		result.BrowserOrigins = receipt.BrowserOrigins
 		result.Reason, result.Receipt = bounded(receipt.Error), receipt.ReceiptPath
+		if len(opts.Targets) > 0 {
+			// Do not parse the SDK worker's stdout as a Playwright failure report.
+			result.mcpTargetResult = &mcpTargetResult{
+				Target: receipt.Target, Validated: receipt.Validated,
+				TargetAssertions: receipt.TargetAssertions, FailureSummary: receipt.FailureSummary,
+			}
+			return result, nil
+		}
 		if receipt.Status != runner.StatusPassed && receipt.Evidence.StdoutPath != "" {
 			if raw, readErr := os.ReadFile(receipt.Evidence.StdoutPath); readErr == nil {
 				result.Failure = bounded(playwright.FailureContext(raw))
