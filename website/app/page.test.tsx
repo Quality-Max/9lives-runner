@@ -97,7 +97,7 @@ it('connects the TypeScript excerpt to both recorded outcomes and the full sourc
 it('shows only paired results in the Research preview', () => {
   render(<Home />);
   const chart = screen.getByRole('region', {name: /compare with Appium/});
-  for (const value of ['93 of 96', '97/100', '100/100', '8.11 s', '12.73 s']) expect(chart.textContent).toContain(value);
+  for (const value of ['100 of 100', '100/100', '6.53 s', '11.99 s']) expect(chart.textContent).toContain(value);
   expect(chart.textContent).not.toContain('6.64 s');
-  expect(chart.querySelector('a')?.getAttribute('href')).toBe('/research/android-stability');
+  expect(chart.querySelector('a')?.getAttribute('href')).toBe('/research/android-visibility');
 });
