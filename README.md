@@ -13,7 +13,7 @@ a JSON execution receipt for each target. No platform account is required.
 
 [Quickstart](#install-and-run) · [Agent setup](docs/agent-setup.md) ·
 [Native drivers](docs/device-protocol.md#install-and-check-drivers) ·
-[Compatibility](#compatibility) · [Website](https://9lives.run/)
+[Android demo](#four-android-runs-at-real-speed) · [Compatibility](#compatibility) · [Website](https://9lives.run/)
 
 ## One spec, three targets
 
@@ -33,6 +33,19 @@ never started by checking the failed operation and failure class.
 [Run the example](demo/transfer/README.md) ·
 [Watch the passing run](https://9lives.run/transfer/healthy.mp4) ·
 [Watch the failure](https://9lives.run/transfer/defect.mp4)
+
+## Four Android runs at real speed
+
+<a href="https://youtube.com/shorts/1byQEvxdytQ"><img src="website/public/android/real-time.webp" width="360" alt="Watch 9lives rerun a failed React Native test and recover from HTTP 503 on Android 15"></a>
+
+[Watch on YouTube](https://youtube.com/shorts/1byQEvxdytQ) ·
+[Play on 9lives.run](https://9lives.run/#android-demo) ·
+[Download MP4](https://9lives.run/android/real-time.mp4)
+
+All four runs passed with 42 UI checks and 71 HTTP requests. The median was
+5.96 seconds from email focus until the sign-in form returned. This recording
+starts after setup and uses a development build of the experimental driver,
+an Android 15 emulator with host GPU rendering and a local HTTP service.
 
 ## Install and run
 
