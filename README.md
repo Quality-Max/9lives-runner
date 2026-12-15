@@ -4,13 +4,17 @@
 [![CI](https://github.com/Quality-Max/9lives-runner/actions/workflows/ci.yml/badge.svg)](https://github.com/Quality-Max/9lives-runner/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-**One TypeScript test for web, Android and iOS.**
+**9lives is an open-source end-to-end testing framework for developers and AI agents.**
 
-Already using Playwright Test? Keep your existing web specs. For a journey
-you want to check in all three apps, use the `app` fixture from
-[`@9l/playwright`](packages/playwright/README.md). Playwright drives Chromium.
-The experimental Android instrumentation and iOS XCTest drivers run on an
-Android emulator and iOS Simulator without an Appium server.
+Keep your existing Playwright tests for Chromium. On mobile, run tests
+**without Appium**. The experimental native drivers use Android
+instrumentation on emulators and XCTest on iOS Simulator.
+
+Use the CLI locally or connect an AI agent through
+[MCP](docs/mcp.md). For each target, 9lives checks the execution report
+and returns a JSON receipt showing how many tests ran, what passed and
+where a failure occurred. Missing or invalid evidence cannot produce a
+passing result.
 
 [Run the example](demo/transfer/README.md) · [Install the CLI](#install-and-run) ·
 [Native drivers](docs/device-protocol.md#install-and-check-drivers) ·
@@ -18,10 +22,12 @@ Android emulator and iOS Simulator without an Appium server.
 
 ## One spec, three targets
 
-Here is the test body from the [transfer demo](demo/transfer/transfer.spec.ts),
-shortened for readability. The spec uses `createTargetTest` to configure the
-web page and native builds. Each app exposes matching test IDs. Android
-also asks who should receive the transfer.
+The [transfer demo](demo/transfer/transfer.spec.ts) checks the amount shown
+after a payment in Chromium, on an Android emulator and in iOS Simulator.
+It uses `createTargetTest` from [`@9l/playwright`](packages/playwright/README.md)
+to provide the same `app` fixture on all three targets. Each app exposes
+matching test IDs. Android also asks who should receive the transfer.
+Here is the shortened test body.
 
 ```ts
 test('the receipt shows the amount sent', async ({ app }, info) => {
@@ -43,9 +49,8 @@ Use the full spec on a cold emulator or Simulator. It allows more time for
 mobile actions and gives iOS startup up to ten minutes.
 
 The [shared API](docs/targets.md) covers actions and checks on controls.
-Browser APIs such as `page.route()` stay in web tests. Each configured
-target gets its own JSON execution receipt, readable by a developer or
-coding agent. Local execution needs no platform account.
+Browser APIs such as `page.route()` stay in web tests. Local execution
+needs no platform account.
 
 [![9lives 0.9.0 sends $5 in Chromium, Android and iOS Simulator. All three applications show the correct amount and the shared assertion passes.](docs/assets/transfer.gif)](https://9lives.run/transfer/healthy.mp4)
 
