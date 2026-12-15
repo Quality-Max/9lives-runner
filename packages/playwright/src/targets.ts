@@ -99,6 +99,9 @@ export interface TargetDriver extends TargetIdentity {
   reset(context: TargetContext): Promise<void>;
   /** Observe at most two matches; two means ambiguous and must fail. */
   observeTestId(id: string, context: TargetContext): Promise<readonly TargetHandle[]>;
+  /** One fresh lookup checking both uniqueness and visibility. False means
+   * absent or hidden in a readable window. An unreadable window must throw. */
+  observeTestIdVisibility?(id: string, context: TargetContext): Promise<boolean | 'ambiguous'>;
   // Optional operations. A driver without one fails the operation with the
   // stable reason unsupported_operation; it never substitutes another action.
   /** Platform back: Android's Back key, the browser's history. */
@@ -747,8 +750,11 @@ export class TargetApp {
   }
 
   getByTestId(id: string) {
-    const observe = async (context: TargetContext) => {
+    const validateId = () => {
       if (!boundedText(id, 128) || !id || /[\x00-\x1f]/.test(id)) throw stopped('invalid_test_id');
+    };
+    const observe = async (context: TargetContext) => {
+      validateId();
       const matches = await this.driver.observeTestId(id, context);
       context.signal.throwIfAborted();
       if (!Array.isArray(matches) || matches.length > 1) throw stopped('ambiguous_test_id');
@@ -756,6 +762,18 @@ export class TargetApp {
       // handle (null, undefined, a hole) is malformed lookup evidence.
       if (matches.length === 1 && (!(0 in matches) || typeof matches[0] !== 'object' || matches[0] === null)) throw stopped('invalid_property');
       return matches[0];
+    };
+    const observeVisibility = async (context: TargetContext) => {
+      if (!this.driver.observeTestIdVisibility) {
+        const handle = await observe(context);
+        return handle ? visibility(handle, context) : false;
+      }
+      validateId();
+      const result: unknown = await this.driver.observeTestIdVisibility(id, context);
+      context.signal.throwIfAborted();
+      if (result === 'ambiguous') throw stopped('ambiguous_test_id');
+      if (typeof result !== 'boolean') throw stopped('invalid_property');
+      return result;
     };
     // An action waits, within its own bound, for its control to appear (a
     // screen still loading after a navigating tap), as Playwright's web
@@ -773,16 +791,14 @@ export class TargetApp {
       if (!result.held || !found) throw stopped(context.deadlineMs >= this.options.deadlineMs ? 'deadline' : 'missing_test_id');
       return found;
     };
-    // A missing control is a completed false observation, except for a
-    // hidden assertion, where absence is exactly what it asserts.
     // Every operation on this control names it.
     const step = <T>(operation: string, body: (context: TargetContext) => Promise<T>, timeoutMs?: number) =>
       this.perform(operation, body, timeoutMs, undefined, undefined, undefined, id);
     const assertion = (operation: string, check: (handle: TargetHandle, context: TargetContext) => Promise<boolean>,
-        timeoutMs?: number, {absent = false, poll = true}: {absent?: boolean; poll?: boolean} = {}) =>
+        timeoutMs?: number, {poll = true}: {poll?: boolean} = {}) =>
       this.assertLoop(operation, async context => {
         const handle = await observe(context);
-        return handle ? check(handle, context) : absent;
+        return handle ? check(handle, context) : false;
       }, timeoutMs, id, poll === false ? 1 : maxObservations);
     return {
       tap: (options: TargetOperationOptions = {}) => step('tap', async context => (await required(context)).tap(context), options.timeoutMs),
@@ -822,10 +838,7 @@ export class TargetApp {
         const polling = options.timeoutMs !== undefined;
         const bound = polling ? options.timeoutMs as number : defaultOperationMs;
         return step('query-visible', async context => {
-          const result = await this.poll(context, async context => {
-            const handle = await observe(context);
-            return handle ? visibility(handle, context) : false;
-          }, bound, polling ? maxObservations : 1, () => {}, 'visibility');
+          const result = await this.poll(context, observeVisibility, bound, polling ? maxObservations : 1, () => {}, 'visibility');
           // A poll that Go's worker deadline cut short has not answered:
           // the requested wait never ran to its end.
           if (!result.held && polling && context.deadlineMs >= this.options.deadlineMs) throw stopped('deadline');
@@ -852,9 +865,9 @@ export class TargetApp {
         if (!boundedText(value, 4096)) throw stopped('invalid_property');
         return value;
       }, options.timeoutMs),
-      toBeVisible: (timeoutMs?: number) => assertion('assert-visible', async (handle, context) => await visibility(handle, context), timeoutMs),
+      toBeVisible: (timeoutMs?: number) => this.assertLoop('assert-visible', observeVisibility, timeoutMs, id),
       /** Passes when the control is absent or not displayed. */
-      toBeHidden: (timeoutMs?: number) => assertion('assert-hidden', async (handle, context) => !await visibility(handle, context), timeoutMs, {absent: true}),
+      toBeHidden: (timeoutMs?: number) => this.assertLoop('assert-hidden', async context => !await observeVisibility(context), timeoutMs, id),
       /** For a synchronous result, poll: false makes one bounded observation.
        * A missing control or a mismatch fails that assertion immediately. */
       toHaveText: (value: string, timeoutMs?: number, options?: {poll?: boolean}) => {

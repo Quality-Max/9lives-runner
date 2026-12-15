@@ -88,7 +88,7 @@ function aliases(buttons: Record<string, string>, texts: TextLabels) {
 export function deviceAgentActions(current: () => DeviceChannel, appProcess: ProcessProbe, platform: 'ios' | 'android',
     buttonLabels: Record<string, string> = {}, textLabels: TextLabels = {}):
     Pick<TargetDriver, 'keyboardDone' | 'browserState' | 'browserAddress' | 'focusAddress' | 'notificationVisible' | 'tapNotification' | 'allowNotifications' |
-      'observeTestId' | 'screenElements' | 'touch' | 'fillOnlyField' | 'keyboardShown' | 'answerAlert' | 'answerAlertIfShown' | 'declineSavePassword' | 'probe'> {
+      'observeTestId' | 'observeTestIdVisibility' | 'screenElements' | 'touch' | 'fillOnlyField' | 'keyboardShown' | 'answerAlert' | 'answerAlertIfShown' | 'declineSavePassword' | 'probe'> {
   // Copy the explicit mapping once. A label never participates in ordinary
   // ID lookup and never appears in a step title, receipt or error.
   const labels = aliases(buttonLabels, textLabels);
@@ -192,6 +192,28 @@ export function deviceAgentActions(current: () => DeviceChannel, appProcess: Pro
       },
     } : {}),
     async keyboardShown(c) { return await call(c, 'keyboard') === 'true'; },
+    // Android's visible operations already check the owned window and match
+    // count. A second lookup would walk a different tree during transitions.
+    ...(platform === 'android' ? {
+      async observeTestIdVisibility(id: string, c: TargetContext) {
+        if (!controlPattern.test(id)) throw fail('invalid_control');
+        const label = labels.get(id);
+        const request: DeviceRequest = label ? [`${label.kind}-visible`, label.value] : ['visible', id];
+        try {
+          const value = await read(c, ...request);
+          lookupBefore = 'ok';
+          return value === 'true';
+        } catch (error) {
+          if (error instanceof DeviceReplyError && error.code === 'ambiguous') {
+            lookupBefore = 'ok';
+            failed = false;
+            return 'ambiguous' as const;
+          }
+          lookupBefore = 'failed';
+          throw error;
+        }
+      },
+    } : {}),
     async observeTestId(id, c) {
       if (!controlPattern.test(id)) throw fail('invalid_control');
       let n: string;
