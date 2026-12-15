@@ -705,7 +705,7 @@ test('the supported iOS restart activates through XCTest, waits for a frame and 
     const calls = [], probes = [];
     const deadlineMs = Date.now() + budget;
     const agent = {async call(ctx, op) {
-      calls.push({op, deadlineMs: ctx.deadlineMs});
+      calls.push({op, deadlineMs: ctx.deadlineMs, at: Date.now()});
       const step = op === 'activate' ? activate : op === 'viewport' ? viewport : () => { throw Error('unexpected ' + op); };
       return step ? step() : (op === 'viewport' ? ['390', '844'] : []);
     }};
@@ -726,7 +726,12 @@ test('the supported iOS restart activates through XCTest, waits for a frame and 
   const ok = await run({viewport: async () => { await new Promise(r => setTimeout(r, 50)); return ['390', '844']; }});
   assert.equal(ok.error, undefined);
   assert.deepEqual(ok.calls.map(call => call.op), ['activate', 'viewport']);
-  for (const call of ok.calls) assert.ok(call.deadlineMs <= ok.deadlineMs - 1000);
+  // The reserve is a quarter of the time left when the restart starts, which
+  // is no later than the first call; time already spent on a slow runner
+  // shrinks it, so the bound is read from that call, not the full budget.
+  const reserved = Math.floor((ok.deadlineMs - ok.calls[0].at) / 4);
+  assert.ok(reserved >= 900, 'the 4 s budget keeps about a quarter for the diagnosis');
+  for (const call of ok.calls) assert.ok(call.deadlineMs <= ok.deadlineMs - reserved);
   assert.deepEqual(ok.probes, []);
 
   for (const [name, faults, expected] of [
