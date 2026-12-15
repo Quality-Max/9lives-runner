@@ -229,14 +229,21 @@ public final class Agent extends Instrumentation {
         final T resolve() throws Exception {
             long end = now() + 2000;
             for (int attempt = 0; ; attempt++) {
+                // A sleep can overrun and a successful Binder read can itself
+                // consume the remaining budget. Neither may authorize input.
+                if (now() >= end) throw new Failure("expired");
+                T result;
                 try {
-                    return read();
+                    result = read();
                 } catch (Failure e) {
                     String code = e.getMessage();
                     if (!"changed".equals(code) && !"missing".equals(code) && !"notHittable".equals(code)) throw e;
-                    if (attempt >= 20 || end - now() < 100) throw e;
+                    if (attempt >= 19 || end - now() <= 100) throw e;
                     pause(100);
+                    continue;
                 }
+                if (now() >= end) throw new Failure("expired");
+                return result;
             }
         }
     }
