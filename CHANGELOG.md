@@ -10,6 +10,9 @@ SDK versions.
 
 - [9lives Research](https://9lives.run/research) shares native driver case
   studies with interactive Flutter timings and a reproducible transfer demo.
+- The iOS [stable switch helper](docs/ios-driver.md#a-switch-that-keeps-moving-after-a-scroll)
+  waits for a unique switch to settle after scrolling, touches it once and
+  verifies its new state (#431).
 - Native Android and iOS support [accessible text aliases](docs/device-protocol.md#text-without-identifiers),
   literal prefix and substring checks and multiline button labels. Reinstall
   the agents to use these operations (#392).
@@ -24,6 +27,9 @@ SDK versions.
 
 ### Fixed
 
+- Native Android cold starts skip the boot animation. Native Android and
+  iOS drivers expose local per-phase startup times through `openTimings()`.
+  Android reports data clearing and the broadcast barrier separately (#430).
 - Native Android startup failures and timeouts now report the last observed
   [phase](docs/device-protocol.md#native-startup-diagnostics) in receipts
   and agent summaries. An interrupted gateway check leaves reachability

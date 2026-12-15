@@ -21,7 +21,7 @@ export const setupReasons: Record<SetupClassification, readonly string[]> = {
 /** The fixed parts of a driver's open; Go rejects any other value. */
 export const setupPhases = ['tools', 'artifact', 'wda', 'runtime', 'create', 'boot', 'bootstatus', 'architecture', 'install', 'server', 'session', 'metadata',
   'agent-artifact', 'snapshot-boot', 'snapshot-packages', 'emulator-root', 'displays', 'build-identity', 'agent-install',
-  'gateway', 'instrumentation', 'clear-data', 'launch', 'focus'] as const;
+  'gateway', 'instrumentation', 'clear-data', 'broadcast-barrier', 'launch', 'focus'] as const;
 export type SetupPhase = typeof setupPhases[number];
 export type TargetSetupRecord = {
   classification: SetupClassification;

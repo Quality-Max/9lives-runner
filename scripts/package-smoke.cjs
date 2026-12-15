@@ -49,10 +49,10 @@ try {
   assert.equal(packed[0].name, manifest.name);
   assert.equal(packed[0].version, manifest.version);
   const modules = [
-    'index', 'goal', 'protocol', 'prove', 'reporter', 'targets', 'target-setup',
+    'index', 'goal', 'protocol', 'prove', 'reporter', 'targets', 'target-setup', 'open-timings',
     'device-protocol', 'device-agent', 'installed-driver', 'android-agent', 'ios-agent',
     'android', 'android-runtime', 'android-device', 'android-env', 'prepare-biometric-avd',
-    'ios', 'ios-runtime', 'flutter-semantics', 'origin-evidence', 'origin-proxy', 'origins',
+    'ios', 'ios-runtime', 'stable-switch', 'flutter-semantics', 'origin-evidence', 'origin-proxy', 'origins',
   ];
   const expectedFiles = [
     'LICENSE', 'NOTICE', 'README.md', 'package.json',
@@ -87,6 +87,8 @@ try {
     const ios = require('@9l/playwright/ios');
     assert.equal(typeof ios.iosTargetDriver, 'function');
     assert.equal(typeof ios.nativeIOSTargetDriver, 'function');
+    assert.equal(typeof ios.setSwitchWhenStable, 'function');
+    assert.equal(typeof ios.waitForStableSwitchBounds, 'function');
     assert.equal(typeof ios.iosAppDigest, 'function');
     for (const name of ['appium', 'appium-uiautomator2-driver', 'appium-xcuitest-driver']) {
       assert.throws(() => require.resolve(name), {code: 'MODULE_NOT_FOUND'});

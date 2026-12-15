@@ -276,7 +276,7 @@ type TargetSetup struct {
 var SetupPhases = []string{
 	"tools", "artifact", "wda", "runtime", "create", "boot", "bootstatus", "architecture", "install", "server", "session", "metadata",
 	"agent-artifact", "snapshot-boot", "snapshot-packages", "emulator-root", "displays", "build-identity", "agent-install",
-	"gateway", "instrumentation", "clear-data", "launch", "focus",
+	"gateway", "instrumentation", "clear-data", "broadcast-barrier", "launch", "focus",
 }
 
 // TargetDiagnostic is one opt-in failure diagnostic of a native target

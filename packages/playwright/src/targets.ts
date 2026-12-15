@@ -9,7 +9,7 @@ import {engineIdentity, selectedTarget, targetStepFile, targetVersion} from './p
 import {validIOSRuntime, iosRuntimeType, type IOSRuntime} from './ios-runtime';
 import {validAndroidRuntime, androidRuntimeType, type AndroidRuntime} from './android-runtime';
 import {TargetSetupError, targetSetupType, validTargetSetup, targetDiagnosticType, validTargetDiagnostic, failureCaptureLimits, failureCaptureAttachments,
-  targetLayerType, validTargetLayer, validTargetLayerEvidence, classifyLayer, layerProbeMs, type TargetSetupRecord, type TargetDiagnostic, type TargetLayer, type TargetLayerEvidence} from './target-setup';
+  targetLayerType, validTargetLayer, validTargetLayerEvidence, classifyLayer, layerProbeMs, type TargetSetupRecord, type SetupPhase, type TargetDiagnostic, type TargetLayer, type TargetLayerEvidence} from './target-setup';
 export {TargetSetupError, validTargetSetup, validTargetDiagnostic, failureCaptureLimits, failureCaptureAttachments, validTargetLayer, validTargetLayerEvidence, classifyLayer, failureLayers, layerEvidence,
   type TargetSetupRecord, type SetupClassification, type SetupPhase, type TargetDiagnostic, type WindowObservation, type TargetLayer, type TargetLayerEvidence, type FailureLayer} from './target-setup';
 
@@ -143,6 +143,8 @@ export interface TargetDriver extends TargetIdentity {
   /** During native startup, the last open phase on failure or interruption. After a
    * successful open, only a declared recovery that restored the baseline. */
   setup?(): TargetSetupRecord | undefined;
+  /** Local elapsed milliseconds per phase after native open settles. Excludes teardown. */
+  openTimings?(): Readonly<Partial<Record<SetupPhase, number>>>;
   /** After a completed assertion failure, while the driver is still open:
    * classify the device state (a locked phone, for example) so the failure
    * reads as inconclusive setup, never as an application defect. It must only
@@ -555,7 +557,10 @@ export class TargetApp {
         if (error instanceof DeviceDisconnectedError) break;
       }
       slowest = Math.max(slowest, Date.now() - started);
-      const reserve = observedFalse ? Math.min(margin, timeoutMs / 10) : 0;
+      // An immediate read error also needs time to propagate. Starting a
+      // final retry with no headroom can turn a series of rejected reads
+      // into a timer failure. A genuinely stalled read still times out.
+      const reserve = Math.min(observedFalse ? margin : 25, timeoutMs / 10);
       if (poll + 1 >= observations || Date.now() + interval + Math.max(reserve, slowest * 1.5) >= context.deadlineMs) break;
       await delay(interval, undefined, {signal: context.signal});
       if (reserve && Date.now() + reserve >= context.deadlineMs) break;

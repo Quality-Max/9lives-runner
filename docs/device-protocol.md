@@ -182,6 +182,12 @@ Check the resulting state with an assertion on the app.
   query and coordinate tap. If unavailable, the operation fails. The runtime
   record keeps its original setup dimensions.
   Verify the destination screen. The UI can move between reading and tapping.
+- `setSwitchWhenStable(driver, options, context)` from `@9l/playwright/ios`
+  sets a native iOS switch with one touch after its geometry settles. It
+  refreshes the same unique switch and rejects ambiguity, a changed identity,
+  occlusion and expiry. It then verifies the checked state and never repeats
+  the touch. Use `waitForStableSwitchBounds()` to observe geometry and
+  state without any input. See [the iOS driver](ios-driver.md#a-switch-that-keeps-moving-after-a-scroll).
 - `emulatorRoot: true` in the native Android factory requests a root shell
   on the disposable emulator before installation. It is off by default.
   This requires a debuggable AVD and a trusted adb server. The worker checks
@@ -315,7 +321,8 @@ a crashed agent.
 | `emulator-root`, `displays` | Checking optional root access and the active display |
 | `install`, `build-identity`, `agent-install` | Checking compatibility, installing the app, verifying the build or installing the agent |
 | `gateway`, `instrumentation` | Checking the optional host gateway or connecting the agent |
-| `clear-data`, `launch`, `focus` | Clearing app data for a clean open, launching the app or waiting for input focus |
+| `clear-data`, `broadcast-barrier` | Clearing app data for a clean open and waiting for pending broadcasts |
+| `launch`, `focus` | Launching the app or waiting for input focus |
 | `metadata` | Reading and validating runtime identity |
 
 On iOS the phases are `tools`, `artifact`, `wda`, `runtime`, `create`, `boot`,
@@ -328,6 +335,24 @@ keeps its reason, such as `operation_failed`, `operation_timeout` or `deadline`.
 An explicit block or mismatch retains its own classification and reason.
 A worker killed before it reports the phase can leave this field absent.
 A phase never establishes a successful launch or a test assertion.
+
+### Measuring native startup
+
+After a native Android or iOS open settles, call `driver.openTimings?.()`
+on the driver returned by the native factory. It returns a local copy of
+elapsed milliseconds by phase, including time spent in a failed phase.
+Repeated phases accumulate. A missing phase was never reached. The SDK
+uses a monotonic clock and excludes teardown, subsequent resets and test
+actions. It does not send these timings to the engine. Measure the first
+successful control assertion separately to include UI readiness.
+
+On Android, compare `bootstatus`, `clear-data` and `broadcast-barrier`
+separately. The barrier waits for pending work across process queues.
+A long wait alone cannot identify the responsible process. A progress
+message is never sufficient to proceed. The final confirmation is required
+before the app starts. Native cold boots skip the emulator boot animation.
+The driver still waits for guest boot completion and uses the configured
+AVD core count. Snapshot restores use the original launch flags.
 
 ## Android instrumentation
 

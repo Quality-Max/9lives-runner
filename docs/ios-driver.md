@@ -264,6 +264,83 @@ entitlement does not launch on the simulator. It is answered through the same
 alert interface when WebDriverAgent reports it as an alert; that is
 unverified.
 
+## A switch that keeps moving after a scroll
+
+After a scroll, a row can keep moving after it first enters the viewport.
+Adapter code that reads one accessibility snapshot, then a second, and
+requires the switch to stay within a few points will stop before input while
+the gesture is still settling. That stop says nothing about whether the app
+accepts input. A coordinate tap aimed from the first snapshot can instead land
+on the row's old position, or on a fixed footer that now covers it.
+
+`setSwitchWhenStable(driver, options, context)` from `@9l/playwright/ios` is
+an opt-in, bounded alternative for this case. It needs a native driver built
+with the installed agent (`screenElements`, `touch`, `viewport` and
+`observeTestId`), and it leaves `tapAt` and `getByTestId().tap()` unchanged.
+
+```ts
+import {setSwitchWhenStable} from '@9l/playwright/ios';
+
+await setSwitchWhenStable(driver, {id: 'notify-switch', to: true, occluders: ['form-footer']},
+  {signal: AbortSignal.timeout(8000), deadlineMs: Date.now() + 8000});
+await app.getByTestId('notify-switch').toHaveState('checked', true);
+```
+
+For a composite control, `waitForStableSwitchBounds(driver, options, context)`
+performs only the observation. Supply the same options except `to` and
+`verifyMs`. The result includes `rect`, `enabled`, `checked`, `reads` and
+`waitedMs`. A disabled accessibility row remains marked disabled. The
+rectangle describes the row and cannot establish the location of a separate
+gesture target. The helper sends no input.
+
+1. The setter reads the switch's initial checked state. A switch already at `to` fails
+   as `already_in_state` and is not touched.
+2. It refreshes the screen elements until `stableReads` consecutive snapshots
+   (default 3, every pair within `tolerance`, default 1 point) place the same
+   switch. Exactly one element may carry the identifier and it must be a
+   `Switch`. Its kind and label must stay the same across reads.
+3. The settled switch must lie wholly inside the viewport, outside the
+   keyboard and outside every identifier listed in `occluders`. It must be
+   enabled. The setter reads the checked state again and fails with
+   `state_changed` if it changed while the switch settled.
+4. Immediately before the touch it checks the settle bound again. The
+   snapshot it is aimed from must be at most `maxAgeMs` old (default 500 ms,
+   measured from the start of that read, so the state read counts too).
+5. It touches the centre of that snapshot once, then reads the checked state
+   until it equals `to` within `verifyMs` (default 2000 ms). Each read also
+   checks that the identifier still matches a single switch with the same
+   label. A missing, ambiguous or replaced switch fails immediately with
+   `missing_control`, `ambiguous_control` or `changed_identity` and `touched: true`.
+
+Each refusal before the touch has a closed `StableSwitchError` code and
+`touched: false`: `missing_control`, `ambiguous_control`, `changed_identity`,
+`disabled_control`, `occluded`, `state_changed`, `stale_geometry` and
+`geometry_unstable`. The last one means the geometry had not settled when
+`settleMs` (default 3000 ms) or the context deadline arrived. The wait always
+leaves `verifyMs` before the deadline. Every read while settling carries that
+bound in its context and signal. A read that completes after the bound
+decides nothing and fails as `geometry_unstable`. A state that never reaches
+`to` fails as `state_not_verified` with `touched: true`. So does a state read
+that answers only after `verifyMs` has passed. The touch is never repeated, so a failure is never hidden
+by a second tap. A driver error from the touch itself propagates unchanged,
+and the touch may or may not have reached the device.
+
+The result returns the read count, the wait, the touch point and the states
+before and after. The label is compared in memory and never returned. This
+is a direct driver call outside the `TargetApp` step recorder, like the other
+[explicit native operations](device-protocol.md#explicit-native-operations).
+Follow it with an assertion on the app. Occlusion is judged only against the
+keyboard and the overlays you name. A cover the snapshot does not report, or
+one you do not list, is not detected.
+
+Deterministic tests with a synthetic form cover this helper. The row moves
+from under a fixed footer and settles above it. A never-stable control,
+covered, ambiguous, changed and stale cases and an ignored touch are refused.
+So are hanging or late reads and a state changed while settling
+(`packages/playwright/test/stable-switch.test.cjs`). A local iOS 26.5
+Simulator check also exercised a UIKit switch in a scrolling form with a
+fixed footer and verified its checked state after one touch.
+
 ## Biometrics on the owned simulator
 
 Apps that sign in with Face ID or Touch ID can be tested on the owned

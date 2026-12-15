@@ -1,3 +1,4 @@
+import {OpenTimings} from './open-timings';
 import {execFile, spawn, type ChildProcess} from 'node:child_process';
 import {createHash, randomUUID} from 'node:crypto';
 import {closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readSync} from 'node:fs';
@@ -15,6 +16,7 @@ import {installedDriver} from './installed-driver';
 import {deviceAgentActions, type TextLabels} from './device-agent';
 import {iosVersions, validIOSRuntime, type IOSRuntime} from './ios-runtime';
 export {iosVersions, validIOSRuntime, iosRuntimeType, type IOSRuntime} from './ios-runtime';
+export {setSwitchWhenStable, waitForStableSwitchBounds, StableSwitchError, type StableSwitchDriver, type StableSwitchOptions, type StableSwitchResult, type StableSwitchCode} from './stable-switch';
 
 export type IOSTargetOptions = {
   appId: string;
@@ -286,6 +288,11 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
   let server: ChildProcess | undefined, serverFailed = false;
   let opening: Promise<void> | undefined, closing: Promise<void> | undefined, closed = false;
   let phase: SetupPhase = 'tools';
+  const timings = new OpenTimings();
+  const enter = (next: SetupPhase) => {
+    phase = next;
+    if (agentProducts) timings.enter(next);
+  };
   let evidence: IOSRuntime | undefined, creationStarted = false;
   // For the layer probe: the agent's own port, the app's process name, when
   // the session started, how the last lookup and the last command ended, and
@@ -554,6 +561,7 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
       if (opening || closed) return Promise.reject(fail('already_open_or_closed'));
       const c = {...context, signal: AbortSignal.any([context.signal, controller.signal])};
       opening = (async () => {
+        enter('tools');
         try {
           check(c);
           if (process.platform !== 'darwin') throw fail('requires_macos');
@@ -591,7 +599,7 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
             for (const name of ['appium', 'appium-xcuitest-driver']) await symlink(join(tools, 'node_modules', name), join(directory, 'node_modules', name), 'dir');
             await writeFile(join(directory, 'package.json'), JSON.stringify({private: true, dependencies: {appium: iosVersions.appium, 'appium-xcuitest-driver': iosVersions.xcuitest}}));
           }
-          phase = 'artifact';
+          enter('artifact');
           app = join(directory, 'App.app'); await mkdir(app);
           const source = resolve(options.app);
           await copyTree(source, app, appFiles(source, () => check(c)));
@@ -610,12 +618,12 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
           if (options.wdaProducts !== undefined) {
             // Checked and copied before any device exists. xcodebuild writes its
             // logs beside the products, so each driver runs its own copy.
-            phase = 'wda';
+            enter('wda');
             const wdaPlist = (key: string) => command('/usr/libexec/PlistBuddy', ['-c', `Print :${key}`, join(options.wdaProducts!, wdaRunner, 'Info.plist')], c, env);
             if (await wdaPlist('CFBundleIdentifier') !== wdaBundleId || await wdaPlist('DTPlatformName') !== 'iphonesimulator') throw fail('wda_platform_or_bundle_mismatch');
             await copyTree(options.wdaProducts, join(directory, 'wda/Build/Products'), treeFiles(options.wdaProducts, maxAgentBytes, () => check(c)));
           }
-          phase = 'runtime';
+          enter('runtime');
           const xcodeInfo = await command('/usr/bin/xcodebuild', ['-version'], c, env);
           if (installed && /^Build version ([a-zA-Z0-9]+)$/m.exec(xcodeInfo)?.[1] !== installed.xcodeBuild) throw fail('xcode_build_mismatch');
           const xcode = /^Xcode ([0-9.]+)\n/.exec(xcodeInfo)?.[1] ?? '';
@@ -629,7 +637,7 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
           ownership = join(scratch, `${owner}.owned.json`);
           await writeFile(ownership, JSON.stringify({version: 1, name: owner, runtime: options.runtime, deviceType: options.deviceType}), {mode: 0o600, flag: 'wx'});
           creationStarted = true;
-          phase = 'create';
+          enter('create');
           // Only a well-formed identifier is trusted later; anything else is
           // recovered by name during cleanup.
           const created = await simctl(templateUDID ? ['clone', templateUDID, owner] :
@@ -637,18 +645,18 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
           if (!uuid.test(created)) throw fail('invalid_device');
           if (templateUDID) await checkTemplate(templateUDID, c, created);
           udid = created;
-          phase = 'boot';
+          enter('boot');
           await simctl(['boot', udid], c);
-          phase = 'bootstatus';
+          enter('bootstatus');
           await simctl(['bootstatus', udid, '-b'], c);
           void warmSampler();
-          phase = 'architecture';
+          enter('architecture');
           // Query only this fixed non-sensitive key. iOS 18 can advertise both
           // slices; record the preferred supported architecture, ARM first.
           const architectures = (await simctl(['getenv', udid, 'SIMULATOR_ARCHS'], c)).split(/\s+/);
           if (architectures.some(arch => !['arm64', 'x86_64'].includes(arch))) throw fail('invalid_architecture');
           const architecture = architectures.includes('arm64') ? 'arm64' : 'x86_64';
-          phase = 'install';
+          enter('install');
           if (templateUDID) {
             // The disposable copy must contain only system apps. Never log
             // the listing. Reject an unknown format before installing anything.
@@ -663,13 +671,13 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
           const metadata = {bundleId: options.bundleId, appSHA256: options.appSHA256, version, build, runtime: options.runtime,
             deviceType: options.deviceType, os: runtime[0].version, architecture, xcode, worker: createHash('sha256').update(owner).digest('hex')};
           if (agentProducts) {
-            phase = 'server';
+            enter('server');
             const derived = join(directory, 'derived');
             await mkdir(derived);
             agent = await connectIOSAgent(socket, plan, derived, udid, options.bundleId, env, c, child => { server = child; });
-            phase = 'session';
+            enter('session');
             await launchNative(c);
-            phase = 'metadata';
+            enter('metadata');
             const [viewportWidth, viewportHeight] = await agent.call(deviceRequestContext(c), 'viewport');
             evidence = {...metadata, deviceProtocol, agentSHA256, viewportWidth, viewportHeight};
             if (!validIOSRuntime(evidence)) throw fail('invalid_runtime_metadata');
@@ -679,7 +687,7 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
           const appiumPort = await freePort(), mjpegPort = await freePort();
           wdaPort = await freePort();
           check(c);
-          phase = 'server';
+          enter('server');
           base = `http://127.0.0.1:${appiumPort}/${owner}`;
           server = spawn(process.execPath, [join(tools, 'node_modules/appium/index.js'), '--address', '127.0.0.1', '--port', String(appiumPort),
             '--base-path', `/${owner}`, '--use-drivers', 'xcuitest', '--log-level', 'error', '--log-no-colors'], {env, cwd: directory, stdio: 'ignore', detached: true});
@@ -689,7 +697,7 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
             try { if ((await request('/status', c))?.ready === true) break; } catch { /* readiness reads only */ }
             await delay(100, undefined, {signal: c.signal});
           }
-          phase = 'session';
+          enter('session');
           // The session launches the app: its log lines start here.
           sessionStartedAt = Date.now();
           const value = await request('/session', c, 'POST', {capabilities: {alwaysMatch: {
@@ -713,7 +721,7 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
           if (!value || typeof value.sessionId !== 'string' || !/^[A-Za-z0-9-]{1,128}$/.test(value.sessionId) ||
               value.capabilities?.udid !== udid || String(value.capabilities?.platformName).toLowerCase() !== 'ios') throw fail('foreign_session');
           session = value.sessionId;
-          phase = 'metadata';
+          enter('metadata');
           await endpoint('/timeouts', c, 'POST', {implicit: 0});
           // The pinned server answers only the W3C rect; the legacy size route is gone.
           const viewport = await endpoint('/window/rect', c);
@@ -730,6 +738,8 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
           const rejected = appPhases.includes(phase) ? appRejections[code] : undefined;
           throw new TargetSetupError(rejected ? {classification: 'mismatch', reason: rejected, stage: 'open', phase}
             : {classification: 'unknown', reason: 'device-state-unknown', stage: 'open', phase}, fail(`open_${phase}`));
+        } finally {
+          if (agentProducts) timings.finish();
         }
       })();
       return opening;
@@ -929,6 +939,7 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
     const actions = deviceAgentActions(currentAgent, appProcess, 'ios', buttonLabels, textLabels);
     // Native open already installs into a new Simulator or a system-only clone.
     return {kind, appId, version, capabilities, open, openClean: open, close, runtime, setup, reset,
+      openTimings: () => timings.snapshot(),
       ...actions,
       async viewport(c) {
         const [width, height] = await currentAgent().call(c, 'viewport');

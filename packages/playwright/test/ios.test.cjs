@@ -326,6 +326,7 @@ test('owned iOS transport checks build/session identity, rejects ambiguous actio
             assert.ok(viewport.deadlineMs <= Date.now() + 300000);
           }
           assert.equal(native.setup().phase, fault);
+          assert.equal(Object.keys(native.openTimings()).at(-1), fault);
           assert.equal(native.runtime(), undefined);
         } finally { await native.close(); }
         assert.equal(owned, undefined);
@@ -337,6 +338,7 @@ test('owned iOS transport checks build/session identity, rejects ambiguous actio
         const actions = () => commands.map(a => a[1]).filter(op => ['install','launch','uninstall'].includes(op));
         try {
           await native.openClean(c());
+          assert.equal(Object.keys(native.openTimings()).at(-1), 'metadata');
           assert.ok(validIOSRuntime(native.runtime()));
           assert.deepEqual(actions(), ['install','launch']);
           await native.reset(c());
