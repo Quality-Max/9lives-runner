@@ -18,7 +18,7 @@ runner and its contract versions before decoding anything else:
   "version": 1,
   "name": "9l",
   "implementation": "go-runner",
-  "cliVersion": "0.10.0",
+  "cliVersion": "0.10.1",
   "contracts": {
     "driver": 1, "plan": 1, "runResult": 2, "runStatus": 2, "receipt": 2,
     "progressEvent": 1, "assess": 3, "assessSuite": 1, "runRepeat": 1,
