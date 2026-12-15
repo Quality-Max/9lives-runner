@@ -13,7 +13,7 @@ it('uses locally served official branding in both header and footer', () => {
 });
 it('introduces the framework and keeps recorded evidence and limits accessible', () => {
   render(<Home />);
-  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('One test framework for web, Android and iOS.');
+  expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('One TypeScript test for web, Android and iOS.');
   expect(screen.getByRole('link', { name: 'Research' }).getAttribute('href')).toBe('/research');
   expect(screen.getByRole('link', { name: /inspect a real test run/i }).getAttribute('href')).toBe('/demo.html#proof');
   expect(screen.getByRole('link', { name: /play the great little hunt/i }).getAttribute('href')).toBe('/hunt.html');
@@ -49,19 +49,47 @@ it('retains nine page checks, legal information, and ecosystem references', () =
 
 it('pairs each transfer run with playback options, a text summary and agent instructions', () => {
   render(<Home />);
-  for (const name of ['healthy', 'defect']) {
-    const video = document.querySelector(`video[poster="/transfer/${name}.png"]`) as HTMLVideoElement;
+  for (const name of ['native', 'defect']) {
+    const video = document.querySelector(`video[poster^="/transfer/${name}."]`) as HTMLVideoElement;
     expect(video.controls).toBe(true);
     expect(video.autoplay).toBe(false);
+    expect(video.preload).toBe('none');
     expect([...video.querySelectorAll('source')].map(source => source.getAttribute('src')))
       .toEqual([`/transfer/${name}.webm`, `/transfer/${name}.mp4`]);
     const caption = document.getElementById(video.getAttribute('aria-describedby')!);
-    expect(caption?.textContent).toContain(name === 'healthy' ? 'pass the receipt check' : 'All three assertions fail');
+    expect(caption?.textContent).toContain(name === 'native' ? 'simulated $5 transfer' : 'All three assertions fail');
   }
+  const demo = document.querySelector('.hero video') as HTMLVideoElement;
+  expect(demo.muted).toBe(false);
+  expect(demo.querySelector('track[kind="captions"][srclang="en"]')?.getAttribute('src')).toBe('/transfer/native.en.vtt');
+  expect(screen.getByRole('link', {name: /Watch on YouTube/}).getAttribute('href')).toBe('https://youtu.be/w33YLAvL3wc');
+  expect(screen.getByRole('link', {name: /Compare the passing run/}).getAttribute('href')).toBe('/transfer/healthy.mp4');
+  expect(screen.getByText(/pass the receipt check/)).toBeTruthy();
   for (const command of ['install android', 'install ios', 'list', 'doctor']) {
     expect(screen.getByText(`9l driver ${command}`)).toBeTruthy();
   }
   const instructions = screen.getByText('How agents run mobile tests').parentElement?.textContent;
   expect(instructions).toContain('If MCP lists target on run_test, call it once per project');
   expect(instructions).toContain('Otherwise use 9l run --sdk --target');
+});
+
+it('offers a user-initiated Android recording and explains the timing boundary', () => {
+  render(<Home />);
+  const video = screen.getByLabelText('Four Android test runs at real speed') as HTMLVideoElement;
+  expect(video.controls && video.playsInline && !video.autoplay).toBe(true);
+  expect(video.preload).toBe('none');
+  expect([...video.querySelectorAll('source')].map(source => source.getAttribute('src')))
+    .toEqual(['/android/real-time.webm', '/android/real-time.mp4']);
+  expect(video.querySelector('track[srclang="en"]')?.getAttribute('src')).toBe('/android/real-time.en.vtt');
+  expect(video.closest('#android-demo')?.textContent).toContain('Recording began after setup');
+  expect(screen.getByRole('link', {name: /Android demo on YouTube/}).getAttribute('href')).toBe('https://youtube.com/shorts/1byQEvxdytQ');
+});
+
+it('connects the TypeScript excerpt to both recorded outcomes and the full source', () => {
+  render(<Home />);
+  expect(screen.getByRole('link', {name: /Full spec/}).getAttribute('href')).toContain('demo/transfer/transfer.spec.ts');
+  expect(document.querySelector('.spec-source pre')?.textContent).toContain("app.getByTestId('receipt').toHaveText(expected");
+  expect(screen.getByRole('radio', {name:'Passing builds'}).matches(':checked')).toBe(true);
+  expect(screen.getByText('Sent $6 to Ada')).toBeTruthy();
+  expect(screen.getByText('Sent $999')).toBeTruthy();
 });

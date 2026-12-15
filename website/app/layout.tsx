@@ -2,8 +2,8 @@ import type { Metadata } from 'next';
 import Script from 'next/script';
 import { themeBootstrap } from './theme-bootstrap';
 import './globals.css';
-const title = '9lives by QualityMax | Web and native mobile testing for coding agents';
-const description = 'Run Playwright and experimental native Android and iOS Simulator tests with one CLI. Give coding agents MCP tools for the browser and JSON receipts for every target.';
+const title = '9lives | TypeScript tests for web, Android and iOS with Playwright';
+const description = 'Share a TypeScript test across Chromium, Android and iOS Simulator with @9l/playwright. Experimental native drivers run without Appium. Inspect each JSON receipt.';
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://9lives.run'),
@@ -16,7 +16,7 @@ export const metadata: Metadata = {
     url: 'https://9lives.run',
     siteName: '9Lives',
     type: 'website',
-    images: [{ url: '/og.png', width: 1200, height: 630, alt: '9lives runs Playwright tests and experimental native Android and iOS Simulator tests' }],
+    images: [{ url: '/og.png', width: 1200, height: 630, alt: '9lives by QualityMax runs one TypeScript test in Chromium and on experimental native Android and iOS targets' }],
   },
   twitter: {
     card: 'summary_large_image',

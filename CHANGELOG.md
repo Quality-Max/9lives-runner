@@ -13,6 +13,42 @@ SDK versions.
   check validated assertion counts and structured failures.
 - [9lives Research](https://9lives.run/research) shares native driver case
   studies with interactive Flutter timings and a reproducible transfer demo.
+- The iOS [stable switch helper](docs/ios-driver.md#a-switch-that-keeps-moving-after-a-scroll)
+  waits for a unique switch to settle after scrolling, touches it once and
+  verifies its new state (#431).
+- Native Android and iOS support [accessible text aliases](docs/device-protocol.md#text-without-identifiers),
+  literal prefix and substring checks and multiline button labels. Reinstall
+  the agents to use these operations (#392).
+- Native iOS adds [`answerAlertIfShown()`](docs/device-protocol.md#submitting-a-field-and-answering-an-alert)
+  for optional dialogs. It and `declineSavePassword()` accept `waitMs`
+  to control polling for appearance. Reinstall the iOS agent to use the
+  new commands (#392).
+- The experimental native drivers can read a bounded set of screen elements,
+  fill a single editable field and tap coordinates. Android adds notification
+  controls and opt-in `emulatorRoot` on disposable emulators. iOS adds drag
+  gestures, activation, a keyboard action and Safari address checks (#392).
+- Native iOS offers `terminate()` and a supported restart: `activate()`
+  launches the stopped app through XCTest in the same session and waits for
+  its first frame. A restart that does not finish is diagnosed within the
+  original bound as a failed launch, an exit, a live background process, a
+  missing frame or an unavailable observer
+  ([restarting the app](docs/ios-driver.md#restarting-the-app), #432).
+
+### Fixed
+
+- Native Android cold starts skip the boot animation. Native Android and
+  iOS drivers expose local per-phase startup times through `openTimings()`.
+  Android reports data clearing and the broadcast barrier separately (#430).
+- Native Android startup failures and timeouts now report the last observed
+  [phase](docs/device-protocol.md#native-startup-diagnostics) in receipts
+  and agent summaries. An interrupted gateway check leaves reachability
+  unknown. Android and iOS startup timeouts retain their timeout class (#429).
+- A stale count or visibility read can now recover during UI transitions.
+  Android waits for Flutter input controls to become ready and reports
+  failures when a write does not persist. Inputs are never replayed (#392).
+- The iOS agent's foreground wait before a first frame no longer outlasts
+  the request's deadline, which closed the session and hid the app's
+  state (#432).
 
 ## 0.10.0 — 2026-12-14
 

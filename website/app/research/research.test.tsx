@@ -3,7 +3,9 @@ import { readFileSync } from 'node:fs';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import Research from './page';
-import { timings, transfer } from './studies';
+import AndroidComparison from './react-native-typescript/page';
+import { results, scheduled, pairs, wins } from './react-native-typescript/results';
+import { timings, transfer, nativeTS } from './studies';
 import FlutterTimings from './flutter-driver-timings/page';
 import { comparisons } from './flutter-driver-timings/timings';
 import TransferDefect from './transfer-defect/page';
@@ -15,9 +17,9 @@ function data(file: string) {
   return readFileSync('public/research/' + file + '.csv', 'utf8').trim().split(/\r?\n/).slice(1).map(line => line.split(','));
 }
 
-it('links to both case studies from the index and sitemap', () => {
+it('links to all case studies from the index and sitemap', () => {
   render(<Research />);
-  for (const study of [timings, transfer]) {
+  for (const study of [timings, transfer, nativeTS]) {
     expect(screen.getByText(study.title).closest('a')?.getAttribute('href')).toBe(study.path);
     expect(readFileSync('public/sitemap.xml', 'utf8')).toContain('https://9lives.run' + study.path + '</loc>');
   }
@@ -58,6 +60,8 @@ it('displays successful medians and pass counts from all 120 attempts, including
 
 it('distinguishes a receipt assertion from earlier failures and separates the diagnostic runs', () => {
   render(<TransferDefect />);
+  expect(screen.getByLabelText('One TypeScript test on Android, iOS and Chromium').tagName).toBe('VIDEO');
+  expect(screen.getByText(/recorded demo used extra pauses/)).toBeTruthy();
   const runs = data('transfer');
   const android = runs.filter(row => row[2] === 'Android' && row[4] === 'tagged');
   expect(android.filter(row => row[6] === 'blocked')).toHaveLength(4);
@@ -74,4 +78,43 @@ it('distinguishes a receipt assertion from earlier failures and separates the di
     expect(diagnostic.filter(row => row[1] === build).map(row => row[6])).toEqual([expected, expected]);
   }
   expect(screen.getByRole('link', {name: /14 transfer runs/}).getAttribute('href')).toBe('/research/transfer.csv');
+});
+
+it('reconstructs the paired Android timings and all completion counts from the CSV', () => {
+  render(<AndroidComparison />);
+  const rows = data('react-native-typescript');
+  expect(rows).toHaveLength(2 * scheduled);
+  const median = (a: number[]) => {
+    const sorted = a.sort((a,b) => a-b);
+    return (sorted[Math.floor((a.length-1)/2)] + sorted[Math.floor(a.length/2)]) / 2;
+  };
+  const complete = [1,2,3,4].filter(b => {
+    const block = rows.filter(r => Number(r[0]) === b);
+    expect(block).toHaveLength(8);
+    return block.every(r => r[4] === 'pass' && r[10] === '1' && r[13] === '1');
+  });
+  for (const r of rows) expect(r[14] === '1').toBe(complete.includes(Number(r[0])));
+  for (const [index,tool] of ['sdk','wdio'].entries()) {
+    const group = rows.filter(r => r[1] === tool);
+    expect(group).toHaveLength(scheduled);
+    const usable = group.filter(r => r[14] === '1');
+    const flow = (rows: string[][]) => rows.map(r => Number(r[5]));
+    const all = flow(usable).sort((a,b) => a-b);
+    const series = results[index];
+    expect(series.passed).toBe(group.filter(r => r[4] === 'pass').length);
+    expect(series.median).toBeCloseTo(median(all), 3);
+    expect(series.p90).toBe(all[Math.ceil(.9*all.length)-1]);
+    expect(series.first).toBeCloseTo(median(flow(usable.filter(r=>r[2]==='1'))),3);
+    expect(series.later).toBeCloseTo(median(flow(usable.filter(r=>r[2]!=='1'))),3);
+    expect(series.a).toBeCloseTo(median(flow(usable.filter(r=>r[3]==='A'))),3);
+    expect(series.b).toBeCloseTo(median(flow(usable.filter(r=>r[3]==='B'))),3);
+    expect(series.suite).toBeCloseTo(median(usable.filter(r=>r[2]==='1').map(r=>Number(r[12]))),3);
+  }
+  expect(pairs).toHaveLength(4*complete.length);
+  for (const [block, slot, scenario, a, b] of pairs) {
+    const pair = rows.filter(r => Number(r[0]) === block && Number(r[2]) === slot && r[3] === scenario && r[14]==='1');
+    expect(pair.map(r=>Number(r[5]))).toEqual([a,b]);
+  }
+  expect(screen.getByText(new RegExp('less time in ' + wins + ' of ' + pairs.length))).toBeTruthy();
+  expect(screen.getByRole('link', {name:/Download all 32/}).getAttribute('href')).toBe('/research/react-native-typescript.csv');
 });

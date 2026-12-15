@@ -118,6 +118,16 @@ test('a wrong receipt needs a successful read and reports only validated probe f
   assert.throws(() => check({lookupBefore: 'failed'}), assert.AssertionError);
 });
 
+test('an Android open failure reports its phase and original stop reason', () => {
+  const receipt = {
+    attempt: 1, validated: true, agentProvenance: {status: 'matched'}, durationMs: 317000,
+    targetSetup: [{phase: 'instrumentation', reason: 'device-state-unknown'}],
+    failureSummary: {tests: [{reason: 'operation_failed'}]},
+  };
+  const stdout = JSON.stringify({outcome: 'failed', receipts: [receipt]});
+  assert.throws(() => checkedReceipt({status: 1, stdout}, 'android', 'healthy'), /instrumentation \/ operation_failed, 317000 ms/);
+});
+
 test('a seeded defect requires a first-attempt failure in a live session', () => {
   const receipt = {
     attempt: 1, validated: true, agentProvenance: {status: 'matched'}, verifiedAssertions: 0,

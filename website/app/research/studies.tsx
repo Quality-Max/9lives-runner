@@ -13,6 +13,13 @@ export const transfer = {
   description: 'We broke a $5 receipt on purpose. On Android, all three tests against the broken build failed. Only one reached the assertion that exposed the wrong amount.',
 };
 
+export const nativeTS = {
+  path: '/research/react-native-typescript',
+  label: '03 / React Native · Android',
+  title: '9lives vs Appium + WebdriverIO',
+  description: 'We wrote the same two journeys in TypeScript and ran them on one React Native app. See how the timings change when you count emulator startup.',
+};
+
 export function researchMetadata({ path, title, description }: Pick<typeof timings, 'path' | 'title' | 'description'>): Metadata {
   const index = path === '/research';
   const image = (index ? '/research/index' : path) + '.png';
@@ -28,11 +35,11 @@ export function researchMetadata({ path, title, description }: Pick<typeof timin
 }
 
 export function Study({ study, children }: { study: typeof timings, children: React.ReactNode }) {
-  const next = study.path === timings.path ? transfer : timings;
+  const next = study.path === timings.path ? transfer : study.path === transfer.path ? nativeTS : timings;
   return <article className="study">
     <a className="back" href="/research">← 9lives Research</a>
     <header>
-      <p className="eyebrow">{study.label} · <time dateTime="2026-12-14">14 Dec 2026</time></p>
+      <p className="eyebrow">{study.label} · {study.path === nativeTS.path ? <time dateTime="2026-12-15">15 Dec 2026</time> : <time dateTime="2026-12-14">14 Dec 2026</time>}</p>
       <h1>{study.title}</h1>
       <p className="intro">{study.description}</p>
     </header>

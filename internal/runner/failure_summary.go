@@ -36,6 +36,11 @@ var (
 // stop reason of the step its failure is attributed to, and a setup
 // classification that was not recovered. It never reads message prose.
 func EngineFailureClass(status, step, reason, setup string) string {
+	boundExpired := reason == "deadline" || reason == "operation_timeout"
+	// An unknown setup state only tells us where the clock ran out.
+	if setup == SetupUnknown && boundExpired {
+		setup = ""
+	}
 	switch {
 	case status == "passed":
 		return FailureUnexpectedPass
@@ -45,7 +50,7 @@ func EngineFailureClass(status, step, reason, setup string) string {
 		return FailureTimeout
 	case reason == "assertion_failed":
 		return FailureAssertion
-	case reason == "deadline" || reason == "operation_timeout":
+	case boundExpired:
 		// The attempt's bound (deadline) or the operation's own
 		// (operation_timeout) ran out before it established anything.
 		return FailureActionTimeout
@@ -89,6 +94,7 @@ func (test FailedTestSummary) Validate() error {
 		(test.Reason == "" || (failureReason.MatchString(test.Reason) && test.Operation != "")) &&
 		(test.Control == "" || (failureControl.MatchString(test.Control) && test.Operation != "")) &&
 		(test.Setup == "" || slices.Contains(failureSetups, test.Setup)) &&
+		(test.SetupPhase == "" || (test.Setup != "" && test.Operation == "open" && slices.Contains(SetupPhases, test.SetupPhase))) &&
 		(test.Layer == "" || (slices.Contains(FailureLayers, test.Layer) && test.Operation != "")) &&
 		test.FailedSteps >= 0 && test.FailedSteps <= MaxFailureSummaryCount &&
 		test.Attempts >= 0 && test.Attempts <= MaxFailureSummaryCount

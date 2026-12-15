@@ -97,12 +97,14 @@ fails as `keyboard_not_hidden` rather than being closed through a control of
 the app); `answerAlert(button, {timeoutMs}?)` on iOS, which answers the system
 alert in front of the app (a permission request, a save-password sheet) with
 the button named exactly as shown, once, and fails when no alert comes within
-the bound or the alert offers no such button. For an optional English
-password sheet the [native iOS agent](device-protocol.md) also offers
-`declineSavePassword({timeoutMs}?)`, which returns whether it declined
-the offer. The Android-only operations include
-`terminate()`,
-`activate()`, `foreground({timeoutMs}?)`, `deviceSerial()` and
+the bound or the alert offers no such button. The [native iOS agent](device-protocol.md#submitting-a-field-and-answering-an-alert)
+also offers `answerAlertIfShown(button, {waitMs, timeoutMs}?)` and
+`declineSavePassword({waitMs, timeoutMs}?)`. Each returns whether it handled
+the optional dialog. The first checks once by default, the second waits up
+to four seconds for an English password offer. `terminate()` and
+`activate()` stop and restart the app on Android and on the native iOS agent
+(see [restarting the iOS app](ios-driver.md#restarting-the-app)). The
+Android-only operations include `foreground({timeoutMs}?)`, `deviceSerial()` and
 `fingerprint(finger, {timeoutMs}?)` (a touch of an owned emulator's virtual
 fingerprint sensor with finger 1-10, only where the driver declares
 biometrics; see [biometrics](android-driver.md#biometrics-on-an-owned-emulator)).
@@ -167,13 +169,14 @@ stops the session with reason `setup_<classification>`, where the
 classification is `blocked` (a locked device), `dirty` (state a previous
 test left behind), `mismatch`, `observer` (the accessibility snapshot
 disagreed with the window manager) or `unknown`, and the reason is one of a
-closed list the engine checks. An `open` record may also name the fixed
-`phase` of open that failed (`tools`, `artifact`, `wda`, `runtime`, `create`,
-`boot`, `bootstatus`, `architecture`, `install`, `server`, `session` or
-`metadata`); the receipt keeps it, and `9l run` prints it. Two optional hooks complete it: `setup()` is
-read after a successful open and returns the record of a declared recovery
-that restored the baseline, so the receipt shows the test ran from it; and
-`recheck(context)` is called after a completed assertion failure while the
+closed list the engine checks. An `open` record can include the last observed
+[startup phase](device-protocol.md#native-startup-diagnostics).
+
+The optional `setup()` hook can report the active phase when an Android or
+iOS open times out or a native Android open fails. The SDK only accepts
+a validated `unknown` observation from this hook on failure. After a successful
+open, the hook may only report a declared recovery that restored the baseline.
+The optional `recheck(context)` runs after a completed assertion failure while the
 driver is still open, returning a `stage: 'recheck'` record when the device
 became unavailable meanwhile, or nothing. A recheck only reads state, runs
 under its own five-second bound, and its errors or a late result are
@@ -207,8 +210,8 @@ assertions default to 5 seconds and accept up to 60 seconds on the web and
 up to 180 seconds on Android and iOS, always capped by Go's worker deadline.
 iOS `open` defaults to 300 seconds and accepts an explicit timeout up to
 600 seconds for a cold Simulator. iOS `reset` defaults to 60 seconds. Android
-`open` defaults to 180 seconds, and Android `reset`, `terminate` and
-`activate` default to 60 seconds, since an emulator relaunches or clears an
+`open` defaults to 180 seconds, and `terminate` and `activate` (Android and
+native iOS) and Android `reset` default to 60 seconds, since an emulator relaunches or clears an
 app in tens of seconds. A timeout outside the accepted range stops the
 session as `invalid_timeout`, and the local error names the range.
 Assertions make at most 200 observations. For a synchronous result,

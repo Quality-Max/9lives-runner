@@ -20,7 +20,7 @@ const test = createTargetTest({
 
 // @9l-requirement QUA-2203
 test('one deterministic scenario dispatches to both targets', async ({app}) => {
-  await app.open();
+  await app.open(mode === 'open-timeout' ? {timeoutMs: 100} : {});
   await app.reset();
   await app.getByTestId('amount').fill('5');
   await app.getByTestId('send').toHaveState('enabled', true);

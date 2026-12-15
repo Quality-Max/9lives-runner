@@ -70,12 +70,12 @@ for (const [kind, operation, timeoutMs] of [
   });
 }
 
-for (const reason of ['operation_timeout', 'deadline']) {
-  test(`iOS open keeps the active phase when ${reason} beats the driver's rejection`, async () => {
+for (const kind of ['ios', 'android'] as const) for (const reason of ['operation_timeout', 'deadline']) {
+  test(`${kind} open keeps the active phase when ${reason} beats the driver's rejection`, async () => {
     let closed = 0;
-    const setup = {stage: 'open', classification: 'unknown', reason: 'device-state-unknown', phase: 'bootstatus'} as const;
+    const setup = {stage: 'open', classification: 'unknown', reason: 'device-state-unknown', phase: kind === 'ios' ? 'bootstatus' : 'gateway'} as const;
     const driver: TargetDriver = {
-      kind: 'ios', appId: 'startup', version: '9l.target/7', capabilities: targetCapabilities,
+      kind, appId: 'startup', version: '9l.target/7', capabilities: targetCapabilities,
       open: async context => { await blocked(context); },
       setup: () => closed ? undefined : setup,
       reset: async () => {}, close: async () => { closed++; }, observeTestId: async () => [],
@@ -90,6 +90,24 @@ for (const reason of ['operation_timeout', 'deadline']) {
     expect(closed).toBe(1);
   });
 }
+
+test('Android open preserves the original failure and accepts only a closed phase', async () => {
+  const phase = {stage: 'open', classification: 'unknown', reason: 'device-state-unknown', phase: 'instrumentation'} as const;
+  for (const record of [phase, {...phase, phase: 'arbitrary text'}, {...phase, extra: true}]) {
+    const driver: TargetDriver = {
+      kind: 'android', appId: 'startup', version: '9l.target/7', capabilities: targetCapabilities,
+      open: async () => { throw new Error('local transport failure'); },
+      setup: () => record as typeof phase,
+      reset: async () => {}, close: async () => {}, observeTestId: async () => [],
+    };
+    const app = new TargetApp(driver, driver, {deadlineMs: Date.now() + 3000});
+    try {
+      await expect(app.open()).rejects.toThrow('operation_failed');
+    } finally { await app.close(); }
+  }
+  const records = test.info().attachments.filter(a => a.name === '9l.target-setup');
+  expect(records.map(a => JSON.parse(a.body!.toString()))).toEqual([phase]);
+});
 
 test('a completed false observation rejects the assertion at its polling bound', async () => {
   let reads = 0;
@@ -156,6 +174,22 @@ test('a deadline before any completed observation stays inconclusive', async () 
   const app = appWithText(blocked);
   try { await expect(app.getByTestId('receipt').toHaveText('wanted', 100)).rejects.toThrow('operation_timeout'); }
   finally { await app.close(); }
+});
+
+test('a failed read allows recovery but cannot hide a stalled retry', async () => {
+  for (const stall of [false, true]) {
+    let reads = 0;
+    const app = appWithText(async context => {
+      if (++reads === 1) throw new Error('synthetic unavailable read');
+      return stall ? blocked(context) : 'wanted';
+    }, 60_000);
+    try {
+      const result = app.getByTestId('receipt').toHaveText('wanted', 500);
+      if (stall) await expect(result).rejects.toThrow('operation_timeout');
+      else await result;
+      expect(reads).toBe(2);
+    } finally { await app.close(); }
+  }
 });
 
 test('cancellation after a false observation keeps cancellation', async () => {

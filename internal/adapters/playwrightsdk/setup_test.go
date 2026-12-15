@@ -46,13 +46,34 @@ func TestSetupClassificationIsBoundAndKeepsTheTestFailed(t *testing.T) {
 	}
 }
 
-func TestHostGatewayFailureIsBoundToBoot(t *testing.T) {
+func TestOpenPhaseNamesOnlyTheFailedOpen(t *testing.T) {
 	identity := owner
 	identity.Target = "android:finance"
-	s := map[string]any{"classification": "blocked", "reason": "host-gateway-unreachable", "stage": "open", "phase": "boot"}
-	v, err := New().ValidateAttempt(stream(setupFrames(identity.Target, s)), identity)
-	if err != nil || len(v.TargetSetup) != 1 || v.TargetSetup[0].Reason != s["reason"] || v.FailureCount != 1 {
-		t.Fatalf("expected failed setup, got %+v %v", v, err)
+	for _, phase := range runner.SetupPhases {
+		setup := map[string]any{"classification": "unknown", "reason": "device-state-unknown", "stage": "open", "phase": phase}
+		f := setupFrames(identity.Target, setup)
+		f[4]["category"], f[4]["operation"], f[4]["reason"] = "action", "open", "operation_timeout"
+		v, err := New().ValidateAttempt(stream(f), identity)
+		if err != nil || len(v.FailedTests) != 1 || v.FailedTests[0].SetupPhase != phase || v.FailedTests[0].Class != runner.FailureActionTimeout || v.FailedTests[0].Validate() != nil {
+			t.Fatalf("failed open in %s: %+v %v", phase, v.FailedTests, err)
+		}
+		v, err = New().ValidateAttempt(stream(setupFrames(identity.Target, setup)), identity)
+		if err != nil || len(v.FailedTests) != 1 || v.FailedTests[0].SetupPhase != "" {
+			t.Fatalf("unrelated failed assertion in %s: %+v %v", phase, v.FailedTests, err)
+		}
+	}
+}
+
+func TestHostGatewayFailureIsBoundToGatewayOrLegacyBoot(t *testing.T) {
+	identity := owner
+	identity.Target = "android:finance"
+	s := map[string]any{"classification": "blocked", "reason": "host-gateway-unreachable", "stage": "open"}
+	for _, phase := range []string{"gateway", "boot"} {
+		s["phase"] = phase
+		v, err := New().ValidateAttempt(stream(setupFrames(identity.Target, s)), identity)
+		if err != nil || len(v.TargetSetup) != 1 || v.TargetSetup[0].Reason != s["reason"] || v.FailureCount != 1 {
+			t.Fatalf("expected failed setup, got %+v %v", v, err)
+		}
 	}
 	for _, phase := range []string{"", "metadata"} {
 		s["phase"] = phase

@@ -1,3 +1,4 @@
+import { TransferDemo } from '../../transfer-demo';
 import { researchMetadata, Study, transfer } from '../studies';
 
 export const metadata = researchMetadata(transfer);
@@ -40,6 +41,7 @@ await app.getByTestId('receipt').toHaveText(
     </section>
     <section>
       <h2>What changed with two pauses?</h2>
+      <TransferDemo />
       <p>The recorded demo used extra pauses and screenshots. To investigate, we made a fresh copy of the Android test with just two 450 ms waits. One followed visibility of the amount field. The other followed amount entry, before tapping Send.</p>
       <p>Both healthy runs passed and both broken runs caught the error. These four later attempts cannot establish why the earlier runs stopped. We’d next vary the pauses independently, record input focus and field values, then retest without fixed waits.</p>
     </section>

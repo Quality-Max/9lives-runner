@@ -38,7 +38,7 @@ is still focused, unique and editable before setting text once. This can
 trigger focus-loss validation on the previous field. It does not simulate
 individual keystrokes or guarantee that the keyboard opens.
 
-iOS reads text fields and text views through their string value. XCTest
+iOS reads text fields, search fields and text views through their string value. XCTest
 can report a placeholder as the value of an empty field. When the value
 matches a nonempty hint, the agent returns `unsupported` even if someone
 typed that exact text. Fill rejects clearing a field with a nonempty hint
@@ -67,14 +67,14 @@ they follow it only where it has the Flutter shape:
   action, else on its only descendant that does. Two candidates are refused,
   and the agent never goes up the tree.
 - A missing child during a bare-name traversal makes the read inconclusive.
-  The agent fails it instead of treating a partial tree as proof of absence
+  The agent rejects it instead of treating a partial tree as proof of absence
   or uniqueness. An ambiguous actionable descendant fails immediately.
 - A Flutter label is the node's content description. `text` returns it
   under a bare name.
 - A Flutter field has no focus action: the agent focuses it through its
   click. Focus and new text arrive with a later frame, so under a bare name
   the agent waits up to 3 s for focus. On new focus it allows up to 1.5 s
-  for the input method window and 300 ms for attachment. The value must
+  for the input method window and 500 ms for attachment. The value must
   appear within 20 polls 100 ms apart and still match 500 ms later.
   A lost value fails the fill. The agent never sends the write twice. A tap waits up to 2 s for the clickable
   node of a control whose own node is already there.
@@ -94,7 +94,8 @@ through the agent alone: a label read, two fills, one of them a password, a
 tap and the text of the screen after it. It needs a Flutter SDK besides what
 the platform's agent smoke needs. It also checks an exact button
 alias, a partial label, two identical button labels and an old handle
-after the control disappears. Scrolling, a keyboard that covers a control
+after the control disappears. It also checks static text, a literal substring,
+a multiline tab, a link and an ambiguous text match. Scrolling, a keyboard that covers a control
 and system sheets are outside this smoke.
 
 ## Buttons without identifiers
@@ -115,12 +116,93 @@ The agent counts all matches before a tap, rejects ambiguity and checks
 the button itself. It never clicks a parent or a static text twin.
 Android matches an `android.widget.Button` by content description or,
 when empty, its text. iOS matches an XCTest button by label within the
-app. The mapping is limited to 128 entries, with a nonblank label of at
-most 256 UTF-8 bytes and no Unicode control characters (Cc). Format
+app. Both label maps together accept 128 aliases. Each label must be nonblank,
+use at most 256 UTF-8 bytes and contain no Unicode control characters (Cc)
+except line feed (`\n`), which matches literally. Format
 characters such as the zero-width joiner in an emoji sequence are allowed. Only visibility, enabled
 state and tap are supported. Failed steps can name the alias. Labels
 travel in the private device channel and stay out of receipts. Install
 matching agents before use. An older agent rejects the new operations.
+
+## Text without identifiers
+
+For static text, links and other non-editable elements, use `textLabels`
+in either native factory. A string requests an exact match. An object
+with `contains` or `prefix` requests a case-sensitive literal substring or
+start of the label for visibility checks only.
+
+```ts
+const textLabels = {
+  status: {contains: 'ready for review'},
+  hint: {prefix: 'Enter your name'},
+  details: 'Show details',
+  library: 'Library\nTab 2 of 5',
+};
+const driver = nativeAndroidTargetDriver({...options, textLabels});
+// Inside the target test
+await app.getByTestId('status').toBeVisible();
+await app.getByTestId('details').tap();
+```
+
+Android checks the content description, falling back to text when the
+description is empty. iOS checks the XCTest label and excludes text fields,
+secure fields, search fields and text views. Neither agent reads passwords
+through this lookup. Exact aliases support visibility, enabled state and
+tap on the unique matching element itself. Android requires the element
+to be clickable. iOS checks its frame and hittability. Use `buttonLabels`
+when only a button is acceptable. A static text twin and a button with the
+same label make a general text lookup ambiguous. No match authorizes a
+tap on a parent. Substring and prefix aliases cannot authorize taps.
+
+An alias must be unique across both maps. Validation errors for invalid
+values name the valid alias without quoting the label. Choose opaque aliases
+since receipts may include them. Reinstall the native agents before use.
+
+## Explicit native operations
+
+The native factories expose lower-level operations on `TargetDriver`.
+Pass the current signal and a bounded deadline in the target context.
+These direct driver calls are outside the `TargetApp` step recorder.
+Check the resulting state with an assertion on the app.
+
+- `driver.fillOnlyField(value, context)` requires one editable field.
+  Android searches visible editable nodes. iOS requires a single matching
+  field in the app query and waits for it to be hittable. A third argument
+  of `true` explicitly requests Return on iOS. Use a named field whenever
+  possible. A different screen with one field also satisfies this selector.
+- `driver.screenElements(context)` returns viewport geometry and accessible
+  labels for up to 256 elements in the tested app. The agent skips editable
+  nodes and their subtrees. It returns keyboard geometry without key labels
+  on iOS. A failed traversal, excess elements or oversized frame is an
+  error. A visible rectangle alone cannot prove a control is unobstructed.
+  Keep identifiers and labels private.
+- `app.tapAt({x, y})` records a coordinate action in Android pixels or iOS
+  points. For a drag in the Simulator, use `driver.touch(from, context, to)`.
+  Android reads the current logical display size on each native viewport
+  query and coordinate tap. If unavailable, the operation fails. The runtime
+  record keeps its original setup dimensions.
+  Verify the destination screen. The UI can move between reading and tapping.
+- `setSwitchWhenStable(driver, options, context)` from `@9l/playwright/ios`
+  sets a native iOS switch with one touch after its geometry settles. It
+  refreshes the same unique switch and rejects ambiguity, a changed identity,
+  occlusion and expiry. It then verifies the checked state and never repeats
+  the touch. Use `waitForStableSwitchBounds()` to observe geometry and
+  state without any input. See [the iOS driver](ios-driver.md#a-switch-that-keeps-moving-after-a-scroll).
+- `emulatorRoot: true` in the native Android factory requests a root shell
+  on the disposable emulator before installation. It is off by default.
+  This requires a debuggable AVD and a trusted adb server. The worker checks
+  the guest boot ID and shell UID after reconnecting.
+- `driver.allowNotifications(context)` taps the positive button on an English
+  Android notification prompt. `notificationVisible(title, context)` and
+  `tapNotification(title, context)` require an already open system shade.
+  Only an `android:id/title` inside a System UI `expandableNotificationRow`
+  can select a notification. A tap targets the row itself. Custom layouts
+  without these IDs are unsupported. Matching text cannot authenticate the sender.
+- `driver.browserAddress(context, fixturePackage)` reads a URL displayed in
+  an Android test browser. On iOS omit the package. `browserState(context)`
+  distinguishes Safari from the app and other windows. `focusAddress(context)`
+  taps the Safari address field to reveal the link. Treat returned links as
+  sensitive and use synthetic accounts on isolated devices.
 
 ## Install and check drivers
 
@@ -209,10 +291,8 @@ job with `npm run smoke:ios-agent -- agent-lost app-stopped`.
 Every case must reach a live session, produce one validated receipt on
 the first attempt and restore the device inventory. A seeded failure must
 stop at the expected operation with the expected reason and layer. A boot
-timeout fails the job. If iOS startup times out, the smoke reports the
-last known phase, timeout reason and elapsed attempt time. On native iOS,
-`server` covers the XCTest connection and identity check, `session` covers
-the app launch, and `metadata` covers the viewport read and validation.
+timeout fails the job. If Android or iOS startup fails, the smoke reports the
+last known phase when available, the stop or setup reason and elapsed attempt time.
 If a live transfer exits unexpectedly, including a wrong-amount case that stops
 before its text assertion, the smoke reports the runner stop,
 the first failed test's classification and step,
@@ -223,6 +303,56 @@ duration, agent, command, lookup, control, snapshot and process states.
 The workflow leaves raw receipts and device files on the ephemeral runner.
 Hosted runs are experimental and separate from
 the Appium qualification matrix and release checks.
+
+## Native startup diagnostics
+
+When `open` fails, read `targetSetup[].phase` in the receipt or
+`failureSummary.tests[].setupPhase` for the failed operation. Match entries
+by `testId`. A phase identifies the last step the driver reached. For example,
+`instrumentation` covers starting the Android agent and waiting for it to
+connect. That observation alone cannot distinguish a slow connection from
+a crashed agent.
+
+| Native Android phase | What the driver was doing |
+| --- | --- |
+| `artifact`, `agent-artifact` | Preparing the app and checking the agent package |
+| `boot`, `bootstatus` | Starting the emulator and waiting for Android to finish booting |
+| `snapshot-boot`, `snapshot-packages` | Checking the restored boot and installed packages |
+| `emulator-root`, `displays` | Checking optional root access and the active display |
+| `install`, `build-identity`, `agent-install` | Checking compatibility, installing the app, verifying the build or installing the agent |
+| `gateway`, `instrumentation` | Checking the optional host gateway or connecting the agent |
+| `clear-data`, `broadcast-barrier` | Clearing app data for a clean open and waiting for pending broadcasts |
+| `launch`, `focus` | Launching the app or waiting for input focus |
+| `metadata` | Reading and validating runtime identity |
+
+On iOS the phases are `tools`, `artifact`, `wda`, `runtime`, `create`, `boot`,
+`bootstatus`, `architecture`, `install`, `server`, `session` and `metadata`.
+For native iOS, `server` covers the XCTest connection and identity check,
+`session` covers app launch and `metadata` covers viewport validation.
+
+If the driver only knows the phase, setup stays `unknown`. The failed step
+keeps its reason, such as `operation_failed`, `operation_timeout` or `deadline`.
+An explicit block or mismatch retains its own classification and reason.
+A worker killed before it reports the phase can leave this field absent.
+A phase never establishes a successful launch or a test assertion.
+
+### Measuring native startup
+
+After a native Android or iOS open settles, call `driver.openTimings?.()`
+on the driver returned by the native factory. It returns a local copy of
+elapsed milliseconds by phase, including time spent in a failed phase.
+Repeated phases accumulate. A missing phase was never reached. The SDK
+uses a monotonic clock and excludes teardown, subsequent resets and test
+actions. It does not send these timings to the engine. Measure the first
+successful control assertion separately to include UI readiness.
+
+On Android, compare `bootstatus`, `clear-data` and `broadcast-barrier`
+separately. The barrier waits for pending work across process queues.
+A long wait alone cannot identify the responsible process. A progress
+message is never sufficient to proceed. The final confirmation is required
+before the app starts. Native cold boots skip the emulator boot animation.
+The driver still waits for guest boot completion and uses the configured
+AVD core count. Snapshot restores use the original launch flags.
 
 ## Android instrumentation
 
@@ -287,8 +417,9 @@ two consecutive ICMP echo replies one second apart from the emulator's
 fixed host alias `10.0.2.2`. It repeats this check before clearing app
 data on reset. Each check gets up to 30 seconds within its caller's deadline.
 A completed series of negative probes blocks setup with
-`host-gateway-unreachable` in phase `boot`. An interrupted probe, ADB
-failure or unsupported ping result cannot establish an unreachable host.
+`host-gateway-unreachable` in phase `gateway`. The engine also accepts
+`boot` from earlier SDKs. An interrupted probe, ADB failure or unsupported
+ping result cannot establish an unreachable host.
 A local read error can share the exit code for a missing reply. The worker
 checks bounded diagnostics on the emulator and receives only the outcome.
 The probe does not test DNS, a service port, the Internet or continued
@@ -486,6 +617,14 @@ regular button behind an alert is ineligible. A dialog presented as some
 other element type is unsupported. No permission is granted implicitly.
 Install matching drivers before using these operations.
 
+For a prompt that the OS might remember, use
+`const answered = await app.answerAlertIfShown('Open', {waitMs: 500})`.
+It returns `false` if no alert or sheet appears and `true` after a verified
+dismissal. A present dialog with the wrong button, an ambiguous match,
+a disconnected agent or a deadline failure still stops the action.
+Omit `waitMs` for one check of both hosts. Allow time for delayed prompts
+when necessary. Keep using `answerAlert` if absence should fail the test.
+
 After a login, use `const declined = await app.declineSavePassword()` to
 decline an optional English password offer in the foreground app. This
 native iOS action looks for up to four seconds, returns `false` if no
@@ -494,8 +633,12 @@ and verifying dismissal. It requires a single **Save Password?** sheet
 with exactly two buttons, **Not Now** and either **Save Password** or
 **Save**. A conflicting dialog, changed controls or a failed dismissal
 fails the action. It never searches SpringBoard or taps an ordinary button.
-The operation timeout (15 seconds by default) includes observation and
-dismissal. A shorter deadline may expire before observation completes.
+For both optional methods, `waitMs` controls how long to poll for appearance
+(0–10,000 integer milliseconds). Use `declineSavePassword({waitMs: 0})`
+for one check when the prompt would already be on screen. A prompt appearing
+later can still cover the next control. Each XCTest query takes time even
+with zero wait. The overall `timeoutMs` (15 seconds by default) includes
+observation, action and dismissal. A short deadline can expire during a query.
 
 The receipt records an `answer-alert` action. Assert the next screen
 separately. No background handler runs. A matching title and buttons do
@@ -528,26 +671,44 @@ single code.
 | `hello` (first request only) | Simulator UDID and bundle ID on iOS, per-attempt session ID and app package on Android. Both fields must match. |
 | `clock` | Android only. Current Unix time in milliseconds. After the handshake the worker uses one sample to translate subsequent deadlines into emulator time. An offset over five seconds in either direction stops setup. The host deadline is unchanged. |
 | `ping` | No fields. Tests the agent independently of the app. |
-| `viewport` | iOS only. Width and height in points after the app reaches the foreground. |
-| `terminate` | iOS only. No fields. Used during reset before reinstalling the checked app. |
+| `viewport` | iOS only. Width and height in points after the app reaches the foreground and draws its first frame. Neither wait outlasts the request's deadline. |
+| `activate` | iOS only. Bring the target app to the foreground with XCTest, launching it if it is not running. |
+| `terminate` | iOS only. No fields. Stops the app through XCTest: during reset before reinstalling the checked app, and for [the supported restart](ios-driver.md#restarting-the-app). |
 | `count id` | `0`, `1` or `2` (two or more) matches by exact iOS accessibility identifier or Android resource ID. |
 | `tap id`, `fill id value` | No fields. Recheck uniqueness and platform action preconditions. Fill verifies the resulting value. |
-| `text id` | iOS label, plain text field or text view value, or Android node text, up to 4,096 UTF-8 bytes. |
+| `text id` | iOS label, plain text field, search field or text view value, or Android node text, up to 4,096 UTF-8 bytes. |
 | `enabled id`, `visible id`, `keyboard` | `true` or `false`. iOS checks frame intersection. Android uses visibility reported by accessibility. Neither establishes that the control is unobstructed. |
-| `checked id` | Android only. A boolean for a checkable node. Other nodes return `unsupported`. |
+| `keyboard-done` | iOS only. Tap one keyboard button labeled Done, done or Fertig. False if absent. This explicit action may submit the field. |
+| `checked id` | Android checkable node or iOS control with a binary string value. Other nodes return `unsupported`. |
+| `fill-only value`, `fill-only-submit value` | Require one editable field. The latter also presses Return on iOS. |
+| `elements` | Flat projection of app elements in the viewport. Each record has ten strings giving type, ID, label, left, top, width, height, enabled, scrollable and clickable. |
+| `touch x,y`, `drag x,y x,y` | iOS only. Coordinates in points within the foreground app. |
+| `browser-state`, `safari-address`, `focus-address` | iOS only. Report which app is active (app, browser or other), read the Safari address field or tap it once. When a first-run tip obscures the field, the explicit focus command can tap the center of the same stable toolbar field with no Safari alert or sheet present. Read back and verify the full address after focusing. |
+| `browser-link package` | Android only. Read one HTTP(S) link shown in a non-editable TextView by the named test browser. |
+| `notification-visible title`, `notification-tap title` | Android only. Exact notification title in the open system shade. |
+| `allow-notifications` | Android only. Answer a matching English notification permission prompt. Return false when no matching prompt is ready. |
 | `fill-submit id value` | iOS only. Verify the fill before pressing Return once. |
-| `decline-save-password` | Native iOS only. Return `true` after declining the matching sheet or `false` when absent. |
+| `answer-alert-if-shown label waitMs` | Native iOS only. Return a boolean after checking for an optional dialog and verifying any dismissal. |
+| `decline-save-password [waitMs]` | Native iOS only. Return `true` after declining the matching sheet or `false` when absent. |
 | `answer-alert label` | iOS only. Answer an alert or sheet by exact button label (up to 64 UTF-16 units) and verify dismissal. |
+| `text-count label`, `text-visible label`, `text-enabled label`, `text-tap label` | Exact accessible text within the app. |
+| `contains-count label`, `contains-visible label` | Literal substring, observation only. |
+| `prefix-count label`, `prefix-visible label` | Literal prefix, observation only. |
 | `button-count label`, `button-visible label`, `button-enabled label`, `button-tap label` | As for the corresponding ID commands, scoped to an exact button label from a declared alias. |
 | `label id`, `snapshot` | Diagnostic booleans. A label match never authorizes an action. The tree stays on the device. |
 
 Error codes are `invalid`, `expired`, `missing`, `ambiguous`, `unsupported`,
-`notHittable` and `changed`. There is no version downgrade, reconnect or
+`notHittable` and `changed`. Android fill can also distinguish `focusRefused`,
+`focusLost`, `focusDetached`, `fieldChanged`, `windowChanged`, `fieldReplaced`,
+`writeRefused`, `readChanged` and `notPersisted`. There is no version downgrade, reconnect or
 mutation retry. A malformed response, wrong sequence, wrong operation or
 interrupted frame closes the channel. The worker closes an in-flight call
 on cancellation or deadline. Each agent checks the deadline and peer before
 each input. Input already delivered to the app cannot be undone.
 
+For count and visibility only, a `changed` reply or an Android `missing`
+reply allows up to three further reads, 100 ms apart, within the original
+deadline. No input, ambiguity or transport failure is retried.
 A control can disappear between `count` and `visible`. Both agents answer
 `false` on a fresh zero-match lookup in the target app. An unavailable
 app, failed lookup or ambiguous result still fails the operation. This

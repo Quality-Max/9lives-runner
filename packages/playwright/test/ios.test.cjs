@@ -303,12 +303,13 @@ test('owned iOS transport checks build/session identity, rejects ambiguous actio
         if (args[1] === 'launch' && fault === 'session') return done(Error('launch failed'));
         return exec(file, args, options, done);
       });
-      let connection, viewport;
+      let connection, viewport; const agentOps = [];
       t.mock.method(require('../dist/ios-agent'), 'connectIOSAgent', async (...args) => {
         connection = args[6];
         if (fault === 'server') throw Error('agent unavailable');
         if (fault === 'none') return {close() {}, async call(_, operation) {
-          if (operation === 'terminate') return [];
+          agentOps.push(operation);
+          if (operation === 'terminate' || operation === 'activate') return [];
           assert.equal(operation, 'viewport');
           return ['390', '844'];
         }};
@@ -326,6 +327,7 @@ test('owned iOS transport checks build/session identity, rejects ambiguous actio
             assert.ok(viewport.deadlineMs <= Date.now() + 300000);
           }
           assert.equal(native.setup().phase, fault);
+          assert.equal(Object.keys(native.openTimings()).at(-1), fault);
           assert.equal(native.runtime(), undefined);
         } finally { await native.close(); }
         assert.equal(owned, undefined);
@@ -337,10 +339,19 @@ test('owned iOS transport checks build/session identity, rejects ambiguous actio
         const actions = () => commands.map(a => a[1]).filter(op => ['install','launch','uninstall'].includes(op));
         try {
           await native.openClean(c());
+          assert.equal(Object.keys(native.openTimings()).at(-1), 'metadata');
           assert.ok(validIOSRuntime(native.runtime()));
           assert.deepEqual(actions(), ['install','launch']);
           await native.reset(c());
           assert.deepEqual(actions(), ['install','launch','uninstall','install','launch']);
+          // The supported restart stays in the XCTest session: no simctl
+          // terminate or launch, and the first frame is read after activation.
+          agentOps.length = 0;
+          await native.terminate(c());
+          await native.activate(c());
+          assert.deepEqual(agentOps, ['terminate','activate','viewport']);
+          assert.deepEqual(actions(), ['install','launch','uninstall','install','launch']);
+          assert.equal(commands.some(a => a[1] === 'terminate'), false);
         } finally { await native.close(); }
         assert.equal(owned, undefined);
       });
@@ -656,9 +667,107 @@ test('native iOS requires local agent products and exposes only supported action
   assert.equal(typeof driver.keyboardShown, 'function');
   assert.equal(typeof driver.answerAlert, 'function');
   assert.equal(driver.hideKeyboard, undefined);
+  assert.equal(typeof driver.terminate, 'function');
+  assert.equal(typeof driver.activate, 'function');
   assert.equal(driver.setup(), undefined);
   const opening = driver.open({signal: AbortSignal.abort(), deadlineMs: Date.now() + 1000});
   assert.deepEqual(driver.setup(), {stage: 'open', phase: 'tools', classification: 'unknown', reason: 'device-state-unknown'});
   await assert.rejects(opening, error => error.record?.phase === 'tools');
   await driver.close();
+});
+
+test('a failed restart names launch failure, exit, background, missing frame or an unavailable observer', () => {
+  const {iosRestartFailure} = require('../dist/ios');
+  const live = ['running', 'blocked', 'busy'];
+  for (const reply of ['missing', 'expired', undefined]) {
+    assert.equal(iosRestartFailure(false, reply, 'gone'), 'launch_failed');
+    assert.equal(iosRestartFailure(true, reply, 'gone'), 'exited');
+    assert.equal(iosRestartFailure(true, reply, 'stopped'), 'stopped');
+  }
+  for (const process of live) {
+    assert.equal(iosRestartFailure(false, 'missing', process), 'background');
+    assert.equal(iosRestartFailure(true, 'missing', process), 'background');
+    assert.equal(iosRestartFailure(true, 'expired', process), 'no_frame');
+    assert.equal(iosRestartFailure(false, 'changed', process), 'unknown');
+    assert.equal(iosRestartFailure(true, 'changed', process), 'unknown');
+    // Without an answer, a live process says nothing about the foreground.
+    assert.equal(iosRestartFailure(false, undefined, process), 'observer_unavailable');
+    assert.equal(iosRestartFailure(true, undefined, process), 'observer_unavailable');
+  }
+  assert.equal(iosRestartFailure(true, undefined, 'unread'), 'observer_unavailable');
+  assert.equal(iosRestartFailure(true, 'expired', 'unread'), 'unknown');
+});
+
+test('the supported iOS restart activates through XCTest, waits for a frame and diagnoses within the original deadline', async () => {
+  const {iosRestart} = require('../dist/ios');
+  const {DeviceReplyError, DeviceDisconnectedError} = require('../dist/device-protocol');
+  const run = async ({activate, viewport, process = 'running', probeMs = 0, budget = 4000, signal = new AbortController().signal}) => {
+    const calls = [], probes = [];
+    const deadlineMs = Date.now() + budget;
+    const agent = {async call(ctx, op) {
+      calls.push({op, deadlineMs: ctx.deadlineMs});
+      const step = op === 'activate' ? activate : op === 'viewport' ? viewport : () => { throw Error('unexpected ' + op); };
+      return step ? step() : (op === 'viewport' ? ['390', '844'] : []);
+    }};
+    const appProcess = async ctx => {
+      probes.push(ctx.deadlineMs);
+      if (probeMs) await new Promise(resolve => setTimeout(resolve, probeMs));
+      return process;
+    };
+    let error;
+    try { await iosRestart(() => agent, appProcess, {signal, deadlineMs}); } catch (e) { error = e; }
+    return {calls, probes, error, deadlineMs, finished: Date.now()};
+  };
+  const reply = code => () => { throw new DeviceReplyError(code); };
+  const closed = () => { throw new DeviceDisconnectedError('connection_closed'); };
+
+  // A delayed first frame is waited for; the agent reads no screen content
+  // and nothing here asserts one. The waits keep a share for the diagnosis.
+  const ok = await run({viewport: async () => { await new Promise(r => setTimeout(r, 50)); return ['390', '844']; }});
+  assert.equal(ok.error, undefined);
+  assert.deepEqual(ok.calls.map(call => call.op), ['activate', 'viewport']);
+  for (const call of ok.calls) assert.ok(call.deadlineMs <= ok.deadlineMs - 1000);
+  assert.deepEqual(ok.probes, []);
+
+  for (const [name, faults, expected] of [
+    ['launch failed', {activate: reply('missing'), process: 'gone'}, 'launch_failed'],
+    ['live background process', {activate: reply('missing'), process: 'running'}, 'background'],
+    ['exit after foreground', {viewport: reply('expired'), process: 'gone'}, 'exited'],
+    ['foreground without a frame', {viewport: reply('expired'), process: 'busy'}, 'no_frame'],
+    ['suspended process', {viewport: reply('missing'), process: 'stopped'}, 'stopped'],
+    ['observer closed, live process', {activate: closed, process: 'running'}, 'observer_unavailable'],
+    ['observer closed, no process', {activate: closed, process: 'gone'}, 'launch_failed'],
+    ['observer closed, unread process', {viewport: closed, process: 'unread'}, 'observer_unavailable'],
+  ]) {
+    const result = await run(faults);
+    assert.match(result.error?.message ?? '', new RegExp(`^9lives iOS: restart_${expected}$`), name);
+    assert.ok(result.error.cause, name);
+    assert.equal(result.probes.length, 1, name);
+    assert.ok(result.probes[0] <= result.deadlineMs - 100, name);
+    assert.ok(result.finished <= result.deadlineMs, name);
+    // Never a second activation or a relaunch outside XCTest.
+    assert.equal(result.calls.filter(call => call.op === 'activate').length, 1, name);
+  }
+
+  // Immediate activation failures must not hand the unused launch time to
+  // the sampler. Check the actual deadline it receives without sleeping.
+  for (const [budget, limit] of [[60_000, 5000], [4000, 1000]]) {
+    const early = await run({activate: reply('missing'), budget});
+    assert.equal(early.probes.length, 1);
+    assert.ok(early.probes[0] <= early.finished + limit, 'diagnostic exceeded its reserved share');
+  }
+
+  // A process read that outlives its share is unread, still inside the deadline.
+  const slow = await run({activate: reply('missing'), process: 'running', probeMs: 5000, budget: 1200});
+  assert.match(slow.error.message, /restart_unknown$/);
+  assert.ok(slow.finished <= slow.deadlineMs + 50);
+
+  // Cancellation and a bound too short for a diagnosis keep the original error.
+  const aborted = new AbortController(); aborted.abort();
+  const canceled = await run({activate: reply('missing'), signal: aborted.signal});
+  assert.ok(canceled.error instanceof DeviceReplyError);
+  assert.deepEqual(canceled.probes, []);
+  const short = await run({activate: reply('missing'), budget: 600});
+  assert.ok(short.error instanceof DeviceReplyError);
+  assert.deepEqual(short.probes, []);
 });

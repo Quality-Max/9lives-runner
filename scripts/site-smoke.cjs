@@ -17,7 +17,7 @@ function policy(path) {
     const path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
     const file = resolve(root, 'docs/explainer', '.' + (path === '/' ? '/index.html' : path));
     if (!file.startsWith(resolve(root, 'docs/explainer') + '/') || !existsSync(file)) return res.writeHead(404).end();
-    const type = { '.html': 'text/html', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png', '.webm': 'video/webm', '.mp4': 'video/mp4' }[extname(file)];
+    const type = { '.html': 'text/html', '.css': 'text/css', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.png': 'image/png', '.webm': 'video/webm', '.mp4': 'video/mp4', '.vtt': 'text/vtt', '.webp': 'image/webp' }[extname(file)];
     res.writeHead(200, { 'content-type': type || 'application/octet-stream' });
     res.end(readFileSync(file));
   });
@@ -63,8 +63,20 @@ function policy(path) {
         await page.setViewportSize({ width: 390, height: 844 });
         await page.screenshot({ path: resolve(root, `.context/9lives-${name}-${selected}-mobile.png`), fullPage: true });
       }
+      assert.equal(await page.locator('.passing-results').isVisible(), true);
+      await page.locator('label[for="defect-build"]').click();
+      assert.equal(await page.locator('.broken-results').isVisible(), true);
+      assert.equal(await page.locator('.passing-results').isVisible(), false);
+      assert.match(await page.locator('.broken-results').innerText(), /Sent \$999/);
+      await page.locator('label[for="healthy-build"]').click();
+      assert.equal(await page.locator('.passing-results').isVisible(), true);
       const recordings = page.locator('video');
-      assert.equal(await recordings.count(), 2);
+      assert.equal(await recordings.count(), name === 'home' ? 3 : 2);
+      if (name === 'home') {
+        const android = page.locator('#android-demo video');
+        assert.equal(await android.count(), 1);
+        assert.equal(await android.getAttribute('preload'), 'none');
+      }
       for (const recording of await recordings.all()) {
         await recording.evaluate(async video => {
           const image = new Image();

@@ -6,7 +6,8 @@ import type {TargetContext} from './targets';
 export const deviceProtocol = '9l.device/1';
 export const maxDeviceRequestMs = 300_000;
 const maxBytes = 32_768;
-const failures = ['invalid', 'expired', 'missing', 'ambiguous', 'unsupported', 'notHittable', 'changed'];
+const failures = ['invalid', 'expired', 'missing', 'ambiguous', 'unsupported', 'notHittable', 'changed',
+  'focusRefused', 'focusLost', 'focusDetached', 'fieldChanged', 'windowChanged', 'fieldReplaced', 'writeRefused', 'readChanged', 'notPersisted'];
 const fail = (code: string) => new Error(`9lives device: ${code}`);
 
 // A cold Simulator may need more time to start than a single wire request.
@@ -26,7 +27,14 @@ export class DeviceReplyError extends Error {
   constructor(readonly code: string) { super(`9lives device: ${code}`); }
 }
 
-export type DeviceRequest = ['hello' | 'clock' | 'ping' | 'viewport' | 'terminate' | 'keyboard' | 'snapshot' | 'decline-save-password']
+export type DeviceRequest = ['hello' | 'clock' | 'ping' | 'viewport' | 'activate' | 'terminate' | 'keyboard' | 'snapshot' | 'decline-save-password']
+  | ['keyboard-done' | 'browser-state' | 'safari-address' | 'focus-address' | 'allow-notifications']
+  | ['browser-link' | 'notification-visible' | 'notification-tap', string]
+  | ['elements'] | ['fill-only' | 'fill-only-submit', string]
+  | ['touch', string] | ['drag', string, string]
+  | ['prefix-count' | 'prefix-visible', string]
+  | ['text-count' | 'text-visible' | 'text-enabled' | 'text-tap' | 'contains-count' | 'contains-visible', string]
+  | ['answer-alert-if-shown', string, string] | ['decline-save-password', string]
   | ['button-count' | 'button-tap' | 'button-visible' | 'button-enabled', string]
   | ['count' | 'label' | 'tap' | 'visible' | 'enabled' | 'checked' | 'text', string] | ['answer-alert', string] | ['fill' | 'fill-submit', string, string];
 
@@ -35,11 +43,30 @@ function validResult(op: DeviceRequest[0], fields: string[]) {
     case 'hello': return fields.length === 2;
     case 'clock': return fields.length === 1 && /^[1-9][0-9]{12}$/.test(fields[0]);
     case 'viewport': return fields.length === 2 && fields.every(s => /^[1-9][0-9]{0,4}$/.test(s));
-    case 'button-count': case 'count': return fields.length === 1 && ['0', '1', '2'].includes(fields[0]);
-    case 'button-visible': case 'button-enabled': case 'decline-save-password':
+    case 'browser-state': return fields.length === 1 && ['app', 'browser', 'other'].includes(fields[0]);
+    case 'safari-address': return fields.length === 0 || (fields.length === 2 &&
+      ['URL', 'TabBarItemTitle'].includes(fields[0]) && Buffer.byteLength(fields[1]) <= 4096);
+    case 'browser-link': return fields.length === 0 || (fields.length === 1 && /^https?:\/\/\S+$/.test(fields[0]) && Buffer.byteLength(fields[0]) <= 4096);
+    case 'keyboard-done': case 'notification-visible': case 'allow-notifications': return fields.length === 1 && ['true', 'false'].includes(fields[0]);
+    case 'notification-tap': case 'focus-address': return fields.length === 0;
+    case 'elements': {
+      if (fields.length % 10 || fields.length > 2560) return false;
+      for (let i = 0; i < fields.length; i += 10) {
+        const [kind, id, label, ...rest] = fields.slice(i, i + 10);
+        if (!/^[A-Za-z0-9_.$]{1,128}$/.test(kind) || Buffer.byteLength(id) > 256 || Buffer.byteLength(label) > 4096 ||
+            !rest.slice(0, 2).every(s => /^-?\d{1,6}$/.test(s)) || !rest.slice(2, 4).every(s => /^[1-9]\d{0,5}$/.test(s)) ||
+            !rest.slice(4).every(s => s === 'false' || s === 'true')) return false;
+      }
+      return true;
+    }
+    case 'fill-only': case 'fill-only-submit': case 'touch': case 'drag': return fields.length === 0;
+    case 'prefix-visible': return fields.length === 1 && ['true', 'false'].includes(fields[0]);
+    case 'prefix-count': case 'text-count': case 'contains-count': case 'button-count': case 'count': return fields.length === 1 && ['0', '1', '2'].includes(fields[0]);
+    case 'text-visible': case 'text-enabled': case 'contains-visible':
+    case 'button-visible': case 'button-enabled': case 'decline-save-password': case 'answer-alert-if-shown':
     case 'snapshot': case 'label': case 'keyboard': case 'visible': case 'enabled': case 'checked': return fields.length === 1 && ['true', 'false'].includes(fields[0]);
     case 'text': return fields.length === 1 && Buffer.byteLength(fields[0]) <= 4096;
-    case 'answer-alert': case 'fill-submit': case 'button-tap': case 'ping': case 'terminate': case 'tap': case 'fill': return fields.length === 0;
+    case 'answer-alert': case 'fill-submit': case 'text-tap': case 'button-tap': case 'ping': case 'activate': case 'terminate': case 'tap': case 'fill': return fields.length === 0;
   }
 }
 

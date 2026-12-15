@@ -315,6 +315,9 @@
         "setup": {
           "type": "string"
         },
+        "setupPhase": {
+          "type": "string"
+        },
         "status": {
           "type": "string"
         },
