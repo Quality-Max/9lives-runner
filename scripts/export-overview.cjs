@@ -13,6 +13,19 @@ const { resolve } = require('node:path');
     const { content, title, description } = await page.evaluate(() => {
       const nodes = ['.skip-link', '.site-header', 'main', 'footer'].map(selector => document.querySelector(selector).cloneNode(true));
       for (const node of nodes) {
+        // Keep the square video on the main site, with an explicit link from Pages.
+        node.querySelectorAll('#android-demo figure').forEach(figure => {
+          const link = document.createElement('a');
+          link.href = 'https://9lives.run/#android-demo';
+          link.className = 'recording';
+          const poster = document.createElement('img');
+          poster.src = 'assets/android.webp';
+          poster.alt = 'Play the four Android runs on 9lives.run';
+          poster.style.width = '100%';
+          link.append(poster);
+          figure.replaceWith(link);
+        });
+        node.querySelectorAll('a[href^="/research"]').forEach(a => a.setAttribute('href', 'https://9lives.run' + a.getAttribute('href')));
         for (const attr of ['poster', 'src', 'href']) {
           node.querySelectorAll(`[${attr}^="/transfer/"]`).forEach(el => el.setAttribute(attr, 'assets' + el.getAttribute(attr)));
         }
@@ -43,6 +56,7 @@ const { resolve } = require('node:path');
     writeFileSync(resolve(out, 'brand-tokens.css'), readFileSync(resolve(root, 'website/app/brand-tokens.css'), 'utf8').replaceAll('/brand/', 'assets/brand/'));
     mkdirSync(resolve(out, 'assets/brand'), { recursive: true });
     for (const name of ['dm-sans-latin.woff2', 'space-grotesk-latin.woff2', 'logo-wordmark-color.svg', 'logo-wordmark-white.svg', 'dmsans-OFL.txt', 'spacegrotesk-OFL.txt']) copyFileSync(resolve(root, 'website/public/brand', name), resolve(out, 'assets/brand', name));
+    copyFileSync(resolve(root, 'website/public/android/real-time.webp'), resolve(out, 'assets/android.webp'));
     mkdirSync(resolve(out, 'assets/transfer'), { recursive: true });
     for (const run of ['healthy', 'defect']) {
       for (const ext of ['png', 'webm', 'mp4']) {

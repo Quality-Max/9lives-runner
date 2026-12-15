@@ -1,9 +1,9 @@
 # 9lives overview and demo
 
 The [GitHub Pages overview](https://quality-max.github.io/9lives-runner/) mirrors
-the [9lives.run homepage](https://9lives.run): 9lives by QualityMax as an
-open-source testing framework, Playwright and MCP tools, experimental
-Android emulator and iOS Simulator drivers, and the optional cloud workflow.
+the [9lives.run homepage](https://9lives.run): one TypeScript test across Chromium, Android and iOS Simulator with
+Playwright Test, experimental native drivers, recorded receipts and the
+Android comparison with Appium and WebdriverIO.
 Recorded demos support the narrative, with explicit qualification boundaries.
 
 `index.html` is a framework-free export of the homepage. It uses local official

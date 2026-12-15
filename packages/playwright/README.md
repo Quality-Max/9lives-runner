@@ -1,6 +1,28 @@
 # @9l/playwright
 
-Local Playwright fixtures for the [9lives runner](https://github.com/Quality-Max/9lives-runner).
+Use Playwright Test to check a shared workflow in Chromium, an Android
+emulator and iOS Simulator. The [9lives runner](https://github.com/Quality-Max/9lives-runner)
+selects the target and validates one execution receipt per job.
+
+## Share a TypeScript test
+
+Use `createTargetTest` to configure the web page and the native driver for
+each target. These lines come from the [transfer spec](https://github.com/Quality-Max/9lives-runner/blob/main/demo/transfer/transfer.spec.ts).
+
+```ts
+await app.getByTestId('amount').fill('5', {timeoutMs: 60_000});
+await app.getByTestId('send').tap({timeoutMs: 15_000});
+await app.getByTestId('receipt').toBeVisible(10_000);
+```
+
+The full test also checks the receipt text and handles an Android-only
+recipient. Match your test IDs across builds and keep browser-specific
+operations on `page`. The two experimental native drivers work without
+an Appium server. Follow the [shared demo guide](https://github.com/Quality-Max/9lives-runner/blob/main/demo/transfer/README.md)
+to run the passing and broken builds.
+
+## Add steps to a web test
+
 The `n9l` fixture provides `step` and bounded natural-language `goal` methods.
 Keep ordinary Playwright assertions to establish the expected behavior. A goal
 completing does not verify that behavior.
