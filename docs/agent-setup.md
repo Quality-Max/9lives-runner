@@ -31,6 +31,16 @@ The skill can use additional QA skills when installed; this repository does
 not install them automatically. Live goals require a separately configured
 provider. The local demo and ordinary assertion execution do not.
 
+## Repeated measurements
+
+The optional [9lives benchmark skill](../skills/9lives-benchmark/SKILL.md)
+covers paired comparisons and repeatability checks. Copy the full
+`skills/9lives-benchmark/` directory, including its offline CSV helper, into
+`.agents/skills/` or `.claude/skills/` alongside any existing skills.
+For example, ask it to compare two test runners on the same scenarios,
+separate cold starts from later flows and count every interrupted run.
+Use `9lives-qa` for diagnosing a single failed test.
+
 ## Native Android and iOS Simulator
 
 Use the CLI to manage the experimental drivers. For execution, check

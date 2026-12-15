@@ -138,6 +138,26 @@ for platform prerequisites. Use an Android emulator or iOS Simulator only.
    `failureSummary.tests[].layer`. Keep unknown causes open. A successful
    driver check, launch or tap provides no assertion evidence.
 
+### Diagnose a native failure before changing the test
+
+Start with the first failed step in the validated receipt. A helper named
+`tap` might have failed its preceding `assert-visible`. Check the operation,
+control and layer before concluding that a click was sent. An unreachable
+agent leaves delivery uncertain. Do not retry a possibly dispatched action.
+A successful lookup followed by a failed command does not prove an app bug.
+
+On Android a visible node can still be disabled, lack a clickable child
+or belong to a window that has lost focus. Check the installed agent's
+behavior against its matching revision. Preserve unique IDs, window and
+field identity, and the post-action assertion. For diagnosis, use a fresh
+isolated fixture to distinguish delayed readiness from a persistent
+ambiguity or a replacement field. Avoid masking a failure with a fixed
+sleep, a coordinate fallback or a weaker assertion.
+
+For repeated reliability measurements or comparisons, use the optional
+`9lives-benchmark` skill when available. Keep all scheduled attempts and
+report execution failures separately from timing.
+
 ### Updating an existing project
 
 Use `9l update --check` for discovery. With approval, follow the
