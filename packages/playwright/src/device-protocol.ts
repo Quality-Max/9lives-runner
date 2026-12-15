@@ -73,15 +73,15 @@ function validResult(op: DeviceRequest[0], fields: string[]) {
 export class DeviceChannel {
   private sequence = 0;
   private clockOffsetMs = 0;
-  private interrupted = false;
-  get canceled() { return this.interrupted; }
+  private closedBy?: 'local' | 'transport';
+  get locallyClosed() { return this.closedBy === 'local'; }
   private pending?: {accept: (frame: string[]) => void; reject: (error: Error) => void};
   private readonly buffer = Buffer.alloc(maxBytes);
   private used = 0;
 
   constructor(private readonly socket: Socket) {
-    socket.on('error', () => this.close());
-    socket.on('close', () => this.close());
+    socket.on('error', () => this.close('transport'));
+    socket.on('close', () => this.close('transport'));
     socket.on('data', (chunk: Buffer) => {
       if (!this.pending || this.used + chunk.length > maxBytes) return this.close();
       this.used += chunk.copy(this.buffer, this.used);
@@ -102,7 +102,10 @@ export class DeviceChannel {
     this.used = 0;
   }
 
-  close() {
+  close(source: 'local' | 'transport' = 'local') {
+    // destroy() also emits close. Preserve the first cause for the probe.
+    if (this.closedBy) return;
+    this.closedBy = source;
     this.socket.destroy();
     this.pending?.reject(new DeviceDisconnectedError('connection_closed'));
     this.clearBuffer();
@@ -132,7 +135,7 @@ export class DeviceChannel {
     if (Buffer.byteLength(line) > maxBytes) throw fail('request_limit');
     this.sequence++;
     return new Promise((resolve, reject) => {
-      const abort = () => { this.interrupted = true; this.close(); };
+      const abort = () => this.close();
       const timer = setTimeout(abort, ms);
       const finish = () => {
         clearTimeout(timer);
@@ -152,7 +155,7 @@ export class DeviceChannel {
         },
       };
       c.signal.addEventListener('abort', abort, {once: true});
-      try { this.socket.write(line); } catch { this.close(); }
+      try { this.socket.write(line); } catch { this.close('transport'); }
     });
   }
 }

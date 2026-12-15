@@ -2,7 +2,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import type {ChildProcess} from 'node:child_process';
 import {createServer} from 'node:net';
 import {once} from 'node:events';
-import {DeviceChannel, DeviceReplyError, deviceRequestContext, type DeviceRequest} from './device-protocol';
+import {DeviceChannel, DeviceDisconnectedError, DeviceReplyError, deviceRequestContext, type DeviceRequest} from './device-protocol';
 import {controlPattern, validAlertWait, type TargetContext, type TargetDriver, type TargetHandle, type TargetLayerEvidence} from './targets';
 
 /** @internal */
@@ -47,7 +47,7 @@ export async function connectDeviceAgent(socket: string, identity: string, app: 
     });
     signal.throwIfAborted();
     const child = start();
-    const stop = () => { stopped.abort(); channel?.close(); };
+    const stop = () => { stopped.abort(); channel?.close('transport'); };
     child.once('error', stop);
     child.once('exit', stop);
     const [peer] = await once(listener, 'connection', {signal});
@@ -241,15 +241,14 @@ export function deviceAgentActions(current: () => DeviceChannel, appProcess: Pro
       // and failed commands still need the independent host read in parallel.
       const deferSample = failure.reason === 'assertion_failed' && !failed && lookupBefore === 'ok';
       const state = deferSample ? undefined : sample();
-      // A deadline closes the stream to stop a pending input. That result
-      // does not independently show that the agent was unreachable.
-      const available = () => !c.signal.aborted && !channel.canceled && Date.now() < request.deadlineMs;
+      // Local shutdown (including protocol rejection) says nothing about reachability.
+      const available = () => !c.signal.aborted && !channel.locallyClosed && Date.now() < request.deadlineMs;
       if (available()) {
         try {
           await channel.call(request, 'ping');
           result.agent = 'alive';
         } catch (error) {
-          if (available() && !(error instanceof DeviceReplyError && error.code === 'expired')) result.agent = 'unreachable';
+          if (available() && error instanceof DeviceDisconnectedError) result.agent = 'unreachable';
         }
       }
       // An explicit rejection leaves the connection usable for the next

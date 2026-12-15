@@ -745,8 +745,11 @@ empty for native runs. The digest identifies the installed Android agent
 APK or copied `NineLives.xctest` tree. It does not authenticate the test plan. See the
 [trust boundaries](security-threat-model.md#assets-and-trust-boundaries).
 Only executed assertions count. A failed operation can add read-only probe
-results while the session is live. Server status stays `unread`. A channel
-closed by the worker's own deadline leaves agent health `unread` too.
+results while the session is live. Server status stays `unread`. A transport
+disconnect or agent process exit before a successful ping records
+`unreachable` within the probe budget. If the worker closes the channel
+for cancellation, deadline or protocol validation, or cannot complete a
+ping for a local reason, agent health stays `unread`. The operation still fails.
 After a successful ping, an explicit lookup or snapshot error records
 `failed` for that read. Cancellation and expiry leave the interrupted read
 `unread`. The worker still probes the snapshot after a lookup or label

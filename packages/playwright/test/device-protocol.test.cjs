@@ -524,7 +524,56 @@ test('wrong, duplicated, oversized and malformed replies close the channel witho
     await assert.rejects(pending, {message: '9lives device: connection_closed'});
     assert.equal(peer.destroyed, true);
     await assert.rejects(channel.call(context(), 'count', 'amount'), /unavailable/);
+    const actions = deviceAgentActions(() => channel, async () => 'running', 'android');
+    assert.equal((await actions.probe({control: 'amount'}, context())).agent, 'unread');
     assert.equal(peer.sent.length, 2);
+  }
+});
+
+test('a failed native visibility read distinguishes local shutdown from transport loss', async t => {
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  for (const platform of ['android', 'ios']) {
+    for (const cause of ['invalid', 'late', 'close', 'error']) {
+      const {peer, channel} = await connected();
+      const actions = deviceAgentActions(() => channel, async () => 'running', platform);
+      const lookup = actions.observeTestId('tab', context());
+      peer.answer('ok', '1');
+      const [handle] = await lookup;
+      const read = handle.visible(context());
+      if (cause === 'invalid') peer.answer('ok', '1');
+      else if (cause === 'late') { now += 8000; peer.answer('ok', 'true'); }
+      else peer.emit(cause);
+      await assert.rejects(read, {message: '9lives device: connection_closed'});
+      assert.equal(peer.destroyed, true);
+      // Socket teardown can deliver a later close after local rejection.
+      peer.emit('close');
+      const evidence = await actions.probe({control: 'tab'}, context());
+      const lost = cause === 'close' || cause === 'error';
+      assert.equal(evidence.agent, lost ? 'unreachable' : 'unread', cause);
+      assert.equal(classifyLayer(evidence), lost ? 'automation' : 'unknown', cause);
+      assert.deepEqual([evidence.command, evidence.lookupBefore, evidence.control, evidence.snapshot],
+        ['failed', 'ok', 'unread', 'unread']);
+      assert.deepEqual(peer.sent.map(f => f[2]), ['hello', 'count', 'visible']);
+    }
+  }
+});
+
+test('a malformed ping or rejected probe cannot establish agent loss', async () => {
+  for (const cause of ['invalid', 'busy', 'rejected', 'close']) {
+    const {peer, channel} = await connected();
+    const actions = deviceAgentActions(() => channel, async () => 'running', 'android');
+    const pending = cause === 'busy' ? channel.call(context(), 'count', 'tab') : undefined;
+    const probe = actions.probe({control: 'tab'}, context());
+    if (cause === 'invalid') peer.answer('ok', 'unexpected');
+    else if (cause === 'rejected') peer.answer('error', 'unsupported');
+    else if (cause === 'close') peer.emit('close');
+    else { peer.answer('ok', '1'); await pending; }
+    const evidence = await probe;
+    assert.equal(evidence.agent, cause === 'close' ? 'unreachable' : 'unread', cause);
+    assert.equal(evidence.appProcess, 'running');
+    assert.deepEqual(peer.sent.map(f => f[2]), ['hello', cause === 'busy' ? 'count' : 'ping']);
+    channel.close();
   }
 });
 
