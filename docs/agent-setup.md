@@ -41,22 +41,27 @@ For example, ask it to compare two test runners on the same scenarios,
 separate cold starts from later flows and count every interrupted run.
 Use `9lives-qa` for diagnosing a single failed test.
 
-From the repository root, run the Python 3 helper on the two Android
+From the repository root, run the Python 3 helper on the Android
 datasets separately. It reads the CSVs offline and requires no emulator.
 
 ```sh
+python3 skills/9lives-benchmark/scripts/summarize.py \
+  website/public/research/android-visibility-paired.csv --tools sdk wdio --blocks 25 --slots 4
 python3 skills/9lives-benchmark/scripts/summarize.py \
   website/public/research/android-stability-paired.csv --tools sdk wdio --blocks 25 --slots 4
 python3 skills/9lives-benchmark/scripts/summarize.py \
   website/public/research/android-stability-confirmation.csv --tools sdk --blocks 25 --slots 4
 ```
 
-The first command counts every scheduled slot for completion. It compares
+The first command compares 100 pairs from the visibility study. The median
+saving was 5.51 s per pair and 22.55 s per four-journey block.
+
+The second command counts all slots in the earlier study and compares
 96 pairs across 24 complete blocks. Subtract the SDK time from the WDIO
 time within each pair before taking the median (4.95 s). For the block
 metric, sum the four differences in each block first, then take the
 median of those 24 sums (19.95 s). Both use in-app times. The separate
-`suite_s` column includes setup. The second command checks the 100 runs
+`suite_s` column includes setup. The third command checks the 100 runs
 of the revised driver alone. These CSVs support recalculation of the
 reported numbers. They do not contain the private app or raw receipts.
 

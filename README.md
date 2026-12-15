@@ -64,39 +64,34 @@ never started by checking the failed operation and failure class.
 
 ## How did the TypeScript SDK compare with Appium?
 
-Each tool ran two scenarios on the same React Native APK with a local
-backend. We scheduled 50 runs of each scenario across 25 Android 15 cold
-starts. Each start shared one emulator session across four journeys.
-We used a [local 9lives build](https://github.com/Quality-Max/9lives-runner/commit/ca1d71aef41ed56bbe5b0724c50ab6ab7a264e76).
+Both tools verified **100/100 journeys without retries** on one React Native
+APK. A [local 9lives SDK build](https://github.com/Quality-Max/9lives-runner/commit/87596eb69cb14236e8588d604448dfa720b66e8c)
+finished sooner in all 100 pairs. Its median in-app time was **45.5% lower**.
 We maintain 9lives.
 
-| Android · SwiftShader | @9l/playwright | Appium 3.8.0 + WebdriverIO 10.2.0 |
+| Android 15 · SwiftShader | @9l/playwright | Appium 3.8.0 + WebdriverIO 10.2.0 |
 | --- | ---: | ---: |
-| Verified journeys | 97/100 | 100/100 |
-| Median journey | 8.11 s | 12.73 s |
-| Journey p90 | 11.22 s | 16.17 s |
-| Median four-journey suite including boot | 60.77 s | 92.59 s |
+| Verified journeys | 100/100 | 100/100 |
+| Median journey | 6.53 s | 11.99 s |
+| Journey p90 | 9.11 s | 14.96 s |
+| First journey after boot, median | 8.29 s | 14.69 s |
+| Later journeys, median | 6.06 s | 11.72 s |
 
-9lives finished sooner in **93 of 96 matched pairs**. Its median was
-36.3% lower. The median time saved within a pair was **4.95 s**. Summing
-the four in-app times per cold start, 9lives took less time in all 24
-complete blocks. The median difference between those sums was **19.95 s**.
+Each tool ran two scenarios 50 times each across 25 cold starts. We timed
+each journey from email focus to the return of the sign-in form after
+HTTP 401. The median time saved within a pair was **5.51 s**. Both tools
+made the same 750 required requests to a local backend. Background request
+counts differed. In the 39 pairs with matching request mixes, 9lives also
+finished sooner every time.
 
-One 9lives journey lost contact with the agent during a visibility check
-and two could not start. We kept all 100 slots per tool in the completion
-counts and excluded that entire block from both timing samples. In-app
-timing ran from email focus to the return of the sign-in form. The separate
-suite timer included emulator shutdown only for 9lives.
+**What did the visibility change save?** On a stationary screen, the median
+Android `toBeVisible` call fell from 82.96 to 41.40 ms. During a screen
+transition the new SDK was faster in only four of eight pilot pairs.
+The full comparison with Appium measures the two stacks together.
 
-**Separate 9lives follow-up.** The [reviewed Android driver](https://github.com/Quality-Max/9lives-runner/pull/439)
-verified **100/100** journeys without retries across 25 cold starts.
-The median was 6.64 s and p90 was 8.95 s. This later series had different
-host load and no Appium comparison. The earlier disconnect remains unexplained.
-
-[Method and interactive results](https://9lives.run/research/android-stability) ·
-[Paired CSV](website/public/research/android-stability-paired.csv) ·
-[Follow-up CSV](website/public/research/android-stability-confirmation.csv) ·
-[Earlier 16-slot study](https://9lives.run/research/react-native-typescript)
+[Method and interactive results](https://9lives.run/research/android-visibility) ·
+[All 200 journeys](website/public/research/android-visibility-paired.csv) ·
+[Earlier study with an interruption](https://9lives.run/research/android-stability)
 
 Use the [benchmark skill](skills/9lives-benchmark/SKILL.md) to plan a study
 or [recompute these measurements offline](docs/agent-setup.md#repeated-measurements).

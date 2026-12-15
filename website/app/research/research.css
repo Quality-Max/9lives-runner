@@ -165,3 +165,8 @@
 .differences { display: flex; flex-wrap: wrap; gap: 16px 32px; }
 .differences dt { color: var(--text-secondary); font-size: 14px; }
 .differences dd { color: var(--text-primary); font: 600 23px var(--font-code); margin: 0; }
+.study .download + h3 { margin-top: 32px; }
+@media (min-width: 900px) {
+  .cases .visibility-feature { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; }
+  .visibility-feature .preview { height: 100%; border-bottom: 0; }
+}

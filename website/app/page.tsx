@@ -1,4 +1,4 @@
-import { results, matched, scheduled, wins } from './research/android-stability/results';
+import { results, matched, scheduled, wins } from './research/android-visibility/results';
 import { SharedSpec } from './shared-spec';
 import { TransferDemo } from './transfer-demo';
 import { SiteFooter } from './site-footer';
@@ -118,8 +118,8 @@ export default function Home() {
         <div className="section-heading">
           <p className="eyebrow">9lives Research · React Native on Android 15</p>
           <h2 id="sdk-heading">How does it compare with Appium?</h2>
-          <p>We scheduled 100 journeys per tool on the same APK. A local 9lives build finished sooner in {wins} of {matched} matched pairs. We timed only blocks where both tools completed all four journeys.</p>
-          <a className="text-link" href="/research/android-stability">Explore the comparison and follow-up →</a>
+          <p>Both tools completed all 100 journeys on the same APK without retries. A local 9lives build finished sooner in {wins} of {matched} matched pairs.</p>
+          <a className="text-link" href="/research/android-visibility">Explore the comparison and visibility tests →</a>
         </div>
         <figure>
           <figcaption>Matched median · email focus to sign-in form return</figcaption>

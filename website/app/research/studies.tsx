@@ -27,6 +27,13 @@ export const stability = {
   description: 'We compared 9lives with Appium and WebdriverIO on the same React Native app. 9lives verified 97 of 100 journeys. Appium verified all 100. Then we tested a revised 9lives driver on its own.',
 };
 
+export const visibility = {
+  path: '/research/android-visibility',
+  label: '05 / React Native · Android 15',
+  title: 'What did one fewer Android lookup save?',
+  description: 'Both tools completed 100 journeys. 9lives finished sooner in every pair. We also tested what happens when the SDK checks visibility in a single read.',
+};
+
 export function researchMetadata({ path, title, description }: Pick<typeof timings, 'path' | 'title' | 'description'>): Metadata {
   const index = path === '/research';
   const image = (index ? '/research/index' : path) + '.png';
@@ -42,12 +49,12 @@ export function researchMetadata({ path, title, description }: Pick<typeof timin
 }
 
 export function Study({ study, children }: { study: typeof timings, children: React.ReactNode }) {
-  const studies = [timings, transfer, nativeTS, stability];
+  const studies = [timings, transfer, nativeTS, stability, visibility];
   const next = studies[(studies.findIndex(item => item.path === study.path) + 1) % studies.length];
   return <article className="study">
     <a className="back" href="/research">← 9lives Research</a>
     <header>
-      <p className="eyebrow">{study.label} · {study.path === nativeTS.path || study.path === stability.path ? <time dateTime="2026-12-15">15 Dec 2026</time> : <time dateTime="2026-12-14">14 Dec 2026</time>}</p>
+      <p className="eyebrow">{study.label} · {[nativeTS.path, stability.path, visibility.path].includes(study.path) ? <time dateTime="2026-12-15">15 Dec 2026</time> : <time dateTime="2026-12-14">14 Dec 2026</time>}</p>
       <h1>{study.title}</h1>
       <p className="intro">{study.description}</p>
     </header>

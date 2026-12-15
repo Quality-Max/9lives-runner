@@ -3,6 +3,9 @@ import { readFileSync } from 'node:fs';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import AndroidStability from './android-stability/page';
+import AndroidVisibility from './android-visibility/page';
+import { blocks as visibilityBlocks } from './android-visibility/blocks';
+import * as latest from './android-visibility/results';
 import { blocks, type Block } from './android-stability/blocks';
 import { Explorer } from './android-stability/explorer';
 import { summarize, summary } from './android-stability/summary';
@@ -10,7 +13,7 @@ import { results as paired, confirmation, scheduled as planned, matched, wins as
 import Research from './page';
 import AndroidComparison from './react-native-typescript/page';
 import { results, scheduled, pairs, wins } from './react-native-typescript/results';
-import { timings, transfer, nativeTS, stability } from './studies';
+import { timings, transfer, nativeTS, stability, visibility } from './studies';
 import FlutterTimings from './flutter-driver-timings/page';
 import { comparisons } from './flutter-driver-timings/timings';
 import TransferDefect from './transfer-defect/page';
@@ -24,10 +27,69 @@ function data(file: string) {
 
 it('links to all case studies from the index and sitemap', () => {
   render(<Research />);
-  for (const study of [timings, transfer, nativeTS, stability]) {
+  for (const study of [timings, transfer, nativeTS, stability, visibility]) {
     expect(screen.getByText(study.title).closest('a')?.getAttribute('href')).toBe(study.path);
     expect(readFileSync('public/sitemap.xml', 'utf8')).toContain('https://9lives.run' + study.path + '</loc>');
   }
+});
+
+function median(values: number[]) {
+  const times = [...values].sort((a,b) => a - b);
+  return (times[Math.floor((times.length - 1) / 2)] + times[Math.floor(times.length / 2)]) / 2;
+}
+
+it('matches every visibility study slot and both timing distributions to the paired CSV', () => {
+  const rows = data('android-visibility-paired');
+  expect(rows).toHaveLength(200);
+  expect(visibilityBlocks).toHaveLength(25);
+  for (const [i, block] of visibilityBlocks.entries()) {
+    expect(block.order).toBe(i % 2 ? 'BAAB' : 'ABBA');
+    expect(block.first).toBe([0,3].includes(i % 4) ? 'sdk' : 'wdio');
+    for (const tool of ['sdk', 'wdio'] as const) {
+      const slots = rows.filter(r => Number(r[0]) === i + 1 && r[1] === tool);
+      expect(slots.map(r => Number(r[2]))).toEqual([1,2,3,4]);
+      expect(slots.map(r => r[3]).join('')).toBe(block.order);
+      expect(slots.map(r => Number(r[5]))).toEqual(block[tool]);
+      expect(slots.every(r => r[11] === (tool === block.first ? '1' : '2'))).toBe(true);
+    }
+  }
+  for (const [i, stat] of latest.results.entries()) {
+    const sample = rows.filter(r => r[1] === (i ? 'wdio' : 'sdk'));
+    expect(sample.filter(r => r[4] === 'pass' && [10,13,14].every(k => r[k] === '1'))).toHaveLength(stat.passed);
+    const times = sample.map(r => Number(r[5])).sort((a,b) => a - b);
+    expect(median(times)).toBeCloseTo(stat.median, 6);
+    expect(times[89]).toBe(stat.p90);
+    const first = sample.filter(r => r[2] === '1');
+    expect(median(first.map(r => Number(r[5])))).toBeCloseTo(stat.first, 6);
+    expect(median(first.map(r => Number(r[12])))).toBeCloseTo(stat.suite, 6);
+    expect(median(sample.filter(r => r[2] !== '1').map(r => Number(r[5])))).toBeCloseTo(stat.later, 6);
+    expect(sample.reduce((n,r) => n + Number(r[9]), 0)).toBe(750 + (i ? 1300 : 1169));
+  }
+  expect(latest.comparison).toMatchObject({matched: 100, blockWins: 25, counts: {sdk: 100}, pairGap: 5.50675, blockGap: 22.5529});
+  render(<AndroidVisibility />);
+  expect(screen.getByText('100 of 100 pairs')).toBeTruthy();
+  for (const file of ['paired','ready','transition']) {
+    expect(document.querySelector('a[download][href="/research/android-visibility-' + file + '.csv"]')).toBeTruthy();
+  }
+});
+
+it('separates stationary checks after warm-up from the transition pilot', () => {
+  const checks = data('android-visibility-ready');
+  expect(checks).toHaveLength(220);
+  const pilot = data('android-visibility-transition');
+  expect(pilot).toHaveLength(16);
+  const waits = latest.ready.map(stat => {
+    const build = stat.build.toLowerCase();
+    const timed = checks.filter(r => r[0] === build && r[3] === '0').map(r => Number(r[4])).sort((a,b) => a-b);
+    expect(timed).toHaveLength(100);
+    expect(median(timed)).toBeCloseTo(stat.median, 7);
+    expect(timed[89]).toBeCloseTo(stat.p90, 6);
+    const runs = pilot.filter(r => r[0] === build);
+    expect(runs.map(r => r[1]+r[2]+r[3])).toEqual(['11A','12B','13B','14A','21B','22A','23A','24B']);
+    return runs.map(r => (Number(r[5]) + Number(r[7])) / 1000);
+  });
+  expect(waits.map(series => median(series).toFixed(2))).toEqual(['1.09', '1.19']);
+  expect(waits[1].filter((value,i) => value < waits[0][i])).toHaveLength(4);
 });
 
 it('displays successful medians and pass counts from all 120 attempts, including the empty iOS group', () => {
@@ -131,10 +193,6 @@ it('audits all 200 paired slots and the separate 100-slot confirmation', () => {
   expect(rows).toHaveLength(planned * 2);
   expect(solo).toHaveLength(planned);
   expect(blocks).toHaveLength(25);
-  const median = (values: number[]) => {
-    const times = [...values].sort((a,b) => a - b);
-    return (times[Math.floor((times.length - 1) / 2)] + times[Math.floor(times.length / 2)]) / 2;
-  };
   const medianOf = (group: string[][], column = 5) => median(group.map(row => Number(row[column])));
   let n = 0, wins = 0;
   for (const [i, block] of blocks.entries()) {

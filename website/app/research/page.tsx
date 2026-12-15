@@ -1,6 +1,7 @@
 import { results } from './react-native-typescript/results';
 import { results as paired } from './android-stability/results';
-import { researchMetadata, timings, transfer, nativeTS, stability } from './studies';
+import { results as latest, matched } from './android-visibility/results';
+import { researchMetadata, timings, transfer, nativeTS, stability, visibility } from './studies';
 
 const description = 'How long does a mobile test take, and what did it prove? Explore our native driver experiments, inspect individual runs and try the public demo.';
 export const metadata = researchMetadata({ path: '/research', title: '9lives Research', description });
@@ -30,6 +31,22 @@ export default function Research() {
     <section aria-labelledby="cases">
       <div className="case-heading"><h2 id="cases">Case studies</h2><time dateTime="2026-12-15">15 Dec 2026</time></div>
       <div className="cases">
+        <a className="latest-case visibility-feature" href={visibility.path}>
+          <div className="preview" aria-hidden="true">
+            <span>Matched median · {matched} pairs</span>
+            {latest.map(r => <div className="preview-line" key={r.tool}>
+              <span>{r.tool === '9lives' ? '9lives' : 'Appium + WDIO'}</span>
+              <i style={{width: 100 * r.median / latest[1].median + '%'}} />
+              <strong>{r.median.toFixed(2)} s</strong>
+            </div>)}
+          </div>
+          <div className="case-copy">
+            <p className="eyebrow">{visibility.label}</p>
+            <h3>{visibility.title}</h3>
+            <p>{visibility.description}</p>
+            <strong>Inspect the pairs and both visibility tests →</strong>
+          </div>
+        </a>
         <a className="latest-case" href={stability.path}>
           <div className="preview" aria-hidden="true">
             <span>Matched median · 96 pairs</span>
