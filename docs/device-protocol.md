@@ -724,7 +724,13 @@ each input. Input already delivered to the app cannot be undone.
 For count and visibility only, a `changed` reply or an Android `missing`
 reply allows up to three further reads, 100 ms apart, within the original
 deadline. No input, ambiguity or transport failure is retried.
-A control can disappear between `count` and `visible`. Both agents answer
+Native Android uses one `visible` read per observation for `toBeVisible`,
+`toBeHidden` and `isVisible`, including declared label aliases. The agent
+checks the active app window, uniqueness and visibility in that read.
+An ambiguous match still fails immediately. Taps and fills look up their
+own targets again, even after a successful visibility assertion.
+
+A control can disappear between separate `count` and `visible` reads. Both agents answer
 `false` on a fresh zero-match lookup in the target app. An unavailable
 app, failed lookup or ambiguous result still fails the operation. This
 distinction matters for both visibility queries and hidden assertions.
@@ -745,8 +751,11 @@ empty for native runs. The digest identifies the installed Android agent
 APK or copied `NineLives.xctest` tree. It does not authenticate the test plan. See the
 [trust boundaries](security-threat-model.md#assets-and-trust-boundaries).
 Only executed assertions count. A failed operation can add read-only probe
-results while the session is live. Server status stays `unread`. A channel
-closed by the worker's own deadline leaves agent health `unread` too.
+results while the session is live. Server status stays `unread`. A transport
+disconnect or agent process exit before a successful ping records
+`unreachable` within the probe budget. If the worker closes the channel
+for cancellation, deadline or protocol validation, or cannot complete a
+ping for a local reason, agent health stays `unread`. The operation still fails.
 After a successful ping, an explicit lookup or snapshot error records
 `failed` for that read. Cancellation and expiry leave the interrupted read
 `unread`. The worker still probes the snapshot after a lookup or label

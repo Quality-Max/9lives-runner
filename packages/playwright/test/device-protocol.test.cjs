@@ -353,6 +353,74 @@ test('optional alerts preserve the session only after a conclusive observation',
   }
 });
 
+test('Android reads visibility in one request per observation and still resolves a fresh tap', async t => {
+  const {test: base} = require('@playwright/test');
+  const {TargetApp, targetCapabilities} = require('../dist/targets');
+  const {targetVersion} = require('../dist/protocol');
+  t.mock.method(base, 'step', (_, body) => body());
+  for (const kind of ['android', 'ios']) {
+    const {peer, channel} = await connected();
+    const actions = deviceAgentActions(() => channel, async () => 'running', kind,
+      {ok: 'OK'}, {name: 'Name', part: {contains: 'text'}, start: {prefix: 'Top'}});
+    const driver = {version: targetVersion, kind, appId: 'test', capabilities: targetCapabilities,
+      ...actions, async close() { channel.close(); }};
+    const app = new TargetApp(driver, driver, {deadlineMs: Date.now() + 10000});
+    const answers = ['false', 'true', 'false', 'false', 'true', 'true', 'true', 'true'];
+    peer.write = line => {
+      Peer.prototype.write.call(peer, line);
+      const op = peer.sent.at(-1)[2];
+      if (op.endsWith('count')) peer.answer('ok', '1');
+      else if (op.endsWith('visible')) peer.answer('ok', answers.shift());
+      else if (op === 'tap') peer.answer('ok');
+      else channel.close();
+    };
+    try {
+      const tab = app.getByTestId('tab');
+      await tab.toBeVisible(2000);
+      await tab.tap();
+      assert.equal(await tab.isVisible(), false);
+      await tab.toBeHidden();
+      for (const id of ['ok', 'name', 'part', 'start']) await app.getByTestId(id).toBeVisible();
+      const read = prefix => kind === 'android' ? [prefix+'visible'] : [prefix+'count', prefix+'visible'];
+      assert.deepEqual(peer.sent.map(f => f[2]), ['hello', ...read(''), ...read(''), 'count', 'tap',
+        ...read(''), ...read(''), ...read('button-'), ...read('text-'), ...read('contains-'), ...read('prefix-')]);
+      assert.deepEqual(peer.sent.slice(-1)[0].slice(4), ['Top']);
+    } finally { await app.close(); }
+  }
+});
+
+test('Android single-read visibility rejects ambiguity, disconnection and invalid evidence', async t => {
+  const {test: base} = require('@playwright/test');
+  const {TargetApp, targetCapabilities} = require('../dist/targets');
+  const {targetVersion} = require('../dist/protocol');
+  t.mock.method(base, 'step', (_, body) => body());
+  for (const [mode, reason] of [['ambiguous','ambiguous_test_id'], ['lost','operation_failed'],
+    ['malformed','operation_failed'], ['stale',undefined], ['invalid','invalid_property']]) {
+    const {peer, channel} = await connected();
+    const actions = deviceAgentActions(() => channel, async () => 'running', 'android');
+    const driver = {version: targetVersion, kind: 'android', appId: 'test', capabilities: targetCapabilities,
+      observeTestId: actions.observeTestId,
+      observeTestIdVisibility: mode === 'invalid' ? async () => 'false' : actions.observeTestIdVisibility,
+      async close() { channel.close(); }};
+    const app = new TargetApp(driver, driver, {deadlineMs: Date.now() + 5000});
+    peer.write = line => {
+      Peer.prototype.write.call(peer, line);
+      if (mode === 'ambiguous') peer.answer('error', 'ambiguous');
+      else if (mode === 'stale' && peer.sent.length === 2) peer.answer('error', 'changed');
+      else if (mode === 'stale') peer.answer('ok', 'false');
+      else if (mode === 'malformed') peer.answer('ok', '1');
+      else peer.emit('close');
+    };
+    try {
+      const hidden = app.getByTestId('tab').toBeHidden(800);
+      if (reason) await assert.rejects(hidden, new RegExp(reason));
+      else await hidden;
+      assert.deepEqual(peer.sent.slice(1).map(f => f[2]),
+        mode === 'invalid' ? [] : mode === 'stale' ? ['visible','visible'] : ['visible']);
+    } finally { await app.close(); }
+  }
+});
+
 test('hidden assertions stop on a disconnected device but retry stale snapshots on a live session', async t => {
   const {test: base} = require('@playwright/test');
   const {TargetApp, targetCapabilities} = require('../dist/targets');
@@ -524,7 +592,56 @@ test('wrong, duplicated, oversized and malformed replies close the channel witho
     await assert.rejects(pending, {message: '9lives device: connection_closed'});
     assert.equal(peer.destroyed, true);
     await assert.rejects(channel.call(context(), 'count', 'amount'), /unavailable/);
+    const actions = deviceAgentActions(() => channel, async () => 'running', 'android');
+    assert.equal((await actions.probe({control: 'amount'}, context())).agent, 'unread');
     assert.equal(peer.sent.length, 2);
+  }
+});
+
+test('a failed native visibility read distinguishes local shutdown from transport loss', async t => {
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  for (const platform of ['android', 'ios']) {
+    for (const cause of ['invalid', 'late', 'close', 'error']) {
+      const {peer, channel} = await connected();
+      const actions = deviceAgentActions(() => channel, async () => 'running', platform);
+      const lookup = actions.observeTestId('tab', context());
+      peer.answer('ok', '1');
+      const [handle] = await lookup;
+      const read = handle.visible(context());
+      if (cause === 'invalid') peer.answer('ok', '1');
+      else if (cause === 'late') { now += 8000; peer.answer('ok', 'true'); }
+      else peer.emit(cause);
+      await assert.rejects(read, {message: '9lives device: connection_closed'});
+      assert.equal(peer.destroyed, true);
+      // Socket teardown can deliver a later close after local rejection.
+      peer.emit('close');
+      const evidence = await actions.probe({control: 'tab'}, context());
+      const lost = cause === 'close' || cause === 'error';
+      assert.equal(evidence.agent, lost ? 'unreachable' : 'unread', cause);
+      assert.equal(classifyLayer(evidence), lost ? 'automation' : 'unknown', cause);
+      assert.deepEqual([evidence.command, evidence.lookupBefore, evidence.control, evidence.snapshot],
+        ['failed', 'ok', 'unread', 'unread']);
+      assert.deepEqual(peer.sent.map(f => f[2]), ['hello', 'count', 'visible']);
+    }
+  }
+});
+
+test('a malformed ping or rejected probe cannot establish agent loss', async () => {
+  for (const cause of ['invalid', 'busy', 'rejected', 'close']) {
+    const {peer, channel} = await connected();
+    const actions = deviceAgentActions(() => channel, async () => 'running', 'android');
+    const pending = cause === 'busy' ? channel.call(context(), 'count', 'tab') : undefined;
+    const probe = actions.probe({control: 'tab'}, context());
+    if (cause === 'invalid') peer.answer('ok', 'unexpected');
+    else if (cause === 'rejected') peer.answer('error', 'unsupported');
+    else if (cause === 'close') peer.emit('close');
+    else { peer.answer('ok', '1'); await pending; }
+    const evidence = await probe;
+    assert.equal(evidence.agent, cause === 'close' ? 'unreachable' : 'unread', cause);
+    assert.equal(evidence.appProcess, 'running');
+    assert.deepEqual(peer.sent.map(f => f[2]), ['hello', cause === 'busy' ? 'count' : 'ping']);
+    channel.close();
   }
 });
 

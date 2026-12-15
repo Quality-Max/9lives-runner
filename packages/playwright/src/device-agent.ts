@@ -2,7 +2,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import type {ChildProcess} from 'node:child_process';
 import {createServer} from 'node:net';
 import {once} from 'node:events';
-import {DeviceChannel, DeviceReplyError, deviceRequestContext, type DeviceRequest} from './device-protocol';
+import {DeviceChannel, DeviceDisconnectedError, DeviceReplyError, deviceRequestContext, type DeviceRequest} from './device-protocol';
 import {controlPattern, validAlertWait, type TargetContext, type TargetDriver, type TargetHandle, type TargetLayerEvidence} from './targets';
 
 /** @internal */
@@ -47,7 +47,7 @@ export async function connectDeviceAgent(socket: string, identity: string, app: 
     });
     signal.throwIfAborted();
     const child = start();
-    const stop = () => { stopped.abort(); channel?.close(); };
+    const stop = () => { stopped.abort(); channel?.close('transport'); };
     child.once('error', stop);
     child.once('exit', stop);
     const [peer] = await once(listener, 'connection', {signal});
@@ -88,7 +88,7 @@ function aliases(buttons: Record<string, string>, texts: TextLabels) {
 export function deviceAgentActions(current: () => DeviceChannel, appProcess: ProcessProbe, platform: 'ios' | 'android',
     buttonLabels: Record<string, string> = {}, textLabels: TextLabels = {}):
     Pick<TargetDriver, 'keyboardDone' | 'browserState' | 'browserAddress' | 'focusAddress' | 'notificationVisible' | 'tapNotification' | 'allowNotifications' |
-      'observeTestId' | 'screenElements' | 'touch' | 'fillOnlyField' | 'keyboardShown' | 'answerAlert' | 'answerAlertIfShown' | 'declineSavePassword' | 'probe'> {
+      'observeTestId' | 'observeTestIdVisibility' | 'screenElements' | 'touch' | 'fillOnlyField' | 'keyboardShown' | 'answerAlert' | 'answerAlertIfShown' | 'declineSavePassword' | 'probe'> {
   // Copy the explicit mapping once. A label never participates in ordinary
   // ID lookup and never appears in a step title, receipt or error.
   const labels = aliases(buttonLabels, textLabels);
@@ -192,6 +192,28 @@ export function deviceAgentActions(current: () => DeviceChannel, appProcess: Pro
       },
     } : {}),
     async keyboardShown(c) { return await call(c, 'keyboard') === 'true'; },
+    // Android's visible operations already check the owned window and match
+    // count. A second lookup would walk a different tree during transitions.
+    ...(platform === 'android' ? {
+      async observeTestIdVisibility(id: string, c: TargetContext) {
+        if (!controlPattern.test(id)) throw fail('invalid_control');
+        const label = labels.get(id);
+        const request: DeviceRequest = label ? [`${label.kind}-visible`, label.value] : ['visible', id];
+        try {
+          const value = await read(c, ...request);
+          lookupBefore = 'ok';
+          return value === 'true';
+        } catch (error) {
+          if (error instanceof DeviceReplyError && error.code === 'ambiguous') {
+            lookupBefore = 'ok';
+            failed = false;
+            return 'ambiguous' as const;
+          }
+          lookupBefore = 'failed';
+          throw error;
+        }
+      },
+    } : {}),
     async observeTestId(id, c) {
       if (!controlPattern.test(id)) throw fail('invalid_control');
       let n: string;
@@ -241,15 +263,14 @@ export function deviceAgentActions(current: () => DeviceChannel, appProcess: Pro
       // and failed commands still need the independent host read in parallel.
       const deferSample = failure.reason === 'assertion_failed' && !failed && lookupBefore === 'ok';
       const state = deferSample ? undefined : sample();
-      // A deadline closes the stream to stop a pending input. That result
-      // does not independently show that the agent was unreachable.
-      const available = () => !c.signal.aborted && !channel.canceled && Date.now() < request.deadlineMs;
+      // Local shutdown (including protocol rejection) says nothing about reachability.
+      const available = () => !c.signal.aborted && !channel.locallyClosed && Date.now() < request.deadlineMs;
       if (available()) {
         try {
           await channel.call(request, 'ping');
           result.agent = 'alive';
         } catch (error) {
-          if (available() && !(error instanceof DeviceReplyError && error.code === 'expired')) result.agent = 'unreachable';
+          if (available() && error instanceof DeviceDisconnectedError) result.agent = 'unreachable';
         }
       }
       // An explicit rejection leaves the connection usable for the next
