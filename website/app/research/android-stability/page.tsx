@@ -1,6 +1,7 @@
 import { researchMetadata, Study, stability, nativeTS } from '../studies';
 import { confirmation, matched, results, saved, scheduled, wins } from './results';
 import { Explorer } from './explorer';
+import { summary } from './summary';
 
 export const metadata = researchMetadata(stability);
 
@@ -9,8 +10,13 @@ const metrics = [
   ['Later in session', 'later'], ['Four journeys with setup', 'suite'],
 ] as const;
 
+const seconds = (value: number | null) => value === null ? 'No data' : value.toFixed(2) + ' s';
+
 export default function AndroidStability() {
+  const { starts, perScenario, timedBlocks, pairGap, blockGap, blockWins } = summary;
   return <Study study={stability}>
+    <p className="schedule">We scheduled {scheduled} journeys per tool, {perScenario.A} each of scenarios A and B. Each of {starts} cold starts had four slots in ABBA or BAAB order. We paired the same slots across tools.</p>
+
     <section className="experiment" aria-labelledby="paired">
       <h2 id="paired">Speed across {matched} matched pairs</h2>
       <p className="key">Median journey time · Android 15 · shorter is faster</p>
@@ -20,6 +26,11 @@ export default function AndroidStability() {
         <strong>{r.median.toFixed(2)} s</strong>
       </div>)}
       <p>9lives finished sooner in <strong>{wins} of {matched} pairs</strong>. Its median took {saved}% less time. Appium with WebdriverIO completed three more scheduled journeys.</p>
+      <dl className="differences">
+        <div><dt>Median gap within a pair</dt><dd>{seconds(pairGap)}</dd></div>
+        <div><dt>Median gap over four in-app journeys</dt><dd>{seconds(blockGap)}</dd></div>
+      </dl>
+      <p className="key">Each gap is Appium minus 9lives flow time in the same block, across {matched} pairs and {timedBlocks} blocks. 9lives took less in-app time in {blockWins} of {timedBlocks} blocks. The block gap adds the four flow times only. It leaves out the boot and setup counted in <code>suite_s</code>, and neither gap is the difference between the two medians above.</p>
     </section>
 
     <section>
@@ -27,7 +38,7 @@ export default function AndroidStability() {
       <p>Both tools had 25 cold starts and four journeys per start. In block 10, 9lives completed the first journey. During the second, it closed the guide and lost contact with the Android agent while checking whether the runs tab was visible. We could not establish why the connection dropped. The last two journeys never started.</p>
       <p>We kept all {scheduled} slots per tool in the completion counts. For timing, we excluded all four pairs in that block, including the first successful pair. We never retried or replaced a failed test.</p>
       <table>
-        <caption>Paired study · all scheduled slots for completion, 24 complete blocks for timing. Times are medians except for p90.</caption>
+        <caption>Paired study · all scheduled slots for completion, {timedBlocks} complete blocks for timing. Times are medians except for p90.</caption>
         <thead><tr><th scope="col">Measurement</th><th scope="col">9lives</th><th scope="col">Appium + WDIO</th></tr></thead>
         <tbody>
           <tr><th scope="row">Started</th>{results.map(r => <td key={r.tool}>{r.started}/{scheduled}</td>)}</tr>

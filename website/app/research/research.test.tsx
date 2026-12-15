@@ -3,7 +3,9 @@ import { readFileSync } from 'node:fs';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import AndroidStability from './android-stability/page';
-import { blocks } from './android-stability/blocks';
+import { blocks, type Block } from './android-stability/blocks';
+import { Explorer } from './android-stability/explorer';
+import { summarize, summary } from './android-stability/summary';
 import { results as paired, confirmation, scheduled as planned, matched, wins as faster, saved } from './android-stability/results';
 import Research from './page';
 import AndroidComparison from './react-native-typescript/page';
@@ -129,10 +131,11 @@ it('audits all 200 paired slots and the separate 100-slot confirmation', () => {
   expect(rows).toHaveLength(planned * 2);
   expect(solo).toHaveLength(planned);
   expect(blocks).toHaveLength(25);
-  const medianOf = (group: string[][], column = 5) => {
-    const times = group.map(row => Number(row[column])).sort((a,b) => a - b);
+  const median = (values: number[]) => {
+    const times = [...values].sort((a,b) => a - b);
     return (times[Math.floor((times.length - 1) / 2)] + times[Math.floor(times.length / 2)]) / 2;
   };
+  const medianOf = (group: string[][], column = 5) => median(group.map(row => Number(row[column])));
   let n = 0, wins = 0;
   for (const [i, block] of blocks.entries()) {
     const slots = rows.filter(r => Number(r[0]) === i + 1);
@@ -159,6 +162,24 @@ it('audits all 200 paired slots and the separate 100-slot confirmation', () => {
   }
   expect([n, wins]).toEqual([matched, faster]);
   expect([matched, faster, saved]).toEqual([96, 93, '36.3']);
+  // Paired gaps straight from the CSV: Appium minus 9lives, only in blocks where all eight slots are usable.
+  const timed = rows.filter(r => r[14] === '1');
+  const flow = (tool: string, block: string, slot?: string) =>
+    timed.filter(r => r[1] === tool && r[0] === block && (!slot || r[2] === slot)).reduce((sum, r) => sum + Number(r[5]), 0);
+  const blockIds = [...new Set(timed.map(r => r[0]))];
+  const pairGaps = timed.filter(r => r[1] === 'sdk').map(r => flow('wdio', r[0], r[2]) - Number(r[5]));
+  const blockGaps = blockIds.map(b => flow('wdio', b) - flow('sdk', b));
+  expect([pairGaps.length, blockIds.length, blockGaps.filter(g => g > 0).length]).toEqual([96, 24, 24]);
+  expect(median(pairGaps)).toBeCloseTo(4.94795, 4);
+  expect(median(blockGaps)).toBeCloseTo(19.9514, 4);
+  expect(summary).toMatchObject({ matched: pairGaps.length, timedBlocks: blockIds.length, blockWins: 24, starts: 25 });
+  expect(summary.counts).toEqual({ sdk: 93, wdio: 3, tie: 0, excluded: 4 });
+  expect(summary.pairGap).toBeCloseTo(median(pairGaps), 6);
+  expect(summary.blockGap).toBeCloseTo(median(blockGaps), 6);
+  for (const tool of ['sdk', 'wdio']) for (const scenario of ['A', 'B'] as const) {
+    expect(rows.filter(r => r[1] === tool && r[3] === scenario)).toHaveLength(50);
+    expect(summary.perScenario[scenario]).toBe(50);
+  }
   expect(rows.filter(r => r[4] !== 'pass').map(r => r.slice(0,5))).toEqual([
     ['10','sdk','2','A','incomplete'], ['10','sdk','3','A','not_run'], ['10','sdk','4','B','not_run'],
   ]);
@@ -202,7 +223,69 @@ it('opens on the interrupted block and lets the reader inspect every pair', () =
   expect((chart.getByRole('button', {name:'Previous'}) as HTMLButtonElement).disabled).toBe(true);
   expect(screen.getByRole('link',{name:/200 rows/}).getAttribute('href')).toBe('/research/android-stability-paired.csv');
   expect(screen.getByRole('link',{name:/100 rows/}).getAttribute('href')).toBe('/research/android-stability-confirmation.csv');
+  for (const [label, count] of [['9lives faster', 93], ['Appium faster', 3], ['Excluded', 4]] as const) {
+    expect(chart.getByText(label + ' · ' + count)).toBeTruthy();
+  }
+  expect(chart.queryByText(/Same time/)).toBeNull();
+  const cells = [...document.querySelectorAll('.block-grid i')].map(cell => cell.className);
+  expect(cells).toHaveLength(100);
+  for (const [verdict, count] of Object.entries(summary.counts)) expect(cells.filter(c => c === verdict)).toHaveLength(count);
+  const speed = screen.getByRole('region', {name:/96 matched pairs/});
+  expect(within(speed).getByText('4.95 s')).toBeTruthy();
+  expect(within(speed).getByText('19.95 s')).toBeTruthy();
+  expect(speed.textContent).toContain('less in-app time in 24 of 24 blocks');
+  expect(speed.textContent).toContain('across 96 pairs and 24 blocks');
+  expect(screen.getByText(/We scheduled 100 journeys per tool, 50 each of scenarios A and B. Each of 25 cold starts/)).toBeTruthy();
+  expect(screen.getByText(/24 complete blocks for timing/)).toBeTruthy();
   const followUp = screen.getByRole('region', {name:/100\/100 verified/});
   expect(followUp.textContent).toContain('6.64 s');
   expect(followUp.textContent).toContain('Appium did not run alongside it');
+});
+
+const synthetic: Block[] = [
+  { order: 'ABBA', first: 'sdk', sdk: [1, 2, 3, 4], wdio: [2, 2, 1, 6] },
+  // Appium is interrupted after a pair that 9lives won. The whole block still leaves the timing.
+  { order: 'BAAB', first: 'wdio', sdk: [1, 1, 1, 1], wdio: [5, 'incomplete', 'not_run', 'not_run'] },
+  // Equal sums that floating-point addition would split.
+  { order: 'ABBA', first: 'wdio', sdk: [0.15, 0.15, 0.3, 0.1], wdio: [0.1, 0.2, 0.3, 0.1] },
+];
+
+it('drops incomplete or invalid time grids from both paired samples', () => {
+  for (const wdio of [[1, 2, 3], [1, 2, 3, NaN], [1, 2, 3, 0]]) {
+    expect(summarize([{ ...synthetic[0], wdio }])).toMatchObject({
+      matched: 0, counts: { excluded: 4 }, pairGap: null, blockGap: null,
+    });
+  }
+});
+
+it('shows ties separately and excludes a whole block when Appium is interrupted', () => {
+  const { container } = render(<Explorer blocks={synthetic} />);
+  const chart = within(screen.getByRole('region', {name: 'All 12 scheduled pairs'}));
+  expect(chart.getByText(/Block 2 · Appium ran first · Excluded from timing/)).toBeTruthy();
+  expect(chart.getByText('Interrupted')).toBeTruthy();
+  expect(chart.getAllByText('Not started')).toHaveLength(2);
+  expect(chart.getByText('5.00 s')).toBeTruthy();
+  const cells = [...container.querySelectorAll('.block-grid > div')].map(block => [...block.children].map(cell => cell.className));
+  expect(cells).toEqual([
+    ['sdk', 'tie', 'wdio', 'sdk'],
+    ['excluded', 'excluded', 'excluded', 'excluded'],
+    ['wdio', 'sdk', 'tie', 'tie'],
+  ]);
+  for (const label of ['9lives faster · 3', 'Appium faster · 2', 'Same time · 3', 'Excluded · 4']) expect(chart.getByText(label)).toBeTruthy();
+  fireEvent.click(chart.getByRole('button', {name: 'Next'}));
+  expect(chart.getByText(/Block 3 · Appium ran first · Included in timing/)).toBeTruthy();
+  fireEvent.change(chart.getByRole('combobox', {name: 'Block'}), {target: {value: '0'}});
+  expect(chart.getByText(/Block 1 · 9lives ran first · Included in timing/)).toBeTruthy();
+
+  const totals = summarize(synthetic);
+  expect(totals).toMatchObject({ matched: 8, timedBlocks: 2, blockWins: 1, starts: 3, perScenario: { A: 6, B: 6 } });
+  // Pair gaps -2, -0.05, 0, 0, 0, 0.05, 1, 2. The block gaps are 1 and an exact 0.
+  expect(totals.pairGap).toBe(0);
+  expect(totals.blockGap).toBe(0.5);
+});
+
+it('reports no timing rather than NaN when every block is excluded', () => {
+  const totals = summarize([synthetic[1], { ...synthetic[0], sdk: [1, 'incomplete', 'not_run', 'not_run'] }]);
+  expect(totals).toMatchObject({ matched: 0, timedBlocks: 0, blockWins: 0, pairGap: null, blockGap: null });
+  expect(totals.counts).toEqual({ sdk: 0, wdio: 0, tie: 0, excluded: 8 });
 });
