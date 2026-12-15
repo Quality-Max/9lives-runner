@@ -64,8 +64,9 @@ never started by checking the failed operation and failure class.
 
 ## How did the TypeScript SDK compare with Appium?
 
-We scheduled 100 journeys per tool on the same React Native APK with a
-local backend. Each Android 15 emulator ran four journeys per cold start.
+Each tool ran two scenarios on the same React Native APK with a local
+backend. We scheduled 50 runs of each scenario across 25 Android 15 cold
+starts. Each start shared one emulator session across four journeys.
 We used a [local 9lives build](https://github.com/Quality-Max/9lives-runner/commit/ca1d71aef41ed56bbe5b0724c50ab6ab7a264e76).
 We maintain 9lives.
 
@@ -76,12 +77,16 @@ We maintain 9lives.
 | Journey p90 | 11.22 s | 16.17 s |
 | Median four-journey suite including boot | 60.77 s | 92.59 s |
 
-9lives finished sooner in **93 of 96 matched pairs**. Its median took
-36.3% less time. One 9lives journey lost contact with the agent during a
-visibility check and two could not start. All three count toward completion.
-We excluded the whole four-pair block from timing for both tools. Journeys
-ran from email focus to the return of the sign-in form. Only the 9lives
-suite timer included emulator shutdown.
+9lives finished sooner in **93 of 96 matched pairs**. Its median was
+36.3% lower. The median time saved within a pair was **4.95 s**. Summing
+the four in-app times per cold start, 9lives took less time in all 24
+complete blocks. The median difference between those sums was **19.95 s**.
+
+One 9lives journey lost contact with the agent during a visibility check
+and two could not start. We kept all 100 slots per tool in the completion
+counts and excluded that entire block from both timing samples. In-app
+timing ran from email focus to the return of the sign-in form. The separate
+suite timer included emulator shutdown only for 9lives.
 
 **Separate 9lives follow-up.** The [reviewed Android driver](https://github.com/Quality-Max/9lives-runner/pull/439)
 verified **100/100** journeys without retries across 25 cold starts.
@@ -92,6 +97,9 @@ host load and no Appium comparison. The earlier disconnect remains unexplained.
 [Paired CSV](website/public/research/android-stability-paired.csv) ·
 [Follow-up CSV](website/public/research/android-stability-confirmation.csv) ·
 [Earlier 16-slot study](https://9lives.run/research/react-native-typescript)
+
+Use the [benchmark skill](skills/9lives-benchmark/SKILL.md) to plan a study
+or [recompute these measurements offline](docs/agent-setup.md#repeated-measurements).
 
 ## Four Android runs at real speed
 

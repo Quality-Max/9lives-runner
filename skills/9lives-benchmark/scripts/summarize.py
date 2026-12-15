@@ -4,6 +4,7 @@ import csv
 import json
 import math
 from collections import Counter
+from decimal import Decimal
 from statistics import median
 
 
@@ -26,6 +27,15 @@ def stats(times):
         return None
     ordered = sorted(times)
     return {"median_s": median(ordered), "p90_s": ordered[math.ceil(0.9 * len(times)) - 1]}
+
+
+def comparison(tools, savings):
+    first, second = tools
+    return {
+        "wins": {first: sum(x > 0 for x in savings), second: sum(x < 0 for x in savings)},
+        "ties": savings.count(0),
+        "median_paired_time_saved_s": float(median(savings)),
+    }
 
 
 def summarize(stream, tools, blocks, slots):
@@ -52,7 +62,9 @@ def summarize(stream, tools, blocks, slots):
                 require(r[flag] in ("0", "1"), "invalid flag")
         if outcome == "pass":
             require(r.get("http_ok", "1") == "1", "passed slot lacks service evidence")
-            r["flow_s"] = seconds(r["flow_s"])
+            seconds(r["flow_s"])
+            # Preserve the CSV decimals so equal block sums compare as ties.
+            r["flow_s"] = Decimal(r["flow_s"])
         else:
             require(r["flow_s"] == "" and r["suite_ok"] == "0", "inconsistent incomplete slot")
         if "suite_s" in r and (r["suite_s"] or r["suite_ok"] == "1"):
@@ -63,7 +75,7 @@ def summarize(stream, tools, blocks, slots):
     require(len(grid) == blocks * slots * len(tools), "schedule has missing slots")
     flows, suites = {t: [] for t in tools}, {t: [] for t in tools}
     complete = Counter()
-    wins = Counter()
+    slot_savings, block_savings = [], []
     eligible = 0
     for b in range(1, blocks + 1):
         group = {t: [grid[b, t, i] for i in range(1, slots + 1)] for t in tools}
@@ -84,14 +96,13 @@ def summarize(stream, tools, blocks, slots):
             continue
         eligible += 1
         for t, rows in group.items():
-            flows[t].extend(r["flow_s"] for r in rows)
+            flows[t].extend(float(r["flow_s"]) for r in rows)
             if "suite_s" in names:
                 suites[t].append(rows[0]["suite_s"])
         if len(tools) == 2:
-            for a, b_row in zip(*group.values()):
-                delta = a["flow_s"] - b_row["flow_s"]
-                if delta:
-                    wins[tools[0] if delta < 0 else tools[1]] += 1
+            savings = [second["flow_s"] - first["flow_s"] for first, second in zip(*group.values())]
+            slot_savings.extend(savings)
+            block_savings.append(sum(savings))
 
     report = {"timed_blocks": eligible, "timed_slots_per_tool": eligible * slots, "tools": {}}
     for t, c in counts.items():
@@ -104,8 +115,8 @@ def summarize(stream, tools, blocks, slots):
         }
     if eligible and len(tools) == 2:
         first, second = tools
-        report["wins"] = {t: wins[t] for t in tools}
-        report["ties"] = eligible * slots - sum(wins.values())
+        report.update(comparison(tools, slot_savings))
+        report["in_app_block_sums"] = comparison(tools, block_savings)
         report["first_median_time_saved_pct"] = round(
             100 * (1 - median(flows[first]) / median(flows[second])), 4)
     return report

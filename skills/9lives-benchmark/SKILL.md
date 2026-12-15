@@ -81,10 +81,43 @@ study pass one tool. Each row represents one scheduled slot.
 | Optional `http_ok,matched` | Binary flags for service evidence and whole-block timing eligibility |
 
 Report scheduled, started, verified, incomplete and unstarted counts per
-tool. Include timing only from blocks completed by every tool. Count suite
-times once per block. Give matched N, median, nearest-rank p90 and pair wins
-including ties. With no comparable blocks, report completion only. Label
-the helper's percentage as time saved relative to the second tool, computed
-as 100 × (1 − first median / second median). A negative value means longer.
-Avoid attributing a difference to one optimization when several inputs
-changed. Identify shared-session dependence and platform limits.
+tool across the full plan. Only blocks completed by every tool contribute
+to timing. Report median and nearest-rank p90 for in-app flows and, if
+provided, suite durations. Count each suite once, including its setup.
+With no comparable blocks, report completion only.
+
+For two tools with at least one complete matched block, read the JSON as follows.
+
+- `wins` counts lower `flow_s` values by tool and `ties` counts equal values
+  across `timed_slots_per_tool` pairs. Match by block and slot even if
+  the same scenario occurs twice.
+- `median_paired_time_saved_s` takes the median of the individual differences
+  (second tool minus first tool in `--tools` order). Positive means the first
+  tool took less time. Negative means it took longer.
+- `in_app_block_sums` gives the same three fields for `timed_blocks` pairs.
+  Sum each tool's `flow_s` within each block before comparing. These sums
+  exclude setup and other time outside the in-app markers. Use each tool's
+  `suite` for the separately measured `suite_s` clock.
+- `first_median_time_saved_pct` compares the two overall matched flow medians
+  as 100 × (1 − first median / second median). This percentage uses a
+  different calculation from the median of paired differences.
+
+To check the anonymized Android study and its separate solo follow-up, run
+each series independently from the repository root.
+
+```sh
+python3 skills/9lives-benchmark/scripts/summarize.py \
+  website/public/research/android-stability-paired.csv --tools sdk wdio --blocks 25 --slots 4
+python3 skills/9lives-benchmark/scripts/summarize.py \
+  website/public/research/android-stability-confirmation.csv --tools sdk --blocks 25 --slots 4
+```
+
+The paired series has 97/100 verified SDK flows and 100/100 verified WDIO
+flows. The SDK took less time in 93/96 matched slots (median saving 4.94795 s)
+and in 24/24 four-flow sums (median saving 19.9514 s). The solo follow-up
+verified 100/100 with a median flow time of 6.6434 s. It supplies no paired
+comparison and leaves the original failures in the record.
+
+Treat these as descriptive results for the tested setup. Slots sharing a
+session are dependent, and excluding incomplete blocks can bias timings.
+Avoid attributing a difference to one optimization when several inputs changed.
