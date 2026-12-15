@@ -21,6 +21,12 @@ operations on `page`. The two experimental native drivers work without
 an Appium server. Follow the [shared demo guide](https://github.com/Quality-Max/9lives-runner/blob/main/demo/transfer/README.md)
 to run the passing and broken builds.
 
+After `await app.open()`, use `app.supports('screenDigest')` before an
+optional read. Both native drivers can return
+a SHA-256 digest of the current screen without saving the image. Keep the
+receipt assertion even when the screen changes.
+[Check available operations](https://github.com/Quality-Max/9lives-runner/blob/main/docs/targets.md#check-an-operation-before-calling-it).
+
 ## Add steps to a web test
 
 The `n9l` fixture provides `step` and bounded natural-language `goal` methods.

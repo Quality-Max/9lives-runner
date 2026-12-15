@@ -26,6 +26,11 @@ test('instrumentation transfers the requested amount to the specified recipient'
   await app.getByTestId('amount').fill('5', {timeoutMs: 15000});
   if (mode === 'healthy') await app.getByTestId('receipt').toHaveText('Recipient checked');
   await app.getByTestId('confirmed').toHaveState('checked', false);
+  let before: string | undefined;
+  if (mode === 'healthy') {
+    if (!app.supports('screenDigest') || app.supports('answerAlert')) throw new Error('unexpected driver support');
+    before = await app.screenDigest();
+  }
   if (fault) {
     const serial = app.deviceSerial();
     if (!/^emulator-[0-9]+$/.test(serial)) throw new Error('expected owned emulator');
@@ -42,4 +47,5 @@ test('instrumentation transfers the requested amount to the specified recipient'
   await app.getByTestId('receipt').toHaveText('Sent $5 to Ada', undefined, {poll: mode !== 'defect'});
   // @9l-outcome completed-native-transfer
   await app.getByTestId('confirmed').toHaveState('checked', true);
+  if (before !== undefined && before === await app.screenDigest()) throw new Error('unchanged transfer screen');
 });

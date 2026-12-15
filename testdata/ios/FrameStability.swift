@@ -1,6 +1,11 @@
 import CoreGraphics
 // Host-side test doubles for Agent.perform, compiled into the smoke's
 // private directory. No wall clock, display cadence or Simulator needed.
+struct XCUIScreen {
+    static let main = XCUIScreen()
+    func screenshot() -> Self { self }
+    var pngRepresentation: Data { Data([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130]) }
+}
 class XCTestCase { var continueAfterFailure = true }
 struct ProcessInfo {
     static var processInfo = ProcessInfo()
@@ -132,6 +137,12 @@ extension Agent {
         }
     }
 
+    @MainActor static func exerciseDigest() throws {
+        let digest = try Agent().perform("screen-digest", [], XCUIApplication(bundleIdentifier: "fixture"),
+                                         "device", "fixture", {}, { 5 })
+        precondition(digest == ["942fe3d5d8ccf0fd68d4223ec65c56e07d324eee766aae2d806123d12ce8d5fc"])
+    }
+
     // The foreground wait never outlasts the caller's deadline, and a frame
     // that never comes is answered as expired before it, not after.
     @MainActor static func exerciseViewport() throws {
@@ -183,6 +194,7 @@ extension Agent {
 }
 @main struct FrameStability {
     @MainActor static func main() throws {
+        try Agent.exerciseDigest()
         try Agent.exerciseMotion()
         try Agent.exerciseToolbar()
         try Agent.exerciseSearchField()

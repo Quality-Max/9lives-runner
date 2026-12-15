@@ -617,7 +617,7 @@ test('attached phone records its active display and posture, checks declared req
   const inner = 'DisplayDeviceInfo{"Built-in Screen": uniqueId="local:4619827259835644672", 1812 x 2176, density 374, state ON}';
   const cover = 'DisplayDeviceInfo{"Built-in Screen": uniqueId="local:4619827259835644673", 904 x 2316, density 420, state OFF}';
   const device = {displays: [inner, cover].join('\n'), posture: "  Committed state: DeviceState{identifier=2, name='OPENED'}", truncated: false, holdCapture: false};
-  const png = Buffer.concat([Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'), Buffer.from('synthetic image bytes')]);
+  const png = Buffer.concat([Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'), Buffer.from('synthetic image bytes'), Buffer.from('0000000049454e44ae426082', 'hex')]);
   const screencaps = [];
   let sessions = 0;
   const serial = `test-${randomUUID()}`;
@@ -637,7 +637,7 @@ test('attached phone records its active display and posture, checks declared req
         screencaps.push(command);
         // A held capture answers only when its signal aborts it.
         if (device.holdCapture) options.signal.addEventListener('abort', () => callback(new Error('aborted')), {once: true});
-        else queueMicrotask(() => callback(null, png));
+        else queueMicrotask(() => callback(null, device.capture ?? png));
         return new EventEmitter();
       }
       if (command[0] === 'get-state') result = 'device';
@@ -686,6 +686,10 @@ test('attached phone records its active display and posture, checks declared req
     assert.deepEqual([runtime.display, runtime.displayWidth, runtime.displayHeight, runtime.density, runtime.posture], ['4619827259835644672', '1812', '2176', '374', 'opened']);
     assert.equal(await driver.screenDigest(context()), createHash('sha256').update(png).digest('hex'));
     assert.deepEqual(screencaps.at(-1), ['exec-out', 'screencap', '-p', '-d', '4619827259835644672'], 'the active display is named explicitly');
+    for (device.capture of [png.subarray(0, -1), png.subarray(1), Buffer.from('private bytes')]) {
+      await assert.rejects(driver.screenDigest(context()), /screenshot_failed$/);
+    }
+    delete device.capture;
     await driver.close();
     // 1812 px at 374 dpi is 775 dp: a wider requirement is a mismatch, not an app failure.
     await open({requires: {minWidthDp: 800}}, {classification: 'mismatch', reason: 'display-width', stage: 'open'});

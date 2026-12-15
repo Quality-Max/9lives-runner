@@ -1,3 +1,4 @@
+import CryptoKit
 import Darwin
 import Foundation
 import XCTest
@@ -267,6 +268,21 @@ final class Agent: XCTestCase {
                                     _ left: () -> TimeInterval) throws -> [String] {
         switch (op, args.count) {
         case ("hello", 0): return [device, bundle]
+        case ("supports", 1): return [String(args[0] == "screen-digest")]
+        case ("screen-digest", 0):
+            // Keep the image inside XCTest. No attachments or screenshot paths.
+            return try autoreleasepool {
+                try check()
+                let png = XCUIScreen.main.screenshot().pngRepresentation
+                try check()
+                guard png.count <= 64 * 1024 * 1024,
+                      png.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]),
+                      png.suffix(12).elementsEqual([0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130])
+                else { throw Failure.unsupported }
+                let digest = SHA256.hash(data: png).map { String(format: "%02x", $0) }.joined()
+                try check()
+                return [digest]
+            }
         case ("viewport", 0):
             // Never wait past the caller's deadline: a reply that comes after it
             // closes the session and hides whether the app reached the front.

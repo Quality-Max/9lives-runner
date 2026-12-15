@@ -60,6 +60,35 @@ The default is `false`. A driver without `openClean` rejects a clean start
 with `unsupported_operation` before opening. Use `reset()` when the test
 needs to discard app data and relaunch during the session.
 
+### Check an operation before calling it
+
+`app.supports(name)` is a synchronous check of the selected driver's methods.
+It performs no device I/O, step or assertion. Check after `await app.open()`
+to include negotiated operations. Native iOS reports `screenDigest` as
+unavailable until the XCTest agent confirms support during open.
+Use the public app method name, such as `screenDigest`, `toHaveKeyboard` or
+`answerAlertIfShown`. Use `openClean` for `open({clean: true})`.
+The SDK exports the names as the TypeScript type `TargetOperation`.
+An unsupported operation can still stop the attempt if called directly.
+
+```ts
+await app.open();
+await app.getByTestId('amount').fill('5');
+const before = app.supports('screenDigest') ? await app.screenDigest() : undefined;
+await app.getByTestId('send').tap();
+await app.getByTestId('receipt').toHaveText('Sent $5');
+if (before !== undefined && before === await app.screenDigest()) {
+  throw new Error('Expected the transfer screen to change');
+}
+```
+
+Support describes what the driver implements. Device readiness, permissions,
+the current UI and actions on individual element handles can still vary.
+Keep required assertions unconditional. A changed image can reflect a clock,
+cursor or animation. Equal samples alone cannot establish readiness.
+
+### App and element methods
+
 `createTargetTest({web, native})` returns a Playwright test with an `app` fixture.
 The fixture exposes `open({clean, timeoutMs}?)`, `reset({timeoutMs}?)`, `cancel()` and
 `getByTestId(id)`. Observed controls expose `tap({timeoutMs}?)`,
@@ -85,13 +114,19 @@ default). `invalid` is a reported validation error: Android's
 `content-invalid`, and on the web an `aria-invalid` other than `false` or a
 failed constraint validation (`:invalid`). A driver reads it through the
 handle's optional `invalid()`; a handle without it fails the assertion as
-`unsupported_state` rather than answering another state. The app also exposes `back()`, `tapAt({x, y})` (one touch down/up
-at integer device coordinates: physical pixels on Android, CSS pixels in the
-web viewport; a point at or beyond the viewport the driver reports is refused
-before dispatch), `viewport()` and `screenDigest()` (the SHA-256 of a screenshot
-of the target display, computed in memory; the image is never retained),
-which are portable; `toHaveKeyboard(boolean, timeoutMs?)` and
-`hideKeyboard()` on Android and iOS (on iOS `hideKeyboard()` only closes a
+`unsupported_state` rather than answering another state.
+
+The app also exposes `back()` on web and Appium Android. Use `viewport()`
+to get the display size. A single `tapAt({x, y})` uses integer coordinates
+in Android pixels, iOS points or CSS pixels in the web viewport. A point
+outside the reported viewport is refused before dispatch.
+
+Web, both Android drivers and native iOS
+support `screenDigest({timeoutMs}?)`. It returns a lowercase SHA-256 hex
+string computed from screenshot bytes in memory. The operation retains no image.
+Appium iOS lacks this method. Both mobile platforms offer
+`toHaveKeyboard(boolean, timeoutMs?)`. The Appium drivers also provide
+`hideKeyboard()` (on iOS `hideKeyboard()` only closes a
 keyboard that has a hide key, as on iPad; an iPhone keyboard that stays up
 fails as `keyboard_not_hidden` rather than being closed through a control of
 the app); `answerAlert(button, {timeoutMs}?)` on iOS, which answers the system

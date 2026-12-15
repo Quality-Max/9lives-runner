@@ -454,14 +454,19 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
   };
   // A PNG of the targeted display, in memory; output over maxBytes fails.
   // Closing the driver cancels a pending capture, as it does a request.
-  const screencap = (c: TargetContext, maxBytes: number) => new Promise<Buffer>((yes, no) => execFile(adb, ['-s', serial, 'exec-out', 'screencap', '-p', ...(display ? ['-d', display.id] : [])], {
+  const screencap = (c: TargetContext, maxBytes: number, target = display) => new Promise<Buffer>((yes, no) => execFile(adb, ['-s', serial, 'exec-out', 'screencap', '-p', ...(target ? ['-d', target.id] : [])], {
     signal: AbortSignal.any([c.signal, controller.signal]), timeout: timeout(c), maxBuffer: maxBytes, env, encoding: 'buffer',
   }, (error, stdout) => {
     if (error || !Buffer.isBuffer(stdout) || stdout.length <= 8 || stdout.length > maxBytes || stdout.subarray(0, 8).toString('latin1') !== '\x89PNG\r\n\x1a\n') return no(failure('screenshot_failed'));
     yes(stdout);
   }));
   // The digest's PNG stays in memory and leaves only as its SHA-256.
-  const screenDigest = async (c: TargetContext) => createHash('sha256').update(await screencap(c, 64 * 1024 * 1024)).digest('hex');
+  const screenDigest = async (c: TargetContext, target = display) => {
+    const png = await screencap(c, 64 * 1024 * 1024, target);
+    // Reject a truncated stream even if adb returned a successful exit code.
+    if (!png.subarray(-12).equals(Buffer.from('0000000049454e44ae426082', 'hex'))) throw failure('screenshot_failed');
+    return createHash('sha256').update(png).digest('hex');
+  };
   const installedPath = async (c: TargetContext, pkg = options.appPackage) => {
     const path = await adbRun(['shell', 'pm', 'path', pkg], c);
     // Split builds require a digest of the entire installation; fail closed.
@@ -1498,6 +1503,16 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
       await adbRun(['shell', 'input', 'keyevent', 'KEYCODE_BACK'], c);
     },
     viewport,
+    async screenDigest(c) {
+      check(c);
+      current();
+      const live = await readActiveDisplay(c, false);
+      if (!live?.on) throw failure('display_unavailable');
+      check(c);
+      const digest = await screenDigest(c, live);
+      check(c);
+      return digest;
+    },
     async tapAt(point, c) {
       const {x, y} = point;
       if (!pixel(x) || !pixel(y)) throw failure('invalid_point');

@@ -27,7 +27,7 @@ export class DeviceReplyError extends Error {
   constructor(readonly code: string) { super(`9lives device: ${code}`); }
 }
 
-export type DeviceRequest = ['hello' | 'clock' | 'ping' | 'viewport' | 'activate' | 'terminate' | 'keyboard' | 'snapshot' | 'decline-save-password']
+export type DeviceRequest = ['supports', 'screen-digest'] | ['screen-digest' | 'hello' | 'clock' | 'ping' | 'viewport' | 'activate' | 'terminate' | 'keyboard' | 'snapshot' | 'decline-save-password']
   | ['keyboard-done' | 'browser-state' | 'safari-address' | 'focus-address' | 'allow-notifications']
   | ['browser-link' | 'notification-visible' | 'notification-tap', string]
   | ['elements'] | ['fill-only' | 'fill-only-submit', string]
@@ -40,6 +40,8 @@ export type DeviceRequest = ['hello' | 'clock' | 'ping' | 'viewport' | 'activate
 
 function validResult(op: DeviceRequest[0], fields: string[]) {
   switch (op) {
+    case 'supports': return fields.length === 1 && ['true', 'false'].includes(fields[0]);
+    case 'screen-digest': return fields.length === 1 && /^[a-f0-9]{64}$/.test(fields[0]);
     case 'hello': return fields.length === 2;
     case 'clock': return fields.length === 1 && /^[1-9][0-9]{12}$/.test(fields[0]);
     case 'viewport': return fields.length === 2 && fields.every(s => /^[1-9][0-9]{0,4}$/.test(s));

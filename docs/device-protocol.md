@@ -198,6 +198,15 @@ Pass the current signal and a bounded deadline in the target context.
 These direct driver calls are outside the `TargetApp` step recorder.
 Check the resulting state with an assertion on the app.
 
+- [Check support](targets.md#check-an-operation-before-calling-it) with
+  `app.supports('screenDigest')` before an optional read. Both native drivers
+  implement `await app.screenDigest()`. Android reads the active display
+  of the owned emulator with adb. On iOS the XCTest agent hashes the PNG
+  in memory and sends only the SHA-256 string. Both reject captures over
+  64 MiB and respect the operation deadline. The step records no image
+  or digest and contributes no assertion. Check support after `open()`.
+  For a previously installed iOS agent, upgrade the CLI and SDK together
+  and run `9l driver install ios` to enable this operation.
 - `driver.fillOnlyField(value, context)` requires one editable field.
   Android searches visible editable nodes. iOS requires a single matching
   field in the app query and waits for it to be hittable. A third argument
@@ -704,6 +713,8 @@ single code.
 | `hello` (first request only) | Simulator UDID and bundle ID on iOS, per-attempt session ID and app package on Android. Both fields must match. |
 | `clock` | Android only. Current Unix time in milliseconds. After the handshake the worker uses one sample to translate subsequent deadlines into emulator time. An offset over five seconds in either direction stops setup. The host deadline is unchanged. |
 | `ping` | No fields. Tests the agent independently of the app. |
+| `supports screen-digest` | iOS only. One boolean during open. Older agents reply `invalid`, which leaves the digest unavailable and the session usable. |
+| `screen-digest` | iOS only. Exactly one lowercase 64-character SHA-256 hex string. |
 | `viewport` | iOS only. Width and height in points after the app reaches the foreground and draws its first frame. Neither wait outlasts the request's deadline. |
 | `activate` | iOS only. Bring the target app to the foreground with XCTest, launching it if it is not running. |
 | `terminate` | iOS only. No fields. Stops the app through XCTest: during reset before reinstalling the checked app, and for [the supported restart](ios-driver.md#restarting-the-app). |
