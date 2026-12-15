@@ -70,3 +70,15 @@ it('pairs each transfer run with playback options, a text summary and agent inst
   }
   expect(screen.getByText(/cannot select mobile targets/)).toBeTruthy();
 });
+
+it('offers a user-initiated Android recording and explains the timing boundary', () => {
+  render(<Home />);
+  const video = screen.getByLabelText('Four Android test runs at real speed') as HTMLVideoElement;
+  expect(video.controls && video.playsInline && !video.autoplay).toBe(true);
+  expect(video.preload).toBe('none');
+  expect([...video.querySelectorAll('source')].map(source => source.getAttribute('src')))
+    .toEqual(['/android/real-time.webm', '/android/real-time.mp4']);
+  expect(video.querySelector('track[srclang="en"]')?.getAttribute('src')).toBe('/android/real-time.en.vtt');
+  expect(video.closest('#android-demo')?.textContent).toContain('Recording began after setup');
+  expect(screen.getByRole('link', {name: /Android demo on YouTube/}).getAttribute('href')).toBe('https://youtube.com/shorts/1byQEvxdytQ');
+});

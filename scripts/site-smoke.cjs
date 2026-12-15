@@ -64,7 +64,12 @@ function policy(path) {
         await page.screenshot({ path: resolve(root, `.context/9lives-${name}-${selected}-mobile.png`), fullPage: true });
       }
       const recordings = page.locator('video');
-      assert.equal(await recordings.count(), 2);
+      assert.equal(await recordings.count(), name === 'home' ? 3 : 2);
+      if (name === 'home') {
+        const android = page.locator('#android-demo video');
+        assert.equal(await android.count(), 1);
+        assert.equal(await android.getAttribute('preload'), 'none');
+      }
       for (const recording of await recordings.all()) {
         await recording.evaluate(async video => {
           const image = new Image();

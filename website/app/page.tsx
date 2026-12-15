@@ -85,6 +85,7 @@ export default function Home() {
           <div className="actions"><a className="button primary" href="#start">Run it yourself <span aria-hidden="true">↓</span></a><a className="button secondary" href={`${repository}/blob/main/docs/agent-setup.md`}>Connect your agent ↗</a></div>
           <p className="small-note">Local execution · No account required · Apache-2.0</p>
           <p className="small-note">Both native drivers are experimental. Use an Android emulator or iOS Simulator.</p>
+          <p className="small-note"><a href="#android-demo">Watch four Android runs at real speed ↓</a></p>
         </div>
         <TransferDemo />
       </section>
@@ -98,6 +99,26 @@ export default function Home() {
           <article><span className="badge">iOS / experimental</span><h3>iOS Simulator</h3><p>On a Mac with Xcode, build the XCTest driver and run your test against a trusted Simulator build.</p><code>9l driver install ios</code></article>
         </div>
         <div className="boundary"><strong>How agents run mobile tests</strong><p>MCP’s <code>run_test</code> cannot select mobile targets. In a shell, check the drivers with <code>9l driver list</code> and <code>9l driver doctor</code>. Pick a target with <code>9l run --sdk --target</code>. Add <code>--format json</code> to inspect the outcome of every job.</p><a href={`${repository}/blob/main/docs/device-protocol.md#install-and-check-drivers`}>Driver setup →</a> · <a href={`${repository}/blob/main/docs/agent-prompts.md#native-mobile-tests`}>Agent prompts →</a> · <a href={`${repository}/blob/main/docs/compatibility.md`}>Compatibility →</a></div>
+      </section>
+
+      <section className="section wrap dashboard-grid android-demo" id="android-demo" aria-labelledby="android-heading">
+        <div className="section-heading">
+          <p className="eyebrow">Android 15 · React Native</p>
+          <h2 id="android-heading">Four test runs at real speed</h2>
+          <p>Watch 9lives sign in to QualityMax Mobile, rerun a failed test and recover from a simulated HTTP 503. Each run ends when the session expires and the sign-in form returns.</p>
+          <p>All four runs passed. The median was <strong>5.96 seconds</strong> from email focus to the return of the form. Recording began after setup.</p>
+          <p>We used a development build of the experimental driver, an emulator with host GPU rendering, test accounts and a local HTTP service.</p>
+          <a className="text-link" href="https://youtube.com/shorts/1byQEvxdytQ" rel="noreferrer">Watch the Android demo on YouTube ↗</a>
+        </div>
+        <figure className="recording">
+          <video controls playsInline preload="none" poster="/android/real-time.webp"
+            aria-label="Four Android test runs at real speed" aria-describedby="android-caption">
+            <source src="/android/real-time.webm" type="video/webm" />
+            <source src="/android/real-time.mp4" type="video/mp4" />
+            <track kind="captions" src="/android/real-time.en.vtt" srcLang="en" label="English" />
+          </video>
+          <figcaption id="android-caption">32 seconds · 42 UI checks · 71 HTTP requests</figcaption>
+        </figure>
       </section>
 
       <section className="section wrap" id="failure" aria-labelledby="failure-heading">
