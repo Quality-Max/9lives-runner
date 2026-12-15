@@ -724,7 +724,13 @@ each input. Input already delivered to the app cannot be undone.
 For count and visibility only, a `changed` reply or an Android `missing`
 reply allows up to three further reads, 100 ms apart, within the original
 deadline. No input, ambiguity or transport failure is retried.
-A control can disappear between `count` and `visible`. Both agents answer
+Native Android uses one `visible` read per observation for `toBeVisible`,
+`toBeHidden` and `isVisible`, including declared label aliases. The agent
+checks the active app window, uniqueness and visibility in that read.
+An ambiguous match still fails immediately. Taps and fills look up their
+own targets again, even after a successful visibility assertion.
+
+A control can disappear between separate `count` and `visible` reads. Both agents answer
 `false` on a fresh zero-match lookup in the target app. An unavailable
 app, failed lookup or ambiguous result still fails the operation. This
 distinction matters for both visibility queries and hidden assertions.

@@ -353,6 +353,74 @@ test('optional alerts preserve the session only after a conclusive observation',
   }
 });
 
+test('Android reads visibility in one request per observation and still resolves a fresh tap', async t => {
+  const {test: base} = require('@playwright/test');
+  const {TargetApp, targetCapabilities} = require('../dist/targets');
+  const {targetVersion} = require('../dist/protocol');
+  t.mock.method(base, 'step', (_, body) => body());
+  for (const kind of ['android', 'ios']) {
+    const {peer, channel} = await connected();
+    const actions = deviceAgentActions(() => channel, async () => 'running', kind,
+      {ok: 'OK'}, {name: 'Name', part: {contains: 'text'}, start: {prefix: 'Top'}});
+    const driver = {version: targetVersion, kind, appId: 'test', capabilities: targetCapabilities,
+      ...actions, async close() { channel.close(); }};
+    const app = new TargetApp(driver, driver, {deadlineMs: Date.now() + 10000});
+    const answers = ['false', 'true', 'false', 'false', 'true', 'true', 'true', 'true'];
+    peer.write = line => {
+      Peer.prototype.write.call(peer, line);
+      const op = peer.sent.at(-1)[2];
+      if (op.endsWith('count')) peer.answer('ok', '1');
+      else if (op.endsWith('visible')) peer.answer('ok', answers.shift());
+      else if (op === 'tap') peer.answer('ok');
+      else channel.close();
+    };
+    try {
+      const tab = app.getByTestId('tab');
+      await tab.toBeVisible(2000);
+      await tab.tap();
+      assert.equal(await tab.isVisible(), false);
+      await tab.toBeHidden();
+      for (const id of ['ok', 'name', 'part', 'start']) await app.getByTestId(id).toBeVisible();
+      const read = prefix => kind === 'android' ? [prefix+'visible'] : [prefix+'count', prefix+'visible'];
+      assert.deepEqual(peer.sent.map(f => f[2]), ['hello', ...read(''), ...read(''), 'count', 'tap',
+        ...read(''), ...read(''), ...read('button-'), ...read('text-'), ...read('contains-'), ...read('prefix-')]);
+      assert.deepEqual(peer.sent.slice(-1)[0].slice(4), ['Top']);
+    } finally { await app.close(); }
+  }
+});
+
+test('Android single-read visibility rejects ambiguity, disconnection and invalid evidence', async t => {
+  const {test: base} = require('@playwright/test');
+  const {TargetApp, targetCapabilities} = require('../dist/targets');
+  const {targetVersion} = require('../dist/protocol');
+  t.mock.method(base, 'step', (_, body) => body());
+  for (const [mode, reason] of [['ambiguous','ambiguous_test_id'], ['lost','operation_failed'],
+    ['malformed','operation_failed'], ['stale',undefined], ['invalid','invalid_property']]) {
+    const {peer, channel} = await connected();
+    const actions = deviceAgentActions(() => channel, async () => 'running', 'android');
+    const driver = {version: targetVersion, kind: 'android', appId: 'test', capabilities: targetCapabilities,
+      observeTestId: actions.observeTestId,
+      observeTestIdVisibility: mode === 'invalid' ? async () => 'false' : actions.observeTestIdVisibility,
+      async close() { channel.close(); }};
+    const app = new TargetApp(driver, driver, {deadlineMs: Date.now() + 5000});
+    peer.write = line => {
+      Peer.prototype.write.call(peer, line);
+      if (mode === 'ambiguous') peer.answer('error', 'ambiguous');
+      else if (mode === 'stale' && peer.sent.length === 2) peer.answer('error', 'changed');
+      else if (mode === 'stale') peer.answer('ok', 'false');
+      else if (mode === 'malformed') peer.answer('ok', '1');
+      else peer.emit('close');
+    };
+    try {
+      const hidden = app.getByTestId('tab').toBeHidden(800);
+      if (reason) await assert.rejects(hidden, new RegExp(reason));
+      else await hidden;
+      assert.deepEqual(peer.sent.slice(1).map(f => f[2]),
+        mode === 'invalid' ? [] : mode === 'stale' ? ['visible','visible'] : ['visible']);
+    } finally { await app.close(); }
+  }
+});
+
 test('hidden assertions stop on a disconnected device but retry stale snapshots on a live session', async t => {
   const {test: base} = require('@playwright/test');
   const {TargetApp, targetCapabilities} = require('../dist/targets');
