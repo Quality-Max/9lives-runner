@@ -10,11 +10,10 @@ Keep your existing Playwright tests for Chromium. On mobile, run tests
 **without Appium**. The experimental native drivers use Android
 instrumentation on emulators and XCTest on iOS Simulator.
 
-Use the CLI locally or connect an AI agent through
-[MCP](docs/mcp.md). For each target, 9lives checks the execution report
-and returns a JSON receipt showing how many tests ran, what passed and
-where a failure occurred. Missing or invalid evidence cannot produce a
-passing result.
+The CLI includes a [built-in MCP server](#give-it-to-your-coding-agent).
+An agent can inspect a screen, run a test on a specific target and read
+the result as JSON. 9lives validates the execution evidence for each
+target. A missing report cannot produce a passing result.
 
 [Why 9lives?](#why-9lives) · [Run the example](demo/transfer/README.md) · [Install the CLI](#install-and-run) ·
 [Native drivers](docs/device-protocol.md#install-and-check-drivers) ·
@@ -215,14 +214,41 @@ two explicit environment variants. It reports `confirmed`, `not-reproduced`, `fi
 
 ## Give it to your coding agent
 
+The `9l mcp` command starts a local Model Context Protocol server over
+stdio. It ships with the CLI. Run this command to connect Claude Code.
+
 ```sh
 claude mcp add 9lives -- 9l mcp
 ```
 
-`9l mcp` serves execution, assessment, confirmation, healing, page
-inspection and reproduction tools over MCP stdio. See the
-[MCP server](docs/mcp.md) and [agent setup](docs/agent-setup.md) for Codex,
-Claude and the optional [QA skill](skills/9lives-qa/SKILL.md).
+See [agent setup](docs/agent-setup.md) for Codex, Claude and the optional
+[QA skill](skills/9lives-qa/SKILL.md). The [MCP tools](docs/mcp.md#tools)
+give an agent a way to check its work at each step.
+
+1. **Find a control.** Use `inspect_screen` on Android or iOS Simulator,
+   or `inspect_page` on the web, to look up a locator in the running UI.
+2. **Check the test.** Use `assess_test` to flag problems such as a
+   missing assertion before spending time on an emulator run.
+3. **Run one target.** Call [`run_test`](docs/mcp.md#run-one-sdk-target)
+   with the spec, config and project name, such as `android:finance`.
+   Repeat for each target. Each targeted call runs once without retries.
+4. **Read the receipt.** Check `status`, `validated` and `executedTests`.
+   On failure, inspect `failureSummary.tests` for the operation and class.
+   A failed text assertion calls for checking the app’s output. A device
+   startup failure leaves the amount unchecked.
+
+In the [Chromium transfer test](cmd/9l/mcp_target_test.go), the agent
+gets these fields back from `run_test` with the same assertion in both runs.
+
+| Build | Target | `status` | `validated` | `executedTests` | `targetAssertions` |
+| --- | --- | --- | --- | ---: | ---: |
+| Healthy | `web:finance` | `passed` | `true` | 1 | 3 |
+| Wrong amount | `web:finance` | `failed` | `true` | 1 | 2 |
+
+`validated` means the execution report passed validation.
+`targetAssertions` counts successful instrumented checks. In the second
+run the final amount check failed. The agent can report that failure
+without changing the expected amount.
 
 For clients that support MCP form elicitation, start the server with
 `9l mcp --execution-approval=elicit` to require approval before `run_test`,
