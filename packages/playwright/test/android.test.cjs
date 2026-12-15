@@ -1595,6 +1595,90 @@ test('owned emulator checks the APK against the device, replaces a blocking inst
         assert.ok(commands.slice(wait + 1).every(cmd => !cmd.startsWith('shell pm clear ')), `${label}: nothing clears after the barrier`);
       }
     });
+
+    // Reset repeats the clean start on an open driver: force-stop, clear,
+    // barrier, then relaunch. A clear or barrier that fails, errors or is
+    // interrupted rejects the reset by name before any relaunch, is never
+    // retried, and surfaces no device text.
+    await t.test('native reset relaunches only after a cleared app and a final barrier confirmation', async t => {
+      const {nativeAndroidTargetDriver} = require('../dist/android');
+      const {toolsRoot, ...emulator} = options;
+      const previous = process.env.NINELIVES_TARGET_SOCKET_DIR;
+      process.env.NINELIVES_TARGET_SOCKET_DIR = dir;
+      t.after(() => {
+        if (previous === undefined) delete process.env.NINELIVES_TARGET_SOCKET_DIR;
+        else process.env.NINELIVES_TARGET_SOCKET_DIR = previous;
+      });
+      t.mock.method(require('../dist/android-agent'), 'connectAndroidAgent', async () => ({close() {}}));
+      const progress = 'Test barrier failed due to 1234:com.example.private.queue/u0a99 runnable';
+      const focused = "  FocusedWindows:\n    displayId=0, name='a1b2 dev.ninelives.fixture/dev.ninelives.fixture.MainActivity'\n9l-input-end";
+      const props = {'ro.build.version.sdk': '35', 'ro.build.version.release': '15', 'ro.product.cpu.abi': 'x86_64', 'ro.product.cpu.abilist': 'x86_64'};
+      let clearReply = 'Success', barrier = 'Test barrier passed', held = () => {};
+      t.mock.method(cp, 'execFile', (file, args, opts, callback) => {
+        const cmd = args.slice(2).join(' ');
+        let result;
+        if (/emulator$/.test(file) && args[0] === '-version') result = 'Android emulator version 35.2.10.0 (build_id 1)';
+        else if (args.at(-1)?.endsWith('agent.apk') && /aapt2$/.test(file)) result = "package: name='dev.ninelives.agent'";
+        else if (/apksigner$/.test(file)) result = 'Signer #1 certificate SHA-256 digest: ' + apkSHA256;
+        else if (cmd.startsWith('shell getprop ') && Object.hasOwn(props, args.at(-1))) result = props[args.at(-1)];
+        else if (cmd.startsWith('shell pm path ')) result = 'package:/data/app/test/base.apk';
+        else if (cmd.startsWith('shell sha256sum ')) result = apkSHA256;
+        else if (cmd.startsWith('shell pm clear ')) result = clearReply;
+        else if (cmd.startsWith('shell am wait-for-broadcast-barrier')) {
+          commands.push(cmd);
+          if (barrier === 'hold') {
+            opts.signal.addEventListener('abort', () => callback(Object.assign(new Error('aborted'), {name: 'AbortError', code: 'ABORT_ERR'}), '', ''), {once: true});
+            held();
+          } else if (barrier instanceof Error) queueMicrotask(() => callback(barrier, 'Error: Unknown command: wait-for-broadcast-barrier', ''));
+          else queueMicrotask(() => callback(null, barrier, ''));
+          return new EventEmitter();
+        }
+        else if (cmd.startsWith('shell am start ')) result = 'Status: ok';
+        else if (cmd.startsWith('shell am force-stop ')) result = '';
+        else if (cmd.includes('dumpsys input')) result = focused;
+        else return real(file, args, opts, callback);
+        commands.push(cmd);
+        queueMicrotask(() => callback(null, result, ''));
+        return new EventEmitter();
+      });
+      const native = nativeAndroidTargetDriver({...emulator, agentAPK: apk, agentSHA256: apkSHA256});
+      t.after(() => native.close());
+      await native.openClean(context());
+      const exitError = Object.assign(new Error('Command failed'), {code: 255});
+      for (const [label, clear, reply, outcome] of [
+        ['passed', 'Success', 'Test barrier passed', undefined],
+        ['progress, then passed', 'Success', `${progress}\r\n${progress}\r\nTest barrier passed`, undefined],
+        ['passed, then progress', 'Success', `Test barrier passed\n${progress}`, /clear_barrier_failed$/],
+        ['progress only', 'Success', progress, /clear_barrier_failed$/],
+        ['idle, not barrier', 'Success', 'All broadcast queues are idle!', /clear_barrier_failed$/],
+        ['empty barrier output', 'Success', '', /clear_barrier_failed$/],
+        ['command exits nonzero', 'Success', exitError, /device_command_failed$/],
+        ['interrupted while waiting', 'Success', 'hold', /./],
+        ['clear refused', 'Failed', 'Test barrier passed', /reset_failed$/],
+        ['clear unanswered', '', 'Test barrier passed', /reset_failed$/],
+        // A failed reset leaves nothing behind: the next one starts over.
+        ['passed again', 'Success', 'Test barrier passed', undefined],
+      ]) {
+        commands = []; clearReply = clear; barrier = reply;
+        const controller = new AbortController();
+        held = () => setImmediate(() => controller.abort());
+        const reset = native.reset({signal: controller.signal, deadlineMs: Date.now() + 30000});
+        if (outcome) {
+          let error;
+          await assert.rejects(reset, e => (error = e, true), label);
+          assert.match(error.message, outcome, label);
+          for (const leaked of ['com.example.private', 'Unknown command', 'u0a99']) assert.ok(!error.message.includes(leaked), `${label}: no device text`);
+        } else await reset;
+        const cleared = clear === 'Success';
+        assert.equal(ran('shell am force-stop dev.ninelives.fixture'), 1, `${label}: one force-stop`);
+        assert.equal(ran('shell pm clear dev.ninelives.fixture'), 1, `${label}: one clear`);
+        assert.equal(ran('shell am wait-for-broadcast-barrier --flush-broadcast-loopers'), Number(cleared), `${label}: barrier only after a successful clear, never retried`);
+        assert.equal(ran('shell am start '), Number(!outcome), `${label}: relaunch only after a final confirmation`);
+        const order = ['shell am force-stop ', 'shell pm clear ', 'shell am wait-for-broadcast-barrier', 'shell am start ']
+          .map(prefix => commands.findIndex(cmd => cmd.startsWith(prefix))).filter(index => index >= 0);
+        assert.deepEqual(order, [...order].sort((a, b) => a - b), `${label}: force-stop, clear, barrier, relaunch in order`);
+      }
+    });
   } finally {
     cp.execFile = original.execFile; cp.spawn = original.spawn; global.fetch = original.fetch;
     if (original.scratch === undefined) delete process.env.NINELIVES_TARGET_SCRATCH_DIR; else process.env.NINELIVES_TARGET_SCRATCH_DIR = original.scratch;
