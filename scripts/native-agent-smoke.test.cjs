@@ -176,6 +176,10 @@ test('a startup trace names the phase an unsettled open stopped in', () => {
     {ms: 0, event: 'open'}, {ms: 5, event: 'phase', phase: 'metadata'}, {ms: 335406, event: 'failed', phases: {}}])),
   ['open: tools@0ms opened after 52000ms (tools=900, boot=30000, session=21100)',
     'open: metadata@5ms failed after 335406ms (no totals)']);
+  // An interrupted open followed by a retry stays marked as interrupted.
+  assert.deepEqual(startupTrace(lines([{ms: 0, event: 'open'}, {ms: 100, event: 'phase', phase: 'server'},
+    {ms: 0, event: 'open'}, {ms: 7, event: 'opened', phases: {session: 7}}])),
+  ['open: server@100ms not settled', 'open: opened after 7ms (session=7)']);
 });
 
 test('a startup trace prints only known phases and integer milliseconds', () => {

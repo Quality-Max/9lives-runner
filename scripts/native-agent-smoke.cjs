@@ -133,23 +133,25 @@ function checkedProbe(receipt, mode, operation, expected) {
 function startupTrace(text) {
   const lines = [];
   let current;
-  const finish = () => { if (current) lines.push(current.join(' ')); };
+  const finish = () => { if (current) lines.push(current.join(' ')); current = undefined; };
+  // An open with no opened or failed entry was interrupted, even when another open follows it.
+  const interrupted = () => { if (current) { current.push('not settled'); finish(); } };
   for (const raw of String(text).split('\n').slice(0, 1000)) {
     let entry;
     try { entry = JSON.parse(raw); } catch { continue; }
     const ms = count(entry?.ms);
     if (ms === 'unknown') continue;
-    if (entry.event === 'open') { finish(); current = ['open:']; continue; }
+    if (entry.event === 'open') { interrupted(); current = ['open:']; continue; }
     if (!current) continue;
     if (entry.event === 'phase' && setupPhases.includes(entry.phase)) current.push(`${entry.phase}@${ms}ms`);
     else if ((entry.event === 'opened' || entry.event === 'failed') && entry.phases && typeof entry.phases === 'object') {
       const totals = Object.entries(entry.phases).filter(([phase, value]) => setupPhases.includes(phase) && count(value) !== 'unknown')
         .map(([phase, value]) => `${phase}=${value}`);
       current.push(`${entry.event} after ${ms}ms`, totals.length ? `(${totals.join(', ')})` : '(no totals)');
-      finish(); current = undefined;
+      finish();
     }
   }
-  if (current) { current.push('not settled'); finish(); }
+  interrupted();
   return lines;
 }
 
