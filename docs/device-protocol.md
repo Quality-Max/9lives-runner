@@ -31,11 +31,26 @@ The receipt records one `open` step under the usual open timeout. This option
 covers app data only. It does not erase the entire device or guarantee a
 Keychain reset. Regular `open()` and explicit `reset()` keep their behavior.
 
+## Android taps by test ID
+
+A visible control may still be disabled or lack its clickable child. Before
+sending a click, the Android agent can refresh a partial lookup, a missing
+match or a control that is not yet actionable. It checks every 100 ms for
+up to two seconds within the operation deadline. An immediately actionable
+control needs no delay. Every refresh requires the same app window and
+one unambiguous target. A change between a bare and a package-qualified
+identifier stops the lookup. The agent sends at most one click, even when
+Android cannot confirm its result. Label, notification and coordinate taps
+use separate paths.
+
 ## Text operations
 
-Android fill requests input focus, then checks that the original control
-is still focused, unique and editable before setting text once. This can
-trigger focus-loss validation on the previous field. It does not simulate
+Android fill checks that a package-qualified field is in an active,
+focused window before requesting input focus. The original field must
+still be focused, unique and editable before the single write. Each
+readiness check allows up to two seconds inside the caller’s deadline.
+A replaced field or a different window stops the operation. Moving focus
+can trigger validation on the previous field. Fill does not simulate
 individual keystrokes or guarantee that the keyboard opens.
 
 iOS reads text fields, search fields and text views through their string value. XCTest

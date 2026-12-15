@@ -30,7 +30,7 @@ import java.util.List;
 public final class Agent extends Instrumentation {
     private static final String VERSION = "9l.device/1";
     private static final int LIMIT = 32768;
-    private static final class Failure extends Exception {
+    static final class Failure extends Exception {
         Failure(String code) { super(code); }
     }
 
@@ -216,6 +216,99 @@ public final class Agent extends Instrumentation {
             }
         }
         return found;
+    }
+
+    // A window can change between the SDK's count and the action, or
+    // halfway through a bare-ID walk. Only the read belongs in this loop.
+    // In particular, "changed" AFTER performAction is never retryable.
+    static abstract class Readiness<T> {
+        abstract T read() throws Exception;
+        long now() { return android.os.SystemClock.elapsedRealtime(); }
+        void pause(long ms) throws Exception { Thread.sleep(ms); }
+
+        final T resolve() throws Exception {
+            long end = now() + 2000;
+            for (int attempt = 0; ; attempt++) {
+                // A sleep can overrun and a successful Binder read can itself
+                // consume the remaining budget. Neither may authorize input.
+                if (now() >= end) throw new Failure("expired");
+                T result;
+                try {
+                    result = read();
+                } catch (Failure e) {
+                    String code = e.getMessage();
+                    if (!"changed".equals(code) && !"missing".equals(code) && !"notHittable".equals(code)) throw e;
+                    if (attempt >= 19 || end - now() <= 100) throw e;
+                    pause(100);
+                    continue;
+                }
+                if (now() >= end) throw new Failure("expired");
+                return result;
+            }
+        }
+    }
+
+    private abstract class ControlRead extends Readiness<AccessibilityNodeInfo> {
+        final int window;
+        ControlRead(int window) { this.window = window; }
+
+        @Override void pause(long ms) throws Exception {
+            check();
+            if (deadline - System.currentTimeMillis() <= ms) throw new Failure("expired");
+            super.pause(ms);
+        }
+
+        AccessibilityNodeInfo freshRoot() throws Exception {
+            check();
+            if (!ui.clearCache()) throw new Failure("changed");
+            AccessibilityNodeInfo root = ui.getRootInActiveWindow();
+            if (root == null) throw new Failure("missing");
+            if (!owned(root) || root.getWindowId() != window) throw new Failure("windowChanged");
+            return root;
+        }
+    }
+
+    private AccessibilityNodeInfo readyButton(AccessibilityNodeInfo initial, String resource, String id) throws Exception {
+        return new ControlRead(initial.getWindowId()) {
+            boolean first = true;
+            String resolvedName;
+            @Override AccessibilityNodeInfo read() throws Exception {
+                check();
+                AccessibilityNodeInfo root = first ? initial : freshRoot();
+                first = false;
+                List<AccessibilityNodeInfo> matches = named(root, resource, id);
+                if (matches.size() != 1) throw new Failure(matches.isEmpty() ? "missing" : "ambiguous");
+                AccessibilityNodeInfo node = matches.get(0);
+                String name = node.getViewIdResourceName();
+                if (resolvedName != null && !resolvedName.equals(name)) throw new Failure("unsupported");
+                resolvedName = name;
+                AccessibilityNodeInfo button = acting(node, id.equals(name), CLICK);
+                if (button == null || !node.isVisibleToUser() || !node.isEnabled() ||
+                        !button.isVisibleToUser() || !button.isEnabled()) throw new Failure("notHittable");
+                return button;
+            }
+        }.resolve();
+    }
+
+    // A native field may appear before its window accepts focus. Check
+    // again after focusing, when the IME may have changed the active tree.
+    // Always bind the write to the original, still-unique resource node.
+    private AccessibilityNodeInfo readyField(AccessibilityNodeInfo original, String resource, boolean requireFocus) throws Exception {
+        return new ControlRead(original.getWindowId()) {
+            @Override AccessibilityNodeInfo read() throws Exception {
+                AccessibilityNodeInfo root = freshRoot();
+                List<AccessibilityNodeInfo> matches = root.findAccessibilityNodeInfosByViewId(resource);
+                if (matches.size() != 1) throw new Failure(matches.isEmpty() ? "missing" : "ambiguous");
+                AccessibilityNodeInfo field = matches.get(0);
+                if (!owned(field) || !resource.equals(field.getViewIdResourceName()) || !field.equals(original) ||
+                        !field.isEditable() || field.isPassword() != original.isPassword()) throw new Failure("fieldReplaced");
+                AccessibilityWindowInfo active = field.getWindow();
+                if (active == null || !active.isFocused() || !active.isActive() ||
+                        !field.isVisibleToUser() || !field.isEnabled() ||
+                        (!field.isFocused() && (requireFocus || !field.isFocusable()))) throw new Failure("notHittable");
+                return field;
+            }
+        }.resolve();
     }
 
     static abstract class Observation {
@@ -459,6 +552,12 @@ public final class Agent extends Instrumentation {
             return bool(false);
         }
         String resource = target + ":id/" + id;
+        if (op.equals("tap")) {
+            AccessibilityNodeInfo button = readyButton(root, resource, id);
+            check();
+            if (!button.performAction(AccessibilityNodeInfo.ACTION_CLICK)) throw new Failure("changed");
+            return new String[0];
+        }
         List<AccessibilityNodeInfo> matches = only ? walk(root, "", Match.FIELD) : named(root, resource, id);
         if (op.equals("count")) return new String[]{Integer.toString(Math.min(2, matches.size()))};
         // Count and visibility are separate requests. An absent control in
@@ -486,26 +585,6 @@ public final class Agent extends Instrumentation {
                 String text = read.toString();
                 if (text.getBytes(StandardCharsets.UTF_8).length > 4096) throw new Failure("unsupported");
                 return new String[]{text};
-            case "tap":
-                AccessibilityNodeInfo button = acting(node, bare, CLICK);
-                // Flutter can report a control's own node a frame or more before
-                // the node that takes its click: look again for up to 2 s.
-                for (int i = 0; i < 20 && button == null && bare; i++) {
-                    check();
-                    Thread.sleep(100);
-                    if (!ui.clearCache()) continue;
-                    root = ui.getRootInActiveWindow();
-                    if (!owned(root) || root.getWindowId() != node.getWindowId()) throw new Failure("changed");
-                    matches = named(root, resource, id);
-                    if (matches.size() > 1) throw new Failure("ambiguous");
-                    if (matches.isEmpty() || !id.equals(matches.get(0).getViewIdResourceName())) throw new Failure("changed");
-                    node = matches.get(0);
-                    button = acting(node, true, CLICK);
-                }
-                if (button == null || !node.isVisibleToUser() || !node.isEnabled() || !button.isVisibleToUser() || !button.isEnabled()) throw new Failure("notHittable");
-                check();
-                if (!button.performAction(AccessibilityNodeInfo.ACTION_CLICK)) throw new Failure("changed");
-                return new String[0];
             case "fill-only":
             case "fill":
                 String value = args.get(only ? 0 : 1);
@@ -524,6 +603,7 @@ public final class Agent extends Instrumentation {
                 }
                 if (field == null || value.getBytes(StandardCharsets.UTF_8).length > 4096 ||
                         value.matches("(?s).*\\p{Cc}.*")) throw new Failure("unsupported");
+                if (!bare) field = readyField(field, resource, false);
                 // A password field shows its mask: the write is checked by length only.
                 boolean secret = field.isPassword();
                 if (!field.isVisibleToUser() || !field.isEnabled()) throw new Failure("notHittable");
@@ -536,10 +616,12 @@ public final class Agent extends Instrumentation {
                     check();
                     if (!bare || !field.performAction(AccessibilityNodeInfo.ACTION_CLICK)) throw new Failure("focusRefused");
                 }
-                for (int i = 0; ; i++) {
+                if (!bare) {
+                    field = readyField(field, resource, true);
+                } else for (int i = 0; ; i++) {
                     check();
                     if (ui.clearCache() && field.refresh() && field.isFocused()) break;
-                    if (!bare || i == 30) throw new Failure("focusLost");
+                    if (i == 30) throw new Failure("focusLost");
                     Thread.sleep(100);
                 }
                 // A Flutter input connection can still be attaching after
@@ -557,10 +639,12 @@ public final class Agent extends Instrumentation {
                 }
                 if (!owned(field) || !field.isVisibleToUser() || !field.isEnabled() || !field.isEditable() || field.isPassword() != secret ||
                         (!bare && !resource.equals(field.getViewIdResourceName()))) throw new Failure("fieldChanged");
-                root = ui.getRootInActiveWindow();
-                if (!owned(root)) throw new Failure("windowChanged");
-                matches = only ? walk(root, "", Match.FIELD) : named(root, resource, id);
-                if (matches.size() != 1 || !field.equals(acting(matches.get(0), bare, EDIT))) throw new Failure("fieldReplaced");
+                if (bare) {
+                    root = ui.getRootInActiveWindow();
+                    if (!owned(root)) throw new Failure("windowChanged");
+                    matches = only ? walk(root, "", Match.FIELD) : named(root, resource, id);
+                    if (matches.size() != 1 || !field.equals(acting(matches.get(0), bare, EDIT))) throw new Failure("fieldReplaced");
+                }
                 Bundle input = new Bundle();
                 input.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value);
                 check();

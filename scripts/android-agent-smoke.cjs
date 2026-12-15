@@ -48,15 +48,16 @@ function build(mode) {
   return JSON.parse(fs.readFileSync(path.join(root, '.context', dir, 'build.json'), 'utf8'));
 }
 
-function checkTextPersistence() {
+function checkAgentPolicies() {
   const jar = path.join(process.env.ANDROID_HOME, 'platforms/android-35/android.jar');
   const bin = path.join(process.env.JAVA_HOME, 'bin');
-  prepare(path.join(bin, 'javac'), ['-cp', jar, '-d', work, 'native/android/Agent.java', 'testdata/android/TextPersistenceTest.java']);
+  prepare(path.join(bin, 'javac'), ['-cp', jar, '-d', work, 'native/android/Agent.java', 'testdata/android/TextPersistenceTest.java', 'testdata/android/ReadinessTest.java']);
+  prepare(path.join(bin, 'java'), ['-cp', work + path.delimiter + jar, 'dev.ninelives.agent.ReadinessTest']);
   prepare(path.join(bin, 'java'), ['-cp', work + path.delimiter + jar, 'dev.ninelives.agent.TextPersistenceTest']);
 }
 
 async function main() {
-  checkTextPersistence();
+  checkAgentPolicies();
   prepare('go', ['build', '-o', engine, './cmd/9l']);
   const creation = command(engine, ['provenance', spec, '--agent', 'codex']);
   assert.equal(creation.status, 0, provenanceFailure(creation));
