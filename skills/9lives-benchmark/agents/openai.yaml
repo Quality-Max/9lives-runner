@@ -1,0 +1,4 @@
+interface:
+  display_name: "9lives Benchmark"
+  short_description: "Compare 9lives speed and reliability on matched tests"
+  default_prompt: "Use $9lives-benchmark to compare 9lives with another runner on matched scenarios and report timing and completion separately."
