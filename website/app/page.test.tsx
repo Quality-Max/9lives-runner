@@ -85,10 +85,10 @@ it('offers a user-initiated Android recording and explains the timing boundary',
   expect(screen.getByRole('link', {name: /Android demo on YouTube/}).getAttribute('href')).toBe('https://youtube.com/shorts/1byQEvxdytQ');
 });
 
-it('connects the TypeScript excerpt to both recorded outcomes and the full source', () => {
+it('connects the simplified TypeScript to both recorded outcomes and the full source', () => {
   render(<Home />);
   expect(screen.getByRole('link', {name: /Full spec/}).getAttribute('href')).toContain('demo/transfer/transfer.spec.ts');
-  expect(document.querySelector('.spec-source pre')?.textContent).toContain("app.getByTestId('receipt').toHaveText(expected");
+  expect(document.querySelector('.spec-source pre')?.textContent).toContain("await receipt.toHaveText('Sent $5');");
   expect(screen.getByRole('radio', {name:'Passing builds'}).matches(':checked')).toBe(true);
   expect(screen.getByText('Sent $6 to Ada')).toBeTruthy();
   expect(screen.getByText('Sent $999')).toBeTruthy();

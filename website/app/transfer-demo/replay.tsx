@@ -1,14 +1,11 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { repository } from '../discovery';
-import { lines } from '../transfer-example';
+import { fullSpec, lines } from '../transfer-example';
 import { rows } from './recorded';
-import evidence from './runs.json';
 import styles from './page.module.css';
 
 const lineNumbers = [48, 49, 50, 53];
-const spec = repository + '/blob/' + evidence.commit + '/demo/transfer/transfer.spec.ts#L41-L54';
 
 export function Replay() {
   const [broken, setBroken] = useState(true);
@@ -83,8 +80,8 @@ export function Replay() {
       </button>
     </div>
     <figure className={styles.source}>
-      <figcaption><span>transfer.spec.ts · select a line</span><a href={spec}>Full spec ↗</a></figcaption>
-      <div role="group" aria-label="Step through the shared TypeScript">
+      <figcaption><span>Web + iOS · simplified</span><a href={fullSpec}>Full spec ↗</a></figcaption>
+      <div role="group" aria-label="Step through the simplified TypeScript">
         {lines.map((line, index) =>
           <button key={line} aria-current={step === index ? 'step' : undefined} onClick={() => select(index)}>
             <span>{lineNumbers[index]}</span>
@@ -94,6 +91,6 @@ export function Replay() {
           </button>)}
       </div>
     </figure>
-    <p className={styles.caption}>Shared steps only. Android also checks the confirmation box. <a href="/transfer/native.mp4">Watch the earlier recording ↗</a></p>
+    <p className={styles.caption}>Android also checks the recipient with <code>{"receipt.toHaveText('Sent $5 to Ada')"}</code>. The full test checks the text once. <a href="/transfer/native.mp4">Watch the earlier recording ↗</a></p>
   </section>;
 }

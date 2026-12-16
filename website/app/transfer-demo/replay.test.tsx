@@ -14,6 +14,25 @@ function press(name: RegExp) {
   fireEvent.click(screen.getByRole('button', { name }));
 }
 
+it('lets readers step through the simplified code and open the exact recorded spec', () => {
+  render(<Replay />);
+  const steps = within(screen.getByRole('group', {name: /simplified TypeScript/})).getAllByRole('button');
+  expect(steps.map(step => step.querySelector('code')?.textContent)).toEqual([
+    "await amount.fill('5');",
+    'await send.tap();',
+    'await receipt.toBeVisible();',
+    "await receipt.toHaveText('Sent $5');",
+  ]);
+  expect(screen.getByText("receipt.toHaveText('Sent $5 to Ada')")).toBeTruthy();
+  for (const [i, verdict] of ['Done', 'Done', 'Pass', 'Fail'].entries()) {
+    fireEvent.click(steps[i]);
+    expect(screen.getByRole('button', {current: 'step'})).toBe(steps[i]);
+    expect(screen.getAllByText(verdict)).toHaveLength(3);
+  }
+  expect(screen.getByRole('link', {name: /Full spec/}).getAttribute('href'))
+    .toContain('/blob/' + evidence.commit + '/demo/transfer/transfer.spec.ts#L41-L54');
+});
+
 it('keeps the same wrong receipts as the check changes from visibility to text', () => {
   render(<Replay />);
   const receipts = screen.getAllByRole('article');
@@ -79,6 +98,5 @@ it('ties each replay to one executed test and the receipt assertion on the broke
     expect(runs.find(r => r.build === 'defect')).toMatchObject({status: 'failed', exitCode: 1,
       failure: {operation: 'assert-text', control: 'receipt', class: 'assertion', reason: 'assertion_failed'}});
   }
-  expect(screen.getByRole('link', {name: /Full spec/}).getAttribute('href')).toContain(evidence.commit);
   expect(screen.getAllByText('assert-text')).toHaveLength(3);
 });
