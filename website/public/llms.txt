@@ -19,6 +19,7 @@ Fetching the site root without `Accept: text/html` returns the installer script 
 - [Coding agents and MCP](https://9lives.run/docs/mcp): Interpret passed, failed and incomplete results and check target availability.
 - [Appium comparison](https://9lives.run/compare/appium): Device limits and Android timings from one app.
 - [Maestro comparison](https://9lives.run/compare/maestro): Compare a scoped YAML check with a TypeScript assertion.
+- [Interactive transfer demo](https://9lives.run/transfer-demo) — Step through a simulated $5 transfer and compare six recorded results in Chromium, Android emulator and iOS Simulator.
 - [Mosaicast replay](https://9lives.run/mosaicast): Check the displayed track title, not just the Pause control.
 
 - [Repository README](https://raw.githubusercontent.com/Quality-Max/9lives-runner/main/README.md): What 9lives is, what is available, and what each result establishes.

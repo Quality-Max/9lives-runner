@@ -1,16 +1,6 @@
-const source = 'https://github.com/Quality-Max/9lives-runner/blob/main/demo/transfer/transfer.spec.ts';
+import { lines, results } from './transfer-example';
 
-const lines = [
-  "await app.getByTestId('amount').fill('5', {timeoutMs: 60_000});",
-  "await app.getByTestId('send').tap({timeoutMs: 15_000});",
-  "await app.getByTestId('receipt').toBeVisible(10_000);",
-  "await app.getByTestId('receipt').toHaveText(expected, 15_000, {poll: false});",
-];
-const results = [
-  ['Chromium', 'Sent $5', 'Sent $6'],
-  ['Android', 'Sent $5 to Ada', 'Sent $6 to Ada'],
-  ['iOS Simulator', 'Sent $5', 'Sent $999'],
-];
+const source = 'https://github.com/Quality-Max/9lives-runner/blob/main/demo/transfer/transfer.spec.ts';
 
 export function SharedSpec() {
   return <div className="spec-example">
@@ -30,7 +20,7 @@ export function SharedSpec() {
       <input type="radio" name="build" id="defect-build" />
       <label htmlFor="defect-build">Broken builds</label>
       {[false, true].map(broken => <div key={String(broken)} className={broken ? 'broken-results' : 'passing-results'}>
-        {results.map(([platform, expected, actual]) => <div className="receipt-row" key={platform}>
+        {results.map(({ name: platform, expected, actual }) => <div className="receipt-row" key={platform}>
           <div><strong>{platform}</strong><code>{broken ? actual : expected}</code></div>
           <b>{broken ? 'Fail' : 'Pass'}</b>
         </div>)}

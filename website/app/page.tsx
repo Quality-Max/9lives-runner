@@ -85,7 +85,7 @@ export default function Home() {
           <p className="eyebrow">Open source · Built for Playwright teams</p>
           <h1 id="hero-title">One TypeScript test for <span>web, Android and iOS.</span></h1>
           <p className="hero-copy">9lives by QualityMax is an open-source testing framework built on Playwright Test. Share one <code>@9l/playwright</code> fixture across Chromium and two native apps without running an Appium server.</p>
-          <div className="actions"><a className="button primary" href="#start">Run it yourself <span aria-hidden="true">↓</span></a><a className="button secondary" href="#framework">See the TypeScript ↓</a></div>
+          <div className="actions"><a className="button primary" href="#start">Run it yourself <span aria-hidden="true">↓</span></a><a className="button secondary" href="/transfer-demo">Try the $5 demo →</a></div>
           <p className="small-note">Local runs · No account required · Apache-2.0</p>
           <p className="small-note">Both native drivers are experimental. Use an Android emulator or iOS Simulator.</p>
           <p className="small-note"><a href="/playwright-mobile-testing">Mobile testing guide →</a> · <a href="#android-demo">Watch four Android runs at real speed ↓</a> · <a href="/mosaicast">Catch a wrong song in Mosaicast →</a></p>
@@ -104,6 +104,7 @@ export default function Home() {
         <div className="spec-guide">
           <h3>What carries over from Playwright?</h3>
           <p>Keep your web specs and configuration. For a shared test, use <code>createTargetTest</code> from <code>@9l/playwright</code> and give the same control a matching test ID on each platform. Use <code>app.getByTestId()</code> for shared steps. Browser-only APIs like <code>page.route()</code> stay in web tests.</p>
+          <a className="text-link" href="/transfer-demo">Step through the $5 test →</a>
           <a className="text-link" href={transferGuide}>Run the transfer example →</a>
           <a className="text-link" href={`${repository}/blob/main/docs/targets.md`}>Explore the shared API →</a>
         </div>

@@ -1,0 +1,114 @@
+{
+  "commit": "e9de43dc76f8bc0b06640c4f4232a9b7a9871066",
+  "specSHA256": "63f45c5102fa123cb64da43bcd5ea476006ada9fa89d24ddf13f6be64173a3a9",
+  "runs": [
+    {
+      "build": "healthy",
+      "target": "web:finance",
+      "startedAt": "2026-12-16T15:00:46.443303Z",
+      "status": "passed",
+      "validated": true,
+      "attempt": 1,
+      "executedTests": 1,
+      "skippedTests": 0,
+      "exitCode": 0,
+      "targetAssertions": 3,
+      "verifiedAssertions": 0,
+      "assertionCoverage": "unknown"
+    },
+    {
+      "build": "defect",
+      "target": "web:finance",
+      "startedAt": "2026-12-16T15:00:47.369799Z",
+      "status": "failed",
+      "validated": true,
+      "attempt": 1,
+      "executedTests": 1,
+      "skippedTests": 0,
+      "exitCode": 1,
+      "targetAssertions": 2,
+      "verifiedAssertions": 0,
+      "assertionCoverage": "unknown",
+      "failure": {
+        "class": "assertion",
+        "operation": "assert-text",
+        "control": "receipt",
+        "reason": "assertion_failed"
+      }
+    },
+    {
+      "build": "healthy",
+      "target": "android:finance",
+      "startedAt": "2026-12-16T15:00:47.947885Z",
+      "status": "passed",
+      "validated": true,
+      "attempt": 1,
+      "executedTests": 1,
+      "skippedTests": 0,
+      "exitCode": 0,
+      "targetAssertions": 4,
+      "verifiedAssertions": 0,
+      "assertionCoverage": "unknown",
+      "deviceProtocol": "9l.device/1"
+    },
+    {
+      "build": "defect",
+      "target": "android:finance",
+      "startedAt": "2026-12-16T15:01:10.904797Z",
+      "status": "failed",
+      "validated": true,
+      "attempt": 1,
+      "executedTests": 1,
+      "skippedTests": 0,
+      "exitCode": 1,
+      "targetAssertions": 3,
+      "verifiedAssertions": 0,
+      "assertionCoverage": "unknown",
+      "failure": {
+        "class": "assertion",
+        "operation": "assert-text",
+        "control": "receipt",
+        "layer": "app",
+        "reason": "assertion_failed"
+      },
+      "deviceProtocol": "9l.device/1"
+    },
+    {
+      "build": "healthy",
+      "target": "ios:finance",
+      "startedAt": "2026-12-16T15:01:32.829047Z",
+      "status": "passed",
+      "validated": true,
+      "attempt": 1,
+      "executedTests": 1,
+      "skippedTests": 0,
+      "exitCode": 0,
+      "targetAssertions": 3,
+      "verifiedAssertions": 0,
+      "assertionCoverage": "unknown",
+      "deviceProtocol": "9l.device/1"
+    },
+    {
+      "build": "defect",
+      "target": "ios:finance",
+      "startedAt": "2026-12-16T15:02:07.345563Z",
+      "status": "failed",
+      "validated": true,
+      "attempt": 1,
+      "executedTests": 1,
+      "skippedTests": 0,
+      "exitCode": 1,
+      "targetAssertions": 2,
+      "verifiedAssertions": 0,
+      "assertionCoverage": "unknown",
+      "failure": {
+        "class": "assertion",
+        "operation": "assert-text",
+        "control": "receipt",
+        "layer": "app",
+        "reason": "assertion_failed"
+      },
+      "deviceProtocol": "9l.device/1"
+    }
+  ]
+}
