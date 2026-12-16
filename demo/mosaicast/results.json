@@ -1,0 +1,56 @@
+{
+  "runner": "0.10.1",
+  "sdk": "0.10.1",
+  "specSHA256": "8c8867c242e62a4ff7191f40f2a4953921b643fc0182878d540fe2ebbaef9af0",
+  "mosaicastRevision": "0842f7bcb1dba452cccbed36646e810b0d0a2007",
+  "runs": [
+    {
+      "target": "ios:mosaicast",
+      "patches": [
+        "player.patch"
+      ],
+      "runId": "run-20261216T001016Z-a06945d81404",
+      "attempt": 1,
+      "status": "passed",
+      "executedTests": 1,
+      "skippedTests": 0,
+      "validated": true,
+      "failureCount": 0
+    },
+    {
+      "target": "android:mosaicast",
+      "patches": [
+        "player.patch"
+      ],
+      "runId": "run-20261216T000926Z-d93a6f08cbb8",
+      "attempt": 1,
+      "status": "passed",
+      "executedTests": 1,
+      "skippedTests": 0,
+      "validated": true,
+      "failureCount": 0
+    },
+    {
+      "target": "ios:mosaicast",
+      "patches": [
+        "player.patch",
+        "wrong-song.patch"
+      ],
+      "runId": "run-20261216T001141Z-caa34639b1cd",
+      "attempt": 1,
+      "status": "failed",
+      "executedTests": 1,
+      "skippedTests": 0,
+      "validated": true,
+      "failureCount": 1,
+      "failure": {
+        "operation": "assert-text",
+        "control": "now-playing-title",
+        "step": "assertion",
+        "reason": "assertion_failed",
+        "class": "assertion",
+        "layer": "app"
+      }
+    }
+  ]
+}

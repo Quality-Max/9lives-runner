@@ -15,7 +15,7 @@ An agent can inspect a screen, run a test on a specific target and read
 the result as JSON. 9lives validates the execution evidence for each
 target. A missing report cannot produce a passing result.
 
-[Why 9lives?](#why-9lives) · [Run the example](demo/transfer/README.md) · [Install the CLI](#install-and-run) ·
+[Mosaicast replay](https://9lives.run/mosaicast) · [Why 9lives?](#why-9lives) · [Run the example](demo/transfer/README.md) · [Install the CLI](#install-and-run) ·
 [Native drivers](docs/device-protocol.md#install-and-check-drivers) ·
 [Agent setup](docs/agent-setup.md) · [Compatibility](#compatibility) · [9lives.run](https://9lives.run/)
 
@@ -65,6 +65,24 @@ never started by checking the failed operation and failure class.
 [Run the example](demo/transfer/README.md) ·
 [Watch the passing run](https://9lives.run/transfer/healthy.mp4) ·
 [Watch the failure](https://9lives.run/transfer/defect.mp4)
+
+## Catch a wrong track in Mosaicast
+
+[Replay a native music player test](https://9lives.run/mosaicast). Choose
+**Last light** on page two of an album and return to the player. The Pause
+button appears even when we deliberately break the displayed title. One
+extra assertion catches the mistake.
+
+```ts
+await app.getByTestId('now-playing-title').toHaveText('Last light');
+```
+
+[![Mosaicast replay showing a passing Pause check and a failing title check on the deliberately altered build](website/public/mosaicast/preview.png)](https://9lives.run/mosaicast)
+
+The [same TypeScript test](demo/mosaicast/demo.spec.ts) passed on iOS
+Simulator and an Android emulator. The altered iOS build failed at
+`assert-text`. [Inspect the results and reproduce both outcomes](demo/mosaicast/README.md)
+using Mosaicast’s offline demo. No receiver is needed.
 
 ## Why 9lives?
 

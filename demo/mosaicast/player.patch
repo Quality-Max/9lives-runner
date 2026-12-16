@@ -1,0 +1,29 @@
+diff --git a/apps/mobile/src/components/playback.tsx b/apps/mobile/src/components/playback.tsx
+index 7cebbca..458c531 100644
+--- a/apps/mobile/src/components/playback.tsx
++++ b/apps/mobile/src/components/playback.tsx
+@@ -32,7 +32,7 @@ export function PlaybackPanel() {
+     </View>
+     <View style={{ flex: compact ? 1 : undefined, minWidth: 0, gap: 4 }}>
+       <Copy kind="label" lines={1}>{!on ? sourceLabel(locale, status.input, input?.name ?? status.input) : radio ? t('radio') : t('nowPlaying')}{on && track ? ` · ${t(track.playback === 'play' ? 'playing' : track.playback === 'pause' ? 'paused' : 'stopped')}` : ''}</Copy>
+-      <Copy kind={compact ? 'heading' : 'title'} lines={2}>{title}</Copy>
++      <Copy testID="now-playing-title" kind={compact ? 'heading' : 'title'} lines={2}>{title}</Copy>
+       <Copy kind="small" lines={on ? 2 : 4}>{subtitle}</Copy>
+       {on && track && track.duration !== undefined && track.duration > 0 && track.elapsed !== undefined &&
+         <TrackProgress elapsed={track.elapsed} duration={track.duration} playing={real && !controlsDisabled && track.playback === 'play'} key={JSON.stringify([track.title, track.artist, track.elapsed, track.duration, track.playback])}/>}
+diff --git a/apps/mobile/src/components/ui.tsx b/apps/mobile/src/components/ui.tsx
+index 577f401..c197069 100644
+--- a/apps/mobile/src/components/ui.tsx
++++ b/apps/mobile/src/components/ui.tsx
+@@ -12,9 +12,9 @@ export const styles = StyleSheet.create({
+   stack: { gap: 16 }, smallStack: { gap: 8 },
+ });
+
+-export function Copy({ children, kind = 'body', color, style, accessibilityRole, lines }: { children: ReactNode; kind?: 'body' | 'title' | 'heading' | 'small' | 'label'; color?: string; style?: StyleProp<import('react-native').TextStyle>; accessibilityRole?: TextProps['accessibilityRole']; lines?: number }) {
++export function Copy({ children, kind = 'body', color, style, accessibilityRole, lines, testID }: { children: ReactNode; kind?: 'body' | 'title' | 'heading' | 'small' | 'label'; color?: string; style?: StyleProp<import('react-native').TextStyle>; accessibilityRole?: TextProps['accessibilityRole']; lines?: number; testID?: string }) {
+   const { colors } = useApp();
+-  return <Text accessibilityRole={accessibilityRole} numberOfLines={lines} style={[{ color: color ?? (kind === 'small' || kind === 'label' ? colors.muted : colors.text) }, typography[kind], style]}>{children}</Text>;
++  return <Text testID={testID} accessibilityRole={accessibilityRole} numberOfLines={lines} style={[{ color: color ?? (kind === 'small' || kind === 'label' ? colors.muted : colors.text) }, typography[kind], style]}>{children}</Text>;
+ }
+ const typography = StyleSheet.create({
+   body: { fontSize: 16, lineHeight: 24 }, title: { fontSize: 30, lineHeight: 36, fontWeight: '700', letterSpacing: -0.9 },
