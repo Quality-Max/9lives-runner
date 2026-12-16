@@ -159,6 +159,9 @@
   selection cannot be established. Experimental iOS Simulator comparisons
   require an owned simulator and matching recorded app and runtime
   metadata across the pair.
+- `--device-reuse fresh|batch` overrides the SDK setting for owned native
+  agent targets. One spec declares one test per flow. See [native batch
+  reuse](native-batch.md) for admission, deadlines, receipts and migration.
 - Config and projects: `--config <file>` runs the specs with that Playwright
   config instead of the one Playwright finds (with `--sdk` it replaces the
   detected config), and `--project <name>` (repeatable, up to 16) runs only

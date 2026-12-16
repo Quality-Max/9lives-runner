@@ -155,10 +155,16 @@ opaque ID, coarse kind and `retained: false`; bodies, names and file paths are n
 copied. These records describe attachments produced by Playwright without
 claiming that the attachment contents were retained or verified. File attachments
 can remain in Playwright's own output directory under the user's configuration.
+A [native batch](native-batch.md) can include an optional closed
+`deviceReuse` decision on `test_end`. Go checks a reused runtime against
+the previous completed lease. Failed tests can carry `unverified` when
+the worker exited before reporting its decision. The recorder keeps no
+baseline text. Use a matching CLI and SDK.
+
 An Android driver's opt-in failure capture (`9l.failure-screenshot`,
 `9l.failure-view-tree`) is such a pair of file attachments; the reporter
 accepts it only on a failed native test, once each, and never forwards its
-contents. See [Android](android-driver.md#failure-screenshot-and-view-tree-opt-in).
+contents. Native agent fixtures also support an opt-in failure PNG on either platform. See [Android](android-driver.md#failure-screenshot-and-view-tree-opt-in).
 
 A failed typed target step (see [targets](targets.md)) also sends its stop
 reason, a `[a-z_]{1,64}` token taken only from the fixture's own

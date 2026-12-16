@@ -1,14 +1,15 @@
+import {managed} from './device-batch';
 import {OpenTimings} from './open-timings';
 import {execFile, spawn, type ChildProcess} from 'node:child_process';
 import {createHash, randomUUID} from 'node:crypto';
 import {closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readSync} from 'node:fs';
-import {mkdir, mkdtemp, readFile, writeFile, symlink, copyFile, chmod, rm} from 'node:fs/promises';
+import {stat, mkdir, mkdtemp, readFile, writeFile, symlink, copyFile, chmod, rm} from 'node:fs/promises';
 import {join, resolve, isAbsolute} from 'node:path';
 import {homedir} from 'node:os';
 import {createServer} from 'node:net';
 import {setTimeout as delay} from 'node:timers/promises';
 import {targetVersion} from './protocol';
-import {TargetSetupError, targetCapabilities, type SetupPhase, controlPattern, type TargetContext, type TargetDriver, type TargetHandle, type BiometricOutcome, type TargetLayerEvidence} from './targets';
+import {failureCaptureLimits, TargetSetupError, targetCapabilities, type SetupPhase, controlPattern, type TargetContext, type TargetDriver, type TargetHandle, type BiometricOutcome, type TargetLayerEvidence} from './targets';
 import {vmServiceAddress, flutterHasIdentifier} from './flutter-semantics';
 import {deviceProtocol, deviceRequestContext, DeviceReplyError, type DeviceChannel} from './device-protocol';
 import {connectIOSAgent} from './ios-agent';
@@ -306,6 +307,7 @@ export function nativeIOSTargetDriver(options: NativeIOSTargetOptions): TargetDr
   if ((options.templateUDID !== undefined && (typeof options.templateUDID !== 'string' || !uuid.test(options.templateUDID))) ||
       ('agentProducts' in options && (typeof options.agentProducts !== 'string' || !isAbsolute(options.agentProducts) || options.agentProducts.length > 1024)) ||
       ['toolsRoot', 'wdaProducts', 'biometrics', 'appTree'].some(key => key in options)) throw fail('invalid_options');
+  options = structuredClone(options);
   if (options.agentProducts) return createIOSDriver(options, options.agentProducts, undefined, options.buttonLabels, options.templateUDID, options.textLabels);
   const installed = installedDriver('ios');
   return createIOSDriver(options, installed.path, installed, options.buttonLabels, options.templateUDID, options.textLabels);
@@ -993,7 +995,7 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
     const actions = deviceAgentActions(currentAgent, appProcess, 'ios', buttonLabels, textLabels);
     const readDigest = async (c: TargetContext) => (await currentAgent().call(deviceRequestContext(c), 'screen-digest'))[0];
     // Native open already installs into a new Simulator or a system-only clone.
-    return {kind, appId, version, capabilities, open, openClean: open, close, runtime, setup, reset,
+    const owned: TargetDriver = {kind, appId, version, capabilities, open, openClean: open, close, runtime, setup, reset,
       openTimings: () => timings.snapshot(),
       ...actions,
       get screenDigest() { return digestSupported ? readDigest : undefined; },
@@ -1009,6 +1011,55 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
       },
       async activate(c) { await iosRestart(currentAgent, appProcess, c); },
       tapAt: (point, c) => actions.touch!(point, c)};
+    const verify = async (c: TargetContext) => {
+      check(c);
+      const devices = JSON.parse(await simctl(['list', 'devices', '-j'], c)).devices;
+      const matches = devices[options.runtime].filter((d: any) => d.udid === udid || d.name === owner);
+      if (matches.length !== 1 || matches[0].udid !== udid || matches[0].name !== owner ||
+          matches[0].deviceTypeIdentifier !== options.deviceType || !matches[0].isAvailable || matches[0].state !== 'Booted')
+        throw fail('ownership_mismatch');
+      check(c);
+    };
+    let productsDigest = '';
+    return managed(owned, [options, agentProducts, installed, env], {
+      async prepare(c) {
+        await verify(c);
+        productsDigest = treeDigests(agentProducts, true).declared;
+        if (installed && productsDigest !== installed.sha256) throw fail('agent_digest_mismatch');
+      },
+      async screenshot(c) {
+        await verify(c);
+        const file = join(directory, `failure-${randomUUID()}.png`);
+        try {
+          await simctl(['io', udid, 'screenshot', '--type=png', file], c);
+          if ((await stat(file)).size > failureCaptureLimits.screenshotBytes) throw fail('screenshot_limit');
+          return await readFile(file);
+        } finally { await rm(file, {force: true}); }
+      },
+      async reset(c) {
+        await verify(c);
+        if (iosAppDigest(resolve(options.app)) !== options.appSHA256 ||
+            treeDigests(agentProducts, true).declared !== productsDigest) throw fail('build_changed');
+        const container = () => simctl(['get_app_container', udid, options.bundleId, 'data'], c);
+        const before = await container();
+        if (!isAbsolute(before) || !before.includes(udid)) throw fail('foreign_container');
+        await currentAgent().call(c, 'terminate');
+        launch = '';
+        await simctl(['privacy', udid, 'reset', 'all', options.bundleId], c);
+        await simctl(['uninstall', udid, options.bundleId], c);
+        await simctl(['keychain', udid, 'reset'], c);
+        const start = performance.now();
+        await install(c);
+        const installMs = Math.round(performance.now() - start);
+        const after = await container();
+        if (!isAbsolute(after) || !after.includes(udid) || before === after) throw fail('container_not_reset');
+        await launchNative(c);
+        const [width, height] = await currentAgent().call(c, 'viewport');
+        if (width !== evidence?.viewportWidth || height !== evidence.viewportHeight) throw fail('viewport_changed');
+        check(c);
+        return installMs;
+      },
+    });
   }
   return driver;
 }

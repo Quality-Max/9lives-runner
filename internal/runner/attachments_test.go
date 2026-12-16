@@ -240,7 +240,8 @@ func TestNativeAttachmentsAreRetainedOnlyOnRequest(t *testing.T) {
 		{"android:finance", false, false, "0", 0},
 		{"android:finance", true, false, "0", 0},
 		{"android:finance", false, true, "0", 0},
-		{"ios:finance", true, true, "0", 0},
+		{"ios:finance", true, false, "0", 0},
+		{"ios:finance", true, true, "1", 2},
 		{"android:finance", true, true, "1", 2},
 	} {
 		root, kept := t.TempDir(), ""

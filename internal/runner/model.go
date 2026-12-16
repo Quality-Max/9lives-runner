@@ -197,6 +197,8 @@ type Receipt struct {
 	// none: its tests have no outcome to report.
 	Tests          []TestOutcome `json:"tests,omitempty"`
 	TestsTruncated bool          `json:"testsTruncated,omitempty"`
+	// IncompleteFlows names required tests only. No validated outcome survived.
+	IncompleteFlows []string `json:"incompleteFlows,omitempty"`
 	// Verifications lists the independent postcondition checks of an attempt
 	// run with `--verify`, one closed record per check in checks-file order.
 	// Each is engine-observed, never worker-reported: the engine probes the
@@ -541,6 +543,10 @@ const (
 
 // TestOutcome is the terminal outcome of one test in validated evidence.
 type TestOutcome struct {
+	// Native flow receipt fields, scoped to the owning job attempt.
+	AttemptID        string `json:"attemptId,omitempty"`
+	DeviceReuse      string `json:"deviceReuse,omitempty"`
+	TargetAssertions int    `json:"targetAssertions,omitempty"`
 	// TestID is the engine's SHA-256 test digest, as in FailedTestSummary. A
 	// plain Playwright report has none.
 	TestID string `json:"testId,omitempty"`

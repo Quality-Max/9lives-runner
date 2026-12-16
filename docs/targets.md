@@ -41,6 +41,9 @@ makes the attempt invalid. A target test may skip itself (for example on one
 platform); as with any SDK skip, the run is complete only with a matching
 `--pin-skip "<file> › <title>"`. Target tests cannot use `test.fail()`.
 
+For several independent tests on one owned device, see
+[experimental batch reuse](native-batch.md). Fresh devices remain the default.
+
 ## API
 
 The mobile examples on this page use Appium. From a source checkout,
@@ -332,7 +335,7 @@ as well (see
 SDK calls it only from the target fixture, once, after a test that failed (`failed` or
 `timedOut`) ended and before the driver closes, and only when the engine
 set `NINELIVES_FAILURE_CAPTURE_KEPT=1` for the attempt (`--failure-details
---keep-attachments` on an `android:` target); never after a pass, skip or
+--keep-attachments` on an `android:` or `ios:` target); never after a pass, skip or
 interruption and never once the driver was released. It returns an optional
 PNG `screenshot` and an optional XML `viewTree`; the SDK checks each against
 `failureCaptureLimits` (8 MiB, 2 MiB, at most 10 s and half the test's
@@ -343,7 +346,7 @@ and the test's outcome is unchanged. This is screen content, unlike every
 other record on this page: it crosses the engine bridge only as two counted
 `artifacts` entries, and from a native target's private output only these
 two files are ever retained. The web driver has no such hook: Playwright's own
-`screenshot: 'only-on-failure'` covers web failures. The iOS driver has none.
+`screenshot: 'only-on-failure'` covers web failures. The owned instrumentation and XCTest fixtures can opt into a PNG with `failureScreenshot: true`.
 
 A `target_setup` frame carries the classification, reason, stage, an optional
 open phase (never with a recheck or a recovery) and, for a declared recovery, its method, press count and whether it restored the

@@ -1,3 +1,4 @@
+#import <Security/Security.h>
 #import <UIKit/UIKit.h>
 #import <LocalAuthentication/LocalAuthentication.h>
 #import <UserNotifications/UserNotifications.h>
@@ -70,8 +71,28 @@
 @property(nonatomic, strong) UITextField *password;
 @end
 @implementation Finance
+// Synthetic presence marker. Check existence only, never read any item data.
+- (NSDictionary *)marker {
+  return @{(__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword,
+           (__bridge id)kSecAttrService: @"9l.fixture.marker"};
+}
 - (void)viewDidLoad {
   [super viewDidLoad]; self.view.backgroundColor = UIColor.systemBackgroundColor;
+  if ([FIXTURE_MODE isEqual:@"isolation"]) {
+    self.receipt = [[UILabel alloc] initWithFrame:CGRectMake(30,120,300,50)];
+    self.receipt.accessibilityIdentifier = @"session.status";
+    BOOL clean = ![NSUserDefaults.standardUserDefaults boolForKey:@"visited"] &&
+      SecItemCopyMatching((__bridge CFDictionaryRef)[self marker], NULL) == errSecItemNotFound;
+    self.receipt.text = clean ? @"Signed out" : @"Residual";
+    [self.view addSubview:self.receipt];
+    UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+    button.frame = CGRectMake(30,200,200,50);
+    [button setTitle:@"Sign in" forState:UIControlStateNormal];
+    button.accessibilityIdentifier = @"sign-in";
+    [button addTarget:self action:@selector(markVisit:) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:button];
+    return;
+  }
   self.amount = [[UITextField alloc] initWithFrame:CGRectMake(30,100,300,50)];
   self.amount.borderStyle = UITextBorderStyleRoundedRect;
   self.amount.placeholder = @"Amount"; self.amount.accessibilityIdentifier = @"amount";
@@ -146,6 +167,12 @@
   [context evaluatePolicy:LAPolicyDeviceOwnerAuthenticationWithBiometrics localizedReason:@"Sign in" reply:^(BOOL success, NSError *failure) {
     dispatch_async(dispatch_get_main_queue(), ^{ self.auth.text = success ? @"Authenticated" : @"Not recognized"; });
   }];
+}
+- (void)markVisit:(id)sender {
+  [NSUserDefaults.standardUserDefaults setBool:YES forKey:@"visited"];
+  BOOL saved = SecItemAdd((__bridge CFDictionaryRef)[self marker], NULL) == errSecSuccess &&
+    SecItemCopyMatching((__bridge CFDictionaryRef)[self marker], NULL) == errSecSuccess;
+  self.receipt.text = saved ? @"Signed in" : @"Write failed";
 }
 - (void)send:(id)sender {
   NSString *documents = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES).firstObject;

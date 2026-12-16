@@ -92,6 +92,9 @@ func writeReceipt(root string, receipt Receipt) (string, error) {
 	if err := os.MkdirAll(directory, 0o700); err != nil {
 		return "", err
 	}
+	if err := writeFlows(directory, receipt); err != nil {
+		return "", err
+	}
 	// Keep the on-disk receipt location-independent so it remains portable.
 	receipt.ReceiptPath = ""
 	raw, err := json.MarshalIndent(receipt, "", "  ")

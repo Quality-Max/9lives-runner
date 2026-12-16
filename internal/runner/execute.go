@@ -575,12 +575,12 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 			diagnosticsPath = filepath.Join(directory, "diagnostics.json")
 			job.Env[diagnostics.DiagnosticsEnv()] = diagnosticsPath
 		}
-		// An opted-in Android failure capture is taken only when this attempt
+		// An opted-in native failure capture is taken only when this attempt
 		// will keep it: failures listed (--failure-details) and their
 		// attachments retained (--keep-attachments). Always set here, so a
 		// value from the caller's environment never decides it.
 		keeps := "0"
-		if strings.HasPrefix(job.Target, "android:") && opts.KeepAttachments && diagnosticsPath != "" {
+		if nativeScratch != "" && opts.KeepAttachments && diagnosticsPath != "" {
 			keeps = "1"
 		}
 		job.Env[FailureCaptureKeptEnv] = keeps
@@ -687,6 +687,8 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 				receipt.Status, receipt.Error, receipt.Validation = StatusNotSelected, validationErr.Error(), "no test in the changed spec is selected"
 			} else if validationErr != nil {
 				receipt.Status, receipt.Error, receipt.Validation = StatusError, validationErr.Error(), invalidReport
+			} else if err := validateDeviceMode(job.Env["NINELIVES_DEVICE_REUSE"], validation); err != nil {
+				receipt.Status, receipt.Error, receipt.Validation = StatusError, err.Error(), invalidReport
 			} else if err := validateValidation(validation); err != nil {
 				receipt.Status, receipt.Error, receipt.Validation = StatusError, err.Error(), invalidReport
 			} else {
@@ -791,7 +793,7 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 		// A native target's attachments, such as an opted-in failure capture,
 		// are in its private scratch: reported only to be retained.
 		nativeOutput := ""
-		if nativeScratch != "" && opts.KeepAttachments && strings.HasPrefix(job.Target, "android:") {
+		if nativeScratch != "" && opts.KeepAttachments {
 			nativeOutput = filepath.Join(nativeScratch, "playwright-output")
 		}
 		if within, ok := reporter.(AttachmentRootReporter); ok && nativeOutput != "" {
@@ -830,6 +832,11 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 			tests = withTestDetails(tests, reporter.TestDetails(detailReport))
 		}
 		receipt.Tests, receipt.TestsTruncated = boundTestOutcomes(tests)
+	}
+	if !receipt.Validated && nativeScratch != "" && job.Env["NINELIVES_DEVICE_REUSE"] != "" {
+		if manifest, ok := adapterNamed(opts.Adapters, job.Adapter).(NativeManifest); ok {
+			receipt.IncompleteFlows = manifest.NativeTestIDs(output.Stdout, AttemptIdentity{RunID: runID, JobID: job.ID, AttemptID: receipt.AttemptID, Target: job.Target})
+		}
 	}
 	if sanitizer, ok := adapterNamed(opts.Adapters, job.Adapter).(EvidenceSanitizer); ok {
 		output.Stdout, output.Stderr = sanitizer.SanitizeEvidence(output.Stdout, output.Stderr, receipt.Validated)

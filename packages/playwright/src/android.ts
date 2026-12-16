@@ -1,3 +1,4 @@
+import {managed} from './device-batch';
 import {crc32, inflateSync} from 'node:zlib';
 import {OpenTimings} from './open-timings';
 import {spawn, type ChildProcess, execFile} from 'node:child_process';
@@ -252,6 +253,8 @@ export function nativeAndroidTargetDriver(options: NativeAndroidTargetOptions): 
       (options.emulatorRoot !== undefined && typeof options.emulatorRoot !== 'boolean') ||
       (options.requireHostGateway !== undefined && typeof options.requireHostGateway !== 'boolean') ||
       !options.apk || !options.apkSHA256 || options.appPackage === agentPackage) throw failure('invalid_configuration');
+  // Keep the configuration used by a parked driver immutable to its caller.
+  options = structuredClone(options);
   const {snapshot, buttonLabels, textLabels, requireHostGateway} = options;
   if (snapshot !== undefined && (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot) ||
       Object.keys(snapshot).length !== 2 || !Object.hasOwn(snapshot, 'name') || !Object.hasOwn(snapshot, 'bootIdSHA256') ||
@@ -1480,7 +1483,7 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
     if (!live?.on || !live.width || !live.height) throw failure('display_unavailable');
     return {width: live.width, height: live.height};
   };
-  return {kind, appId, version, capabilities, open, openClean: c => open(c, true), reset, runtime, close,
+  const owned: TargetDriver = {kind, appId, version, capabilities, open, openClean: c => open(c, true), reset, runtime, close,
     openTimings: () => timings.snapshot(),
     setup: () => opening && !evidence && phase
       ? {stage: 'open', phase, classification: 'unknown', reason: 'device-state-unknown'} : undefined,
@@ -1524,6 +1527,58 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
       await adbRun(['shell', 'input', 'tap', String(x), String(y)], c);
     },
     ...deviceAgentActions(current, appProcess, 'android', native.buttonLabels, native.textLabels)};
+  let bootID = '';
+  const boot = async (c: TargetContext) => {
+    check(c);
+    const id = await adbRun(['shell', 'cat', '/proc/sys/kernel/random/boot_id'], c);
+    if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)) throw failure('unknown_boot');
+    check(c);
+    return id;
+  };
+  const verify = async (c: TargetContext) => {
+    if (!bootID || await boot(c) !== bootID) throw failure('foreign_emulator');
+    await current().syncClock(c);
+  };
+  return managed(owned, [options, native, sdk, env], {
+    async prepare(c) { bootID = await boot(c); },
+    async screenshot(c) {
+      check(c);
+      return screencap(c, failureCaptureLimits.screenshotBytes);
+    },
+    async reset(c) {
+      await verify(c);
+      for (const [pkg, path, digest, limit] of [
+        [options.appPackage, options.apk!, expectedDigest, 256 << 20],
+        [agentPackage, native.agentAPK, native.agentSHA256, 8 << 20],
+      ] as const) {
+        const file = await stat(path);
+        if (!file.isFile() || file.size > limit || createHash('sha256').update(await readFile(path)).digest('hex') !== digest ||
+            (await adbRun(['shell', 'sha256sum', await installedPath(c, pkg)], c)).split(/\s+/)[0] !== digest)
+          throw failure('installed_digest_mismatch');
+      }
+      if (expected?.apk && resolve(expected.apk) !== resolve(options.apk!)) throw failure('unverified_build');
+      if (native.requireHostGateway) await requireGateway(c, 'reset');
+      const pkg = options.appPackage;
+      await verify(c);
+      await adbRun(['shell', 'am', 'force-stop', pkg], c);
+      await clearAppData(c);
+      await adbRun(['shell', 'cmd', 'appops', 'reset', pkg], c);
+      // Filter on-device. No notification bodies or permission names leave the guest.
+      const state = await adbRun(shell(`dumpsys package ${pkg} | awk "/User 0:/{u=1} u && /runtime permissions:/{r=1} r && /granted=true/{g=1} END{if(u && !g)print 1}"`), c);
+      const notifications = await adbRun(shell(`keys=$(cmd notification list) || exit 1; case "$keys" in *"|${pkg}|"*) echo pending;; *) echo clear;; esac`), c);
+      if (state !== '1' || notifications !== 'clear') throw failure('reset_failed');
+      for (const [property, value] of [['ro.build.version.sdk', evidence?.api], ['ro.build.version.release', evidence?.release],
+        ['ro.product.cpu.abi', evidence?.abi]] as const) {
+        if (await adbRun(['shell', 'getprop', property], c) !== value) throw failure('runtime_changed');
+      }
+      await readDisplays(c);
+      if (!display?.on || display.id !== evidence?.display || String(display.width) !== evidence.displayWidth ||
+          String(display.height) !== evidence.displayHeight || String(display.density) !== evidence.density || posture !== evidence.posture)
+        throw failure('display_changed');
+      await verify(c);
+      await relaunch(c);
+    },
+  });
 }
 
 // Device screenshots use non-interlaced direct color or grayscale. Check

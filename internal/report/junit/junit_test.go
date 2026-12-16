@@ -598,3 +598,20 @@ func TestTestcaseNamesAreThePlaywrightTitles(t *testing.T) {
 		t.Fatalf("a long legacy title lost its failure details:\n%s", raw)
 	}
 }
+
+func TestNativeFlowAttribution(t *testing.T) {
+	id := strings.Repeat("a", 64)
+	r := runner.Receipt{RunID: "run-flow", JobID: "job-001", AttemptID: "job-001-attempt-001", Target: "android:demo", Status: runner.StatusCanceled, IncompleteFlows: []string{id, strings.Repeat("b", 64)}}
+	s := receiptSuite(r)
+	count(&s)
+	if s.Errors != 2 || s.Tests != 2 {
+		t.Fatal("missing interrupted tests")
+	}
+	r.Validated, r.Executed, r.ExecutedTests, r.Status = true, true, 1, runner.StatusPassed
+	r.IncompleteFlows = nil
+	r.Tests = []runner.TestOutcome{{TestID: id, AttemptID: r.FlowAttempt(id), Status: runner.TestPassed, DeviceReuse: "first", TargetAssertions: 2}}
+	raw, err := xml.Marshal(receiptSuite(r))
+	if err != nil || !strings.Contains(string(raw), r.FlowAttempt(id)) || !strings.Contains(string(raw), "targetAssertions") {
+		t.Fatal("missing flow identity")
+	}
+}

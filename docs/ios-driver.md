@@ -213,8 +213,9 @@ Simulator (ARM first when both slices are available), Xcode, pinned automation
 versions, viewport and a hashed worker identity, attributed to the test and
 attempt. Missing, stale, duplicate, malformed or cross-platform metadata cannot
 pass. These are worker-reported facts, not independent behavior verification.
-No app content, device UUID, Appium log, hierarchy or attachment body is retained
-by this driver. Provider credentials are not passed to the native server.
+By default this driver retains no app content, device UUID, Appium log,
+hierarchy or attachment body. The owned XCTest fixture supports
+[opt-in device reuse and failure PNGs](native-batch.md). Provider credentials are not passed to the native server.
 
 ## Keyboard and system alerts
 

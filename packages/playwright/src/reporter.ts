@@ -1,3 +1,4 @@
+import {decisions} from './device-batch';
 import {createHash} from 'node:crypto';
 import {closeSync, openSync, writeSync} from 'node:fs';
 import type {Reporter, FullConfig, Suite, TestCase, TestError, TestResult, TestStep, FullResult} from '@playwright/test/reporter';
@@ -178,7 +179,16 @@ export default class EngineReporter implements Reporter {
       if (!validAndroidRuntime(runtime)) { this.emit('engine_error'); return; }
       this.emit('target_runtime', {testId: this.testId(test), retry: result.retry, runtime});
     }
+    const reuse = result.attachments.filter(a => a.name === '9l.device-reuse');
+    // A worker can exit before fixture teardown. Preserve the failed
+    // test's own flow identity without claiming a successful open.
+    const unavailable = process.env.NINELIVES_DEVICE_REUSE && result.status !== 'passed' && !reuse.length;
+    const deviceReuse = unavailable ? 'unverified' : reuse[0]?.body?.toString('utf8');
+    if (reuse.length && (reuse.length !== 1 || !decisions.some(value => value === deviceReuse))) {
+      this.emit('engine_error'); return;
+    }
     this.emit('test_end', {
+      ...(deviceReuse ? {deviceReuse} : {}),
       testId: this.testId(test), retry: result.retry, status: result.status, expectedStatus: test.expectedStatus,
       artifacts: result.attachments.filter(attachment => attachment.name !== originAttachment).map((attachment, index) => ({
         id: `artifact-${index + 1}`,

@@ -1065,6 +1065,12 @@
           },
           "type": "array"
         },
+        "incompleteFlows": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "iosRuntimes": {
           "items": {
             "$ref": "#/$defs/IOSRuntime"
@@ -1660,7 +1666,13 @@
     },
     "TestOutcome": {
       "properties": {
+        "attemptId": {
+          "type": "string"
+        },
         "class": {
+          "type": "string"
+        },
+        "deviceReuse": {
           "type": "string"
         },
         "durationMs": {
@@ -1668,6 +1680,9 @@
         },
         "status": {
           "type": "string"
+        },
+        "targetAssertions": {
+          "type": "integer"
         },
         "testId": {
           "type": "string"

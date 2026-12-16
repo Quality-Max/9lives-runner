@@ -114,6 +114,7 @@ Usage:
           [--target web:<app-alias>|android:<app-alias>|ios:<app-alias>|android-fake:<app-alias>]...  # with --sdk; one attempt per target project
           [--failure-details]  # with --sdk, collect Playwright diagnostics and per-test details
           [--pin-skip "<file> › <title>"]...  # with --sdk, accept a declared skip
+          [--device-reuse fresh|batch]  # owned native SDK targets only
           [--headed]  # show the browser, one job at a time unless --workers is set
           [--junit FILE]  # also write a JUnit XML report; an incomplete run is reported as errors
           [--view FILE]  # also write one self-contained HTML page of the run: outcome, timeline, jobs, tests, failures
@@ -768,6 +769,7 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 	deadline := fs.Duration("deadline", 0, "shared run deadline (0 is unlimited)")
 	maxAttempts := fs.Int("attempts", 1, "maximum attempts per job: 9l's own retry of the whole job; the project's Playwright retries still apply inside each attempt unless --retries overrides them")
 	retries := fs.Int("retries", -1, "Playwright retries per test inside each attempt, replacing the project's setting; 0 with --attempts lets 9l own all retries (default: the project's setting)")
+	deviceReuse := fs.String("device-reuse", "", "owned native SDK device lifetime: fresh or batch (one worker per spec)")
 	var waitFor waitTargets
 	fs.Var(&waitFor, "wait-for", "before any test process starts, wait until this http(s) URL answers without a server error or this host:port accepts connections (repeatable)")
 	waitTimeout := fs.Duration("wait-timeout", time.Minute, "how long --wait-for targets may take to become ready, 1s to 30m; a target still not ready leaves the run incomplete without starting a test process")
@@ -835,6 +837,7 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 		"-changed-since": true, "--changed-since": true, "-events": true, "--events": true,
 		"-max-jobs": true, "--max-jobs": true,
 		"-workers": true, "--workers": true,
+		"-device-reuse": true, "--device-reuse": true,
 		"-timeout": true, "--timeout": true,
 		"-deadline": true, "--deadline": true,
 		"-attempts": true, "--attempts": true, "-retries": true, "--retries": true,
@@ -1134,7 +1137,7 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 		playwrightRetries = &zero
 	}
 	build := func(runDeadline time.Duration) (runner.Plan, error) {
-		plan, err := runner.BuildPlan(fs.Args(), runner.PlanOptions{ChangedSince: *changedSince, AllowEmpty: *allowEmpty, MaxJobs: *maxJobs, MaxParallel: *workers, MaxAttempts: *maxAttempts, MaxOutputBytes: *maxOutputBytes, Deadline: runDeadline, Adapters: availableAdapters, ExtraArgs: extraArgs, Selection: strings.Join(selection, " "), Reporters: extraReporters, Config: config, Projects: projects, Targets: targets, Retries: playwrightRetries})
+		plan, err := runner.BuildPlan(fs.Args(), runner.PlanOptions{ChangedSince: *changedSince, AllowEmpty: *allowEmpty, MaxJobs: *maxJobs, MaxParallel: *workers, MaxAttempts: *maxAttempts, MaxOutputBytes: *maxOutputBytes, Deadline: runDeadline, Adapters: availableAdapters, ExtraArgs: extraArgs, Selection: strings.Join(selection, " "), Reporters: extraReporters, Config: config, Projects: projects, Targets: targets, DeviceReuse: *deviceReuse, Retries: playwrightRetries})
 		if err == nil {
 			visual.apply(&plan)
 		}
