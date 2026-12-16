@@ -7,6 +7,9 @@ unset TAR_OPTIONS
 
 INSTALL_DIR="${NINELIVES_INSTALL_DIR:-$HOME/.local/share/9lives-runner/bin}"
 REPOSITORY="https://github.com/Quality-Max/9lives-runner"
+# Accept the future name only as a redirect destination. Always start at
+# the runner URL, including pinned downloads, until the repository moves.
+RENAMED_REPOSITORY="https://github.com/Quality-Max/9lives"
 
 fail() { printf '9lives: %s\n' "$1" >&2; exit 1; }
 say() { printf '9lives: %s\n' "$1"; }
@@ -26,6 +29,7 @@ else
     fail "could not find the latest release; set NINELIVES_VERSION to a tag such as v0.5.2"
   case "$latest" in
     "$REPOSITORY/releases/tag/"*) VERSION="${latest#"$REPOSITORY/releases/tag/"}" ;;
+    "$RENAMED_REPOSITORY/releases/tag/"*) VERSION="${latest#"$RENAMED_REPOSITORY/releases/tag/"}" ;;
     *) fail "the latest release did not resolve to a tag of this repository; set NINELIVES_VERSION to a tag such as v0.5.2" ;;
   esac
   version_source="the latest release"
@@ -182,5 +186,5 @@ printf "  export PATH='%s':\"\$PATH\"\n" "$quoted_dir"
 say "from an existing Playwright project: 9l plan tests/ && 9l run tests/"
 say "check the page you changed: 9l scan https://your-app.dev --format markdown"
 say "install project dependencies and Playwright browsers separately"
-say "guide: https://quality-max.github.io/9lives-runner/"
+say "guide: https://9lives.run/docs/quickstart"
 say "Python compatibility remains available via '9lives' or 'python -m ninelives.cli'"

@@ -38,7 +38,7 @@ func response(r *http.Request, status int, body []byte) *http.Response {
 	return &http.Response{StatusCode: status, Body: io.NopCloser(bytes.NewReader(body)), ContentLength: int64(len(body)), Header: http.Header{}, Request: r}
 }
 
-func fixtureClient(t *testing.T, archive []byte, latest string, mutateManifest func([]byte) []byte) *Client {
+func fixtureClient(t *testing.T, archive []byte, latest string, mutateManifest func([]byte) []byte, renamed bool) *Client {
 	t.Helper()
 	c := New("0.5.3")
 	bundle, err := c.bundle()
@@ -57,16 +57,26 @@ func fixtureClient(t *testing.T, archive []byte, latest string, mutateManifest f
 		if r.Header.Get("Authorization") != "" {
 			t.Error("release request carried credentials")
 		}
-		switch r.URL.Path {
-		case "/Quality-Max/9lives-runner/releases/latest":
+		root := "https://github.com/Quality-Max/9lives-runner"
+		if renamed {
+			const moved = "https://github.com/Quality-Max/9lives"
+			if suffix, ok := strings.CutPrefix(r.URL.String(), root+"/"); ok {
+				resp := response(r, http.StatusMovedPermanently, nil)
+				resp.Header.Set("Location", moved+"/"+suffix)
+				return resp, nil
+			}
+			root = moved
+		}
+		switch r.URL.String() {
+		case root + "/releases/latest":
 			resp := response(r, http.StatusFound, nil)
-			resp.Header.Set("Location", repository+"/releases/tag/v"+latest)
+			resp.Header.Set("Location", root+"/releases/tag/v"+latest)
 			return resp, nil
-		case "/Quality-Max/9lives-runner/releases/tag/v" + latest:
+		case root + "/releases/tag/v" + latest:
 			return response(r, http.StatusOK, nil), nil
-		case "/Quality-Max/9lives-runner/releases/download/v" + latest + "/SHA256SUMS":
+		case root + "/releases/download/v" + latest + "/SHA256SUMS":
 			return response(r, http.StatusOK, manifest), nil
-		case "/Quality-Max/9lives-runner/releases/download/v" + latest + "/" + bundle + ext:
+		case root + "/releases/download/v" + latest + "/" + bundle + ext:
 			return response(r, http.StatusOK, archive), nil
 		}
 		t.Errorf("unexpected release request method/path: %s %s", r.Method, r.URL.Path)
@@ -179,10 +189,36 @@ func TestStableLatestAndSemanticVersionComparison(t *testing.T) {
 			t.Errorf("%s -> %s: available=%v err=%v", tc.current, tc.latest, available, err)
 		}
 	}
-	c := fixtureClient(t, nil, "0.5.4", nil)
+	c := fixtureClient(t, nil, "0.5.4", nil, false)
 	release, err := c.Check(context.Background())
 	if err != nil || !release.Available || release.Latest != "0.5.4" {
 		t.Fatalf("release=%+v err=%v", release, err)
+	}
+}
+
+func TestLatestFollowsRepositoryRename(t *testing.T) {
+	c := New("0.5.3")
+	want := []string{
+		"https://github.com/Quality-Max/9lives-runner/releases/latest",
+		"https://github.com/Quality-Max/9lives/releases/latest",
+		"https://github.com/Quality-Max/9lives/releases/tag/v0.5.4",
+	}
+	step := 0
+	c.http.Transport = tripper(func(r *http.Request) (*http.Response, error) {
+		if step >= len(want) || r.Method != http.MethodHead || r.URL.String() != want[step] {
+			t.Fatalf("unexpected request at step %d", step)
+		}
+		step++
+		if step == len(want) {
+			return response(r, http.StatusOK, nil), nil
+		}
+		resp := response(r, http.StatusMovedPermanently, nil)
+		resp.Header.Set("Location", want[step])
+		return resp, nil
+	})
+	got, err := c.Check(context.Background())
+	if err != nil || step != len(want) || !got.Available || got.Latest != "0.5.4" {
+		t.Fatalf("steps=%d release=%+v err=%v", step, got, err)
 	}
 }
 
@@ -191,6 +227,13 @@ func TestLatestRejectsForeignAndUnstableRedirects(t *testing.T) {
 		"http://github.com/Quality-Max/9lives-runner/releases/tag/v0.5.4",
 		"https://example.invalid/Quality-Max/9lives-runner/releases/tag/v0.5.4",
 		"https://github.com/foreign/repo/releases/tag/v0.5.4",
+		"https://github.com/Quality-Max/9lives-python/releases/tag/v0.5.4",
+		"https://github.com/Other/9lives/releases/tag/v0.5.4",
+		"https://github.com/Quality-Max/9lives/releases/tag/v0.5.4-beta.1",
+		"https://github.com/Quality-Max/9lives/releases/tag/v0.5.4?query",
+		"https://github.com/Quality-Max/9lives/releases/tag/v0.5.4#fragment",
+		"https://github.com/Quality-Max/9lives/releases/tag/v0.5.4/extra",
+		"https://github.com/Quality-Max/9lives/releases/tag/v0.5.%34",
 		repository + "/releases/tag/v0.5.4-beta", repository + "/releases/tag/v0.5.4?secret=fixture-canary",
 	} {
 		c := New("0.5.3")
@@ -296,7 +339,7 @@ func TestInstallValidatesCandidateAndPreservesOldOnFailure(t *testing.T) {
 		name, latest      string
 		badChecksum, lock bool
 	}{
-		{"success", "0.5.4", false, false}, {"checksum", "0.5.4", true, false},
+		{"success", "0.5.4", false, false}, {"renamed", "0.5.4", false, false}, {"checksum", "0.5.4", true, false},
 		{"identity", "0.5.5", false, false}, {"downgrade", "0.5.2", false, false}, {"locked", "0.5.4", false, true},
 		{"already-replaced", "0.5.4", false, false},
 	} {
@@ -310,7 +353,8 @@ func TestInstallValidatesCandidateAndPreservesOldOnFailure(t *testing.T) {
 			if err := os.WriteFile(target, old, 0o755); err != nil {
 				t.Fatal(err)
 			}
-			if tc.name == "success" && runtime.GOOS != "windows" {
+			success := tc.name == "success" || tc.name == "renamed"
+			if success && runtime.GOOS != "windows" {
 				if err := os.Chmod(target, 0o700); err != nil {
 					t.Fatal(err)
 				}
@@ -326,9 +370,13 @@ func TestInstallValidatesCandidateAndPreservesOldOnFailure(t *testing.T) {
 					return bytes.Replace(b, []byte("  9l-"+runtime.GOOS), []byte("  foreign-"+runtime.GOOS), 1)
 				}
 			}
-			c := fixtureClient(t, archive, tc.latest, mutate)
-			result, err := c.Install(context.Background(), Release{Latest: tc.latest}, target)
-			if tc.name == "success" {
+			c := fixtureClient(t, archive, tc.latest, mutate, tc.name == "renamed")
+			release, err := c.Check(context.Background())
+			if err != nil || release.Latest != tc.latest {
+				t.Fatalf("release check: %+v, %v", release, err)
+			}
+			result, err := c.Install(context.Background(), release, target)
+			if success {
 				if err != nil {
 					t.Fatal(err)
 				}
