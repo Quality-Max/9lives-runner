@@ -3,7 +3,7 @@ import {createTargetTest} from '@9l/playwright';
 import {nativeIOSTargetDriver} from '@9l/playwright/ios';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {readdirSync, readFileSync} from 'node:fs';
+import {appendFileSync, readdirSync, readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 
 const mode = process.env.NINELIVES_IOS_CASE ?? 'healthy';
@@ -14,13 +14,48 @@ if (!/^[0-9]{1,3}(\.[0-9]{1,5}){1,2}$/.test(os)) throw new Error('invalid runtim
 const scratch = resolve(__dirname, '../../../.context');
 const fixture = JSON.parse(readFileSync(resolve(scratch, 'ios-fixture', fault ? 'healthy' : mode, 'build.json'), 'utf8'));
 let driver: ReturnType<typeof nativeIOSTargetDriver>;
+// For hosted-runner startup failures (#443): append each open phase as it
+// begins, and the driver's per-phase totals once open settles. A worker the
+// engine stops at its deadline still leaves the phase it was in. Only fixed
+// phase names and milliseconds are written; ios-agent-smoke prints them.
+const timings = resolve(scratch, 'ios-agent-smoke-timings.jsonl');
+function traceOpen(native: typeof driver) {
+  for (const name of ['open', 'openClean'] as const) {
+    const open = native[name];
+    if (typeof open !== 'function') continue;
+    native[name] = async context => {
+      const started = performance.now();
+      // Best effort: a trace that cannot be written never changes the run.
+      const write = (entry: object) => {
+        try { appendFileSync(timings, JSON.stringify({ms: Math.round(performance.now() - started), ...entry}) + '\n'); } catch {}
+      };
+      write({event: 'open'});
+      const totals = () => { try { return native.openTimings?.() ?? {}; } catch { return {}; } };
+      let last: string | undefined;
+      const poll = setInterval(() => {
+        try {
+          const phase = native.setup?.()?.phase;
+          if (phase && phase !== last) write({event: 'phase', phase: last = phase});
+        } catch {}
+      }, 100);
+      try {
+        await open.call(native, context);
+        write({event: 'opened', phases: totals()});
+      } catch (error) {
+        write({event: 'failed', phases: totals()});
+        throw error;
+      } finally { clearInterval(poll); }
+    };
+  }
+  return native;
+}
 const buttonLabels = {transferButton: 'Send'};
-const test = createTargetTest({native: target => driver = nativeIOSTargetDriver({
+const test = createTargetTest({native: target => driver = traceOpen(nativeIOSTargetDriver({
   templateUDID: process.env.NINELIVES_IOS_TEMPLATE_UDID,
   buttonLabels, appId: target.appId, app: fixture.app, appSHA256: fixture.appSHA256, bundleId: fixture.bundleId,
   runtime: `com.apple.CoreSimulator.SimRuntime.iOS-${os.replaceAll('.', '-')}`,
   deviceType: 'com.apple.CoreSimulator.SimDeviceType.iPhone-16',
-})});
+}))});
 
 // Check the reply code directly. A failed target assertion would end the
 // attempt and prevent us from checking that the field was left intact.

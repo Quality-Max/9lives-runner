@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {iosAppDigest} = require('../packages/playwright/dist/ios');
 const {requireBranch, provenanceFailure} = require('./smoke-branch.cjs');
-const {smokeCases, installDriver, checkedReceipt, checkedProbe} = require('./native-agent-smoke.cjs');
+const {smokeCases, installDriver, checkedReceipt, checkedProbe, startupTrace} = require('./native-agent-smoke.cjs');
 
 const root = path.resolve(__dirname, '..');
 const os = process.env.NINELIVES_IOS_OS || '27.0';
@@ -68,11 +68,23 @@ function inventory() {
 }
 for (const mode of cases) {
   console.log(`Running iOS ${mode}`);
+  // The spec appends its open phase trace here; see startupTrace (#443).
+  const timings = path.join(root, '.context/ios-agent-smoke-timings.jsonl');
+  fs.rmSync(timings, {force: true});
   const before = inventory();
-  const run = command(engine, ['run', spec, '--sdk', '--config', 'testdata/sdk/ios.config.ts', '--target', 'ios:finance',
-    '--agent-provenance', provenance, '--timeout', '13m', '--deadline', '14m', '--attempts', '3',
-    '--receipt-dir', path.join(work, mode), '--format', 'json', '--pass-env', 'NINELIVES_DRIVER_DIR,NINELIVES_IOS_CASE,NINELIVES_IOS_OS,NINELIVES_IOS_TEMPLATE_UDID,DEVELOPER_DIR'],
-    {timeout: 900000, env: {...process.env, NINELIVES_IOS_CASE: mode, NINELIVES_IOS_OS: os}});
+  let run;
+  try {
+    run = command(engine, ['run', spec, '--sdk', '--config', 'testdata/sdk/ios.config.ts', '--target', 'ios:finance',
+      '--agent-provenance', provenance, '--timeout', '13m', '--deadline', '14m', '--attempts', '3',
+      '--receipt-dir', path.join(work, mode), '--format', 'json', '--pass-env', 'NINELIVES_DRIVER_DIR,NINELIVES_IOS_CASE,NINELIVES_IOS_OS,NINELIVES_IOS_TEMPLATE_UDID,DEVELOPER_DIR'],
+      {timeout: 900000, env: {...process.env, NINELIVES_IOS_CASE: mode, NINELIVES_IOS_OS: os}});
+  } finally {
+    // Print the trace even when the engine outlives the outer timeout; the failure still propagates.
+    let trace = '';
+    try { trace = fs.readFileSync(timings, 'utf8'); } catch { /* no open began */ }
+    for (const line of startupTrace(trace)) console.log(`iOS ${mode} startup ${line}`);
+    if (!trace) console.log(`iOS ${mode} startup: no phase trace`);
+  }
   fs.writeFileSync(path.join(work, mode + '.json'), run.stdout, {mode: 0o600});
   assert(inventory() === before, 'Simulator set or state changed');
   const receipt = checkedReceipt(run, 'ios', mode);

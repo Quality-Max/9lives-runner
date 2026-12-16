@@ -339,6 +339,13 @@ the first attempt and restore the device inventory. A seeded failure must
 stop at the expected operation with the expected reason and layer. A boot
 timeout fails the job. If Android or iOS startup fails, the smoke reports the
 last known phase when available, the stop or setup reason and elapsed attempt time.
+For every iOS case the smoke also prints each open's phase trace: the phases
+in the order they began, with the elapsed time at each. When open settles it
+adds the totals from `openTimings()`. An open the engine stopped at its
+deadline ends with `not settled` after the phase it was in. This tells a slow
+phase apart from one that never finished on a hosted runner (#443). The trace
+holds only phase names and milliseconds. A phase shorter than 100 ms can be
+missing from it, but not from the totals.
 If a live transfer exits unexpectedly, including a wrong-amount case that stops
 before its text assertion, the smoke reports the runner stop,
 the first failed test's classification and step,
