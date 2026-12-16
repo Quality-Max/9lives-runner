@@ -27,6 +27,20 @@ a SHA-256 digest of the current screen without saving the image. Keep the
 receipt assertion even when the screen changes.
 [Check available operations](https://github.com/Quality-Max/9lives-runner/blob/main/docs/targets.md#check-an-operation-before-calling-it).
 
+## Reuse WebdriverIO-style steps
+
+Import `NativeSteps` from `@9l/playwright/native-steps` to port a helper
+one selector at a time. The adapter uses the current target session.
+
+```ts
+const steps = new NativeSteps(app, {selectors: {'~amount': 'amount'}});
+await steps.driver.$('~amount').setValue('5');
+await steps.tap('send');
+await app.getByTestId('receipt').toHaveText('Sent $5');
+```
+
+[Supported calls and migration limits](https://github.com/Quality-Max/9lives-runner/blob/main/docs/native-steps.md).
+
 ## Add steps to a web test
 
 The `n9l` fixture provides `step` and bounded natural-language `goal` methods.

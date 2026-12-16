@@ -51,6 +51,11 @@ The [shared API](docs/targets.md) covers actions and checks on controls.
 Browser APIs such as `page.route()` stay in web tests. Local execution
 needs no platform account.
 
+Already using WebdriverIO helpers? The experimental
+[NativeSteps adapter](docs/native-steps.md) lets you map existing selectors
+to test IDs and reuse calls like `setValue()` and `click()` inside a target
+test. It supports a documented subset of commands.
+
 [![9lives 0.9.0 sends $5 in Chromium, Android and iOS Simulator. All three applications show the correct amount and the shared assertion passes.](docs/assets/transfer.gif)](https://9lives.run/transfer/healthy.mp4)
 
 The healthy builds show the intended amount. Now change the app to display

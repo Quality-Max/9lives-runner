@@ -6,6 +6,9 @@ SDK versions.
 
 ## Unreleased
 
+The experimental [NativeSteps adapter](docs/native-steps.md) lets projects
+reuse selected WebdriverIO-style helpers through the 9lives app fixture.
+
 `@9l/playwright` adds `app.supports(name)` to check driver operations
 without running a step. Native Android and iOS Simulator now support
 `app.screenDigest()` using in-memory captures. Check support after
