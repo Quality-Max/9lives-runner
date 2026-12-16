@@ -203,7 +203,11 @@ Check the resulting state with an assertion on the app.
   implement `await app.screenDigest()`. Android reads the active display
   of the owned emulator with adb. On iOS the XCTest agent hashes the PNG
   in memory and sends only the SHA-256 string. Both reject captures over
-  64 MiB and respect the operation deadline. The step records no image
+  64 MiB and respect the operation deadline. Before hashing, the drivers
+  validate PNG chunk boundaries, checksums and decompressed scanlines.
+  The supported screenshot profile is non-interlaced 8- or 16-bit grayscale
+  or RGB, with optional alpha and at most 128 MiB of filtered scanlines.
+  The step records no image
   or digest and contributes no assertion. Check support after `open()`.
   For a previously installed iOS agent, upgrade the CLI and SDK together
   and run `9l driver install ios` to enable this operation.

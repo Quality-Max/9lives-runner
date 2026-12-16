@@ -1,3 +1,4 @@
+import zlib
 import CryptoKit
 import Darwin
 import Foundation
@@ -9,6 +10,57 @@ private let protocolVersion = "9l.device/1"
 private let maxBytes = 32768
 private enum Failure: String, Error {
     case invalid, expired, missing, ambiguous, unsupported, notHittable, changed
+}
+
+// Validate the non-interlaced screenshot, including the actual scanlines.
+// Never allocate an unbounded output buffer based on the image header.
+private func validDisplayPNG(_ png: Data) -> Bool {
+    guard png.count <= 64 * 1024 * 1024, png.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]) else { return false }
+    return png.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) -> Bool in
+        func word(_ i: Int) -> UInt32 { bytes.loadUnaligned(fromByteOffset: i, as: UInt32.self).bigEndian }
+        var offset = 8, stride = 0, height = 0
+        var compressed = Data()
+        var sawData = false, ended = false
+        for _ in 0..<16384 {
+            guard offset + 12 <= bytes.count else { return false }
+            let length = Int(word(offset)), end = offset + 8 + length
+            guard end + 4 <= bytes.count,
+                  crc32(0, bytes.bindMemory(to: UInt8.self).baseAddress! + offset + 4, UInt32(length + 4)) == word(end)
+            else { return false }
+            let type = word(offset + 4)
+            if offset == 8 {
+                guard type == 0x49484452, length == 13 else { return false } // IHDR
+                let width = Int(word(16)), depth = Int(bytes[24]), color = Int(bytes[25])
+                height = Int(word(20))
+                let channels = [1, 0, 3, 0, 2, 0, 4]
+                guard width > 0, height > 0, color < channels.count, channels[color] > 0,
+                      depth == 8 || depth == 16, bytes[26] == 0, bytes[27] == 0, bytes[28] == 0 else { return false }
+                stride = 1 + width * channels[color] * (depth / 8)
+                guard height <= (128 * 1024 * 1024) / stride else { return false }
+            } else if type == 0x49444154 { // IDAT
+                guard !ended else { return false }
+                sawData = true
+                compressed.append(contentsOf: bytes[(offset + 8)..<end])
+            } else if type == 0x49454e44 { // IEND
+                guard length == 0, end + 4 == bytes.count, !compressed.isEmpty else { return false }
+                var size = UInt(stride * height), consumed = UInt(compressed.count)
+                var output = [UInt8](repeating: 0, count: Int(size))
+                let status = compressed.withUnsafeBytes { input in
+                    uncompress2(&output, &size, input.bindMemory(to: UInt8.self).baseAddress, &consumed)
+                }
+                guard status == Z_OK, consumed == compressed.count, size == output.count else { return false }
+                return Swift.stride(from: 0, to: output.count, by: stride).allSatisfy { output[$0] <= 4 }
+            } else {
+                // Skip only well-formed ancillary chunk names.
+                guard (97...122).contains(bytes[offset + 4]), (65...90).contains(bytes[offset + 6]),
+                      [bytes[offset + 5], bytes[offset + 7]].allSatisfy({ (65...90).contains($0) || (97...122).contains($0) })
+                else { return false }
+                if sawData { ended = true }
+            }
+            offset = end + 4
+        }
+        return false
+    }
 }
 
 // Match the SDK and Android Cc check. Format characters such as the
@@ -275,10 +327,7 @@ final class Agent: XCTestCase {
                 try check()
                 let png = XCUIScreen.main.screenshot().pngRepresentation
                 try check()
-                guard png.count <= 64 * 1024 * 1024,
-                      png.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]),
-                      png.suffix(12).elementsEqual([0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130])
-                else { throw Failure.unsupported }
+                guard validDisplayPNG(png) else { throw Failure.unsupported }
                 let digest = SHA256.hash(data: png).map { String(format: "%02x", $0) }.joined()
                 try check()
                 return [digest]
