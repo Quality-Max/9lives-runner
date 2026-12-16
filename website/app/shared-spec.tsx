@@ -1,17 +1,15 @@
-import { lines, results } from './transfer-example';
-
-const source = 'https://github.com/Quality-Max/9lives-runner/blob/main/demo/transfer/transfer.spec.ts';
+import { fullSpec, lines, results } from './transfer-example';
 
 export function SharedSpec() {
   return <div className="spec-example">
     <figure className="spec-source">
-      <figcaption><span>transfer.spec.ts · excerpt</span><a href={source}>Full spec ↗</a></figcaption>
+      <figcaption><span>Simplified TypeScript</span><a href={fullSpec}>Full spec ↗</a></figcaption>
       <pre><code>{lines.map((line, i) => <span className="spec-line" key={line}>
         {line.split(/('.*?'|await|fill|tap|toBeVisible|toHaveText)/g).map((token, j) =>
           j % 2 ? <span key={j} className={token.startsWith("'") ? 'literal' : 'keyword'}>{token}</span> : token)}
         {i < lines.length - 1 ? '\n' : ''}
       </span>)}</code></pre>
-      <p>The Android test also enters a recipient and verifies that the confirmation box is checked. Its expected receipt includes Ada’s name.</p>
+      <p>The test checks the receipt text once. It expects <code>Sent $5</code> on web and iOS, and <code>Sent $5 to Ada</code> on Android.</p>
     </figure>
     <fieldset className="receipt-switch">
       <legend>Compare recorded receipts</legend>
