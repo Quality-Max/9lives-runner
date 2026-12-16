@@ -116,7 +116,7 @@ failed constraint validation (`:invalid`). A driver reads it through the
 handle's optional `invalid()`; a handle without it fails the assertion as
 `unsupported_state` rather than answering another state.
 
-The app also exposes `back()` on web and Appium Android. Use `viewport()`
+The app also exposes `back()` on web and both Android drivers. Use `viewport()`
 to get the display size. A single `tapAt({x, y})` uses integer coordinates
 in Android pixels, iOS points or CSS pixels in the web viewport. A point
 outside the reported viewport is refused before dispatch.
