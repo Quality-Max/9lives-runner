@@ -6,14 +6,25 @@ type Conditions = Wait & {enabled?: boolean; checked?: boolean};
 export type NativeStepsOptions = Wait & {
   /** Exact legacy selector -> reviewed test ID or native alias. */
   selectors?: Readonly<Record<string, string>>;
-  /** Share these exact label maps with the native driver factory. */
-  buttonLabels?: Readonly<Record<string, string>>;
-  textLabels?: Readonly<Record<string, string>>;
 };
 
 function validId(id: string) {
   if (typeof id !== 'string' || !controlPattern.test(id)) throw new Error('9lives: invalid_control');
   return id;
+}
+
+function conditions(options: Conditions, fallback: number) {
+  if (!options || typeof options !== 'object' || Array.isArray(options) ||
+      ![null, Object.prototype].includes(Object.getPrototypeOf(options)) ||
+      Object.keys(options).some(key => !['timeout', 'enabled', 'checked'].includes(key))) {
+    throw new Error('9lives: invalid_conditions');
+  }
+  const {timeout = fallback, enabled, checked} = options;
+  if ((Object.hasOwn(options, 'enabled') && typeof enabled !== 'boolean') ||
+      (Object.hasOwn(options, 'checked') && typeof checked !== 'boolean')) {
+    throw new Error('9lives: invalid_conditions');
+  }
+  return {timeout, enabled, checked};
 }
 
 function duration(ms: number) {
@@ -35,7 +46,6 @@ function budget(ms: number) {
 export class NativeSteps {
   private readonly timeout: number;
   private readonly selectors = new Map<string, string>();
-  private readonly labels = new Map<string, string>();
 
   constructor(private readonly app: TargetApp, options: NativeStepsOptions = {}) {
     this.timeout = duration(options.timeout ?? 15_000);
@@ -43,16 +53,7 @@ export class NativeSteps {
       if (!selector.trim() || selector.startsWith('id=')) throw new Error('9lives: invalid_selector');
       this.selectors.set(selector, validId(id));
     }
-    const aliases = new Set<string>();
-    for (const map of [options.buttonLabels, options.textLabels]) {
-      for (const [id, label] of Object.entries(map ?? {})) {
-        if (typeof label !== 'string' || !label.trim() || this.labels.has(label) || aliases.has(id)) {
-          throw new Error('9lives: invalid_label_mapping');
-        }
-        aliases.add(id);
-        this.labels.set(label, validId(id));
-      }
-    }
+    if ('buttonLabels' in options || 'textLabels' in options) throw new Error('9lives: configure_labels_on_driver');
   }
 
   supports(operation: TargetOperation) { return this.app.supports(operation); }
@@ -70,7 +71,7 @@ export class NativeSteps {
   }
 
   private label(text: string) {
-    const id = this.labels.get(text);
+    const id = this.app.resolveExactLabel(text);
     if (!id) throw new Error('9lives: unmapped_label');
     return id;
   }
@@ -110,24 +111,24 @@ export class NativeSteps {
 
   isVisible(id: string) { return this.byId(id).isDisplayed(); }
 
-  private async check(id: string, conditions: Conditions, left: () => number) {
-    const control = this.app.getByTestId(validId(id));
-    if (conditions.enabled !== undefined) await control.toHaveState('enabled', conditions.enabled, left());
-    if (conditions.checked !== undefined) await control.toHaveState('checked', conditions.checked, left());
-  }
-
   async waitId(id: string, options: Conditions = {}) {
-    const left = budget(options.timeout ?? this.timeout);
+    const {timeout, enabled, checked} = conditions(options, this.timeout);
     const element = this.byId(id);
-    await element.waitForDisplayed({timeout: left()});
-    await this.check(id, options, left);
+    if (enabled === undefined && checked === undefined) await element.waitForDisplayed({timeout});
+    else await this.app.getByTestId(id).toMatchState({enabled, checked}, duration(timeout));
     return element;
   }
 
   async tap(id: string, options: Conditions = {}) {
-    const left = budget(options.timeout ?? this.timeout);
-    if (options.enabled !== undefined || options.checked !== undefined) await this.check(id, options, left);
-    await this.app.getByTestId(validId(id)).tap({timeoutMs: left()});
+    const {timeout, enabled, checked} = conditions(options, this.timeout);
+    const left = budget(timeout);
+    const control = this.app.getByTestId(validId(id));
+    const when = enabled === undefined && checked === undefined ? undefined : {enabled, checked};
+    if (when) {
+      if (enabled === false) throw new Error('9lives: disabled_tap');
+      await control.toMatchState(when, left());
+    }
+    await control.tap({timeoutMs: left(), when});
     return this.byId(id);
   }
 

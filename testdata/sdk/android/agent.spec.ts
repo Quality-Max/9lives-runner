@@ -25,7 +25,7 @@ test('instrumentation transfers the requested amount to the specified recipient'
   // Exercise an explicit relaunch only in the lifecycle fault cases.
   if (fault) await app.reset({timeoutMs: 30000});
   await app.getByTestId('recipient').fill('Ada', {timeoutMs: 15000});
-  const steps = new NativeSteps(app, {buttonLabels, selectors: {'~amount': 'amount'}});
+  const steps = new NativeSteps(app, {selectors: {'~amount': 'amount'}});
   await steps.driver.$('~amount').setValue('5');
   if (mode === 'healthy') await app.getByTestId('receipt').toHaveText('Recipient checked');
   await app.getByTestId('confirmed').toHaveState('checked', false);
@@ -40,7 +40,7 @@ test('instrumentation transfers the requested amount to the specified recipient'
     execFileSync(resolve(process.env.ANDROID_HOME!, 'platform-tools/adb'), ['-s', serial, 'shell', 'am', 'force-stop',
       mode === 'agent-lost' ? 'dev.ninelives.agent' : 'dev.ninelives.fixture'], {timeout: 10000, stdio: 'ignore'});
   }
-  if (mode === 'healthy' || mode === 'defect') await steps.tapText(buttonLabels.transferButton, 15_000);
+  if (mode === 'healthy' || mode === 'defect') await steps.tapTextWhenEnabled(buttonLabels.transferButton, 15_000);
   else await app.getByTestId('send').tap({timeoutMs: 15000});
   // @9l-outcome visible-native-receipt
   await app.getByTestId('receipt').toBeVisible();

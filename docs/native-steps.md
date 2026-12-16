@@ -10,8 +10,9 @@ dependency is required.
 
 Suppose an existing transfer helper addresses the amount by accessibility
 ID and clicks Send. Give each reviewed selector an explicit destination.
-Use the same label map when configuring the [native driver](device-protocol.md)
-and constructing the adapter.
+Configure labels once on the [native driver](device-protocol.md). The adapter
+looks them up in the active session. Passing a second map to the adapter fails
+before any action.
 
 ```ts
 import {createTargetTest} from '@9l/playwright';
@@ -32,7 +33,7 @@ async function transfer(steps: NativeSteps) {
 
 test('sends the entered amount', async ({app}) => {
   await app.open({timeoutMs: 600_000});
-  const steps = new NativeSteps(app, {buttonLabels, selectors: {'~amount': 'amount'}});
+  const steps = new NativeSteps(app, {selectors: {'~amount': 'amount'}});
   await transfer(steps);
   await app.getByTestId('receipt').toHaveText('Sent $5');
 });
@@ -53,8 +54,8 @@ incorrect build to prove that the assertion catches the defect.
 | `driver.$('~amount')` | Resolve an exact string from `selectors`. Other legacy selectors also require explicit mappings. |
 | `click()`, `setValue(value)`, `getText()`, `isDisplayed()` | Tap once, replace text, read text or query visibility. |
 | `waitForDisplayed({timeout, reverse})` | Assert visibility or, with `reverse: true`, absence or hidden state. |
-| `waitId(id, {timeout, enabled, checked})` | Assert visibility and the requested states in sequence. |
-| `tap(id, options)`, `type(id, value, {submit, timeout})` | Use a recorded tap or fill. Optional state conditions on a tap run before input. Return submission requires driver support. |
+| `waitId(id, {timeout, enabled, checked})` | Require visibility and all requested flags in one observation. |
+| `tap(id, options)`, `type(id, value, {submit, timeout})` | Use a recorded tap or fill. For a conditional tap the native agent rechecks the flags immediately before input. Return submission requires driver support. |
 | `isVisible(id)` | Observe once. Absence returns false. Ambiguous IDs fail. |
 | `waitText`, `waitTextGone`, `tapText`, `tapTextWhenEnabled` | Use an exact string registered in `buttonLabels` or `textLabels`. Each accepts an optional second timeout in milliseconds. |
 | `driver.getWindowSize()`, `driver.back()`, `tapAt({x, y})` | Use the corresponding target operation when available. |
@@ -66,6 +67,27 @@ Timeouts use milliseconds. The adapter's lookup and input timeout defaults to
 15,000 and accepts 1 through 60,000. Lifecycle and coordinate calls keep
 the SDK's own defaults. A compound wait shares one budget. Only observations
 repeat. The adapter never retries an input.
+
+## Conditional input
+
+Reinstall the native agent for each platform you use after upgrading the CLI
+and SDK together. Conditional waits and taps need the new agent commands.
+Ordinary ID clicks still work on drivers without those commands.
+
+```ts
+await steps.tap('consent', {enabled: true, checked: false});
+await steps.waitId('consent', {checked: true});
+```
+
+The wait samples one visible control at a time. A conditional tap waits for a
+match, then the agent resolves the control again and checks its state in the
+tap command. A mismatch fails the action. There is no fallback to a plain tap.
+A tap with `enabled: false` is invalid. For `checked`, use an Android checkable
+control or an iOS switch. Target the actual clickable node on Android. A
+guarded tap cannot follow a wrapper ID to a different descendant.
+
+The final read and operating system input are separate. The app can still
+change between them. Assert the outcome of the action in your test.
 
 ## Migration boundaries
 

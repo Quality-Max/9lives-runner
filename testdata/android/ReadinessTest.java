@@ -51,6 +51,21 @@ public final class ReadinessTest {
     }
 
     public static void main(String[] args) throws Exception {
+        for (boolean enabled : new boolean[]{true, false}) {
+            for (boolean checked : new boolean[]{true, false}) {
+                if (Agent.matchesFlags("11", enabled, true, checked) != (enabled && checked) ||
+                    Agent.matchesFlags("*0", enabled, true, checked) == checked ||
+                    Agent.matchesFlags("1*", enabled, false, checked) != enabled) throw new AssertionError();
+            }
+        }
+        for (String invalid : new String[]{"**", "1", "1x", "100", "*0"}) {
+            try {
+                Agent.matchesFlags(invalid, true, false, false);
+                throw new AssertionError();
+            } catch (Agent.Failure failure) {
+                if (!(invalid.equals("*0") ? "unsupported" : "invalid").equals(failure.getMessage())) throw failure;
+            }
+        }
         expectBudget(1999, 0, "ready");
         expectBudget(2000, 0, "expired");
         expectBudget(2001, 0, "expired");

@@ -99,7 +99,7 @@ if (mode === 'login') {
     await assert.rejects(prefilled.text(context()), {code: 'unsupported'});
     await assert.rejects(blank.fill('Amount', context()), {code: 'unsupported'});
   }
-  const steps = new NativeSteps(app, {buttonLabels, selectors: {'~amount': 'amount'}, timeout: 60_000});
+  const steps = new NativeSteps(app, {selectors: {'~amount': 'amount'}, timeout: 60_000});
   await steps.driver.$('~amount').setValue('5');
   if (mode === 'healthy') {
     const amount = await field('amount');
@@ -113,7 +113,7 @@ if (mode === 'login') {
     before = await app.screenDigest();
   }
   if (fault) injectFault();
-  if (mode === 'healthy' || mode === 'defect') await steps.tapText(buttonLabels.transferButton, 15_000);
+  if (mode === 'healthy' || mode === 'defect') await steps.tapTextWhenEnabled(buttonLabels.transferButton, 15_000);
   else await app.getByTestId('send').tap({timeoutMs: 15000});
   await app.getByTestId('receipt').toBeVisible(10000);
   // Finance sets the receipt synchronously in send:. Polling a known

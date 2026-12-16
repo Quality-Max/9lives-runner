@@ -3,7 +3,7 @@ import type {ChildProcess} from 'node:child_process';
 import {createServer} from 'node:net';
 import {once} from 'node:events';
 import {DeviceChannel, DeviceDisconnectedError, DeviceReplyError, deviceRequestContext, type DeviceRequest} from './device-protocol';
-import {controlPattern, validAlertWait, type TargetContext, type TargetDriver, type TargetHandle, type TargetLayerEvidence} from './targets';
+import {controlPattern, validAlertWait, type TargetContext, type ControlState, type TargetDriver, type TargetHandle, type TargetLayerEvidence} from './targets';
 
 /** @internal */
 export type ProcessProbe = (c: TargetContext) => Promise<TargetLayerEvidence['appProcess']>;
@@ -87,7 +87,7 @@ function aliases(buttons: Record<string, string>, texts: TextLabels) {
 
 export function deviceAgentActions(current: () => DeviceChannel, appProcess: ProcessProbe, platform: 'ios' | 'android',
     buttonLabels: Record<string, string> = {}, textLabels: TextLabels = {}):
-    Pick<TargetDriver, 'keyboardDone' | 'browserState' | 'browserAddress' | 'focusAddress' | 'notificationVisible' | 'tapNotification' | 'allowNotifications' |
+    Pick<TargetDriver, 'resolveExactLabel' | 'keyboardDone' | 'browserState' | 'browserAddress' | 'focusAddress' | 'notificationVisible' | 'tapNotification' | 'allowNotifications' |
       'observeTestId' | 'observeTestIdVisibility' | 'screenElements' | 'touch' | 'fillOnlyField' | 'keyboardShown' | 'answerAlert' | 'answerAlertIfShown' | 'declineSavePassword' | 'probe'> {
   // Copy the explicit mapping once. A label never participates in ordinary
   // ID lookup and never appears in a step title, receipt or error.
@@ -125,7 +125,29 @@ export function deviceAgentActions(current: () => DeviceChannel, appProcess: Pro
     validateInput(value);
     await call(ctx, op, id, value);
   };
+  const guarded = (value: string, prefix: '' | 'button-' | 'text-') => {
+    const encode = ({enabled, checked}: ControlState) =>
+      [enabled, checked].map(flag => flag === undefined ? '*' : flag ? '1' : '0').join('');
+    return {
+      async matchesState(when: ControlState, ctx: TargetContext) {
+        return await read(ctx, `${prefix}matches-state`, value, encode(when)) === 'true';
+      },
+      async tapWhen(when: ControlState, ctx: TargetContext) {
+        await call(ctx, `${prefix}tap-when`, value, encode(when));
+      },
+    };
+  };
   return {
+    resolveExactLabel(text) {
+      let match: string | undefined;
+      for (const [id, label] of labels) {
+        if ((label.kind === 'button' || label.kind === 'text') && label.value === text) {
+          if (match !== undefined) throw fail('ambiguous_label');
+          match = id;
+        }
+      }
+      return match;
+    },
     ...(platform === 'android' ? {
       async allowNotifications(c: TargetContext) { return await call(c, 'allow-notifications') === 'true'; },
       async notificationVisible(title: string, c: TargetContext) {
@@ -221,6 +243,7 @@ export function deviceAgentActions(current: () => DeviceChannel, appProcess: Pro
       catch (error) { lookupBefore = 'failed'; throw error; }
       const label = labels.get(id);
       if (label !== undefined) return Array.from({length: Number(n)}, (): TargetHandle => ({
+        ...(label.kind === 'button' || label.kind === 'text' ? guarded(label.value, `${label.kind}-`) : {}),
         async tap(ctx) {
           if ((label.kind === 'contains' || label.kind === 'prefix')) throw fail('unsupported_operation');
           await call(ctx, `${label.kind}-tap`, label.value);
@@ -234,6 +257,7 @@ export function deviceAgentActions(current: () => DeviceChannel, appProcess: Pro
         async fill() { throw fail('unsupported_operation'); },
       }));
       return Array.from({length: Number(n)}, (): TargetHandle => ({
+        ...guarded(id, ''),
         async tap(ctx) { await call(ctx, 'tap', id); },
         fill: (value, ctx) => fill('fill', id, value, ctx),
         ...(platform === 'ios' ? {

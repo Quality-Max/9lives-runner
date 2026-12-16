@@ -193,6 +193,27 @@ extension Agent {
         }
     }
 
+    @MainActor static func exerciseGuard() throws {
+        ProcessInfo.processInfo.systemUptime = 0
+        let app = XCUIApplication(bundleIdentifier: "fixture")
+        let element = app.query.element
+        element.settles = true
+        element.elementType = .switch
+        element.value = "0"
+        let agent = Agent()
+        let matched = try agent.perform("matches-state", ["moving", "10"], app, "device", "fixture", {}, { .infinity })
+        precondition(matched == ["true"])
+        do {
+            _ = try agent.perform("tap-when", ["moving", "10"], app, "device", "fixture", {
+                if ProcessInfo.processInfo.systemUptime > 0.3 { element.value = "1" }
+            }, { .infinity })
+            preconditionFailure("tapped after switch changed")
+        } catch Failure.changed { precondition(element.taps.isEmpty) }
+        element.value = "0"
+        _ = try agent.perform("tap-when", ["moving", "10"], app, "device", "fixture", {}, { .infinity })
+        precondition(element.taps.count == 1)
+    }
+
     @MainActor static func exerciseMotion() throws {
         for op in ["tap", "fill"] {
             for settles in [true, false] {
@@ -218,6 +239,7 @@ extension Agent {
 @main struct FrameStability {
     @MainActor static func main() throws {
         try Agent.exerciseDigest()
+        try Agent.exerciseGuard()
         try Agent.exerciseMotion()
         try Agent.exerciseToolbar()
         try Agent.exerciseSearchField()

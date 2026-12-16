@@ -8,6 +8,8 @@ SDK versions.
 
 The experimental [NativeSteps adapter](docs/native-steps.md) lets projects
 reuse selected WebdriverIO-style helpers through the 9lives app fixture.
+Register exact labels on the native driver. For conditional waits and taps,
+upgrade the SDK and CLI together and reinstall the Android or iOS agent.
 
 `@9l/playwright` adds `app.supports(name)` to check driver operations
 without running a step. Native Android and iOS Simulator now support
