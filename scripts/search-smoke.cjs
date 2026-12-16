@@ -14,7 +14,7 @@ module.exports = async function checkSearchPages(browser, base) {
     const linked = new Set();
     for (const url of urls) {
       const path = new URL(url).pathname;
-      const response = await page.goto(local(path), { waitUntil: 'domcontentloaded' });
+      const response = await page.goto(local(path), { waitUntil: 'load' });
       assert.equal(response.status(), 200, path);
       assert.equal(response.url(), local(path), path);
       const attribute = (selector, key = 'content') => page.locator(selector).getAttribute(key, { timeout: 2000 });
@@ -48,6 +48,7 @@ module.exports = async function checkSearchPages(browser, base) {
         assert.ok(llms.includes('(' + url + ')'), path);
         assert.equal(await attribute('nav a[aria-current="page"]', 'href'), path);
         assert.ok(await page.locator('article > p').count() > 1, path);
+        await page.evaluate(() => document.fonts.ready);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), path);
       }
     }

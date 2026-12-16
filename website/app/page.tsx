@@ -17,7 +17,7 @@ const mcpCommand = 'claude mcp add 9lives -- 9l mcp';
 const productHunt = 'https://www.producthunt.com/products/9lives';
 const launchThread = 'https://x.com/QualityMaxApp/status/2120111022962884739';
 const documentation = 'https://github.com/Quality-Max/9lives-runner/blob/main/docs/run-existing-project.md';
-const migrationGuide = 'https://github.com/Quality-Max/9lives/blob/main/docs/MIGRATING_TO_GO.md';
+const migrationGuide = 'https://github.com/Quality-Max/9lives-python/blob/main/docs/MIGRATING_TO_GO.md';
 
 const stories = [
   { id: 'locator', number: '01', title: 'A renamed button', copy: 'Repair a broken locator while keeping the original assertions.', label: 'Illustrated walkthrough' },
