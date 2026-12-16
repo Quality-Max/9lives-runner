@@ -127,6 +127,9 @@ func (receipt Receipt) ValidTests() bool {
 // summaries: withheld, never repaired, so no report is built from it.
 func dropMalformedTestLists(result *RunSummary) {
 	for index := range result.Receipts {
+		if !result.Receipts[index].ValidIncompleteFlows() {
+			result.Receipts[index].IncompleteFlows = nil
+		}
 		if !result.Receipts[index].ValidTests() {
 			result.Receipts[index].Tests, result.Receipts[index].TestsTruncated = nil, false
 		}

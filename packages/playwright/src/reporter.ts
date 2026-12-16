@@ -182,11 +182,15 @@ export default class EngineReporter implements Reporter {
     const reuse = result.attachments.filter(a => a.name === '9l.device-reuse');
     // A worker can exit before fixture teardown. Preserve the failed
     // test's own flow identity without claiming a successful open.
-    const unavailable = process.env.NINELIVES_DEVICE_REUSE && result.status !== 'passed' && !reuse.length;
-    const deviceReuse = unavailable ? 'unverified' : reuse[0]?.body?.toString('utf8');
-    if (reuse.length && (reuse.length !== 1 || !decisions.some(value => value === deviceReuse))) {
+    const decision = reuse[0];
+    if (decision && (reuse.length !== 1 || decision.contentType !== 'text/plain' || decision.path !== undefined ||
+        !decision.body || decision.body.length > 32 || !decisions.some(value => value === decision.body!.toString('utf8')))) {
       this.emit('engine_error'); return;
     }
+    let deviceReuse = decision?.body?.toString('utf8');
+    const missingRuntime = !result.attachments.some(a => a.name === '9l.android-runtime' || a.name === '9l.ios-runtime');
+    if (result.status !== 'passed' && ((!decision && process.env.NINELIVES_DEVICE_REUSE) ||
+        (deviceReuse === 'reused' && missingRuntime))) deviceReuse = 'unverified';
     this.emit('test_end', {
       ...(deviceReuse ? {deviceReuse} : {}),
       testId: this.testId(test), retry: result.retry, status: result.status, expectedStatus: test.expectedStatus,

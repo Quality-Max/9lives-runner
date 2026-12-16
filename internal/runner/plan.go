@@ -237,7 +237,7 @@ func BuildPlan(inputs []string, opts PlanOptions) (Plan, error) {
 					selections = append(selections, opts.Selection)
 				}
 				if opts.DeviceReuse != "" {
-					job.Env["NINELIVES_DEVICE_REUSE"] = opts.DeviceReuse
+					job.Env = mergeMaps(job.Env, map[string]string{deviceReuseEnv: opts.DeviceReuse})
 					job.Command = append(job.Command, "--workers=1", "--max-failures=0")
 					selections = append(selections, "device reuse "+opts.DeviceReuse)
 				}

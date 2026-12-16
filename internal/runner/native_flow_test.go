@@ -40,6 +40,7 @@ func TestNativeFlowReceipts(t *testing.T) {
 		t.Fatal("accepted foreign flow")
 	}
 	r.Validated = false
+	r.Tests = nil
 	r.IncompleteFlows = []string{id}
 	if err := writeFlows(dir, r); err != nil {
 		t.Fatal(err)
@@ -47,5 +48,17 @@ func TestNativeFlowReceipts(t *testing.T) {
 	row = read(r.FlowAttempt(id))
 	if row["validated"] != false || row["status"] != "incomplete" || row["targetAssertions"] != nil {
 		t.Fatal("partial evidence became a test result")
+	}
+}
+
+func TestRejectMalformedNativeManifestOnRead(t *testing.T) {
+	id := strings.Repeat("a", 64)
+	for _, ids := range [][]string{{id, id}, {id, strings.Repeat("z", 64)}, {id, ""}} {
+		r := Receipt{Target: "android:demo", IncompleteFlows: ids}
+		summary := RunSummary{Receipts: []Receipt{r}}
+		dropMalformedTestLists(&summary)
+		if len(summary.Receipts[0].IncompleteFlows) != 0 {
+			t.Fatal("malformed incomplete flows reached a report")
+		}
 	}
 }

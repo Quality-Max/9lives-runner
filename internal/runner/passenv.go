@@ -43,7 +43,7 @@ func newPassEnvReport(names []string) *passEnvReport {
 	return report
 }
 
-func (report *passEnvReport) observe(caller, overrides map[string]string, credentials []string) {
+func (report *passEnvReport) observe(caller, overrides map[string]string, withheld []string) {
 	report.mu.Lock()
 	defer report.mu.Unlock()
 	report.prepared = true
@@ -51,7 +51,7 @@ func (report *passEnvReport) observe(caller, overrides map[string]string, creden
 		_, set := caller[name]
 		disposition := passEnvForwarded
 		switch {
-		case isServiceCredential(name, credentials):
+		case matchesEnvName(name, withheld):
 			disposition = passEnvWithheld
 		case workerOverridesEnv(name, caller, overrides):
 			disposition = passEnvOverridden
@@ -62,8 +62,8 @@ func (report *passEnvReport) observe(caller, overrides map[string]string, creden
 	}
 }
 
-func isServiceCredential(name string, credentials []string) bool {
-	return slices.ContainsFunc(credentials, func(credential string) bool { return strings.EqualFold(name, credential) })
+func matchesEnvName(name string, withheld []string) bool {
+	return slices.ContainsFunc(withheld, func(key string) bool { return strings.EqualFold(name, key) })
 }
 
 func workerOverridesEnv(name string, caller, overrides map[string]string) bool {

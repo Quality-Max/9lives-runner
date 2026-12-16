@@ -215,27 +215,46 @@ test('a target layer attachment becomes one bounded target_layer frame', () => {
   }
 });
 
+function reportNativeEnd(target, status, attachments) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), '9l-reporter-'));
+  const events = path.join(dir, 'events.ndjson');
+  const settings = {
+    NINELIVES_ENGINE_PROTOCOL: '9l.engine/1', NINELIVES_RUN_ID: 'run-1', NINELIVES_JOB_ID: 'job-001',
+    NINELIVES_ATTEMPT_ID: 'job-001-attempt-001', NINELIVES_ENGINE_EVENTS: events, NINELIVES_TARGET: target,
+  };
+  const saved = Object.keys(settings).map(key => [key, process.env[key]]);
+  Object.assign(process.env, settings);
+  try {
+    const Reporter = require('../dist/reporter.js').default;
+    new Reporter().onTestEnd({id: 'test-1', expectedStatus: 'passed'}, {retry: 0, status, attachments});
+    return fs.readFileSync(events, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+  } finally {
+    for (const [key, value] of saved) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    fs.rmSync(dir, {recursive: true, force: true});
+  }
+}
+
+test('a worker lost between the reuse decision and the runtime cannot claim a reset', () => {
+  const attachment = {name: '9l.device-reuse', contentType: 'text/plain', body: Buffer.from('reused')};
+  for (const target of ['ios:finance', 'android:finance']) {
+    for (const status of ['failed', 'timedOut']) {
+      const [end] = reportNativeEnd(target, status, [attachment]);
+      assert.equal(end.status, status);
+      assert.equal(end.deviceReuse, 'unverified');
+    }
+    for (const malformed of [[attachment, attachment], [{...attachment, contentType: 'image/png'}]]) {
+      assert.equal(reportNativeEnd(target, 'failed', malformed)[0].type, 'engine_error');
+    }
+  }
+});
+
 // An opted-in failure capture crosses the bridge only as two counted,
 // unretained artifacts of a failed native test; its contents never do.
 test('a failure capture is counted on a failed native test only and its contents stay out of the stream', () => {
-  const run = (target, status, attachments) => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), '9l-reporter-'));
-    const events = path.join(dir, 'events.ndjson');
-    const saved = {...process.env};
-    Object.assign(process.env, {
-      NINELIVES_ENGINE_PROTOCOL: '9l.engine/1', NINELIVES_RUN_ID: 'run-1', NINELIVES_JOB_ID: 'job-001',
-      NINELIVES_ATTEMPT_ID: 'job-001-attempt-001', NINELIVES_ENGINE_EVENTS: events, NINELIVES_TARGET: target,
-    });
-    try {
-      const Reporter = require('../dist/reporter.js').default;
-      new Reporter().onTestEnd({id: 'test-1', expectedStatus: 'passed'}, {retry: 0, status, attachments});
-      return fs.readFileSync(events, 'utf8').trim().split('\n').map(line => JSON.parse(line));
-    } finally {
-      for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
-      Object.assign(process.env, saved);
-      fs.rmSync(dir, {recursive: true, force: true});
-    }
-  };
+  const run = reportNativeEnd;
   const screenshot = {name: '9l.failure-screenshot', contentType: 'image/png', path: '/output/attachments/9l-failure-screenshot-1.png'};
   const viewTree = {name: '9l.failure-view-tree', contentType: 'text/xml', path: '/output/attachments/9l-failure-view-tree-1.xml'};
   for (const status of ['failed', 'timedOut']) {

@@ -57,10 +57,10 @@ func TestExecuteReportsForwardedAndUnsetPassEnvNames(t *testing.T) {
 }
 
 func TestExecuteReportsEffectivePassEnvAcrossWorkers(t *testing.T) {
-	for _, name := range []string{"QUA135_JOB", "QUA135_SERVICE", "CI", "FAKE_PROVIDER_KEY", "fake_provider_key"} {
+	for _, name := range []string{"QUA135_JOB", "QUA135_SERVICE", "CI", "FAKE_PROVIDER_KEY", "fake_provider_key", "NINELIVES_DEVICE_REUSE"} {
 		t.Setenv(name, passEnvSentinel)
 	}
-	names := []string{"QUA135_JOB", "QUA135_SERVICE", "CI", "fake_provider_key", "NINELIVES_RUN_ID"}
+	names := []string{"QUA135_JOB", "QUA135_SERVICE", "CI", "fake_provider_key", "NINELIVES_RUN_ID", "NINELIVES_DEVICE_REUSE"}
 	executor := recordingExecutor{env: make(chan map[string]string, 2)}
 	overridden := fakeJob("job-overridden", "success", 0)
 	overridden.Env["QUA135_JOB"] = "job"
@@ -75,7 +75,7 @@ func TestExecuteReportsEffectivePassEnvAcrossWorkers(t *testing.T) {
 		t.Fatalf("run outcome=%q err=%v", summary.Outcome, err)
 	}
 	want := &PassedEnvironment{
-		Forwarded: []string{}, Unset: []string{}, Withheld: []string{"fake_provider_key"},
+		Forwarded: []string{}, Unset: []string{}, Withheld: []string{"NINELIVES_DEVICE_REUSE", "fake_provider_key"},
 		Overridden: []string{"CI", "NINELIVES_RUN_ID", "QUA135_JOB", "QUA135_SERVICE"},
 	}
 	if !reflect.DeepEqual(summary.PassEnv, want) {
@@ -87,7 +87,7 @@ func TestExecuteReportsEffectivePassEnvAcrossWorkers(t *testing.T) {
 	for range plan.Jobs {
 		env := <-executor.env
 		_, hasCredential := env["fake_provider_key"]
-		if hasCredential || env["CI"] != "1" || env["NINELIVES_RUN_ID"] != plan.RunID || env["QUA135_SERVICE"] != "service" {
+		if hasCredential || env["NINELIVES_DEVICE_REUSE"] != "" || env["CI"] != "1" || env["NINELIVES_RUN_ID"] != plan.RunID || env["QUA135_SERVICE"] != "service" {
 			t.Fatal("worker environment does not match the reported policy")
 		}
 		wantJob := passEnvSentinel

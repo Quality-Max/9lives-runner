@@ -9,6 +9,8 @@ import (
 	"strings"
 )
 
+const deviceReuseEnv = "NINELIVES_DEVICE_REUSE"
+
 // NativeManifest reads only the complete identity-bound declaration. If a
 // worker disappears, none of its partial results count as validated tests.
 type NativeManifest interface {
@@ -22,6 +24,23 @@ func (id AttemptIdentity) FlowAttempt(testID string) string {
 
 func (r Receipt) FlowAttempt(testID string) string {
 	return (AttemptIdentity{RunID: r.RunID, JobID: r.JobID, AttemptID: r.AttemptID, Target: r.Target}).FlowAttempt(testID)
+}
+
+// ValidIncompleteFlows accepts only an entire interrupted native manifest.
+// Never expose individual entries from a malformed persisted list.
+func (r Receipt) ValidIncompleteFlows() bool {
+	if r.Validated || len(r.Tests) != 0 || len(r.IncompleteFlows) == 0 || len(r.IncompleteFlows) > MaxReportedTests ||
+		(!strings.HasPrefix(r.Target, "android:") && !strings.HasPrefix(r.Target, "ios:")) {
+		return false
+	}
+	seen := make(map[string]bool, len(r.IncompleteFlows))
+	for _, id := range r.IncompleteFlows {
+		if !failureTestID.MatchString(id) || seen[id] {
+			return false
+		}
+		seen[id] = true
+	}
+	return true
 }
 
 // The job receipt is the commit point. These projections are meaningful
@@ -47,6 +66,9 @@ func writeFlows(directory string, r Receipt) error {
 			return err
 		}
 		return writeJSONAtomic(dir, test.AttemptID+".json", flow{"9l.native-flow/1", r.RunID, r.JobID, r.AttemptID, r.Target, r.Validated, r.Evidence.StdoutSHA256, test})
+	}
+	if len(r.IncompleteFlows) != 0 && !r.ValidIncompleteFlows() {
+		return os.ErrInvalid
 	}
 	if !r.Validated {
 		for _, id := range r.IncompleteFlows {

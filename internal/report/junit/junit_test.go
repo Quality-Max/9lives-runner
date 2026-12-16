@@ -607,6 +607,11 @@ func TestNativeFlowAttribution(t *testing.T) {
 	if s.Errors != 2 || s.Tests != 2 {
 		t.Fatal("missing interrupted tests")
 	}
+	r.IncompleteFlows = []string{id, strings.Repeat("x", 64)}
+	s = receiptSuite(r)
+	if len(s.Cases) != 1 || s.Cases[0].Error == nil || s.Cases[0].Properties != nil {
+		t.Fatal("malformed manifest produced individual JUnit cases")
+	}
 	r.Validated, r.Executed, r.ExecutedTests, r.Status = true, true, 1, runner.StatusPassed
 	r.IncompleteFlows = nil
 	r.Tests = []runner.TestOutcome{{TestID: id, AttemptID: r.FlowAttempt(id), Status: runner.TestPassed, DeviceReuse: "first", TargetAssertions: 2}}
