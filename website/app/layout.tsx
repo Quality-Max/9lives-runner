@@ -2,8 +2,8 @@ import type { Metadata } from 'next';
 import Script from 'next/script';
 import { themeBootstrap } from './theme-bootstrap';
 import './globals.css';
-const title = '9lives | TypeScript tests for web, Android and iOS with Playwright';
-const description = 'Share a TypeScript test across Chromium, Android and iOS Simulator with @9l/playwright. Experimental native drivers run without Appium. Inspect each JSON receipt.';
+const title = '9lives | Playwright testing for web, Android and iOS';
+const description = 'Run Playwright tests locally with 9lives by QualityMax. Share TypeScript checks across Chromium, Android emulators and iOS Simulator. Mobile is experimental.';
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://9lives.run'),
@@ -14,7 +14,7 @@ export const metadata: Metadata = {
     title,
     description,
     url: 'https://9lives.run',
-    siteName: '9Lives',
+    siteName: '9lives',
     type: 'website',
     images: [{ url: '/og.png', width: 1200, height: 630, alt: '9lives by QualityMax runs one TypeScript test in Chromium and on experimental native Android and iOS targets' }],
   },

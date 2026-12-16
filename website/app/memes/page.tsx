@@ -2,6 +2,7 @@
 import type { Metadata } from 'next';
 import Image from 'next/image';
 import { Brand } from '../brand';
+import { JsonLd, origin, publisher } from '../discovery';
 import { ThemeToggle } from '../theme-toggle';
 
 const description = 'One button rename. Nine lives of debugging. Developer memes from 9lives by QualityMax.';
@@ -39,6 +40,7 @@ export default function Memes() {
       <nav aria-label="Primary navigation"><a href="/">Home</a><a href="/demo.html#proof">Demo</a><a href="/research">Research</a><a href="/memes" aria-current="page">Memes</a><a href="https://github.com/Quality-Max/9lives-runner">GitHub ↗</a></nav>
       <ThemeToggle />
     </header>
+    <JsonLd data={{ '@type': 'CollectionPage', name: '9lives memes', description, publisher, url: origin + '/memes' }} />
     <main id="main" className="wrap">
       <section className="memes-intro" aria-labelledby="memes-title">
         <p className="eyebrow">9lives / Developer humour</p>

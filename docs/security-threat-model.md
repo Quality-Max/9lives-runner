@@ -216,6 +216,15 @@ reports and download the kept attachments while the dashboard runs.
   [MCP allowlist test](../cmd/9l/confirm_env_test.go#L134),
   [Loopback Chromium qualification](../scripts/origins-smoke.cjs)
 
+## Public search pages
+
+The guides and structured data are public build inputs. Keep examples synthetic
+and exclude private receipts, local paths and credentials. The comparison links
+to Maestro documentation are user-initiated navigation. No external code or
+data from that site is loaded by the guide. The search smoke test resolves
+sitemap paths and preview images against the site under test and checks the
+declared production origin before requesting an image.
+
 ## Review trigger
 
 Update this model in the same PR that adds persistence, an MCP tool, an

@@ -1,5 +1,9 @@
 # 9lives documentation
 
+Start with the [mobile testing guide](https://9lives.run/playwright-mobile-testing)
+or go straight to [Android](https://9lives.run/playwright-android),
+[iOS Simulator](https://9lives.run/playwright-ios) or [agent results](https://9lives.run/docs/mcp).
+
 | Guide | Start here when |
 | --- | --- |
 | [Quickstart](run-existing-project.md) | You want to run one existing Playwright spec without adding the SDK |

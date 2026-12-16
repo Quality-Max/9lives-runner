@@ -1,16 +1,25 @@
 # 9lives
 
-> 9lives by QualityMax is an open-source (Apache-2.0) framework for Playwright Test. Keep existing web specs or use createTargetTest from @9l/playwright to share one TypeScript scenario across Chromium, Android emulators and iOS Simulator. The app fixture exposes a common set of actions and assertions. Browser-only page APIs stay on the web. Both experimental native drivers work without an Appium server. Use the CLI for every target, browser tools over MCP and validated JSON receipts for each job. Local and CI runs need no account.
+> 9lives by QualityMax is an open-source (Apache-2.0) framework for Playwright Test. Keep existing web specs or use createTargetTest from @9l/playwright to share one TypeScript scenario across Chromium, Android emulators and iOS Simulator. The app fixture exposes a common set of actions and assertions. Browser-only page APIs stay on the web. Both experimental native drivers work without an Appium server. Use the CLI for every target, tools over MCP and validated JSON receipts for each job. Local and CI runs need no account.
 
 This file follows the proposed llms.txt convention and does not guarantee how any crawler or agent will use it.
 
 What a result means: a passing receipt means the test's assertions passed and its execution report was validated. It does not prove that the assertions cover the requirements. Missing, interrupted or invalid evidence never produces a pass. Goal completion and model output are never treated as a passing test.
 
-Status: Playwright execution is qualified with Chromium; other browser engines are unqualified. Healing, fault testing (`9l prove`) and fix confirmation (`9l confirm`) are experimental. Native Android and iOS Simulator drivers are experimental. Evidence is limited to the documented emulator and Simulator fixtures. Appium has separate setup and qualification limits. Independent behavioral verification has an experimental first slice only: `9l run --verify` has the engine check HTTP postconditions declared outside the spec. Broader independent verification and verified replay are planned.
+Status: Playwright execution is qualified with Chromium; other browser engines are unqualified. Healing, fault testing (`9l prove`) and fix confirmation (`9l confirm`) are experimental. Native Android and iOS Simulator drivers are experimental. Evidence is limited to the documented emulator and Simulator fixtures. Only the separate Android Appium path includes one documented phone. Real iPhones and hosted iOS CI remain unqualified. Independent behavioral verification has an experimental first slice only: `9l run --verify` has the engine check HTTP postconditions declared outside the spec. Broader independent verification and verified replay are planned.
 
-Fetching the site root without `Accept: text/html` returns the installer script instead of the homepage. Documentation links below point to raw Markdown in the repository. Versions are not repeated here; the repository and its releases are authoritative.
+Fetching the site root without `Accept: text/html` returns the installer script instead of the homepage. Use the HTML guides below for stable landing pages. Detailed references link to raw Markdown in the repository. Versions are not repeated here; the repository and its releases are authoritative.
 
 ## Start here
+
+- [First Playwright run](https://9lives.run/docs/quickstart): Run an existing Chromium spec locally and interpret a complete result.
+- [Mobile testing](https://9lives.run/playwright-mobile-testing): Adapt checks across Chromium, an Android emulator and iOS Simulator.
+- [Android instrumentation](https://9lives.run/playwright-android): Prepare an emulator and distinguish setup failure from a wrong receipt.
+- [iOS Simulator](https://9lives.run/playwright-ios): Prepare Xcode and run the experimental XCTest fixture.
+- [Coding agents and MCP](https://9lives.run/docs/mcp): Interpret passed, failed and incomplete results and check target availability.
+- [Appium comparison](https://9lives.run/compare/appium): Device limits and Android timings from one app.
+- [Maestro comparison](https://9lives.run/compare/maestro): Compare a scoped YAML check with a TypeScript assertion.
+- [Mosaicast replay](https://9lives.run/mosaicast): Check the displayed track title, not just the Pause control.
 
 - [Repository README](https://raw.githubusercontent.com/Quality-Max/9lives-runner/main/README.md): What 9lives is, what is available, and what each result establishes.
 - [Quickstart: run one existing Playwright spec](https://raw.githubusercontent.com/Quality-Max/9lives-runner/main/docs/run-existing-project.md): Install the CLI, plan and run a spec without the SDK, read the outcome, and troubleshoot.
@@ -498,6 +507,7 @@ These results describe one synthetic app in Chromium. They do not qualify other 
 
 ## Optional
 
+- [Press kit](https://9lives.run/press): Project description, logo, recordings and research limits.
 - [Repository](https://github.com/Quality-Max/9lives-runner): Source, issues and pull requests.
 - [Releases](https://github.com/Quality-Max/9lives-runner/releases): Native CLI archives, checksums and provenance attestations.
 - [Changelog](https://raw.githubusercontent.com/Quality-Max/9lives-runner/main/CHANGELOG.md): Changes in each release.
