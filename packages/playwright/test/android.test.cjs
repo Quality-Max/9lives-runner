@@ -617,7 +617,7 @@ test('attached phone records its active display and posture, checks declared req
   const inner = 'DisplayDeviceInfo{"Built-in Screen": uniqueId="local:4619827259835644672", 1812 x 2176, density 374, state ON}';
   const cover = 'DisplayDeviceInfo{"Built-in Screen": uniqueId="local:4619827259835644673", 904 x 2316, density 420, state OFF}';
   const device = {displays: [inner, cover].join('\n'), posture: "  Committed state: DeviceState{identifier=2, name='OPENED'}", truncated: false, holdCapture: false};
-  const png = Buffer.concat([Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'), Buffer.from('synthetic image bytes'), Buffer.from('0000000049454e44ae426082', 'hex')]);
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGOQiFL+DwACuAGVNOvCSgAAAABJRU5ErkJggg==', 'base64'); // 1x1 RGBA
   const screencaps = [];
   let sessions = 0;
   const serial = `test-${randomUUID()}`;
@@ -686,7 +686,20 @@ test('attached phone records its active display and posture, checks declared req
     assert.deepEqual([runtime.display, runtime.displayWidth, runtime.displayHeight, runtime.density, runtime.posture], ['4619827259835644672', '1812', '2176', '374', 'opened']);
     assert.equal(await driver.screenDigest(context()), createHash('sha256').update(png).digest('hex'));
     assert.deepEqual(screencaps.at(-1), ['exec-out', 'screencap', '-p', '-d', '4619827259835644672'], 'the active display is named explicitly');
-    for (device.capture of [png.subarray(0, -1), png.subarray(1), Buffer.from('private bytes')]) {
+    device.capture = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAAklEQVR4nGKkkSsAAAALSURBVGOQiFL+DwACuAGVkxfShgAAAABJRU5ErkJggg==', 'base64');
+    assert.equal(await driver.screenDigest(context()), createHash('sha256').update(device.capture).digest('hex'));
+    for (device.capture of [png.subarray(0, -1), png.subarray(1), Buffer.from('private bytes'),
+      Buffer.from('iVBORw0KGgoAAAAASUVORK5CYII=', 'base64'), // missing image
+      Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAAAAAABCAYAAADw16+3AAAADUlEQVR4nGOQiFL+DwACuAGVNOvCSgAAAABJRU5ErkJggg==', 'base64'), // zero width
+      Buffer.from('iVBORw0KGgoAAAANSUhEUv////8AAAABCAYAAAAAXBbKAAAADUlEQVR4nGOQiFL+DwACuAGVNOvCSgAAAABJRU5ErkJggg==', 'base64'), // oversized output
+      Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAA0lEQVRhYmMzr9ZyAAAAAElFTkSuQmCC', 'base64'), // bad compression
+      Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgBAAAAwACS/Xd6gAAAABJRU5ErkJggg==', 'base64'), // short row
+      Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nONkYGRiBgAAPAAQX3rShgAAAABJRU5ErkJggg==', 'base64'), // bad filter
+      Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADklEQVR4nGOQiFL+DwACuAGVIQhWvJ8AAAAASUVORK5CYII=', 'base64'), // trailing data
+      Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAAElEQVQ1rwYeAAAAAElFTkSuQmCC', 'base64'), // empty data
+      Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGOQiFL+DwACuAGVNOvCSgAAAABJRU5ErkJgAA==', 'base64'), // invalid CRC
+      Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ/////wAAAABJRU5ErkJggg==', 'base64'), // truncated chunk
+    ]) {
       await assert.rejects(driver.screenDigest(context()), /screenshot_failed$/);
     }
     delete device.capture;
