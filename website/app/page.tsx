@@ -1,4 +1,4 @@
-import { results, pairs, scheduled, wins } from './research/react-native-typescript/results';
+import { results, matched, scheduled, wins } from './research/android-visibility/results';
 import { SharedSpec } from './shared-spec';
 import { TransferDemo } from './transfer-demo';
 import { SiteFooter } from './site-footer';
@@ -87,7 +87,7 @@ export default function Home() {
           <div className="actions"><a className="button primary" href="#start">Run it yourself <span aria-hidden="true">↓</span></a><a className="button secondary" href="#framework">See the TypeScript ↓</a></div>
           <p className="small-note">Local runs · No account required · Apache-2.0</p>
           <p className="small-note">Both native drivers are experimental. Use an Android emulator or iOS Simulator.</p>
-          <p className="small-note"><a href="#android-demo">Watch four Android runs at real speed ↓</a></p>
+          <p className="small-note"><a href="#android-demo">Watch four Android runs at real speed ↓</a> · <a href="/mosaicast">Catch a wrong song in Mosaicast →</a></p>
         </div>
         <TransferDemo />
       </section>
@@ -118,8 +118,8 @@ export default function Home() {
         <div className="section-heading">
           <p className="eyebrow">9lives Research · React Native on Android 15</p>
           <h2 id="sdk-heading">How does it compare with Appium?</h2>
-          <p>Both TypeScript tests used the same APK and local service. 9lives finished sooner in {wins} of {pairs.length} matched pairs. We timed only blocks where both tools finished all four scenarios.</p>
-          <a className="text-link" href="/research/react-native-typescript">See setup times, methods and CSV →</a>
+          <p>Both tools completed all 100 journeys on the same APK without retries. A local 9lives build finished sooner in {wins} of {matched} matched pairs.</p>
+          <a className="text-link" href="/research/android-visibility">Explore the comparison and visibility tests →</a>
         </div>
         <figure>
           <figcaption>Matched median · email focus to sign-in form return</figcaption>
@@ -127,7 +127,7 @@ export default function Home() {
             <strong>{r.tool} <small> · {r.passed}/{scheduled} verified</small></strong><b>{r.median.toFixed(2)} s</b>
             <span><i style={{width: 100 * r.median / Math.max(...results.map(item => item.median)) + '%'}} /></span>
           </div>)}
-          <p className="small-note">Android emulator · SwiftShader · Four cold starts per stack. Counts include every scheduled scenario.</p>
+          <p className="small-note">Android emulator · SwiftShader · 25 cold starts per stack. Counts include every scheduled scenario.</p>
         </figure>
       </section>
 

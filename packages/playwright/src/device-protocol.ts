@@ -27,7 +27,8 @@ export class DeviceReplyError extends Error {
   constructor(readonly code: string) { super(`9lives device: ${code}`); }
 }
 
-export type DeviceRequest = ['hello' | 'clock' | 'ping' | 'viewport' | 'activate' | 'terminate' | 'keyboard' | 'snapshot' | 'decline-save-password']
+export type DeviceRequest = ['supports', 'screen-digest'] | ['screen-digest' | 'hello' | 'clock' | 'ping' | 'viewport' | 'activate' | 'terminate' | 'keyboard' | 'snapshot' | 'decline-save-password']
+  | ['matches-state' | 'tap-when' | 'button-matches-state' | 'text-matches-state' | 'button-tap-when' | 'text-tap-when', string, string]
   | ['keyboard-done' | 'browser-state' | 'safari-address' | 'focus-address' | 'allow-notifications']
   | ['browser-link' | 'notification-visible' | 'notification-tap', string]
   | ['elements'] | ['fill-only' | 'fill-only-submit', string]
@@ -40,6 +41,11 @@ export type DeviceRequest = ['hello' | 'clock' | 'ping' | 'viewport' | 'activate
 
 function validResult(op: DeviceRequest[0], fields: string[]) {
   switch (op) {
+    case 'matches-state': case 'button-matches-state': case 'text-matches-state':
+      return fields.length === 1 && ['true', 'false'].includes(fields[0]);
+    case 'tap-when': case 'button-tap-when': case 'text-tap-when': return fields.length === 0;
+    case 'supports': return fields.length === 1 && ['true', 'false'].includes(fields[0]);
+    case 'screen-digest': return fields.length === 1 && /^[a-f0-9]{64}$/.test(fields[0]);
     case 'hello': return fields.length === 2;
     case 'clock': return fields.length === 1 && /^[1-9][0-9]{12}$/.test(fields[0]);
     case 'viewport': return fields.length === 2 && fields.every(s => /^[1-9][0-9]{0,4}$/.test(s));
@@ -73,15 +79,15 @@ function validResult(op: DeviceRequest[0], fields: string[]) {
 export class DeviceChannel {
   private sequence = 0;
   private clockOffsetMs = 0;
-  private interrupted = false;
-  get canceled() { return this.interrupted; }
+  private closedBy?: 'local' | 'transport';
+  get locallyClosed() { return this.closedBy === 'local'; }
   private pending?: {accept: (frame: string[]) => void; reject: (error: Error) => void};
   private readonly buffer = Buffer.alloc(maxBytes);
   private used = 0;
 
   constructor(private readonly socket: Socket) {
-    socket.on('error', () => this.close());
-    socket.on('close', () => this.close());
+    socket.on('error', () => this.close('transport'));
+    socket.on('close', () => this.close('transport'));
     socket.on('data', (chunk: Buffer) => {
       if (!this.pending || this.used + chunk.length > maxBytes) return this.close();
       this.used += chunk.copy(this.buffer, this.used);
@@ -102,7 +108,10 @@ export class DeviceChannel {
     this.used = 0;
   }
 
-  close() {
+  close(source: 'local' | 'transport' = 'local') {
+    // destroy() also emits close. Preserve the first cause for the probe.
+    if (this.closedBy) return;
+    this.closedBy = source;
     this.socket.destroy();
     this.pending?.reject(new DeviceDisconnectedError('connection_closed'));
     this.clearBuffer();
@@ -132,7 +141,7 @@ export class DeviceChannel {
     if (Buffer.byteLength(line) > maxBytes) throw fail('request_limit');
     this.sequence++;
     return new Promise((resolve, reject) => {
-      const abort = () => { this.interrupted = true; this.close(); };
+      const abort = () => this.close();
       const timer = setTimeout(abort, ms);
       const finish = () => {
         clearTimeout(timer);
@@ -152,7 +161,7 @@ export class DeviceChannel {
         },
       };
       c.signal.addEventListener('abort', abort, {once: true});
-      try { this.socket.write(line); } catch { this.close(); }
+      try { this.socket.write(line); } catch { this.close('transport'); }
     });
   }
 }

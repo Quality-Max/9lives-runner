@@ -1,0 +1,65 @@
+.demo, .evidence {
+  display: grid;
+  grid-template-columns: minmax(0, 1.16fr) minmax(0, 1fr);
+  column-gap: clamp(32px, 6vw, 88px);
+  padding-block: 48px;
+  border-top: 1px solid var(--border-default);
+}
+.demo { grid-template-areas: "intro stage" "console stage"; row-gap: 22px; align-content: center; }
+.intro { grid-area: intro; align-self: end; }
+.intro h1 { font-size: clamp(42px, 4.4vw, 61px); line-height: 1.04; text-wrap: balance; }
+.intro h1 span { color: var(--text-link); }
+.intro p:last-child, .evidence p:not(:first-child) { color: var(--text-secondary); font-size: 17px; margin-top: 16px; }
+.console { grid-area: console; min-width: 0; }
+.switcher, .steps { display: flex; gap: 4px; }
+.switcher { background: var(--bg-tertiary); border-radius: 12px; padding: 4px; }
+.demo button { border: 0; color: var(--text-secondary); background: transparent; font-weight: 600; min-height: 44px; }
+.switcher button { flex: 1; border-radius: 9px; font-size: 15px; }
+.switcher button[aria-pressed=true], .demo .play { color: white; background: #5145cd; }
+.demo button:hover { color: var(--text-primary); background: var(--bg-active); }
+.demo .play { width: 100%; margin-top: 14px; border-radius: 10px; }
+.demo .play:hover, .switcher button[aria-pressed=true]:hover { color: white; background: #4338b6; }
+.checks { margin-block: 16px; padding: 16px 20px; border-radius: 14px; background: var(--bg-secondary); border: 1px solid var(--border-default); }
+.checks div { display: flex; justify-content: space-between; gap: 6px; line-height: 1.8; }
+.checks[data-result=true] div strong { color: var(--success-text); }
+.checks[data-result=true] div .failed { color: var(--error-text); }
+.checks pre { font-size: clamp(12px, 1.3vw, 16px); white-space: pre-wrap; overflow-wrap: anywhere; margin-block: 10px; border-block: 1px solid var(--border-strong); padding-block: 12px; }
+.checks b { color: var(--text-link); }
+.checks p { color: var(--text-secondary); font-size: 15px; min-height: 3.2em; }
+.checks p strong { color: var(--text-primary); }
+.steps button { flex: 1; border-top: 3px solid var(--border-strong); font-size: 14px; padding-inline: 0; }
+.steps button[aria-current] { border-color: var(--accent-primary); color: var(--text-link); }
+.stage {
+  grid-area: stage;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 18px;
+  margin: 0;
+  padding: 22px;
+  border-radius: 24px;
+  background: radial-gradient(ellipse at center, var(--accent-primary-light), transparent), var(--bg-secondary);
+}
+.stage img { display: block; width: min(96%, 273px); height: auto; border: 6px solid #252433; border-radius: 38px; box-shadow: 0 15px 40px #09090b33; }
+.stage figcaption, .evidence caption { font: 13px var(--font-code); color: var(--text-secondary); }
+.evidence { align-items: center; margin-bottom: 48px; }
+.evidence h2 { font-size: 34px; }
+.evidence a { display: inline-block; margin-top: 20px; }
+.evidence table { width: 100%; border-collapse: collapse; text-align: left; font-size: 14px; }
+.evidence caption { padding: 14px 0; text-align: left; }
+.evidence th, .evidence td { padding: 14px 6px; border-block: 1px solid var(--border-default); }
+@media (max-width: 800px) {
+  .demo, .evidence { grid-template-columns: 1fr; gap: 22px; padding-block: 26px; }
+  .demo { grid-template-areas: "intro" "stage" "console"; }
+  .intro h1 { font-size: clamp(33px, 7vw, 44px); }
+  .intro p:last-child { font-size: 16px; margin-top: 10px; }
+  .stage { padding: 12px; gap: 10px; }
+  .stage img { width: 180px; border-width: 4px; border-radius: 26px; }
+  .console { display: flex; flex-direction: column; }
+  .checks { order: 2; padding: 12px; font-size: 14px; margin-bottom: 0; }
+  .checks pre { font-size: clamp(11px, 3.2vw, 16px); }
+  .steps { margin-top: 14px; }
+  .steps button { font-size: 12px; }
+  .demo .play { margin-top: 4px; }
+  .evidence table { font-size: 13px; }
+}

@@ -303,12 +303,17 @@ test('owned iOS transport checks build/session identity, rejects ambiguous actio
         if (args[1] === 'launch' && fault === 'session') return done(Error('launch failed'));
         return exec(file, args, options, done);
       });
-      let connection, viewport; const agentOps = [];
+      let connection, viewport, capabilityError; const agentOps = [];
       t.mock.method(require('../dist/ios-agent'), 'connectIOSAgent', async (...args) => {
         connection = args[6];
         if (fault === 'server') throw Error('agent unavailable');
         if (fault === 'none') return {close() {}, async call(_, operation) {
           agentOps.push(operation);
+          if (operation === 'supports') {
+            if (capabilityError) throw capabilityError;
+            return ['true'];
+          }
+          if (operation === 'screen-digest') return ['a'.repeat(64)];
           if (operation === 'terminate' || operation === 'activate') return [];
           assert.equal(operation, 'viewport');
           return ['390', '844'];
@@ -332,13 +337,32 @@ test('owned iOS transport checks build/session identity, rejects ambiguous actio
         } finally { await native.close(); }
         assert.equal(owned, undefined);
       }
+      await t.test('legacy agent rejects the new probe but stays usable, transport failures still fail open', async () => {
+        const {DeviceReplyError, DeviceDisconnectedError} = require('../dist/device-protocol');
+        fault = 'none';
+        for (capabilityError of [new DeviceReplyError('invalid'), new DeviceDisconnectedError('connection_closed')]) {
+          const native = nativeIOSTargetDriver({...options, agentProducts});
+          try {
+            if (capabilityError instanceof DeviceReplyError) {
+              await native.open(c());
+              assert.equal(native.screenDigest, undefined);
+              assert.deepEqual(await native.viewport(c()), {width: 390, height: 844});
+            } else {
+              await assert.rejects(native.open(c()), error => error.record?.phase === 'metadata');
+            }
+          } finally { await native.close(); }
+        }
+        capabilityError = undefined;
+      });
       await t.test('clean open installs and launches once, and an explicit reset still reinstalls', async () => {
         fault = 'none';
         commands.length = 0;
         const native = nativeIOSTargetDriver({...options, agentProducts});
         const actions = () => commands.map(a => a[1]).filter(op => ['install','launch','uninstall'].includes(op));
         try {
+          assert.equal(native.screenDigest, undefined);
           await native.openClean(c());
+          assert.equal(await native.screenDigest(c()), 'a'.repeat(64));
           assert.equal(Object.keys(native.openTimings()).at(-1), 'metadata');
           assert.ok(validIOSRuntime(native.runtime()));
           assert.deepEqual(actions(), ['install','launch']);

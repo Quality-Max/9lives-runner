@@ -4,24 +4,29 @@
 [![CI](https://github.com/Quality-Max/9lives-runner/actions/workflows/ci.yml/badge.svg)](https://github.com/Quality-Max/9lives-runner/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-**One TypeScript test for web, Android and iOS.**
+**9lives is an open-source end-to-end testing framework for developers and AI agents.**
 
-Already using Playwright Test? Keep your existing web specs. For a journey
-you want to check in all three apps, use the `app` fixture from
-[`@9l/playwright`](packages/playwright/README.md). Playwright drives Chromium.
-The experimental Android instrumentation and iOS XCTest drivers run on an
-Android emulator and iOS Simulator without an Appium server.
+Keep your existing Playwright tests for Chromium. On mobile, run tests
+**without Appium**. The experimental native drivers use Android
+instrumentation on emulators and XCTest on iOS Simulator.
 
-[Run the example](demo/transfer/README.md) · [Install the CLI](#install-and-run) ·
+The CLI includes a [built-in MCP server](#give-it-to-your-coding-agent).
+An agent can inspect a screen, run a test on a specific target and read
+the result as JSON. 9lives validates the execution evidence for each
+target. A missing report cannot produce a passing result.
+
+[Mosaicast replay](https://9lives.run/mosaicast) · [Why 9lives?](#why-9lives) · [Run the example](demo/transfer/README.md) · [Install the CLI](#install-and-run) ·
 [Native drivers](docs/device-protocol.md#install-and-check-drivers) ·
 [Agent setup](docs/agent-setup.md) · [Compatibility](#compatibility) · [9lives.run](https://9lives.run/)
 
 ## One spec, three targets
 
-Here is the test body from the [transfer demo](demo/transfer/transfer.spec.ts),
-shortened for readability. The spec uses `createTargetTest` to configure the
-web page and native builds. Each app exposes matching test IDs. Android
-also asks who should receive the transfer.
+The [transfer demo](demo/transfer/transfer.spec.ts) checks the amount shown
+after a payment in Chromium, on an Android emulator and in iOS Simulator.
+It uses `createTargetTest` from [`@9l/playwright`](packages/playwright/README.md)
+to provide the same `app` fixture on all three targets. Each app exposes
+matching test IDs. Android also asks who should receive the transfer.
+Here is the shortened test body.
 
 ```ts
 test('the receipt shows the amount sent', async ({ app }, info) => {
@@ -43,9 +48,13 @@ Use the full spec on a cold emulator or Simulator. It allows more time for
 mobile actions and gives iOS startup up to ten minutes.
 
 The [shared API](docs/targets.md) covers actions and checks on controls.
-Browser APIs such as `page.route()` stay in web tests. Each configured
-target gets its own JSON execution receipt, readable by a developer or
-coding agent. Local execution needs no platform account.
+Browser APIs such as `page.route()` stay in web tests. Local execution
+needs no platform account.
+
+Already using WebdriverIO helpers? The experimental
+[NativeSteps adapter](docs/native-steps.md) lets you map existing selectors
+to test IDs and reuse calls like `setValue()` and `click()` inside a target
+test. It supports a documented subset of commands.
 
 [![9lives 0.9.0 sends $5 in Chromium, Android and iOS Simulator. All three applications show the correct amount and the shared assertion passes.](docs/assets/transfer.gif)](https://9lives.run/transfer/healthy.mp4)
 
@@ -62,26 +71,77 @@ never started by checking the failed operation and failure class.
 [Watch the passing run](https://9lives.run/transfer/healthy.mp4) ·
 [Watch the failure](https://9lives.run/transfer/defect.mp4)
 
+## Catch a wrong track in Mosaicast
+
+[Replay a native music player test](https://9lives.run/mosaicast). Choose
+**Last light** on page two of an album and return to the player. The Pause
+button appears even when we deliberately break the displayed title. One
+extra assertion catches the mistake.
+
+```ts
+await app.getByTestId('now-playing-title').toHaveText('Last light');
+```
+
+[![Mosaicast replay showing a passing Pause check and a failing title check on the deliberately altered build](website/public/mosaicast/preview.png)](https://9lives.run/mosaicast)
+
+The [same TypeScript test](demo/mosaicast/demo.spec.ts) passed on iOS
+Simulator and an Android emulator. The altered iOS build failed at
+`assert-text`. [Inspect the results and reproduce both outcomes](demo/mosaicast/README.md)
+using Mosaicast’s offline demo. No receiver is needed.
+
+## Why 9lives?
+
+Choose 9lives when you want a developer and an AI agent to run the same
+test and agree on the result. In the transfer example, both can tell
+whether the app showed the wrong amount, the device failed to start or
+the test never finished. You can [try this with a broken build](demo/transfer/README.md)
+before moving any existing tests.
+
+| Tool | When it fits | When to choose 9lives |
+| --- | --- | --- |
+| [e2e.com](https://e2e.com/) | You want to mix scripted steps with natural-language instructions and replay cached agent actions. | You already have Playwright Test specs and want an agent to run them through MCP and inspect the validated results. |
+| [Appium](https://appium.io/docs/en/latest/ecosystem/clients/) | Your team relies on WebDriver clients such as Java, Python or WebdriverIO. | You want to use Playwright Test with native Android and iOS Simulator drivers without running an Appium server. |
+| [Detox](https://wix.github.io/Detox/) | Your React Native tests benefit from monitoring asynchronous work inside the app. | You want to run the same TypeScript assertion against a React Native build and a Chromium web app. |
+| [Maestro](https://docs.maestro.dev/) | Your team prefers to read and edit user journeys as YAML flows. | You want typed helpers, fixtures and assertions in the same TypeScript project as your web tests. |
+| [Patrol](https://patrol.leancode.co/) | You write Flutter tests in Dart and need to interact with native UI such as permission dialogs. | You can expose [Flutter semantics](docs/device-protocol.md#flutter-semantics) and want to check the built app from your TypeScript suite. |
+
+Check the [device and platform limits](#compatibility) first. The timing
+comparison below covers Appium with WebdriverIO on one Android app.
+We did not time the other four tools in this study.
+
 ## How did the TypeScript SDK compare with Appium?
 
-We ran the same two journeys on one React Native app with a local backend.
-Both stacks used the same Android 15 emulator configuration, test IDs, text
-checks and visibility checks before taps. We maintain 9lives.
+Both tools verified **100/100 journeys without retries** on one React Native
+APK. A [local 9lives SDK build](https://github.com/Quality-Max/9lives-runner/commit/87596eb69cb14236e8588d604448dfa720b66e8c)
+finished sooner in all 100 pairs. Its median in-app time was **45.5% lower**.
+We maintain 9lives.
 
-| Android · SwiftShader | @9l/playwright 0.10.0 | Appium 3.8.0 + WebdriverIO 10.2.0 |
+| Android 15 · SwiftShader | @9l/playwright | Appium 3.8.0 + WebdriverIO 10.2.0 |
 | --- | ---: | ---: |
-| Verified scenarios out of 16 scheduled | 13/16 | 16/16 |
-| Median scenario time in complete pairs | 7.19 s | 11.94 s |
-| Median four-scenario suite including boot | 54.07 s | 82.88 s |
+| Verified journeys | 100/100 | 100/100 |
+| Median journey | 6.53 s | 11.99 s |
+| Journey p90 | 9.11 s | 14.96 s |
+| First journey after boot, median | 8.29 s | 14.69 s |
+| Later journeys, median | 6.06 s | 11.72 s |
 
-9lives finished sooner in 12 of 12 matched pairs. One 9lives tap failed
-after sign-in and two later scenarios could not start. We excluded that
-block from both timing samples and kept every slot in the completion counts.
-The scenario clock runs from email focus to the return of the sign-in form.
-The full timer includes emulator shutdown only for 9lives.
+Each tool ran two scenarios 50 times each across 25 cold starts. We timed
+each journey from email focus to the return of the sign-in form after
+HTTP 401. The median time saved within a pair was **5.51 s**. Both tools
+made the same 750 required requests to a local backend. Background request
+counts differed. In the 39 pairs with matching request mixes, 9lives also
+finished sooner every time.
 
-[Method and results](https://9lives.run/research/react-native-typescript) ·
-[All 32 scheduled scenarios](website/public/research/react-native-typescript.csv)
+**What did the visibility change save?** On a stationary screen, the median
+Android `toBeVisible` call fell from 82.96 to 41.40 ms. During a screen
+transition the new SDK was faster in only four of eight pilot pairs.
+The full comparison with Appium measures the two stacks together.
+
+[Method and interactive results](https://9lives.run/research/android-visibility) ·
+[All 200 journeys](website/public/research/android-visibility-paired.csv) ·
+[Earlier study with an interruption](https://9lives.run/research/android-stability)
+
+Use the [benchmark skill](skills/9lives-benchmark/SKILL.md) to plan a study
+or [recompute these measurements offline](docs/agent-setup.md#repeated-measurements).
 
 ## Four Android runs at real speed
 
@@ -177,14 +237,41 @@ two explicit environment variants. It reports `confirmed`, `not-reproduced`, `fi
 
 ## Give it to your coding agent
 
+The `9l mcp` command starts a local Model Context Protocol server over
+stdio. It ships with the CLI. Run this command to connect Claude Code.
+
 ```sh
 claude mcp add 9lives -- 9l mcp
 ```
 
-`9l mcp` serves execution, assessment, confirmation, healing, page
-inspection and reproduction tools over MCP stdio. See the
-[MCP server](docs/mcp.md) and [agent setup](docs/agent-setup.md) for Codex,
-Claude and the optional [QA skill](skills/9lives-qa/SKILL.md).
+See [agent setup](docs/agent-setup.md) for Codex, Claude and the optional
+[QA skill](skills/9lives-qa/SKILL.md). The [MCP tools](docs/mcp.md#tools)
+give an agent a way to check its work at each step.
+
+1. **Find a control.** Use `inspect_screen` on Android or iOS Simulator,
+   or `inspect_page` on the web, to look up a locator in the running UI.
+2. **Check the test.** Use `assess_test` to flag problems such as a
+   missing assertion before spending time on an emulator run.
+3. **Run one target.** Call [`run_test`](docs/mcp.md#run-one-sdk-target)
+   with the spec, config and project name, such as `android:finance`.
+   Repeat for each target. Each targeted call runs once without retries.
+4. **Read the receipt.** Check `status`, `validated` and `executedTests`.
+   On failure, inspect `failureSummary.tests` for the operation and class.
+   A failed text assertion calls for checking the app’s output. A device
+   startup failure leaves the amount unchecked.
+
+In the [Chromium transfer test](cmd/9l/mcp_target_test.go), the agent
+gets these fields back from `run_test` with the same assertion in both runs.
+
+| Build | Target | `status` | `validated` | `executedTests` | `targetAssertions` |
+| --- | --- | --- | --- | ---: | ---: |
+| Healthy | `web:finance` | `passed` | `true` | 1 | 3 |
+| Wrong amount | `web:finance` | `failed` | `true` | 1 | 2 |
+
+`validated` means the execution report passed validation.
+`targetAssertions` counts successful instrumented checks. In the second
+run the final amount check failed. The agent can report that failure
+without changing the expected amount.
 
 For clients that support MCP form elicitation, start the server with
 `9l mcp --execution-approval=elicit` to require approval before `run_test`,
@@ -278,8 +365,8 @@ shows recorded before/after receipts on one synthetic app.
 
 | Component | Qualified |
 | --- | --- |
-| CLI and `@9l/playwright` | 0.10.0, released together. Install matching versions |
-| `@playwright/test` | 1.61.1 through 1.66.0 with 0.10.0 |
+| CLI and `@9l/playwright` | 0.10.2, released together. Install matching versions |
+| `@playwright/test` | 1.61.1 through 1.66.0 with 0.10.2 |
 | Browser | Chromium only |
 | Node | 24 tested, 22 minimum |
 | CLI platforms | macOS, Linux and Windows on amd64 and arm64 |

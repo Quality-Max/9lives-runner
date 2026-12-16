@@ -1,3 +1,4 @@
+import {NativeSteps} from '@9l/playwright/native-steps';
 import {createTargetTest} from '@9l/playwright';
 import {nativeIOSTargetDriver} from '@9l/playwright/ios';
 import assert from 'node:assert/strict';
@@ -48,9 +49,10 @@ function traceOpen(native: typeof driver) {
   }
   return native;
 }
+const buttonLabels = {transferButton: 'Send'};
 const test = createTargetTest({native: target => driver = traceOpen(nativeIOSTargetDriver({
   templateUDID: process.env.NINELIVES_IOS_TEMPLATE_UDID,
-  appId: target.appId, app: fixture.app, appSHA256: fixture.appSHA256, bundleId: fixture.bundleId,
+  buttonLabels, appId: target.appId, app: fixture.app, appSHA256: fixture.appSHA256, bundleId: fixture.bundleId,
   runtime: `com.apple.CoreSimulator.SimRuntime.iOS-${os.replaceAll('.', '-')}`,
   deviceType: 'com.apple.CoreSimulator.SimDeviceType.iPhone-16',
 }))});
@@ -132,17 +134,25 @@ if (mode === 'login') {
     await assert.rejects(prefilled.text(context()), {code: 'unsupported'});
     await assert.rejects(blank.fill('Amount', context()), {code: 'unsupported'});
   }
-  await app.getByTestId('amount').fill('5', {timeoutMs: 60000});
+  const steps = new NativeSteps(app, {selectors: {'~amount': 'amount'}, timeout: 60_000});
+  await steps.driver.$('~amount').setValue('5');
   if (mode === 'healthy') {
     const amount = await field('amount');
     await assert.rejects(amount.fill('', context()), {code: 'unsupported'});
     await app.getByTestId('amount').toHaveText('5');
   }
   await app.getByTestId('send').toHaveState('enabled', true, 15000);
+  let before: string | undefined;
+  if (mode === 'healthy') {
+    if (!app.supports('screenDigest') || app.supports('deviceSerial')) throw new Error('unexpected driver support');
+    before = await app.screenDigest();
+  }
   if (fault) injectFault();
-  await app.getByTestId('send').tap({timeoutMs: 15000});
+  if (mode === 'healthy' || mode === 'defect') await steps.tapTextWhenEnabled(buttonLabels.transferButton, 15_000);
+  else await app.getByTestId('send').tap({timeoutMs: 15000});
   await app.getByTestId('receipt').toBeVisible(10000);
   // Finance sets the receipt synchronously in send:. Polling a known
   // mismatch can interrupt a later XCTest read and close the probe socket.
   await app.getByTestId('receipt').toHaveText('Sent $5', 15000, {poll: false});
+  if (before !== undefined && before === await app.screenDigest()) throw new Error('unchanged transfer screen');
 });

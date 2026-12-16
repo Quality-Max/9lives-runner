@@ -4,6 +4,9 @@
     <loc>https://9lives.run/</loc>
   </url>
   <url>
+    <loc>https://9lives.run/mosaicast</loc>
+  </url>
+  <url>
     <loc>https://9lives.run/memes</loc>
   </url>
   <url>
@@ -20,5 +23,11 @@
   </url>
   <url>
     <loc>https://9lives.run/research/react-native-typescript</loc>
+  </url>
+  <url>
+    <loc>https://9lives.run/research/android-stability</loc>
+  </url>
+  <url>
+    <loc>https://9lives.run/research/android-visibility</loc>
   </url>
 </urlset>

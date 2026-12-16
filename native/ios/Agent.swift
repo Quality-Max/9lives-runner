@@ -1,3 +1,5 @@
+import zlib
+import CryptoKit
 import Darwin
 import Foundation
 import XCTest
@@ -8,6 +10,57 @@ private let protocolVersion = "9l.device/1"
 private let maxBytes = 32768
 private enum Failure: String, Error {
     case invalid, expired, missing, ambiguous, unsupported, notHittable, changed
+}
+
+// Validate the non-interlaced screenshot, including the actual scanlines.
+// Never allocate an unbounded output buffer based on the image header.
+private func validDisplayPNG(_ png: Data) -> Bool {
+    guard png.count <= 64 * 1024 * 1024, png.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]) else { return false }
+    return png.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) -> Bool in
+        func word(_ i: Int) -> UInt32 { bytes.loadUnaligned(fromByteOffset: i, as: UInt32.self).bigEndian }
+        var offset = 8, stride = 0, height = 0
+        var compressed = Data()
+        var sawData = false, ended = false
+        for _ in 0..<16384 {
+            guard offset + 12 <= bytes.count else { return false }
+            let length = Int(word(offset)), end = offset + 8 + length
+            guard end + 4 <= bytes.count,
+                  crc32(0, bytes.bindMemory(to: UInt8.self).baseAddress! + offset + 4, UInt32(length + 4)) == word(end)
+            else { return false }
+            let type = word(offset + 4)
+            if offset == 8 {
+                guard type == 0x49484452, length == 13 else { return false } // IHDR
+                let width = Int(word(16)), depth = Int(bytes[24]), color = Int(bytes[25])
+                height = Int(word(20))
+                let channels = [1, 0, 3, 0, 2, 0, 4]
+                guard width > 0, height > 0, color < channels.count, channels[color] > 0,
+                      depth == 8 || depth == 16, bytes[26] == 0, bytes[27] == 0, bytes[28] == 0 else { return false }
+                stride = 1 + width * channels[color] * (depth / 8)
+                guard height <= (128 * 1024 * 1024) / stride else { return false }
+            } else if type == 0x49444154 { // IDAT
+                guard !ended else { return false }
+                sawData = true
+                compressed.append(contentsOf: bytes[(offset + 8)..<end])
+            } else if type == 0x49454e44 { // IEND
+                guard length == 0, end + 4 == bytes.count, !compressed.isEmpty else { return false }
+                var size = UInt(stride * height), consumed = UInt(compressed.count)
+                var output = [UInt8](repeating: 0, count: Int(size))
+                let status = compressed.withUnsafeBytes { input in
+                    uncompress2(&output, &size, input.bindMemory(to: UInt8.self).baseAddress, &consumed)
+                }
+                guard status == Z_OK, consumed == compressed.count, size == output.count else { return false }
+                return Swift.stride(from: 0, to: output.count, by: stride).allSatisfy { output[$0] <= 4 }
+            } else {
+                // Skip only well-formed ancillary chunk names.
+                guard (97...122).contains(bytes[offset + 4]), (65...90).contains(bytes[offset + 6]),
+                      [bytes[offset + 5], bytes[offset + 7]].allSatisfy({ (65...90).contains($0) || (97...122).contains($0) })
+                else { return false }
+                if sawData { ended = true }
+            }
+            offset = end + 4
+        }
+        return false
+    }
 }
 
 // Match the SDK and Android Cc check. Format characters such as the
@@ -262,11 +315,47 @@ final class Agent: XCTestCase {
         return result
     }
 
+    // Evaluate both flags on one snapshot. A star leaves that flag unconstrained.
+    @MainActor private func matchesState(_ item: XCUIElementSnapshot, _ flags: String, _ app: XCUIApplication) throws -> Bool {
+        let bits = Array(flags.utf8)
+        guard bits.count == 2, flags != "**", bits.allSatisfy({ [42, 48, 49].contains($0) }) else { throw Failure.invalid }
+        guard app.state == .runningForeground else { throw Failure.changed }
+        if bits[1] != 42 {
+            guard item.elementType == .switch, let value = item.value as? String,
+                  value == "0" || value == "1" else { throw Failure.unsupported }
+            if (value == "1") != (bits[1] == 49) { return false }
+        }
+        return (bits[0] == 42 || item.isEnabled == (bits[0] == 49)) &&
+            !item.frame.isEmpty && app.frame.intersects(item.frame)
+    }
+
+    @MainActor private func guardedTap(_ query: XCUIElementQuery, _ target: XCUIElement, _ flags: String,
+                                       _ app: XCUIApplication, _ matches: (XCUIElementSnapshot) -> Bool,
+                                       _ check: () throws -> Void) throws {
+        try check()
+        guard query.count == 1, target.isHittable, let item = try? target.snapshot(),
+              matches(item), item.isEnabled, try matchesState(item, flags, app) else { throw Failure.changed }
+        try check()
+        target.tap()
+    }
+
     @MainActor private func perform(_ op: String, _ args: [String], _ app: XCUIApplication,
                                     _ device: String, _ bundle: String, _ check: () throws -> Void,
                                     _ left: () -> TimeInterval) throws -> [String] {
         switch (op, args.count) {
         case ("hello", 0): return [device, bundle]
+        case ("supports", 1): return [String(args[0] == "screen-digest")]
+        case ("screen-digest", 0):
+            // Keep the image inside XCTest. No attachments or screenshot paths.
+            return try autoreleasepool {
+                try check()
+                let png = XCUIScreen.main.screenshot().pngRepresentation
+                try check()
+                guard validDisplayPNG(png) else { throw Failure.unsupported }
+                let digest = SHA256.hash(data: png).map { String(format: "%02x", $0) }.joined()
+                try check()
+                return [digest]
+            }
         case ("viewport", 0):
             // Never wait past the caller's deadline: a reply that comes after it
             // closes the session and hides whether the app reached the front.
@@ -354,7 +443,8 @@ final class Agent: XCTestCase {
             if let end = to { from.press(forDuration: 0.3, thenDragTo: end) }
             else { from.tap() }
             return []
-        case ("button-count", 1), ("button-visible", 1), ("button-enabled", 1), ("button-tap", 1),
+        case ("button-matches-state", 2), ("text-matches-state", 2), ("button-tap-when", 2), ("text-tap-when", 2),
+             ("button-count", 1), ("button-visible", 1), ("button-enabled", 1), ("button-tap", 1),
              ("text-count", 1), ("text-visible", 1), ("text-enabled", 1), ("text-tap", 1),
              ("contains-count", 1), ("contains-visible", 1), ("prefix-count", 1), ("prefix-visible", 1):
             let label = args[0]
@@ -375,15 +465,20 @@ final class Agent: XCTestCase {
             if op.hasSuffix("-count") { return [String(min(2, count))] }
             if op.hasSuffix("-visible"), count == 0 { return ["false"] }
             guard count == 1 else { throw count == 0 ? Failure.missing : Failure.ambiguous }
-            if op.hasSuffix("-tap") {
+            if op.hasSuffix("-tap") || op.hasSuffix("-tap-when") {
                 let target = try ready(query, label, buttonLabel: button, textLabel: !button, check)
-                try check()
-                target.tap()
+                if op.hasSuffix("-tap-when") {
+                    try guardedTap(query, target, args[1], app, { $0.label == label && (!button || $0.elementType == .button) }, check)
+                } else {
+                    try check()
+                    target.tap()
+                }
                 return []
             }
             guard let item = try? query.element.snapshot(), !button || item.elementType == .button,
                   partial ? item.label.contains(label) : prefix ? item.label.hasPrefix(label) : item.label == label,
                   app.state == .runningForeground else { throw Failure.changed }
+            if op.hasSuffix("-matches-state") { return [String(try matchesState(item, args[1], app))] }
             if op.hasSuffix("-enabled") { return [String(item.isEnabled)] }
             return [String(!item.frame.isEmpty && app.frame.intersects(item.frame))]
         case ("decline-save-password", 0): return [String(try declineSavePassword(app, check))]
@@ -409,7 +504,7 @@ final class Agent: XCTestCase {
         case ("snapshot", 0):
             // Only the success bit leaves XCTest. Never export the tree or error text.
             return [String((try? app.snapshot()) != nil)]
-        case ("fill-only", 1), ("fill-only-submit", 1), ("checked", 1), ("label", 1), ("count", 1), ("tap", 1), ("visible", 1), ("text", 1), ("enabled", 1), ("fill", 2), ("fill-submit", 2): break
+        case ("matches-state", 2), ("tap-when", 2), ("fill-only", 1), ("fill-only-submit", 1), ("checked", 1), ("label", 1), ("count", 1), ("tap", 1), ("visible", 1), ("text", 1), ("enabled", 1), ("fill", 2), ("fill-submit", 2): break
         default: throw Failure.invalid
         }
         let only = op == "fill-only" || op == "fill-only-submit"
@@ -445,6 +540,10 @@ final class Agent: XCTestCase {
         guard let initial = try? element.snapshot(), only || initial.identifier == id else { throw Failure.changed }
         let fieldID = initial.identifier
         switch op {
+        case "matches-state": return [String(try matchesState(initial, args[1], app))]
+        case "tap-when":
+            let target = try ready(query, id, check)
+            try guardedTap(query, target, args[1], app, { $0.identifier == id }, check)
         case "tap":
             let button = try ready(query, id, check)
             try check()

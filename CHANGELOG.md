@@ -4,7 +4,38 @@ From 0.2.0 the CLI and `@9l/playwright` share one version and are released
 together by one `v<version>` tag. Earlier entries keep their separate CLI and
 SDK versions.
 
-## Unreleased
+## 0.10.2 — 2026-12-16
+
+Upgrade the 9lives CLI and `@9l/playwright` to 0.10.2 together. Reinstall
+the native agents you use with `9l driver install android` or
+`9l driver install ios`. The new device commands extend `9l.device/1`.
+Existing tests can keep using ordinary ID-based actions.
+
+### Added
+
+- Check `app.supports(name)` after opening a target. Native Android and
+  iOS Simulator now support in-memory `app.screenDigest()`. A matching
+  pair of digests can help detect a settled screen. Keep a separate
+  assertion for the expected outcome.
+- The experimental [NativeSteps adapter](docs/native-steps.md) lets teams
+  port selected WebdriverIO-style helpers to the 9lives app fixture.
+  Register exact labels once on the native driver. Conditional taps
+  recheck the requested state on the device before sending input.
+- On an owned Android emulator, the native driver can terminate and
+  reactivate the app while preserving data, and send system Back when
+  the app has focus. See [Android restart and Back](docs/device-protocol.md#android-restart-and-back).
+- The [Mosaicast example](demo/mosaicast/README.md) shows how a title
+  assertion catches a wrong track even when playback controls look right.
+  The [README](README.md) also explains how agents can use MCP to inspect
+  verified results and compares the available testing workflows.
+
+## 0.10.1 — 2026-12-15
+
+Android can now check a test ID’s visibility and uniqueness in one read.
+The SDK adds an optional `TargetDriver.observeTestIdVisibility` hook.
+Drivers without the hook keep their existing lookup path. Upgrade the
+9lives CLI and `@9l/playwright` to 0.10.1 together and reinstall the
+native agents you use to pick up the new commands.
 
 ### Added
 
@@ -12,7 +43,13 @@ SDK versions.
   `config`. Agents can select web, Android or iOS Simulator projects and
   check validated assertion counts and structured failures.
 - [9lives Research](https://9lives.run/research) shares native driver case
-  studies with interactive Flutter timings and a reproducible transfer demo.
+  studies with interactive Flutter timings, a reproducible transfer demo
+  and a [React Native comparison](https://9lives.run/research/android-visibility)
+  against Appium and WebdriverIO. Download all 100 pairs and the separate
+  visibility experiments. The earlier interrupted run remains available.
+- The [benchmark skill](skills/9lives-benchmark/SKILL.md) checks completion
+  and computes paired time differences from local CSVs. The QA skill now
+  covers diagnosis of failed native steps (#444, #447).
 - The iOS [stable switch helper](docs/ios-driver.md#a-switch-that-keeps-moving-after-a-scroll)
   waits for a unique switch to settle after scrolling, touches it once and
   verifies its new state (#431).
@@ -36,6 +73,15 @@ SDK versions.
 
 ### Fixed
 
+- Android `toBeVisible`, `toBeHidden` and `isVisible` skip a redundant
+  count request for test IDs. Ambiguous matches still fail, and taps
+  and fills still look up their own target (#449).
+- Android waits for a unique actionable control before tapping by test ID
+  and checks focus before writing to a field. Each action is sent at most
+  once. A late observation cannot pass after the deadline (#439).
+- Local protocol shutdown during a failure probe now leaves native agent
+  health unread. A disconnect or process exit still reports the agent
+  as unreachable (#448).
 - Native Android cold starts skip the boot animation. Native Android and
   iOS drivers expose local per-phase startup times through `openTimings()`.
   Android reports data clearing and the broadcast barrier separately (#430).

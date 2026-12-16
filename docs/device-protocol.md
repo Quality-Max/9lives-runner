@@ -173,6 +173,24 @@ An alias must be unique across both maps. Validation errors for invalid
 values name the valid alias without quoting the label. Choose opaque aliases
 since receipts may include them. Reinstall the native agents before use.
 
+## Android restart and Back
+
+On an owned emulator, the native Android driver supports three recorded
+`app` actions through the session's ADB connection. They share the action
+deadline and cancellation signal. No Appium server is needed.
+
+- `await app.terminate()` force-stops the configured package and waits
+  for its process to exit. App data stays intact.
+- `await app.activate()` launches the configured activity and waits for
+  Android to report success and give the app input focus. Use this after
+  termination to check persisted state. Use `app.reset()` to clear data.
+- `await app.back()` sends one system Back key after checking the active
+  app window and input focus. If a system dialog or another app has focus,
+  the action fails before sending the key. Focus can change after the check.
+
+Assert the expected screen or saved value after each transition. A successful
+action alone does not verify the result.
+
 ## Explicit native operations
 
 The native factories expose lower-level operations on `TargetDriver`.
@@ -180,6 +198,19 @@ Pass the current signal and a bounded deadline in the target context.
 These direct driver calls are outside the `TargetApp` step recorder.
 Check the resulting state with an assertion on the app.
 
+- [Check support](targets.md#check-an-operation-before-calling-it) with
+  `app.supports('screenDigest')` before an optional read. Both native drivers
+  implement `await app.screenDigest()`. Android reads the active display
+  of the owned emulator with adb. On iOS the XCTest agent hashes the PNG
+  in memory and sends only the SHA-256 string. Both reject captures over
+  64 MiB and respect the operation deadline. Before hashing, the drivers
+  validate PNG chunk boundaries, checksums and decompressed scanlines.
+  The supported screenshot profile is non-interlaced 8- or 16-bit grayscale
+  or RGB, with optional alpha and at most 128 MiB of filtered scanlines.
+  The step records no image
+  or digest and contributes no assertion. Check support after `open()`.
+  For a previously installed iOS agent, upgrade the CLI and SDK together
+  and run `9l driver install ios` to enable this operation.
 - `driver.fillOnlyField(value, context)` requires one editable field.
   Android searches visible editable nodes. iOS requires a single matching
   field in the app query and waits for it to be hittable. A third argument
@@ -693,6 +724,8 @@ single code.
 | `hello` (first request only) | Simulator UDID and bundle ID on iOS, per-attempt session ID and app package on Android. Both fields must match. |
 | `clock` | Android only. Current Unix time in milliseconds. After the handshake the worker uses one sample to translate subsequent deadlines into emulator time. An offset over five seconds in either direction stops setup. The host deadline is unchanged. |
 | `ping` | No fields. Tests the agent independently of the app. |
+| `supports screen-digest` | iOS only. One boolean during open. Older agents reply `invalid`, which leaves the digest unavailable and the session usable. |
+| `screen-digest` | iOS only. Exactly one lowercase 64-character SHA-256 hex string. |
 | `viewport` | iOS only. Width and height in points after the app reaches the foreground and draws its first frame. Neither wait outlasts the request's deadline. |
 | `activate` | iOS only. Bring the target app to the foreground with XCTest, launching it if it is not running. |
 | `terminate` | iOS only. No fields. Stops the app through XCTest: during reset before reinstalling the checked app, and for [the supported restart](ios-driver.md#restarting-the-app). |
@@ -702,6 +735,9 @@ single code.
 | `enabled id`, `visible id`, `keyboard` | `true` or `false`. iOS checks frame intersection. Android uses visibility reported by accessibility. Neither establishes that the control is unobstructed. |
 | `keyboard-done` | iOS only. Tap one keyboard button labeled Done, done or Fertig. False if absent. This explicit action may submit the field. |
 | `checked id` | Android checkable node or iOS control with a binary string value. Other nodes return `unsupported`. |
+| `matches-state id flags` | One boolean for visibility and both flags on one control. The two characters specify enabled then checked. Use `1` for true, `0` for false or `*` to omit a flag. At least one flag is required. Checked requires an Android checkable node or an iOS switch. |
+| `tap-when id flags` | Require one actionable control. Verify the same flags immediately before tapping once. Never downgrade to `tap`. On Android the named node must itself take the click. Success has no result fields. |
+| `button-matches-state label flags`, `text-matches-state label flags`, `button-tap-when label flags`, `text-tap-when label flags` | Same checks using an exact button or text label. Partial matches cannot authorize input. |
 | `fill-only value`, `fill-only-submit value` | Require one editable field. The latter also presses Return on iOS. |
 | `elements` | Flat projection of app elements in the viewport. Each record has ten strings giving type, ID, label, left, top, width, height, enabled, scrollable and clickable. |
 | `touch x,y`, `drag x,y x,y` | iOS only. Coordinates in points within the foreground app. |
@@ -731,7 +767,13 @@ each input. Input already delivered to the app cannot be undone.
 For count and visibility only, a `changed` reply or an Android `missing`
 reply allows up to three further reads, 100 ms apart, within the original
 deadline. No input, ambiguity or transport failure is retried.
-A control can disappear between `count` and `visible`. Both agents answer
+Native Android uses one `visible` read per observation for `toBeVisible`,
+`toBeHidden` and `isVisible`, including declared label aliases. The agent
+checks the active app window, uniqueness and visibility in that read.
+An ambiguous match still fails immediately. Taps and fills look up their
+own targets again, even after a successful visibility assertion.
+
+A control can disappear between separate `count` and `visible` reads. Both agents answer
 `false` on a fresh zero-match lookup in the target app. An unavailable
 app, failed lookup or ambiguous result still fails the operation. This
 distinction matters for both visibility queries and hidden assertions.
@@ -752,8 +794,11 @@ empty for native runs. The digest identifies the installed Android agent
 APK or copied `NineLives.xctest` tree. It does not authenticate the test plan. See the
 [trust boundaries](security-threat-model.md#assets-and-trust-boundaries).
 Only executed assertions count. A failed operation can add read-only probe
-results while the session is live. Server status stays `unread`. A channel
-closed by the worker's own deadline leaves agent health `unread` too.
+results while the session is live. Server status stays `unread`. A transport
+disconnect or agent process exit before a successful ping records
+`unreachable` within the probe budget. If the worker closes the channel
+for cancellation, deadline or protocol validation, or cannot complete a
+ping for a local reason, agent health stays `unread`. The operation still fails.
 After a successful ping, an explicit lookup or snapshot error records
 `failed` for that read. Cancellation and expiry leave the interrupted read
 `unread`. The worker still probes the snapshot after a lookup or label

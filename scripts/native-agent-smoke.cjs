@@ -45,7 +45,7 @@ function installDriver(command, engine, platform) {
 
 const field = (value, allowed) => allowed.includes(value) ? value : 'unknown';
 const count = value => Number.isSafeInteger(value) && value >= 0 ? value : 'unknown';
-const operation = value => field(value, ['open', 'reset', 'fill', 'tap', 'assert-state', 'assert-visible', 'assert-text']);
+const operation = value => field(value, ['open', 'reset', 'fill', 'tap', 'screen-digest', 'assert-state', 'assert-visible', 'assert-text']);
 
 // Only consult the validated attempt's own bounded stream. An unreadable or
 // changed file must never replace the original failure with a parser or path error.

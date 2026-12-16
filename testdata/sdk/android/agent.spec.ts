@@ -1,3 +1,4 @@
+import {NativeSteps} from '@9l/playwright/native-steps';
 import {createTargetTest} from '@9l/playwright';
 import {nativeAndroidTargetDriver} from '@9l/playwright/android';
 import {execFileSync} from 'node:child_process';
@@ -9,11 +10,12 @@ const fault = mode === 'agent-lost' || mode === 'app-gone';
 if (!fault && !['healthy', 'defect', 'state-defect', 'ambiguous', 'missing'].includes(mode)) throw new Error('invalid fixture');
 const base = resolve(__dirname, '../../../.context');
 const fixture = JSON.parse(readFileSync(resolve(base, 'android-fixture', fault ? 'healthy' : mode, 'build.json'), 'utf8'));
+const buttonLabels = {transferButton: 'SEND SYNTHETIC TRANSFER'};
 const test = createTargetTest({native: target => nativeAndroidTargetDriver({
   snapshot: process.env.NINELIVES_ANDROID_SNAPSHOT || process.env.NINELIVES_ANDROID_BOOT_SHA256
     ? {name: process.env.NINELIVES_ANDROID_SNAPSHOT!, bootIdSHA256: process.env.NINELIVES_ANDROID_BOOT_SHA256!} : undefined,
   requireHostGateway: process.env.NINELIVES_ANDROID_REQUIRE_HOST_GATEWAY === '1',
-  appId: target.appId, avd: process.env.NINELIVES_ANDROID_AVD!,
+  buttonLabels, appId: target.appId, avd: process.env.NINELIVES_ANDROID_AVD!,
   apk: fixture.apk, apkSHA256: fixture.apkSHA256, appPackage: fixture.appPackage, activity: fixture.activity,
 })});
 
@@ -23,16 +25,23 @@ test('instrumentation transfers the requested amount to the specified recipient'
   // Exercise an explicit relaunch only in the lifecycle fault cases.
   if (fault) await app.reset({timeoutMs: 30000});
   await app.getByTestId('recipient').fill('Ada', {timeoutMs: 15000});
-  await app.getByTestId('amount').fill('5', {timeoutMs: 15000});
+  const steps = new NativeSteps(app, {selectors: {'~amount': 'amount'}});
+  await steps.driver.$('~amount').setValue('5');
   if (mode === 'healthy') await app.getByTestId('receipt').toHaveText('Recipient checked');
   await app.getByTestId('confirmed').toHaveState('checked', false);
+  let before: string | undefined;
+  if (mode === 'healthy') {
+    if (!app.supports('screenDigest') || app.supports('answerAlert')) throw new Error('unexpected driver support');
+    before = await app.screenDigest();
+  }
   if (fault) {
     const serial = app.deviceSerial();
     if (!/^emulator-[0-9]+$/.test(serial)) throw new Error('expected owned emulator');
     execFileSync(resolve(process.env.ANDROID_HOME!, 'platform-tools/adb'), ['-s', serial, 'shell', 'am', 'force-stop',
       mode === 'agent-lost' ? 'dev.ninelives.agent' : 'dev.ninelives.fixture'], {timeout: 10000, stdio: 'ignore'});
   }
-  await app.getByTestId('send').tap({timeoutMs: 15000});
+  if (mode === 'healthy' || mode === 'defect') await steps.tapTextWhenEnabled(buttonLabels.transferButton, 15_000);
+  else await app.getByTestId('send').tap({timeoutMs: 15000});
   // @9l-outcome visible-native-receipt
   await app.getByTestId('receipt').toBeVisible();
   // The view starts empty. The wrong-amount build checks the box after
@@ -42,4 +51,5 @@ test('instrumentation transfers the requested amount to the specified recipient'
   await app.getByTestId('receipt').toHaveText('Sent $5 to Ada', undefined, {poll: mode !== 'defect'});
   // @9l-outcome completed-native-transfer
   await app.getByTestId('confirmed').toHaveState('checked', true);
+  if (before !== undefined && before === await app.screenDigest()) throw new Error('unchanged transfer screen');
 });

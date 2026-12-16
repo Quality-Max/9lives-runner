@@ -100,16 +100,20 @@ async function main() {
     const steps = raw.trim().split('\n').map(JSON.parse).filter(f => f.type === 'step_end' && f.operation);
     const expected = ['open', ...(fault ? ['reset'] : []), 'fill', 'fill'];
     if (mode === 'healthy') expected.push('assert-text');
-    expected.push('assert-state', 'tap');
+    expected.push('assert-state');
+    if (mode === 'healthy') expected.push('screen-digest');
+    if (mode === 'healthy' || mode === 'defect') expected.push('assert-state');
+    expected.push('tap');
     if (['healthy', 'defect', 'state-defect'].includes(mode)) {
       expected.push('assert-visible');
       if (mode === 'defect') expected.push('assert-state');
       expected.push('assert-text');
     }
     if (mode === 'healthy' || mode === 'state-defect') expected.push('assert-state');
+    if (mode === 'healthy') expected.push('screen-digest');
     assert.deepEqual(steps.map(f => f.operation), expected);
     assert(steps.slice(0, -1).every(f => f.status === 'passed'));
-    assert.equal(receipt.targetAssertions, {healthy: 5, defect: 3, 'state-defect': 3}[mode] ?? 1);
+    assert.equal(receipt.targetAssertions, {healthy: 6, defect: 4, 'state-defect': 3}[mode] ?? 1);
     if (mode === 'healthy') {
       assert.equal(steps.at(-1).status, 'passed');
     } else {

@@ -1,5 +1,5 @@
 import {test as base, type Locator, type Page, type TestInfo} from '@playwright/test';
-import {DeviceDisconnectedError} from './device-protocol';
+import {DeviceDisconnectedError, DeviceReplyError} from './device-protocol';
 import {browserTest} from './origins';
 import {setTimeout as delay} from 'node:timers/promises';
 import {createHash} from 'node:crypto';
@@ -30,6 +30,17 @@ export type TargetForeground = 'app' | 'foreign' | 'none';
 /** What a person presents at a biometric prompt: the enrolled face or
  * finger, or one that is not enrolled. */
 export type BiometricOutcome = 'match' | 'nomatch';
+/** Conditions checked together on one visible control. */
+export type ControlState = Readonly<{enabled?: boolean; checked?: boolean}>;
+function stateGuard(when: ControlState): ControlState {
+  const {enabled, checked} = when ?? {};
+  if (!when || typeof when !== 'object' || Object.keys(when).some(k => k !== 'enabled' && k !== 'checked') ||
+      (enabled === undefined && checked === undefined) ||
+      (enabled !== undefined && typeof enabled !== 'boolean') ||
+      (checked !== undefined && typeof checked !== 'boolean')) throw stopped('unsupported_state');
+  return {enabled, checked};
+}
+
 /** Per-call bound, capped by Go's worker deadline. */
 export type TargetOperationOptions = {timeoutMs?: number};
 export const validAlertWait = (ms: number) => Number.isSafeInteger(ms) && ms >= 0 && ms <= 10000;
@@ -42,6 +53,10 @@ export type TargetFailureCapture = {screenshot?: Uint8Array; viewTree?: string};
  * honor the context deadline, must not retry mutations, and must never act on
  * an arbitrary first match. */
 export interface TargetHandle {
+  /** Check visibility and all requested flags on the same control observation. */
+  matchesState?(when: ControlState, context: TargetContext): Promise<boolean>;
+  /** Recheck the guard in the device command itself, immediately before the single tap. */
+  tapWhen?(when: ControlState, context: TargetContext): Promise<void>;
   tap(context: TargetContext): Promise<void>;
   fill(value: string, context: TargetContext): Promise<void>;
   visible(context: TargetContext): Promise<boolean>;
@@ -79,6 +94,8 @@ export interface NativeElement {
   enabled: boolean; scrollable: boolean; clickable: boolean;
 }
 export interface TargetDriver extends TargetIdentity {
+  /** Only a unique, exact label from the active native alias table. */
+  resolveExactLabel?(label: string): string | undefined;
   /** Native driver primitives. Screen data is transient and never included in receipts. */
   /** Explicit system UI operations on disposable simulators/emulators only. */
   keyboardDone?(context: TargetContext): Promise<boolean>;
@@ -99,6 +116,9 @@ export interface TargetDriver extends TargetIdentity {
   reset(context: TargetContext): Promise<void>;
   /** Observe at most two matches; two means ambiguous and must fail. */
   observeTestId(id: string, context: TargetContext): Promise<readonly TargetHandle[]>;
+  /** One fresh lookup checking both uniqueness and visibility. False means
+   * absent or hidden in a readable window. An unreadable window must throw. */
+  observeTestIdVisibility?(id: string, context: TargetContext): Promise<boolean | 'ambiguous'>;
   // Optional operations. A driver without one fails the operation with the
   // stable reason unsupported_operation; it never substitutes another action.
   /** Platform back: Android's Back key, the browser's history. */
@@ -218,6 +238,20 @@ type FailureCaptureInfo = Pick<TestInfo, 'status' | 'expectedStatus' | 'timeout'
 let captureFailureOf: (app: TargetApp, info: FailureCaptureInfo) => Promise<void>;
 /** Set by the engine per attempt: "1" when it keeps a failure capture. */
 const failureCaptureKeptEnv = 'NINELIVES_FAILURE_CAPTURE_KEPT';
+
+// The versioned capability list describes the protocol, not the methods
+// implemented by a particular driver. Keep public spellings at this boundary.
+const operationMethods = {
+  open: 'open', openClean: 'openClean', reset: 'reset', getByTestId: 'observeTestId',
+  resolveExactLabel: 'resolveExactLabel', back: 'back', toHaveKeyboard: 'keyboardShown', hideKeyboard: 'hideKeyboard',
+  tapAt: 'tapAt', viewport: 'viewport', screenDigest: 'screenDigest',
+  terminate: 'terminate', activate: 'activate', foreground: 'foreground',
+  fingerprint: 'fingerprint', biometric: 'biometric', deviceSerial: 'deviceSerial',
+  answerAlert: 'answerAlert', answerAlertIfShown: 'answerAlertIfShown', declineSavePassword: 'declineSavePassword',
+} as const satisfies Record<string, keyof TargetDriver>;
+/** App operations. openClean denotes open({clean: true}). Handle-specific actions depend on the matched element. */
+export type TargetOperation = keyof typeof operationMethods;
+type DriverOperation = typeof operationMethods[TargetOperation];
 
 /** Deterministic shared operations; browser/device handles stay in the worker. */
 export class TargetApp {
@@ -611,7 +645,13 @@ export class TargetApp {
     }
   }
 
-  private optional<K extends 'openClean' | 'back' | 'keyboardShown' | 'hideKeyboard' | 'tapAt' | 'viewport' | 'terminate' | 'activate' | 'screenDigest' | 'foreground' | 'fingerprint' | 'biometric' | 'answerAlert' | 'answerAlertIfShown' | 'declineSavePassword'>(name: K): NonNullable<TargetDriver[K]> {
+  /** Local driver support. Check after open for negotiated methods. Never runs a step. */
+  supports(operation: TargetOperation): boolean {
+    return typeof operation === 'string' && Object.hasOwn(operationMethods, operation) &&
+      typeof this.driver[operationMethods[operation]] === 'function';
+  }
+
+  private optional<K extends DriverOperation>(name: K): NonNullable<TargetDriver[K]> {
     const method = this.driver[name];
     if (typeof method !== 'function') throw stopped('unsupported_operation');
     return method.bind(this.driver) as NonNullable<TargetDriver[K]>;
@@ -682,7 +722,7 @@ export class TargetApp {
     }, options.timeoutMs);
   }
   /** A digest of the active display's current image, for settling checks
-   * (two equal digests mean nothing moved). The image is never retained. */
+   * (equal samples do not prove readiness). The image is never retained. */
   screenDigest(options: TargetOperationOptions = {}) {
     return this.perform('screen-digest', async context => {
       const digest = await this.optional('screenDigest')(context);
@@ -746,9 +786,17 @@ export class TargetApp {
     return serial;
   }
 
+  /** Local lookup only. Never interpret an unknown label as an identifier. */
+  resolveExactLabel(label: string): string | undefined {
+    return this.driver.resolveExactLabel?.(label);
+  }
+
   getByTestId(id: string) {
-    const observe = async (context: TargetContext) => {
+    const validateId = () => {
       if (!boundedText(id, 128) || !id || /[\x00-\x1f]/.test(id)) throw stopped('invalid_test_id');
+    };
+    const observe = async (context: TargetContext) => {
+      validateId();
       const matches = await this.driver.observeTestId(id, context);
       context.signal.throwIfAborted();
       if (!Array.isArray(matches) || matches.length > 1) throw stopped('ambiguous_test_id');
@@ -756,6 +804,18 @@ export class TargetApp {
       // handle (null, undefined, a hole) is malformed lookup evidence.
       if (matches.length === 1 && (!(0 in matches) || typeof matches[0] !== 'object' || matches[0] === null)) throw stopped('invalid_property');
       return matches[0];
+    };
+    const observeVisibility = async (context: TargetContext) => {
+      if (!this.driver.observeTestIdVisibility) {
+        const handle = await observe(context);
+        return handle ? visibility(handle, context) : false;
+      }
+      validateId();
+      const result: unknown = await this.driver.observeTestIdVisibility(id, context);
+      context.signal.throwIfAborted();
+      if (result === 'ambiguous') throw stopped('ambiguous_test_id');
+      if (typeof result !== 'boolean') throw stopped('invalid_property');
+      return result;
     };
     // An action waits, within its own bound, for its control to appear (a
     // screen still loading after a navigating tap), as Playwright's web
@@ -773,19 +833,44 @@ export class TargetApp {
       if (!result.held || !found) throw stopped(context.deadlineMs >= this.options.deadlineMs ? 'deadline' : 'missing_test_id');
       return found;
     };
-    // A missing control is a completed false observation, except for a
-    // hidden assertion, where absence is exactly what it asserts.
     // Every operation on this control names it.
     const step = <T>(operation: string, body: (context: TargetContext) => Promise<T>, timeoutMs?: number) =>
       this.perform(operation, body, timeoutMs, undefined, undefined, undefined, id);
     const assertion = (operation: string, check: (handle: TargetHandle, context: TargetContext) => Promise<boolean>,
-        timeoutMs?: number, {absent = false, poll = true}: {absent?: boolean; poll?: boolean} = {}) =>
+        timeoutMs?: number, {poll = true}: {poll?: boolean} = {}) =>
       this.assertLoop(operation, async context => {
         const handle = await observe(context);
-        return handle ? check(handle, context) : absent;
+        return handle ? check(handle, context) : false;
       }, timeoutMs, id, poll === false ? 1 : maxObservations);
     return {
-      tap: (options: TargetOperationOptions = {}) => step('tap', async context => (await required(context)).tap(context), options.timeoutMs),
+      tap: (options: TargetOperationOptions & {when?: ControlState} = {}) => {
+        const when = options.when === undefined ? undefined : stateGuard(options.when);
+        return step('tap', async context => {
+          const handle = await required(context);
+          if (!when) return handle.tap(context);
+          if (when.enabled === false || !handle.tapWhen) throw stopped('unsupported_operation');
+          await handle.tapWhen(when, context);
+        }, options.timeoutMs);
+      },
+      toMatchState: (conditions: ControlState, timeoutMs?: number) => {
+        const when = stateGuard(conditions);
+        return assertion('assert-state', async (handle, context) => {
+          if (!handle.matchesState) throw stopped('unsupported_operation');
+          try {
+            const result = await handle.matchesState(when, context);
+            if (typeof result !== 'boolean') throw stopped('invalid_property');
+            return result;
+          } catch (error) {
+            // A legacy agent or an ambiguous match cannot authorize a future tap.
+            if (error instanceof DeviceReplyError) {
+              if (error.code === 'invalid') throw stopped('unsupported_operation', error);
+              if (error.code === 'unsupported') throw stopped('unsupported_state', error);
+              if (error.code === 'ambiguous') throw stopped('ambiguous_test_id', error);
+            }
+            throw error;
+          }
+        }, timeoutMs);
+      },
       /** Focus the field, replace its text and, with `submit`, press the
        * keyboard's action key in it, as a user would: checks an app runs
        * when the field gains or loses focus, or on its done action, run. */
@@ -822,10 +907,7 @@ export class TargetApp {
         const polling = options.timeoutMs !== undefined;
         const bound = polling ? options.timeoutMs as number : defaultOperationMs;
         return step('query-visible', async context => {
-          const result = await this.poll(context, async context => {
-            const handle = await observe(context);
-            return handle ? visibility(handle, context) : false;
-          }, bound, polling ? maxObservations : 1, () => {}, 'visibility');
+          const result = await this.poll(context, observeVisibility, bound, polling ? maxObservations : 1, () => {}, 'visibility');
           // A poll that Go's worker deadline cut short has not answered:
           // the requested wait never ran to its end.
           if (!result.held && polling && context.deadlineMs >= this.options.deadlineMs) throw stopped('deadline');
@@ -852,9 +934,9 @@ export class TargetApp {
         if (!boundedText(value, 4096)) throw stopped('invalid_property');
         return value;
       }, options.timeoutMs),
-      toBeVisible: (timeoutMs?: number) => assertion('assert-visible', async (handle, context) => await visibility(handle, context), timeoutMs),
+      toBeVisible: (timeoutMs?: number) => this.assertLoop('assert-visible', observeVisibility, timeoutMs, id),
       /** Passes when the control is absent or not displayed. */
-      toBeHidden: (timeoutMs?: number) => assertion('assert-hidden', async (handle, context) => !await visibility(handle, context), timeoutMs, {absent: true}),
+      toBeHidden: (timeoutMs?: number) => this.assertLoop('assert-hidden', async context => !await observeVisibility(context), timeoutMs, id),
       /** For a synchronous result, poll: false makes one bounded observation.
        * A missing control or a mismatch fails that assertion immediately. */
       toHaveText: (value: string, timeoutMs?: number, options?: {poll?: boolean}) => {

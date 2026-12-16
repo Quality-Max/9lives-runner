@@ -21,6 +21,26 @@ operations on `page`. The two experimental native drivers work without
 an Appium server. Follow the [shared demo guide](https://github.com/Quality-Max/9lives-runner/blob/main/demo/transfer/README.md)
 to run the passing and broken builds.
 
+After `await app.open()`, use `app.supports('screenDigest')` before an
+optional read. Both native drivers can return
+a SHA-256 digest of the current screen without saving the image. Keep the
+receipt assertion even when the screen changes.
+[Check available operations](https://github.com/Quality-Max/9lives-runner/blob/main/docs/targets.md#check-an-operation-before-calling-it).
+
+## Reuse WebdriverIO-style steps
+
+Import `NativeSteps` from `@9l/playwright/native-steps` to port a helper
+one selector at a time. The adapter uses the current target session.
+
+```ts
+const steps = new NativeSteps(app, {selectors: {'~amount': 'amount'}});
+await steps.driver.$('~amount').setValue('5');
+await steps.tap('send');
+await app.getByTestId('receipt').toHaveText('Sent $5');
+```
+
+[Supported calls and migration limits](https://github.com/Quality-Max/9lives-runner/blob/main/docs/native-steps.md).
+
 ## Add steps to a web test
 
 The `n9l` fixture provides `step` and bounded natural-language `goal` methods.
@@ -32,11 +52,11 @@ completing does not verify that behavior.
 Published on [npm](https://www.npmjs.com/package/@9l/playwright):
 
 ```sh
-npm install --save-dev @9l/playwright@0.10.0 @playwright/test@1.66.0
+npm install --save-dev @9l/playwright@0.10.2 @playwright/test@1.66.0
 npm exec playwright install chromium
 ```
 
-Use Node 24 (Node 22 minimum) and Chromium. With the 0.10.0 CLI, use
+Use Node 24 (Node 22 minimum) and Chromium. With the 0.10.2 CLI, use
 Playwright 1.61.1 through 1.66.0.
 The SDK accepts `@playwright/test` `>=1.61.1 <2`. Qualified runner targets are
 macOS, Linux and Windows on amd64 and arm64.
@@ -106,7 +126,7 @@ Appium 3.8.0 and UiAutomator2 8.7.0, with the same `app` fixture a web
 target uses. It is qualified on API 35 emulators and one Android 17 phone;
 see [Android setup and qualification limits](https://github.com/Quality-Max/9lives-runner/blob/main/docs/android-driver.md).
 
-1. Install the matching 0.10.0 CLI and `@9l/playwright` together (see
+1. Install the matching 0.10.2 CLI and `@9l/playwright` together (see
    [installation](https://github.com/Quality-Max/9lives-runner/blob/main/docs/install.md)),
    and the pinned automation tooling once, outside your project:
 
