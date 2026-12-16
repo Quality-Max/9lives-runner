@@ -17,7 +17,7 @@ export default function MobileGuide() {
 const expected = android ? 'Sent $5 to Ada' : 'Sent $5';
 await app.getByTestId('receipt').toHaveText(expected, 15_000, {poll: false});`}</Sample>
     <p>In the <a href={source + 'demo/transfer/transfer.spec.ts'}>full test</a>, Android asks for a recipient. After sending a simulated $5, all three targets check the displayed amount. The broken builds show $6 on web and Android and $999 on iOS. The check catches those amounts without making a claim about a bank balance.</p>
-    <p><a href="/transfer/native.mp4">Watch both outcomes</a> · <a href={demo}>Run the open-source example</a></p>
+    <p><a href="/transfer-demo">Try the interactive demo</a> · <a href="/transfer/native.mp4">Watch both outcomes</a> · <a href={demo}>Run the open-source example</a></p>
     <h2>Do I need an Appium server?</h2>
     <p>The experimental <a href="/playwright-android">Android instrumentation</a> and <a href="/playwright-ios">iOS XCTest</a> drivers work without Appium. Check the <a href={source + 'docs/targets.md'}>shared API</a> before moving a test that relies on platform-specific features.</p>
     <p>For an attached Android phone, review the separate <a href="/compare/appium">Appium option</a>. For a YAML-based suite, see <a href="/compare/maestro">how the same check looks in Maestro</a>.</p>

@@ -102,6 +102,18 @@ function policy(path) {
         await page.goBack({ waitUntil: 'networkidle' });
       }
       if (name === 'home') {
+        await page.getByRole('link', { name: /Try the \$5 demo/ }).click();
+        await page.waitForURL('**/transfer-demo', { waitUntil: 'networkidle' });
+        const tickets = page.getByRole('article');
+        assert.deepEqual(await tickets.locator('strong').allTextContents(), ['Sent $6', 'Sent $6 to Ada', 'Sent $999']);
+        assert.equal(await tickets.getByText('Pass', { exact: true }).count(), 3);
+        await page.getByRole('button', { name: /Check the amount/ }).click();
+        assert.equal(await tickets.getByText('Fail', { exact: true }).count(), 3);
+        await page.getByRole('button', { name: 'Original' }).click();
+        assert.equal(await tickets.getByText('Pass', { exact: true }).count(), 3);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        await page.goBack({ waitUntil: 'networkidle' });
+
         // Homepage navigation runs without a deployed leaderboard store.
         await page.route('**/api/hunt-board', route => route.fulfill({json:{winners:[]}}));
         await page.getByRole('link', { name: 'Play The Great Little Hunt' }).click();
