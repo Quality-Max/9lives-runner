@@ -32,9 +32,9 @@ The commands above release CLI and SDK 0.10.2; choose the matching version for
 a later release. Never move a published tag to different source. The tag
 starts one workflow, `release.yml`, which runs in this order:
 
-1. `check-tag` rejects a private repository, a noncanonical repository, a tag
-   outside main's history, or a tag that differs from any declared CLI or SDK
-   version.
+1. `check-tag` checks the public runner repository ID and name against the
+   allowed identities and the SDK repository URL. It rejects a tag outside
+   main's history or one that differs from any declared CLI or SDK version.
 2. `qualification` runs the entire reusable CI workflow once; its `sdk` job
    packs and qualifies the SDK tarball.
 3. `binaries` builds and exercises the six CLI archives on native runners.
@@ -402,3 +402,34 @@ gh secret delete SDK_RELEASE_TAG_KEY
 Never push a `v<version>` tag for a version npm already has from other source:
 npm rejects republishing a version, so the `npm` job fails after the CLI was
 released. Binary archives include the root LICENSE and NOTICE.
+
+## Repository rename checklist
+
+This is preparation for a possible move from `Quality-Max/9lives-runner`
+to `Quality-Max/9lives`. It does not authorize a release or a rename.
+
+1. Before the move, follow the [release runbook](#release-runbook) for a
+   separately requested stable release containing the compatible updater.
+   Confirm that the installer mirror is deployed and check an upgrade from
+   an older CLI while the original path still resolves directly. Give users
+   time to upgrade. Older binaries may reject the new Latest URL. For recovery,
+   use the [installer](install.md) in a fresh directory, verify the binary
+   selected on PATH and keep the SDK aligned.
+2. Inventory consumers of the old Python name. Reusing it stops the redirect
+   to `Quality-Max/9lives-python`. Check Python package metadata, downstream
+   Action references and trusted publishers. [GitHub's rename rules](https://docs.github.com/en/repositories/creating-and-managing-repositories/renaming-a-repository)
+   exclude Pages URLs and calls to hosted Actions from automatic redirects.
+3. At the approved move, verify the runner still has GitHub repository ID
+   `1410483034`. Reserve the previous runner name for redirects. Keep the Go
+   module path, existing schema IDs, installation directories and caches
+   stable. Test a clean Go module fetch with the old import path.
+4. Switch the SDK and launcher repository metadata, GitHub links, installer
+   entry points, `9l star` and Pages URLs in a coordinated follow-up.
+   Check Vercel, Pages, CI, branch rules and npm trusted publishing for the
+   new name before any further release. The release guard rejects a stale SDK
+   repository URL even when the numeric ID matches.
+5. Verify the deployed shell installer, pinned PowerShell and launcher
+   downloads, the compatibility CLI's `9l update --check`, archive checksums,
+   and provenance for both old and new paths as applicable. Preserve original
+   signer identities for historical attestations. Do not rewrite any tags
+   or published assets. If an identity check fails, stop and investigate.

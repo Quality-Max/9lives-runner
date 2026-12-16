@@ -26,7 +26,10 @@ import (
 	"github.com/Quality-Max/9lives-runner/internal/strictjson"
 )
 
+// Keep the original entry point for both lookup and downloads. Before the
+// rename the short name redirects to the unrelated Python repository.
 const repository = "https://github.com/Quality-Max/9lives-runner"
+const renamedRepository = "https://github.com/Quality-Max/9lives"
 const maxArchive = 128 << 20
 const maxBinary = 96 << 20
 const maxLegal = 1 << 20
@@ -112,13 +115,16 @@ func (c *Client) Check(ctx context.Context) (Release, error) {
 		return Release{}, errors.New("could not check the latest release")
 	}
 	defer response.Body.Close()
-	final := response.Request.URL
-	prefix := "/Quality-Max/9lives-runner/releases/tag/v"
-	if response.StatusCode != http.StatusOK || final.Scheme != "https" || final.Host != "github.com" ||
-		final.User != nil || final.RawQuery != "" || final.Fragment != "" || !strings.HasPrefix(final.Path, prefix) {
+	// Match the entire URL including the escaped path. Only the version
+	// suffix is variable, and newer validates it as a stable version.
+	final := response.Request.URL.String()
+	latest, ok := strings.CutPrefix(final, repository+"/releases/tag/v")
+	if !ok {
+		latest, ok = strings.CutPrefix(final, renamedRepository+"/releases/tag/v")
+	}
+	if response.StatusCode != http.StatusOK || !ok {
 		return Release{}, errors.New("latest release did not resolve to a stable tag of this repository")
 	}
-	latest := strings.TrimPrefix(final.Path, prefix)
 	available, err := newer(c.current, latest)
 	if err != nil {
 		return Release{}, err

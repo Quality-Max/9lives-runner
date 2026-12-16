@@ -258,16 +258,22 @@ def test_update_replaces_regular_legal_files(installer):
 LATEST = "https://github.com/Quality-Max/9lives-runner/releases/latest"
 
 
-def test_without_a_pinned_version_installs_the_latest_release(installer):
+@pytest.mark.parametrize("final_name", ["9lives-runner", "9lives"])
+def test_without_a_pinned_version_installs_the_latest_release(installer, final_name):
     package, run, environment, destination, _, requests, _ = installer
     package()
     del environment["NINELIVES_VERSION"]
-    environment["INSTALLER_TEST_LATEST"] = "https://github.com/Quality-Max/9lives-runner/releases/tag/v0.1.1"
+    environment["INSTALLER_TEST_LATEST"] = f"https://github.com/Quality-Max/{final_name}/releases/tag/v0.1.1"
     result = run()
     assert result.returncode == 0, result.stderr
     assert "downloading Go runner v0.1.1" in result.stderr
     assert (destination / "9l").exists()
-    assert requests.read_text().splitlines()[0] == LATEST
+    assert requests.read_text().splitlines() == [
+        LATEST,
+        "https://github.com/Quality-Max/9lives-runner/releases/download/v0.1.1/9l-darwin-arm64.tar.gz",
+        "https://github.com/Quality-Max/9lives-runner/releases/download/v0.1.1/SHA256SUMS",
+    ]
+    assert "https://9lives.run/docs/quickstart" in result.stdout
 
 
 def test_a_pinned_version_skips_the_latest_lookup(installer):
@@ -283,6 +289,12 @@ def test_a_pinned_version_skips_the_latest_lookup(installer):
     [
         "https://example.invalid/Quality-Max/9lives-runner/releases/tag/v0.1.1",
         "https://github.com/Other/9lives-runner/releases/tag/v0.1.1",
+        "https://github.com/Quality-Max/9lives-python/releases/tag/v0.1.1",
+        "https://github.com/Quality-Max/9lives/releases/tag/v0.1.1-beta.1",
+        "https://github.com/Quality-Max/9lives/releases/tag/v0.1.1?query",
+        "https://github.com/Quality-Max/9lives/releases/tag/v0.1.1#fragment",
+        "https://github.com/Other/9lives/releases/tag/v0.1.1",
+        "https://github.com/Quality-Max/9lives/releases/tag/v0.1.1/other",
         "https://github.com/Quality-Max/9lives-runner/releases",
         "https://github.com/Quality-Max/9lives-runner/releases/tag/v0.1.1-rc.1",
         "https://github.com/Quality-Max/9lives-runner/releases/tag/v0.1.1/../../main",

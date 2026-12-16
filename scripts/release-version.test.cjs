@@ -78,14 +78,36 @@ require('node:child_process').spawnSync = (command, args) => {
   if (command === 'npm' && args[0] === 'publish') return {status: 0};
   throw new Error('unexpected subprocess');
 };\n`);
-    run({copy, write, execute: script => spawnSync(process.execPath, ['--require', path.join(copy, 'subprocess.cjs'), path.join(copy, 'scripts', script)], {
+    run({copy, write, execute: (script, overrides = {}) => spawnSync(process.execPath, ['--require', path.join(copy, 'subprocess.cjs'), path.join(copy, 'scripts', script)], {
       encoding: 'utf8', timeout: 10000,
-      env: {GITHUB_REF_TYPE: 'tag', GITHUB_REF_NAME: `v${version}`, GITHUB_REPOSITORY: 'Quality-Max/9lives-runner', REPOSITORY_PRIVATE: 'false', GITHUB_OUTPUT: path.join(copy, 'outputs')},
+      env: {GITHUB_REF_TYPE: 'tag', GITHUB_REF_NAME: `v${version}`, GITHUB_REPOSITORY: 'Quality-Max/9lives-runner',
+        GITHUB_REPOSITORY_ID: '1410483034', REPOSITORY_PRIVATE: 'false', GITHUB_OUTPUT: path.join(copy, 'outputs'), ...overrides},
     })});
   } finally {
     fs.rmSync(copy, {recursive: true, force: true});
   }
 }
+
+test('tag checks bind both repository names to the runner ID and matching SDK source', () => {
+  releaseFixture('0.5.5', ({copy, write, execute}) => {
+    const verify = overrides => execute('verify-release.cjs', overrides).status;
+    const renamed = {GITHUB_REPOSITORY: 'Quality-Max/9lives'};
+    assert.equal(verify(renamed), 1, 'stale SDK URL');
+    assert.equal(verify({GITHUB_REPOSITORY_ID: undefined}), 1, 'missing identity');
+    assert.equal(verify({GITHUB_REPOSITORY_ID: '12345'}), 1, 'reused original name');
+
+    const file = 'packages/playwright/package.json';
+    const manifest = JSON.parse(fs.readFileSync(path.join(copy, file)));
+    manifest.repository.url = 'git+https://github.com/Quality-Max/9lives.git';
+    write(file, JSON.stringify(manifest));
+    assert.equal(verify({...renamed, GITHUB_REPOSITORY_ID: '1292043859'}), 1, 'Python project');
+    assert.equal(verify(renamed), 0);
+
+    manifest.repository.url = 'git+https://github.com/Quality-Max/other.git';
+    write(file, JSON.stringify(manifest));
+    assert.equal(verify({GITHUB_REPOSITORY: 'Quality-Max/other'}), 1, 'unexpected name');
+  });
+});
 
 for (const [version, channel] of [['0.5.5', 'latest'], ['0.6.0-beta', 'beta']]) {
   test(`${version} verifies its tag and publishes the qualified bytes on ${channel}`, () => {

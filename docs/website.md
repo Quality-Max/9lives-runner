@@ -32,8 +32,11 @@ The `Website` workflow runs the same checks for changes to `website/` or
 
 Without `NINELIVES_VERSION`, the installer follows the
 `https://github.com/Quality-Max/9lives-runner/releases/latest` redirect and
-accepts only a stable `vX.Y.Z` tag of this repository; it does not call the
-GitHub API, so the API's rate limit does not apply. The release workflow
+accepts stable `vX.Y.Z` tags under the exact GitHub repository paths
+`Quality-Max/9lives-runner` and `Quality-Max/9lives`. The latter is allowed as a
+final URL for a [future rename](releases.md#repository-rename-checklist).
+All lookups and asset requests start at the runner path. This avoids
+the unauthenticated GitHub API rate limit. The release workflow
 creates each release without marking it Latest, and its final `latest` job
 marks it Latest only after the published archives, checksums and provenance
 attestations were verified and the SDK was published, and only if it is the

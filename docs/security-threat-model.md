@@ -216,6 +216,26 @@ reports and download the kept attachments while the dashboard runs.
   [MCP allowlist test](../cmd/9l/confirm_env_test.go#L134),
   [Loopback Chromium qualification](../scripts/origins-smoke.cjs)
 
+## Repository rename
+
+GitHub currently redirects the short name to the Python project. The Go
+updater and shell installer always start at the runner URL and never fall
+back to the short name on lookup failure. For Latest they accept a stable tag
+only at the exact HTTPS GitHub path of `Quality-Max/9lives-runner` or
+`Quality-Max/9lives`. Download requests start at the original runner path
+even after a renamed tag is observed. These clients trust GitHub redirects
+and organization control of the original path. They do not authenticate a
+repository ID at runtime. Reusing the runner name could break updates or
+redirect clients to a different source. Reserve that path indefinitely.
+
+The [release check](../scripts/verify-release.cjs) requires GitHub repository
+ID `1410483034`, an allowed name and the matching SDK repository URL.
+This stops a differently identified project from passing that workflow's
+check by occupying either name. It cannot change existing binaries or the
+trust rules configured outside GitHub. See the [migration checklist](releases.md#repository-rename-checklist),
+[offline installer cases](../install/test_installer.py) and
+[updater fixtures](../internal/selfupdate/update_test.go).
+
 ## Public search pages
 
 The guides and structured data are public build inputs. Keep examples synthetic

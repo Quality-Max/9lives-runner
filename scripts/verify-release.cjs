@@ -11,7 +11,11 @@ try {
   const root = path.resolve(__dirname, '..');
   const tag = process.env.GITHUB_REF_NAME;
   assert.equal(process.env.GITHUB_REF_TYPE, 'tag');
-  assert.equal(process.env.GITHUB_REPOSITORY, 'Quality-Max/9lives-runner');
+  // A rename keeps the repository ID. Reusing an old name must not
+  // authorize a different repository, including the original Python CLI.
+  const repository = process.env.GITHUB_REPOSITORY;
+  assert.equal(process.env.GITHUB_REPOSITORY_ID, '1410483034');
+  assert.ok(['Quality-Max/9lives-runner', 'Quality-Max/9lives'].includes(repository));
   assert.equal(process.env.REPOSITORY_PRIVATE, 'false');
   assert.match(tag, /^v/);
   assert.match(tag.slice(1), semver);
@@ -20,7 +24,7 @@ try {
   const manifest = JSON.parse(fs.readFileSync(path.join(root, 'packages/playwright/package.json')));
   assert.equal(manifest.name, '@9l/playwright');
   assert.equal(manifest.license, 'Apache-2.0');
-  assert.equal(manifest.repository.url, 'git+https://github.com/Quality-Max/9lives-runner.git');
+  assert.equal(manifest.repository.url, `git+https://github.com/${repository}.git`);
   assert.notEqual(manifest.private, true);
   const ancestor = spawnSync('git', ['merge-base', '--is-ancestor', 'HEAD', 'origin/main'], {cwd: root, stdio: 'ignore'});
   assert.equal(ancestor.status, 0);
