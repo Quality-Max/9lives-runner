@@ -20,6 +20,36 @@ assert.equal(sync('go', ['build', '-o', engine, './cmd/9l']).status, 0);
 const targetAssertions = sync(process.execPath, [path.join(root, 'node_modules', '@playwright', 'test', 'cli.js'),
   'test', '--config', 'testdata/sdk/target-assertion.config.ts', '--reporter=line']);
 assert.equal(targetAssertions.status, 0, targetAssertions.stderr || targetAssertions.stdout);
+// SDK-only opt-in. Kill real workers inside the synthetic driver's open and
+// reset, before either can report a decision or run fixture teardown.
+{
+  const effects = path.join(work, 'batch-exit.effects');
+  const junit = path.join(work, 'batch-exit.xml');
+  const result = sync(engine, ['run', 'testdata/sdk/targets/batch-exit.spec.ts', '--sdk',
+    '--config', 'testdata/sdk/targets.config.ts', '--target', 'android:finance',
+    '--attempts', '1', '--timeout', '40s', '--format', 'json', '--junit', junit,
+    '--receipt-dir', path.join(work, 'batch-exit'), '--pass-env', 'NINELIVES_TARGET_EFFECTS'],
+    {env: {...process.env, NINELIVES_TARGET_EFFECTS: effects}});
+  assert.equal(result.status, 1, 'worker exits must fail the batch');
+  const {receipts: [receipt]} = JSON.parse(result.stdout);
+  assert.equal(receipt.validated, true);
+  assert.deepEqual(fs.readFileSync(effects, 'utf8').trim().split('\n'), ['open', 'mutation', 'reset', 'mutation']);
+  assert.deepEqual(receipt.tests.map(t => [t.status, t.deviceReuse, t.targetAssertions ?? 0]), [
+    ['failed', 'unverified', 0], ['passed', 'first', 1], ['failed', 'unverified', 0], ['passed', 'first', 1],
+  ]);
+  const dir = path.join(path.dirname(receipt.evidence.stdoutPath), 'flows');
+  assert.equal(fs.readdirSync(dir).length, 4);
+  assert.equal(new Set(receipt.tests.map(t => t.attemptId)).size, 4);
+  const xml = fs.readFileSync(junit, 'utf8');
+  for (const test of receipt.tests) {
+    assert.match(test.attemptId, /^[a-f0-9]{64}$/);
+    const flow = JSON.parse(fs.readFileSync(path.join(dir, test.attemptId + '.json'), 'utf8'));
+    assert.equal(flow.testId, test.testId);
+    assert.equal(flow.status, test.status);
+    assert.equal(flow.deviceReuse, test.deviceReuse);
+    assert(xml.includes(`name="flowAttemptId" value="${test.attemptId}"`));
+  }
+}
 // Keep the public shared spec runnable on browser-only CI. A broken build
 // must reach the final text assertion, even without the native toolchains.
 for (const variant of ['healthy', 'defect']) {

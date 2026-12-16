@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import type {TargetContext, TargetDriver, SetupPhase} from './targets';
 
+export const batchIntentAttachment = '9l.device-reuse-intent';
 export const decisions = ['fresh', 'first', 'reused', 'incompatible', 'reset-failed', 'baseline-failed',
   'unverified', 'external-state'] as const;
 type Decision = typeof decisions[number];

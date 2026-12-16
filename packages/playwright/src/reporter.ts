@@ -1,4 +1,4 @@
-import {decisions} from './device-batch';
+import {batchIntentAttachment, decisions} from './device-batch';
 import {createHash} from 'node:crypto';
 import {closeSync, openSync, writeSync} from 'node:fs';
 import type {Reporter, FullConfig, Suite, TestCase, TestError, TestResult, TestStep, FullResult} from '@playwright/test/reporter';
@@ -99,7 +99,15 @@ export default class EngineReporter implements Reporter {
   }
   onTestEnd(test: TestCase, result: TestResult) {
     const originSummaries = result.attachments.filter(attachment => attachment.name === originAttachment);
-    if (result.attachments.length - originSummaries.length > 32) { this.emit('engine_error'); return; }
+    const intents = result.attachments.filter(a => a.name === batchIntentAttachment);
+    const intent = intents[0];
+    if (intent && (intents.length !== 1 || (this.target?.kind !== 'android' && this.target?.kind !== 'ios') ||
+        intent.contentType !== 'text/plain' || intent.path !== undefined || !intent.body?.equals(Buffer.from('batch')))) {
+      this.emit('engine_error'); return;
+    }
+    // Internal intent is not a user artifact and consumes no artifact slot.
+    const artifacts = result.attachments.filter(a => a.name !== originAttachment && a.name !== batchIntentAttachment);
+    if (artifacts.length > 32) { this.emit('engine_error'); return; }
     if (originSummaries.length) {
       const [attachment] = originSummaries;
       if (originSummaries.length !== 1 || !attachment.body || attachment.body.length > maxFrameBytes || attachment.contentType !== 'application/json') {
@@ -189,12 +197,15 @@ export default class EngineReporter implements Reporter {
     }
     let deviceReuse = decision?.body?.toString('utf8');
     const missingRuntime = !result.attachments.some(a => a.name === '9l.android-runtime' || a.name === '9l.ios-runtime');
-    if (result.status !== 'passed' && ((!decision && process.env.NINELIVES_DEVICE_REUSE) ||
+    if (intent && (!decision && result.status === 'passed' || deviceReuse === 'fresh')) {
+      this.emit('engine_error'); return;
+    }
+    if (result.status !== 'passed' && ((!decision && (intent || process.env.NINELIVES_DEVICE_REUSE)) ||
         (deviceReuse === 'reused' && missingRuntime))) deviceReuse = 'unverified';
     this.emit('test_end', {
       ...(deviceReuse ? {deviceReuse} : {}),
       testId: this.testId(test), retry: result.retry, status: result.status, expectedStatus: test.expectedStatus,
-      artifacts: result.attachments.filter(attachment => attachment.name !== originAttachment).map((attachment, index) => ({
+      artifacts: artifacts.map((attachment, index) => ({
         id: `artifact-${index + 1}`,
         kind: attachment.contentType.startsWith('image/') ? 'image' : attachment.contentType === 'application/json' ? 'json' : 'other',
         retained: false,

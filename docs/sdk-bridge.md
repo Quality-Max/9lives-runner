@@ -157,9 +157,12 @@ claiming that the attachment contents were retained or verified. File attachment
 can remain in Playwright's own output directory under the user's configuration.
 A [native batch](native-batch.md) can include an optional closed
 `deviceReuse` decision on `test_end`. Go checks a reused runtime against
-the previous completed lease. Failed tests can carry `unverified` when
-the worker exited before reporting its decision. The recorder keeps no
-baseline text. Use a matching CLI and SDK.
+the previous completed lease. The fixture signals batch intent per test
+before acquiring a driver, including when only the SDK enables reuse.
+If the worker exits during open or reset before reporting a decision,
+the reporter marks the failed flow `unverified` so it keeps its own
+attempt ID and receipt. Intent alone cannot establish successful reuse.
+The recorder keeps no baseline text. Use a matching CLI and SDK.
 
 An Android driver's opt-in failure capture (`9l.failure-screenshot`,
 `9l.failure-view-tree`) is such a pair of file attachments; the reporter

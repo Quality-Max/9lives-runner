@@ -215,15 +215,17 @@ test('a target layer attachment becomes one bounded target_layer frame', () => {
   }
 });
 
-function reportNativeEnd(target, status, attachments) {
+function reportNativeEnd(target, status, attachments, mode) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), '9l-reporter-'));
   const events = path.join(dir, 'events.ndjson');
   const settings = {
     NINELIVES_ENGINE_PROTOCOL: '9l.engine/1', NINELIVES_RUN_ID: 'run-1', NINELIVES_JOB_ID: 'job-001',
     NINELIVES_ATTEMPT_ID: 'job-001-attempt-001', NINELIVES_ENGINE_EVENTS: events, NINELIVES_TARGET: target,
   };
-  const saved = Object.keys(settings).map(key => [key, process.env[key]]);
+  const saved = [...Object.keys(settings), 'NINELIVES_DEVICE_REUSE'].map(key => [key, process.env[key]]);
   Object.assign(process.env, settings);
+  if (mode === undefined) delete process.env.NINELIVES_DEVICE_REUSE;
+  else process.env.NINELIVES_DEVICE_REUSE = mode;
   try {
     const Reporter = require('../dist/reporter.js').default;
     new Reporter().onTestEnd({id: 'test-1', expectedStatus: 'passed'}, {retry: 0, status, attachments});
@@ -236,6 +238,28 @@ function reportNativeEnd(target, status, attachments) {
     fs.rmSync(dir, {recursive: true, force: true});
   }
 }
+
+test('SDK batch intent covers only the interrupted native test, without a CLI mode', () => {
+  const intent = {name: '9l.device-reuse-intent', contentType: 'text/plain', body: Buffer.from('batch')};
+  const decision = {name: '9l.device-reuse', contentType: 'text/plain', body: Buffer.from('reset-failed')};
+  for (const target of ['ios:finance', 'android:finance']) {
+    for (const status of ['failed', 'timedOut']) {
+      const [end] = reportNativeEnd(target, status, [intent]);
+      assert.equal(end.status, status);
+      assert.equal(end.deviceReuse, 'unverified');
+      assert.deepEqual(end.artifacts, []);
+      assert.equal(reportNativeEnd(target, status, [intent, decision])[0].deviceReuse, 'reset-failed');
+      assert.equal(reportNativeEnd(target, status, [])[0].deviceReuse, undefined);
+      assert.equal(reportNativeEnd(target, status, [], 'batch')[0].deviceReuse, 'unverified');
+    }
+    assert.equal(reportNativeEnd(target, 'passed', [intent])[0].type, 'engine_error');
+    for (const invalid of [[intent, intent], [{...intent, body: Buffer.from('reused')}],
+      [{...intent, path: 'file'}], [{...intent, contentType: 'application/json'}]]) {
+      assert.equal(reportNativeEnd(target, 'failed', invalid)[0].type, 'engine_error');
+    }
+  }
+  assert.equal(reportNativeEnd('web:finance', 'failed', [intent])[0].type, 'engine_error');
+});
 
 test('a worker lost between the reuse decision and the runtime cannot claim a reset', () => {
   const attachment = {name: '9l.device-reuse', contentType: 'text/plain', body: Buffer.from('reused')};

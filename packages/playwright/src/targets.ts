@@ -1,4 +1,4 @@
-import {DeviceBatch, type DeviceOptions} from './device-batch';
+import {batchIntentAttachment, DeviceBatch, type DeviceOptions} from './device-batch';
 import {test as base, type Locator, type Page, type TestInfo} from '@playwright/test';
 import {DeviceDisconnectedError, DeviceReplyError} from './device-protocol';
 import {browserTest} from './origins';
@@ -1124,6 +1124,9 @@ export function createTargetTest(options: TargetOptions) {
         const target = resolve();
         owned(target, info);
         if (!options.native || !['android', 'ios'].includes(target.kind)) throw stopped('unsupported_target');
+        // The reporter runs outside this worker and cannot see SDK options.
+        // Send intent per test before constructing or acquiring its driver.
+        if (mode === 'batch') await info.attach(batchIntentAttachment, {contentType: 'text/plain', body: 'batch'});
         const owner = JSON.stringify([engineIdentity(), target.id, process.pid, info.workerIndex,
           process.env.NINELIVES_TARGET_SCRATCH_DIR, process.env.NINELIVES_TARGET_SOCKET_DIR]);
         let recorded = false;
