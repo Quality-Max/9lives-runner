@@ -80,8 +80,8 @@ export function Replay() {
       </button>
     </div>
     <figure className={styles.source}>
-      <figcaption><span>Simplified · select a line</span><a href={fullSpec}>Full spec ↗</a></figcaption>
-      <div role="group" aria-label="Step through the shared TypeScript">
+      <figcaption><span>Web + iOS · simplified</span><a href={fullSpec}>Full spec ↗</a></figcaption>
+      <div role="group" aria-label="Step through the simplified TypeScript">
         {lines.map((line, index) =>
           <button key={line} aria-current={step === index ? 'step' : undefined} onClick={() => select(index)}>
             <span>{lineNumbers[index]}</span>
@@ -91,6 +91,6 @@ export function Replay() {
           </button>)}
       </div>
     </figure>
-    <p className={styles.caption}>The test checks the text once. It expects <code>Sent $5</code> on web and iOS, and <code>Sent $5 to Ada</code> on Android. <a href="/transfer/native.mp4">Watch the earlier recording ↗</a></p>
+    <p className={styles.caption}>Android also checks the recipient with <code>{"receipt.toHaveText('Sent $5 to Ada')"}</code>. The full test checks the text once. <a href="/transfer/native.mp4">Watch the earlier recording ↗</a></p>
   </section>;
 }

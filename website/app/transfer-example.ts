@@ -8,7 +8,7 @@ export const lines = [
   "await amount.fill('5');",
   "await send.tap();",
   "await receipt.toBeVisible();",
-  "await receipt.toHaveText(expected);",
+  "await receipt.toHaveText('Sent $5');",
 ];
 
 export const results = [

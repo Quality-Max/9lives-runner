@@ -16,13 +16,14 @@ function press(name: RegExp) {
 
 it('lets readers step through the simplified code and open the exact recorded spec', () => {
   render(<Replay />);
-  const steps = within(screen.getByRole('group', {name: /shared TypeScript/})).getAllByRole('button');
+  const steps = within(screen.getByRole('group', {name: /simplified TypeScript/})).getAllByRole('button');
   expect(steps.map(step => step.querySelector('code')?.textContent)).toEqual([
     "await amount.fill('5');",
     'await send.tap();',
     'await receipt.toBeVisible();',
-    'await receipt.toHaveText(expected);',
+    "await receipt.toHaveText('Sent $5');",
   ]);
+  expect(screen.getByText("receipt.toHaveText('Sent $5 to Ada')")).toBeTruthy();
   for (const [i, verdict] of ['Done', 'Done', 'Pass', 'Fail'].entries()) {
     fireEvent.click(steps[i]);
     expect(screen.getByRole('button', {current: 'step'})).toBe(steps[i]);

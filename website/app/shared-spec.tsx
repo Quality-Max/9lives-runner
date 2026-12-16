@@ -3,13 +3,13 @@ import { fullSpec, lines, results } from './transfer-example';
 export function SharedSpec() {
   return <div className="spec-example">
     <figure className="spec-source">
-      <figcaption><span>Simplified TypeScript</span><a href={fullSpec}>Full spec ↗</a></figcaption>
+      <figcaption><span>Web + iOS · simplified</span><a href={fullSpec}>Full spec ↗</a></figcaption>
       <pre><code>{lines.map((line, i) => <span className="spec-line" key={line}>
         {line.split(/('.*?'|await|fill|tap|toBeVisible|toHaveText)/g).map((token, j) =>
           j % 2 ? <span key={j} className={token.startsWith("'") ? 'literal' : 'keyword'}>{token}</span> : token)}
         {i < lines.length - 1 ? '\n' : ''}
       </span>)}</code></pre>
-      <p>The test checks the receipt text once. It expects <code>Sent $5</code> on web and iOS, and <code>Sent $5 to Ada</code> on Android.</p>
+      <p>Android also checks the recipient with <code>{"receipt.toHaveText('Sent $5 to Ada')"}</code>. The full test checks the text once.</p>
     </figure>
     <fieldset className="receipt-switch">
       <legend>Compare recorded receipts</legend>
