@@ -1,3 +1,4 @@
+import { JsonLd, origin, publisher } from '../discovery';
 import { results } from './react-native-typescript/results';
 import { results as paired } from './android-stability/results';
 import { results as latest, matched } from './android-visibility/results';
@@ -20,6 +21,9 @@ function Orbits() {
 
 export default function Research() {
   return <>
+    <JsonLd data={{ '@type': 'CollectionPage', name: '9lives Research', description, publisher,
+      url: origin + '/research', hasPart: [visibility, stability, nativeTS, transfer, timings].map(
+        study => ({ '@type': 'TechArticle', headline: study.title, url: origin + study.path })) }} />
     <header className="research-intro">
       <div>
         <p className="eyebrow">QualityMax engineering</p>

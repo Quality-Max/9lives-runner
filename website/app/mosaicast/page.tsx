@@ -1,5 +1,6 @@
+/* eslint-disable @next/next/no-html-link-for-pages -- Root navigation must request HTML to avoid the installer redirect. */
 import type { Metadata } from 'next';
-import Link from 'next/link';
+import { JsonLd, origin, publisher } from '../discovery';
 import { Brand } from '../brand';
 import { SiteFooter } from '../site-footer';
 import { ThemeToggle } from '../theme-toggle';
@@ -19,9 +20,11 @@ export const metadata: Metadata = {
 
 export default function Mosaicast() {
   return <>
+    <JsonLd data={{ '@type': 'WebPage', name: title, description, url: origin + '/mosaicast',
+      image: origin + preview, publisher, isBasedOn: example }} />
     <a className="skip-link" href="#main">Skip to content</a>
     <header className="site-header wrap">
-      <div className="brand-lockup"><Brand /><Link className="product-logo" href="/" aria-label="9lives home">9<span>lives</span></Link></div>
+      <div className="brand-lockup"><Brand /><a className="product-logo" href="/" aria-label="9lives home">9<span>lives</span></a></div>
       <nav aria-label="Demo"><a href="#evidence">Run results</a><a href={example}>Test on GitHub ↗</a></nav>
       <ThemeToggle />
     </header>

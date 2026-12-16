@@ -1,4 +1,5 @@
 import { results, matched, scheduled, wins } from './research/android-visibility/results';
+import { HomeData, repository } from './discovery';
 import { SharedSpec } from './shared-spec';
 import { TransferDemo } from './transfer-demo';
 import { SiteFooter } from './site-footer';
@@ -13,7 +14,6 @@ const runCommand = '9l run tests/checkout.spec.ts --timeout 2m --attempts 1 --fo
 const dashboardCommand = '9l dashboard';
 const scanCommand = '9l scan https://your-app.dev --format markdown';
 const mcpCommand = 'claude mcp add 9lives -- 9l mcp';
-const repository = 'https://github.com/Quality-Max/9lives-runner';
 const productHunt = 'https://www.producthunt.com/products/9lives';
 const launchThread = 'https://x.com/QualityMaxApp/status/2120111022962884739';
 const documentation = 'https://github.com/Quality-Max/9lives-runner/blob/main/docs/run-existing-project.md';
@@ -72,6 +72,7 @@ function DefectRecording() {
 
 export default function Home() {
   return <>
+    <HomeData />
     <a className="skip-link" href="#main">Skip to content</a>
     <header className="site-header wrap">
       <div className="brand-lockup"><Brand /><a className="product-logo" href="#main" aria-label="9lives home">9<span>lives</span></a></div>
@@ -83,11 +84,11 @@ export default function Home() {
         <div className="hero-content">
           <p className="eyebrow">Open source · Built for Playwright teams</p>
           <h1 id="hero-title">One TypeScript test for <span>web, Android and iOS.</span></h1>
-          <p className="hero-copy">Use Playwright Test to check the same user journey in Chromium and two native apps. With <code>@9l/playwright</code>, one <code>app</code> fixture drives all three. No Appium server required.</p>
+          <p className="hero-copy">9lives by QualityMax is an open-source testing framework built on Playwright Test. Share one <code>@9l/playwright</code> fixture across Chromium and two native apps without running an Appium server.</p>
           <div className="actions"><a className="button primary" href="#start">Run it yourself <span aria-hidden="true">↓</span></a><a className="button secondary" href="#framework">See the TypeScript ↓</a></div>
           <p className="small-note">Local runs · No account required · Apache-2.0</p>
           <p className="small-note">Both native drivers are experimental. Use an Android emulator or iOS Simulator.</p>
-          <p className="small-note"><a href="#android-demo">Watch four Android runs at real speed ↓</a> · <a href="/mosaicast">Catch a wrong song in Mosaicast →</a></p>
+          <p className="small-note"><a href="/playwright-mobile-testing">Mobile testing guide →</a> · <a href="#android-demo">Watch four Android runs at real speed ↓</a> · <a href="/mosaicast">Catch a wrong song in Mosaicast →</a></p>
         </div>
         <TransferDemo />
       </section>
@@ -111,7 +112,7 @@ export default function Home() {
           <article><span className="badge">Android / experimental</span><h3>Android emulator</h3><p>The Android driver uses instrumentation to interact with native controls. Bring a trusted APK, an Android 15 emulator, the Android SDK and a JDK.</p><code>9l driver install android</code></article>
           <article><span className="badge">iOS / experimental</span><h3>iOS Simulator</h3><p>On a Mac with Xcode, build the XCTest driver and run your test against a trusted Simulator build.</p><code>9l driver install ios</code></article>
         </div>
-        <div className="boundary"><strong>How agents run mobile tests</strong><p>Check the drivers with <code>9l driver list</code> and <code>9l driver doctor</code>. If MCP lists <code>target</code> on <code>run_test</code>, call it once per project. Otherwise use <code>9l run --sdk --target</code> in a shell. Check each project’s receipt for the assertions that passed.</p><a href={`${repository}/blob/main/docs/device-protocol.md#install-and-check-drivers`}>Driver setup →</a> · <a href={`${repository}/blob/main/docs/agent-prompts.md#native-mobile-tests`}>Agent prompts →</a> · <a href={`${repository}/blob/main/docs/compatibility.md`}>Compatibility →</a></div>
+        <div className="boundary"><strong>How agents run mobile tests</strong><p>Check the drivers with <code>9l driver list</code> and <code>9l driver doctor</code>. If MCP lists <code>target</code> on <code>run_test</code>, call it once per project. Otherwise use <code>9l run --sdk --target</code> in a shell. Check each project’s receipt for the assertions that passed.</p><a href={`${repository}/blob/main/docs/device-protocol.md#install-and-check-drivers`}>Driver setup →</a> · <a href="/compare/appium">Compare with Appium →</a> · <a href={`${repository}/blob/main/docs/agent-prompts.md#native-mobile-tests`}>Agent prompts →</a> · <a href={`${repository}/blob/main/docs/compatibility.md`}>Compatibility →</a></div>
       </section>
 
       <section className="section wrap sdk-results" aria-labelledby="sdk-heading">
@@ -211,7 +212,7 @@ export default function Home() {
       <section className="section wrap start-section" id="start" aria-labelledby="start-heading">
         <div className="section-heading"><p className="eyebrow">Start locally</p><h2 id="start-heading">Start with a Playwright spec.</h2><p>The CLI uses your local Playwright installation. The SDK is optional for browser tests. For a shared test, install the matching <code>@9l/playwright</code> version and configure each native target. Ordinary specs run without an AI model.</p><p><a className="text-link" href={transferGuide}>Set up the shared TypeScript test →</a></p><p className="small-note">Native CLI · x64 &amp; ARM64 · Chromium qualified · Experimental Android &amp; iOS Simulator</p></div>
         <div className="command-stack"><Command label="01 / Install the CLI on macOS or Linux" value={installCommand} /><Command label="02 / Add the binary to PATH" value={pathCommand} /><Command label="03 / Run one existing Playwright spec" value={runCommand} /><p className="small-note">Replace the spec path with your own. Your project needs Playwright dependencies and browsers. <a href={`${repository}/blob/main/docs/install.md#windows`}>Windows ZIP installation</a> · <a href={`${repository}/blob/main/docs/run-existing-project.md`}>Quickstart</a> · <a href={`${repository}/blob/main/demo/first-run/README.md`}>Runnable example</a></p></div>
-        <div className="agent-card"><div><p className="eyebrow">Inside your coding agent</p><h3>Connect the tools through MCP.</h3><p>Try <code>scan_url</code> to inspect a page. The MCP server also lets your agent run a browser test, assess its assertions and compare revisions. The agent guide covers MCP and the QA skill.</p><a className="text-link" href={`${repository}/blob/main/docs/agent-setup.md`}>Set up your agent →</a></div><div><Command label="Example / Claude Code" value={mcpCommand} /><p className="small-note">The SDK adds named steps and bounded goals. Keep explicit assertions because goal completion is unverified.</p><a className="text-link" href={`${repository}/blob/main/docs/goals.md`}>Read goal contracts →</a></div></div>
+        <div className="agent-card"><div><p className="eyebrow">Inside your coding agent</p><h3>Connect the tools through MCP.</h3><p>Try <code>scan_url</code> to inspect a page. The MCP server also lets your agent run a browser test, assess its assertions and compare revisions. The agent guide covers MCP and the QA skill.</p><a className="text-link" href={`${repository}/blob/main/docs/agent-setup.md`}>Set up your agent →</a> · <a className="text-link" href="/docs/mcp">Read MCP results →</a></div><div><Command label="Example / Claude Code" value={mcpCommand} /><p className="small-note">The SDK adds named steps and bounded goals. Keep explicit assertions because goal completion is unverified.</p><a className="text-link" href={`${repository}/blob/main/docs/goals.md`}>Read goal contracts →</a></div></div>
       </section>
 
       <section className="section wrap" id="page-checks" aria-labelledby="page-checks-heading">

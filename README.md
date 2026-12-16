@@ -4,11 +4,18 @@
 [![CI](https://github.com/Quality-Max/9lives-runner/actions/workflows/ci.yml/badge.svg)](https://github.com/Quality-Max/9lives-runner/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-**9lives is an open-source end-to-end testing framework for developers and AI agents.**
+**9lives is an open-source end-to-end testing framework built on Playwright Test
+for developers and AI agents.**
 
-Keep your existing Playwright tests for Chromium. On mobile, run tests
-**without Appium**. The experimental native drivers use Android
-instrumentation on emulators and XCTest on iOS Simulator.
+Run existing Chromium specs locally without an account. With `@9l/playwright`,
+share TypeScript assertions across web and native apps that expose matching
+controls. The experimental Android instrumentation and iOS Simulator XCTest
+drivers work **without Appium**.
+
+[Run your first spec](https://9lives.run/docs/quickstart) ·
+[Mobile testing guide](https://9lives.run/playwright-mobile-testing) ·
+[MCP results](https://9lives.run/docs/mcp) ·
+[Research](https://9lives.run/research) · [Press kit](https://9lives.run/press)
 
 The CLI includes a [built-in MCP server](#give-it-to-your-coding-agent).
 An agent can inspect a screen, run a test on a specific target and read
@@ -104,6 +111,9 @@ before moving any existing tests.
 | [Detox](https://wix.github.io/Detox/) | Your React Native tests benefit from monitoring asynchronous work inside the app. | You want to run the same TypeScript assertion against a React Native build and a Chromium web app. |
 | [Maestro](https://docs.maestro.dev/) | Your team prefers to read and edit user journeys as YAML flows. | You want typed helpers, fixtures and assertions in the same TypeScript project as your web tests. |
 | [Patrol](https://patrol.leancode.co/) | You write Flutter tests in Dart and need to interact with native UI such as permission dialogs. | You can expose [Flutter semantics](docs/device-protocol.md#flutter-semantics) and want to check the built app from your TypeScript suite. |
+
+Compare [9lives and Appium](https://9lives.run/compare/appium) for device support
+or [9lives and Maestro](https://9lives.run/compare/maestro) for example assertions.
 
 Check the [device and platform limits](#compatibility) first. The timing
 comparison below covers Appium with WebdriverIO on one Android app.

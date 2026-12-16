@@ -86,3 +86,19 @@ or embedding the demo displays saved results; it never launches Codex or tests.
 `node scripts/site-smoke.cjs` verifies theme behavior, responsive overflow,
 loaded assets, chapter links, portable overview controls, and allowed/blocked
 cross-origin embedding. `node scripts/demo-smoke.cjs` verifies the demo itself.
+
+## Search and guide pages
+
+Use the static routes under `website/app/(guides)` for links that must always
+return HTML, including clients that send only `Accept: */*`. The root keeps
+its installer contract. Maintain a guide's visible answer, metadata and source
+links together. Add its URL to the footer, guide navigation, sitemap and
+`llms.txt`. The GitHub Pages overview uses the main site's canonical URL.
+Re-export it after changing the home page or shared footer.
+
+The Website workflow runs `scripts/search-smoke.cjs` through the usual
+`node scripts/site-smoke.cjs` check. It fetches the sitemap, visits every
+listed page without JavaScript and checks titles, canonical URLs, social
+images, structured data and guide links. A successful crawl establishes
+availability only. Use Search Console and Bing Webmaster Tools to check
+indexing after deployment.

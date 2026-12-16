@@ -1,0 +1,25 @@
+.guide {
+  display: grid;
+  grid-template-columns: minmax(0, 740px) 260px;
+  justify-content: space-between;
+  align-items: start;
+  gap: 48px;
+  border-top: 1px solid var(--border-default);
+  padding-block: clamp(36px, 6vw, 84px);
+  overflow-wrap: anywhere;
+}
+.guide h1 { font-size: clamp(36px, 4.5vw, 56px); text-wrap: balance; }
+.guide h2 { font-size: clamp(24px, 2.4vw, 30px); margin-top: 42px; }
+.guide article > p:not(.eyebrow) { margin-top: 16px; font-size: 17px; color: var(--text-secondary); }
+.guide article h1 + p:not(.eyebrow) { font-size: 20px; color: var(--text-primary); }
+.guide article a { color: var(--text-link); text-decoration: underline; text-underline-offset: 3px; }
+.guide nav { display: grid; gap: 4px; font-size: 15px; color: var(--text-secondary); }
+.guide nav a { padding: 8px 14px; border-left: 2px solid var(--border-default); }
+.guide nav a[aria-current] { border-color: var(--accent-primary); background: var(--bg-secondary); color: var(--text-link); }
+.guide .command-card { margin-top: 20px; }
+.guide .command-card span { font-size: 13px; color: var(--text-secondary); }
+.guide pre { white-space: pre-wrap; margin: 12px 0 0; line-height: 1.45; }
+.guide .command-card code { font-size: 14px; }
+@media (max-width: 860px) {
+  .guide { grid-template-columns: minmax(0, 1fr); }
+}

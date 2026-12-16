@@ -1,3 +1,4 @@
+import { JsonLd, origin, project, publisher } from '../discovery';
 import type { Metadata } from 'next';
 
 export const timings = {
@@ -24,7 +25,7 @@ export const stability = {
   path: '/research/android-stability',
   label: '04 / React Native · Android 15',
   title: '100 journeys per tool on Android',
-  description: 'We compared 9lives with Appium and WebdriverIO on the same React Native app. 9lives verified 97 of 100 journeys. Appium verified all 100. Then we tested a revised 9lives driver on its own.',
+  description: '9lives verified 97 of 100 Android journeys on one React Native app. Appium with WebdriverIO verified 100. See what changed in a separate 9lives run.',
 };
 
 export const visibility = {
@@ -51,10 +52,14 @@ export function researchMetadata({ path, title, description }: Pick<typeof timin
 export function Study({ study, children }: { study: typeof timings, children: React.ReactNode }) {
   const studies = [timings, transfer, nativeTS, stability, visibility];
   const next = studies[(studies.findIndex(item => item.path === study.path) + 1) % studies.length];
+  const date = [nativeTS.path, stability.path, visibility.path].includes(study.path) ? '2026-12-15' : '2026-12-14';
   return <article className="study">
+    <JsonLd data={{ '@type': 'TechArticle', headline: study.title, description: study.description,
+      url: origin + study.path, image: origin + study.path + '.png', author: publisher,
+      publisher, datePublished: date, about: project }} />
     <a className="back" href="/research">← 9lives Research</a>
     <header>
-      <p className="eyebrow">{study.label} · {[nativeTS.path, stability.path, visibility.path].includes(study.path) ? <time dateTime="2026-12-15">15 Dec 2026</time> : <time dateTime="2026-12-14">14 Dec 2026</time>}</p>
+      <p className="eyebrow">{study.label} · <time dateTime={date}>{date.slice(-2)} Dec 2026</time></p>
       <h1>{study.title}</h1>
       <p className="intro">{study.description}</p>
     </header>
