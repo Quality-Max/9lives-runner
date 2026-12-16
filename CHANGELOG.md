@@ -4,18 +4,30 @@ From 0.2.0 the CLI and `@9l/playwright` share one version and are released
 together by one `v<version>` tag. Earlier entries keep their separate CLI and
 SDK versions.
 
-## Unreleased
+## 0.10.2 — 2026-12-16
 
-The experimental [NativeSteps adapter](docs/native-steps.md) lets projects
-reuse selected WebdriverIO-style helpers through the 9lives app fixture.
-Register exact labels on the native driver. For conditional waits and taps,
-upgrade the SDK and CLI together and reinstall the Android or iOS agent.
+Upgrade the 9lives CLI and `@9l/playwright` to 0.10.2 together. Reinstall
+the native agents you use with `9l driver install android` or
+`9l driver install ios`. The new device commands extend `9l.device/1`.
+Existing tests can keep using ordinary ID-based actions.
 
-`@9l/playwright` adds `app.supports(name)` to check driver operations
-without running a step. Native Android and iOS Simulator now support
-`app.screenDigest()` using in-memory captures. Check support after
-`await app.open()`. Reinstall the iOS agent with `9l driver install ios`
-after upgrading the SDK and CLI.
+### Added
+
+- Check `app.supports(name)` after opening a target. Native Android and
+  iOS Simulator now support in-memory `app.screenDigest()`. A matching
+  pair of digests can help detect a settled screen. Keep a separate
+  assertion for the expected outcome.
+- The experimental [NativeSteps adapter](docs/native-steps.md) lets teams
+  port selected WebdriverIO-style helpers to the 9lives app fixture.
+  Register exact labels once on the native driver. Conditional taps
+  recheck the requested state on the device before sending input.
+- On an owned Android emulator, the native driver can terminate and
+  reactivate the app while preserving data, and send system Back when
+  the app has focus. See [Android restart and Back](docs/device-protocol.md#android-restart-and-back).
+- The [Mosaicast example](demo/mosaicast/README.md) shows how a title
+  assertion catches a wrong track even when playback controls look right.
+  The [README](README.md) also explains how agents can use MCP to inspect
+  verified results and compares the available testing workflows.
 
 ## 0.10.1 — 2026-12-15
 
