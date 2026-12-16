@@ -1,6 +1,12 @@
 import CoreGraphics
 // Host-side test doubles for Agent.perform, compiled into the smoke's
 // private directory. No wall clock, display cadence or Simulator needed.
+struct XCUIScreen {
+    static let main = XCUIScreen()
+    func screenshot() -> Self { self }
+    static var frame = Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGOQiFL+DwACuAGVNOvCSgAAAABJRU5ErkJggg==")! // 1x1 RGBA
+    var pngRepresentation: Data { Self.frame }
+}
 class XCTestCase { var continueAfterFailure = true }
 struct ProcessInfo {
     static var processInfo = ProcessInfo()
@@ -132,6 +138,34 @@ extension Agent {
         }
     }
 
+    @MainActor static func exerciseDigest() throws {
+        let digest = try Agent().perform("screen-digest", [], XCUIApplication(bundleIdentifier: "fixture"),
+                                         "device", "fixture", {}, { 5 })
+        precondition(digest == ["8a78350047c2bd75073b96459f4bfe03151787009a75ebe87cc09982719939c2"])
+        precondition(validDisplayPNG(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAAklEQVR4nGKkkSsAAAALSURBVGOQiFL+DwACuAGVkxfShgAAAABJRU5ErkJggg==")!))
+        let original = XCUIScreen.frame
+        defer { XCUIScreen.frame = original }
+        for encoded in [
+            "iVBORw0KGgoAAAAASUVORK5CYII=", // missing image
+            "iVBORw0KGgoAAAANSUhEUgAAAAAAAAABCAYAAADw16+3AAAADUlEQVR4nGOQiFL+DwACuAGVNOvCSgAAAABJRU5ErkJggg==", // zero width
+            "iVBORw0KGgoAAAANSUhEUv////8AAAABCAYAAAAAXBbKAAAADUlEQVR4nGOQiFL+DwACuAGVNOvCSgAAAABJRU5ErkJggg==", // oversized output
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAA0lEQVRhYmMzr9ZyAAAAAElFTkSuQmCC", // bad compression
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgBAAAAwACS/Xd6gAAAABJRU5ErkJggg==", // short row
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nONkYGRiBgAAPAAQX3rShgAAAABJRU5ErkJggg==", // bad filter
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADklEQVR4nGOQiFL+DwACuAGVIQhWvJ8AAAAASUVORK5CYII=", // trailing data
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAAElEQVQ1rwYeAAAAAElFTkSuQmCC", // empty data
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGOQiFL+DwACuAGVNOvCSgAAAABJRU5ErkJgAA==", // invalid CRC
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ/////wAAAABJRU5ErkJggg==", // truncated chunk
+        ] {
+            XCUIScreen.frame = Data(base64Encoded: encoded)!
+            do {
+                _ = try Agent().perform("screen-digest", [], XCUIApplication(bundleIdentifier: "fixture"),
+                                        "device", "fixture", {}, { 5 })
+                preconditionFailure("invalid frame accepted")
+            } catch Failure.unsupported {}
+        }
+    }
+
     // The foreground wait never outlasts the caller's deadline, and a frame
     // that never comes is answered as expired before it, not after.
     @MainActor static func exerciseViewport() throws {
@@ -183,6 +217,7 @@ extension Agent {
 }
 @main struct FrameStability {
     @MainActor static func main() throws {
+        try Agent.exerciseDigest()
         try Agent.exerciseMotion()
         try Agent.exerciseToolbar()
         try Agent.exerciseSearchField()

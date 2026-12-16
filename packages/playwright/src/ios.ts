@@ -327,6 +327,7 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
   for (const key of ['PATH', 'HOME', 'USER', 'LOGNAME', 'LANG', 'LC_ALL', 'DEVELOPER_DIR']) if (process.env[key]) env[key] = process.env[key];
   let directory = '', app = '', udid = '', session = '', base = '', ownership = '';
   let agent: DeviceChannel | undefined;
+  let digestSupported = false;
   const currentAgent = () => {
     if (!agent || closed) throw fail('session_unavailable');
     return agent;
@@ -725,6 +726,13 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
             await launchNative(c);
             enter('metadata');
             const [viewportWidth, viewportHeight] = await agent.call(deviceRequestContext(c), 'viewport');
+            // Older 9l.device/1 agents reject unknown commands with a typed
+            // invalid reply and continue serving. Never hide a broken channel.
+            try {
+              digestSupported = (await agent.call(deviceRequestContext(c), 'supports', 'screen-digest'))[0] === 'true';
+            } catch (error) {
+              if (!(error instanceof DeviceReplyError && error.code === 'invalid')) throw error;
+            }
             evidence = {...metadata, deviceProtocol, agentSHA256, viewportWidth, viewportHeight};
             if (!validIOSRuntime(evidence)) throw fail('invalid_runtime_metadata');
             check(c);
@@ -983,10 +991,12 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
   if (agentProducts) {
     const {kind, appId, version, capabilities, open, close, runtime, setup, reset} = driver;
     const actions = deviceAgentActions(currentAgent, appProcess, 'ios', buttonLabels, textLabels);
+    const readDigest = async (c: TargetContext) => (await currentAgent().call(deviceRequestContext(c), 'screen-digest'))[0];
     // Native open already installs into a new Simulator or a system-only clone.
     return {kind, appId, version, capabilities, open, openClean: open, close, runtime, setup, reset,
       openTimings: () => timings.snapshot(),
       ...actions,
+      get screenDigest() { return digestSupported ? readDigest : undefined; },
       async viewport(c) {
         const [width, height] = await currentAgent().call(c, 'viewport');
         return {width: Number(width), height: Number(height)};

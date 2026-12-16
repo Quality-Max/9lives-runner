@@ -4,6 +4,14 @@ From 0.2.0 the CLI and `@9l/playwright` share one version and are released
 together by one `v<version>` tag. Earlier entries keep their separate CLI and
 SDK versions.
 
+## Unreleased
+
+`@9l/playwright` adds `app.supports(name)` to check driver operations
+without running a step. Native Android and iOS Simulator now support
+`app.screenDigest()` using in-memory captures. Check support after
+`await app.open()`. Reinstall the iOS agent with `9l driver install ios`
+after upgrading the SDK and CLI.
+
 ## 0.10.1 — 2026-12-15
 
 Android can now check a test ID’s visibility and uniqueness in one read.

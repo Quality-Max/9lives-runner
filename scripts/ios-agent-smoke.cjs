@@ -113,8 +113,10 @@ for (const mode of cases) {
   expected.push('fill');
   if (mode === 'healthy') expected.push('assert-text');
   expected.push('assert-state');
+  if (mode === 'healthy') expected.push('screen-digest');
   if (fault) expected.push('tap');
   if (mode === 'healthy' || mode === 'defect') expected.push('tap', 'assert-visible', 'assert-text');
+  if (mode === 'healthy') expected.push('screen-digest');
   assert.deepEqual(steps.map(f => f.operation), expected);
   assert(steps.slice(0, -1).every(f => f.status === 'passed'));
   assert.equal(receipt.targetAssertions, {healthy: 6, defect: 3}[mode] ?? (fault ? 2 : 1));

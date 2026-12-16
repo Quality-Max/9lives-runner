@@ -1,3 +1,4 @@
+import {crc32, inflateSync} from 'node:zlib';
 import {OpenTimings} from './open-timings';
 import {spawn, type ChildProcess, execFile} from 'node:child_process';
 import {createHash, randomUUID} from 'node:crypto';
@@ -454,14 +455,18 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
   };
   // A PNG of the targeted display, in memory; output over maxBytes fails.
   // Closing the driver cancels a pending capture, as it does a request.
-  const screencap = (c: TargetContext, maxBytes: number) => new Promise<Buffer>((yes, no) => execFile(adb, ['-s', serial, 'exec-out', 'screencap', '-p', ...(display ? ['-d', display.id] : [])], {
+  const screencap = (c: TargetContext, maxBytes: number, target = display) => new Promise<Buffer>((yes, no) => execFile(adb, ['-s', serial, 'exec-out', 'screencap', '-p', ...(target ? ['-d', target.id] : [])], {
     signal: AbortSignal.any([c.signal, controller.signal]), timeout: timeout(c), maxBuffer: maxBytes, env, encoding: 'buffer',
   }, (error, stdout) => {
     if (error || !Buffer.isBuffer(stdout) || stdout.length <= 8 || stdout.length > maxBytes || stdout.subarray(0, 8).toString('latin1') !== '\x89PNG\r\n\x1a\n') return no(failure('screenshot_failed'));
     yes(stdout);
   }));
   // The digest's PNG stays in memory and leaves only as its SHA-256.
-  const screenDigest = async (c: TargetContext) => createHash('sha256').update(await screencap(c, 64 * 1024 * 1024)).digest('hex');
+  const screenDigest = async (c: TargetContext, target = display) => {
+    const png = await screencap(c, 64 * 1024 * 1024, target);
+    if (!validDisplayPng(png)) throw failure('screenshot_failed');
+    return createHash('sha256').update(png).digest('hex');
+  };
   const installedPath = async (c: TargetContext, pkg = options.appPackage) => {
     const path = await adbRun(['shell', 'pm', 'path', pkg], c);
     // Split builds require a digest of the entire installation; fail closed.
@@ -1498,6 +1503,16 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
       await adbRun(['shell', 'input', 'keyevent', 'KEYCODE_BACK'], c);
     },
     viewport,
+    async screenDigest(c) {
+      check(c);
+      current();
+      const live = await readActiveDisplay(c, false);
+      if (!live?.on) throw failure('display_unavailable');
+      check(c);
+      const digest = await screenDigest(c, live);
+      check(c);
+      return digest;
+    },
     async tapAt(point, c) {
       const {x, y} = point;
       if (!pixel(x) || !pixel(y)) throw failure('invalid_point');
@@ -1509,6 +1524,49 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
       await adbRun(['shell', 'input', 'tap', String(x), String(y)], c);
     },
     ...deviceAgentActions(current, appProcess, 'android', native.buttonLabels, native.textLabels)};
+}
+
+// Device screenshots use non-interlaced direct color or grayscale. Check
+// chunk framing, checksums and actual scanlines before accepting a sample.
+// The compressed size alone cannot bound the size of the decoded image.
+function validDisplayPng(png: Buffer): boolean {
+  // screencap already checked the signature and the 64 MiB input limit.
+  let stride = 0, height = 0, compressed = 0, ended = false;
+  const data: Buffer[] = [];
+  for (let at = 8, count = 0; at + 12 <= png.length && ++count <= 16384;) {
+    const length = png.readUInt32BE(at), end = at + 8 + length;
+    if (end + 4 > png.length || crc32(png.subarray(at + 4, end)) !== png.readUInt32BE(end)) return false;
+    const type = png.toString('latin1', at + 4, at + 8);
+    if (at === 8) {
+      if (type !== 'IHDR' || length !== 13) return false;
+      const width = png.readUInt32BE(16), depth = png[24], color = png[25];
+      height = png.readUInt32BE(20);
+      const channels = [1, 0, 3, 0, 2, 0, 4][color];
+      if (!width || !height || !channels || (depth !== 8 && depth !== 16) || png[26] || png[27] || png[28]) return false;
+      stride = 1 + width * channels * (depth / 8);
+      if (stride * height > 128 * 1024 * 1024) return false;
+    } else if (type === 'IDAT') {
+      if (ended) return false;
+      compressed += length;
+      data.push(png.subarray(at + 8, end));
+    } else if (type === 'IEND') {
+      if (length || end + 4 !== png.length || !compressed) return false;
+      try {
+        const input = Buffer.concat(data, compressed);
+        // Node returns the engine with info:true, which older typings omit.
+        const {buffer, engine} = inflateSync(input, {info: true, maxOutputLength: stride * height}) as unknown as
+          {buffer: Buffer; engine: {bytesWritten: number}};
+        if (engine.bytesWritten !== input.length || buffer.length !== stride * height) return false;
+        for (let i = 0; i < buffer.length; i += stride) if (buffer[i] > 4) return false;
+        return true;
+      } catch { return false; }
+    } else {
+      if (!/^[a-z][A-Za-z][A-Z][A-Za-z]$/.test(type)) return false;
+      if (data.length) ended = true;
+    }
+    at = end + 4;
+  }
+  return false;
 }
 
 const maxApkBytes = 256 * 1024 * 1024;

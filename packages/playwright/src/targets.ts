@@ -222,6 +222,20 @@ let captureFailureOf: (app: TargetApp, info: FailureCaptureInfo) => Promise<void
 /** Set by the engine per attempt: "1" when it keeps a failure capture. */
 const failureCaptureKeptEnv = 'NINELIVES_FAILURE_CAPTURE_KEPT';
 
+// The versioned capability list describes the protocol, not the methods
+// implemented by a particular driver. Keep public spellings at this boundary.
+const operationMethods = {
+  open: 'open', openClean: 'openClean', reset: 'reset', getByTestId: 'observeTestId',
+  back: 'back', toHaveKeyboard: 'keyboardShown', hideKeyboard: 'hideKeyboard',
+  tapAt: 'tapAt', viewport: 'viewport', screenDigest: 'screenDigest',
+  terminate: 'terminate', activate: 'activate', foreground: 'foreground',
+  fingerprint: 'fingerprint', biometric: 'biometric', deviceSerial: 'deviceSerial',
+  answerAlert: 'answerAlert', answerAlertIfShown: 'answerAlertIfShown', declineSavePassword: 'declineSavePassword',
+} as const satisfies Record<string, keyof TargetDriver>;
+/** App operations. openClean denotes open({clean: true}). Handle-specific actions depend on the matched element. */
+export type TargetOperation = keyof typeof operationMethods;
+type DriverOperation = typeof operationMethods[TargetOperation];
+
 /** Deterministic shared operations; browser/device handles stay in the worker. */
 export class TargetApp {
   private controller = new AbortController();
@@ -614,7 +628,13 @@ export class TargetApp {
     }
   }
 
-  private optional<K extends 'openClean' | 'back' | 'keyboardShown' | 'hideKeyboard' | 'tapAt' | 'viewport' | 'terminate' | 'activate' | 'screenDigest' | 'foreground' | 'fingerprint' | 'biometric' | 'answerAlert' | 'answerAlertIfShown' | 'declineSavePassword'>(name: K): NonNullable<TargetDriver[K]> {
+  /** Local driver support. Check after open for negotiated methods. Never runs a step. */
+  supports(operation: TargetOperation): boolean {
+    return typeof operation === 'string' && Object.hasOwn(operationMethods, operation) &&
+      typeof this.driver[operationMethods[operation]] === 'function';
+  }
+
+  private optional<K extends DriverOperation>(name: K): NonNullable<TargetDriver[K]> {
     const method = this.driver[name];
     if (typeof method !== 'function') throw stopped('unsupported_operation');
     return method.bind(this.driver) as NonNullable<TargetDriver[K]>;
@@ -685,7 +705,7 @@ export class TargetApp {
     }, options.timeoutMs);
   }
   /** A digest of the active display's current image, for settling checks
-   * (two equal digests mean nothing moved). The image is never retained. */
+   * (equal samples do not prove readiness). The image is never retained. */
   screenDigest(options: TargetOperationOptions = {}) {
     return this.perform('screen-digest', async context => {
       const digest = await this.optional('screenDigest')(context);

@@ -104,10 +104,16 @@ if (mode === 'login') {
     await app.getByTestId('amount').toHaveText('5');
   }
   await app.getByTestId('send').toHaveState('enabled', true, 15000);
+  let before: string | undefined;
+  if (mode === 'healthy') {
+    if (!app.supports('screenDigest') || app.supports('deviceSerial')) throw new Error('unexpected driver support');
+    before = await app.screenDigest();
+  }
   if (fault) injectFault();
   await app.getByTestId('send').tap({timeoutMs: 15000});
   await app.getByTestId('receipt').toBeVisible(10000);
   // Finance sets the receipt synchronously in send:. Polling a known
   // mismatch can interrupt a later XCTest read and close the probe socket.
   await app.getByTestId('receipt').toHaveText('Sent $5', 15000, {poll: false});
+  if (before !== undefined && before === await app.screenDigest()) throw new Error('unchanged transfer screen');
 });

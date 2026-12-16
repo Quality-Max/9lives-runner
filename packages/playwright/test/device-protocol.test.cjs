@@ -26,6 +26,28 @@ async function connected() {
   return {peer, channel};
 }
 
+test('iOS digest availability and results require exact wire replies', async () => {
+  const {peer, channel} = await connected();
+  const supported = channel.call(context(), 'supports', 'screen-digest');
+  assert.deepEqual(peer.sent.at(-1).slice(4), ['screen-digest']);
+  peer.answer('ok', 'true');
+  assert.deepEqual(await supported, ['true']);
+  const digest = channel.call(context(), 'screen-digest');
+  peer.answer('ok', 'a'.repeat(64));
+  assert.deepEqual(await digest, ['a'.repeat(64)]);
+  channel.close();
+  for (const [request, result] of [
+    [['supports', 'screen-digest'], ['yes']], [['screen-digest'], ['A'.repeat(64)]],
+    [['screen-digest'], ['a'.repeat(63)]], [['screen-digest'], ['a'.repeat(64), 'extra']],
+  ]) {
+    const {peer, channel} = await connected();
+    const read = channel.call(context(), ...request);
+    peer.answer('ok', ...result);
+    await assert.rejects(read, /connection_closed/);
+    assert.equal(peer.destroyed, true);
+  }
+});
+
 test('gateway classification keeps local errors distinct from missing replies', {skip: process.platform === 'win32'}, async () => {
   const {execFileSync} = require('node:child_process');
   const {hostGatewayProbe, waitForHostGateway} = require('../dist/android-agent');
@@ -905,6 +927,7 @@ test('native Android refuses phone and Appium options and rejects an unpinned ag
   const driver = nativeAndroidTargetDriver(options);
   await assert.rejects(driver.tapAt({x:1, y:1}, context()), /invalid_point|session_unavailable/);
   await assert.rejects(driver.viewport(context()), /session_unavailable/);
+  await assert.rejects(driver.screenDigest(context()), /session_unavailable/);
   assert.equal(driver.fingerprint, undefined);
   assert.equal(driver.setup(), undefined);
   await assert.rejects(driver.open(context()), e => /open_failed_agent_artifact/.test(e.message) && /agent_digest_mismatch/.test(e.cause?.message));
