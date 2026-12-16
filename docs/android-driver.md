@@ -9,7 +9,9 @@ This guide covers the Appium driver. With `9l driver install android`,
 [9lives instrumentation agent](device-protocol.md#android-instrumentation).
 Local runs used an arm64 API 35 emulator on one Mac. The separate
 [native driver CI](device-protocol.md#native-driver-ci) targets an x86_64
-emulator. The native driver does not accept an attached device.
+emulator. The native driver does not accept an attached device. See
+[Android restart and Back](device-protocol.md#android-restart-and-back)
+for native lifecycle and navigation actions.
 
 ## Quickstart
 

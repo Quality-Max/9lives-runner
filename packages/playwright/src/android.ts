@@ -748,6 +748,12 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
   // standard-launch activity on top of the one the session started.
   const launch = ['shell', 'am', 'start', '-W', '-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER',
     '-n', `${options.appPackage}/${options.activity}`];
+  // A reported launch can precede input focus. Wait for both before
+  // returning control to a test that may immediately tap (#276, #244).
+  const relaunch = async (c: TargetContext) => {
+    if (!launchReported(await adbRun(launch, c))) throw failure('relaunch_failed');
+    await untilInputFocus(c);
+  };
   const appCommand = (script: 'mobile: activateApp', c: TargetContext) =>
     endpoint('/execute/sync', c, 'POST', {script, args: [{appId: options.appPackage}]});
   const cleanup = async () => {
@@ -1199,12 +1205,7 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
       }
       await adbRun(['shell', 'am', 'force-stop', options.appPackage], c);
       await clearAppData(c);
-      // The relaunch must be reported and must reach input focus: on a slow
-      // emulator a launch that was never made, or a window the dispatcher
-      // never focused, let reset pass while the app was not in front or
-      // dropped every touch (#276, #244).
-      if (!launchReported(await adbRun(launch, c))) throw failure('relaunch_failed');
-      await untilInputFocus(c);
+      await relaunch(c);
     },
     async observeTestId(id, c) { return (await matches(id, c)).slice(0, 2).map(() => handle(id)); },
     setup: () => setupRecord,
@@ -1479,6 +1480,23 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
     setup: () => opening && !evidence && phase
       ? {stage: 'open', phase, classification: 'unknown', reason: 'device-state-unknown'} : undefined,
     deviceSerial: () => agent && !closed ? serial : undefined,
+    async terminate(c) {
+      current();
+      await driver.terminate(c);
+    },
+    async activate(c) {
+      current();
+      check(c);
+      await relaunch(c);
+    },
+    async back(c) {
+      check(c);
+      // Focus can include multiple displays. Also require an active window owned by the app.
+      if ((await current().call(c, 'snapshot'))[0] !== 'true' || await readInputFocus(c) !== 'app')
+        throw failure('window_changed');
+      check(c);
+      await adbRun(['shell', 'input', 'keyevent', 'KEYCODE_BACK'], c);
+    },
     viewport,
     async tapAt(point, c) {
       const {x, y} = point;

@@ -173,6 +173,24 @@ An alias must be unique across both maps. Validation errors for invalid
 values name the valid alias without quoting the label. Choose opaque aliases
 since receipts may include them. Reinstall the native agents before use.
 
+## Android restart and Back
+
+On an owned emulator, the native Android driver supports three recorded
+`app` actions through the session's ADB connection. They share the action
+deadline and cancellation signal. No Appium server is needed.
+
+- `await app.terminate()` force-stops the configured package and waits
+  for its process to exit. App data stays intact.
+- `await app.activate()` launches the configured activity and waits for
+  Android to report success and give the app input focus. Use this after
+  termination to check persisted state. Use `app.reset()` to clear data.
+- `await app.back()` sends one system Back key after checking the active
+  app window and input focus. If a system dialog or another app has focus,
+  the action fails before sending the key. Focus can change after the check.
+
+Assert the expected screen or saved value after each transition. A successful
+action alone does not verify the result.
+
 ## Explicit native operations
 
 The native factories expose lower-level operations on `TargetDriver`.

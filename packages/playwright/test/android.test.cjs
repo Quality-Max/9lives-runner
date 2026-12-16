@@ -1600,7 +1600,7 @@ test('owned emulator checks the APK against the device, replaces a blocking inst
     // barrier, then relaunch. A clear or barrier that fails, errors or is
     // interrupted rejects the reset by name before any relaunch, is never
     // retried, and surfaces no device text.
-    await t.test('native reset relaunches only after a cleared app and a final barrier confirmation', async t => {
+    await t.test('native emulator lifecycle and Back', async t => {
       const {nativeAndroidTargetDriver} = require('../dist/android');
       const {toolsRoot, ...emulator} = options;
       const previous = process.env.NINELIVES_TARGET_SOCKET_DIR;
@@ -1609,10 +1609,18 @@ test('owned emulator checks the APK against the device, replaces a blocking inst
         if (previous === undefined) delete process.env.NINELIVES_TARGET_SOCKET_DIR;
         else process.env.NINELIVES_TARGET_SOCKET_DIR = previous;
       });
-      t.mock.method(require('../dist/android-agent'), 'connectAndroidAgent', async () => ({close() {}}));
+      let owned = true;
+      t.mock.method(require('../dist/android-agent'), 'connectAndroidAgent', async () => ({
+        close() {},
+        async call(_context, op) {
+          assert.equal(op, 'snapshot');
+          return [String(owned)];
+        },
+      }));
       const progress = 'Test barrier failed due to 1234:com.example.private.queue/u0a99 runnable';
       const focused = "  FocusedWindows:\n    displayId=0, name='a1b2 dev.ninelives.fixture/dev.ninelives.fixture.MainActivity'\n9l-input-end";
       const props = {'ro.build.version.sdk': '35', 'ro.build.version.release': '15', 'ro.product.cpu.abi': 'x86_64', 'ro.product.cpu.abilist': 'x86_64'};
+      let launchReply = 'Status: ok', focus = focused, running = false;
       let clearReply = 'Success', barrier = 'Test barrier passed', held = () => {};
       t.mock.method(cp, 'execFile', (file, args, opts, callback) => {
         const cmd = args.slice(2).join(' ');
@@ -1633,9 +1641,11 @@ test('owned emulator checks the APK against the device, replaces a blocking inst
           else queueMicrotask(() => callback(null, barrier, ''));
           return new EventEmitter();
         }
-        else if (cmd.startsWith('shell am start ')) result = 'Status: ok';
+        else if (cmd.startsWith('shell am start ')) result = launchReply;
+        else if (cmd.includes('pidof dev.ninelives.fixture')) result = running ? '123' : '';
+        else if (cmd === 'shell input keyevent KEYCODE_BACK') result = '';
         else if (cmd.startsWith('shell am force-stop ')) result = '';
-        else if (cmd.includes('dumpsys input')) result = focused;
+        else if (cmd.includes('dumpsys input')) result = focus;
         else return real(file, args, opts, callback);
         commands.push(cmd);
         queueMicrotask(() => callback(null, result, ''));
@@ -1643,7 +1653,46 @@ test('owned emulator checks the APK against the device, replaces a blocking inst
       });
       const native = nativeAndroidTargetDriver({...emulator, agentAPK: apk, agentSHA256: apkSHA256});
       t.after(() => native.close());
+      await assert.rejects(native.activate(context()), /session_unavailable$/);
       await native.openClean(context());
+      await t.test('restart preserves data and Back requires our focused window', async () => {
+        commands = [];
+        await native.terminate(context());
+        await native.activate(context());
+        assert.equal(ran('shell am force-stop dev.ninelives.fixture'), 1);
+        assert.equal(ran('shell pm clear '), 0);
+        assert.equal(ran('shell am start '), 1);
+        assert.ok(commands.some(cmd => cmd.includes('pidof dev.ninelives.fixture')));
+        assert.ok(commands.at(-1).includes('dumpsys input'));
+        await native.back(context());
+        assert.equal(ran('shell input keyevent KEYCODE_BACK'), 1);
+        focus = focused.replaceAll('dev.ninelives.fixture', 'other.app');
+        await assert.rejects(native.back(context()), /window_changed$/);
+        assert.equal(ran('shell input keyevent KEYCODE_BACK'), 1);
+        focus = focused;
+        owned = false;
+        await assert.rejects(native.back(context()), /window_changed$/);
+        assert.equal(ran('shell input keyevent KEYCODE_BACK'), 1);
+        owned = true;
+      });
+      await t.test('an unsuccessful restart never repeats a mutation', async t => {
+        // Keep the remaining budget below one polling interval without a wall-clock race.
+        const now = Date.now();
+        t.mock.method(Date, 'now', () => now);
+        commands = [];
+        running = true;
+        await assert.rejects(native.terminate({...context(), deadlineMs: Date.now() + 200}), /terminate_failed$/);
+        assert.equal(ran('shell am force-stop '), 1);
+        running = false;
+        launchReply = 'Error: activity not started';
+        await assert.rejects(native.activate(context()), /relaunch_failed$/);
+        assert.equal(ran('shell am start '), 1);
+        launchReply = 'Status: ok';
+        focus = focused.replaceAll('dev.ninelives.fixture', 'other.app');
+        await assert.rejects(native.activate({...context(), deadlineMs: Date.now() + 80}), /relaunch_focus_other$/);
+        assert.equal(ran('shell am start '), 2);
+        focus = focused;
+      });
       const exitError = Object.assign(new Error('Command failed'), {code: 255});
       for (const [label, clear, reply, outcome] of [
         ['passed', 'Success', 'Test barrier passed', undefined],
