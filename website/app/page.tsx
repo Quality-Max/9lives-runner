@@ -87,7 +87,7 @@ export default function Home() {
           <div className="actions"><a className="button primary" href="#start">Run it yourself <span aria-hidden="true">↓</span></a><a className="button secondary" href="#framework">See the TypeScript ↓</a></div>
           <p className="small-note">Local runs · No account required · Apache-2.0</p>
           <p className="small-note">Both native drivers are experimental. Use an Android emulator or iOS Simulator.</p>
-          <p className="small-note"><a href="#android-demo">Watch four Android runs at real speed ↓</a></p>
+          <p className="small-note"><a href="#android-demo">Watch four Android runs at real speed ↓</a> · <a href="/mosaicast">Catch a wrong song in Mosaicast →</a></p>
         </div>
         <TransferDemo />
       </section>

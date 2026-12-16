@@ -1,0 +1,11 @@
+--- a/packages/musiccast/src/demo.ts
++++ b/packages/musiccast/src/demo.ts
+@@ -29,7 +29,7 @@
+   return {
+     mode: 'demo',
+     ...demoBrowsing(copy, (input, title) => {
+-      state = { ...state, status: { ...state.status, input }, track: { title, artist: 'The Quiet Hours', album: 'Low tide hours', playback: 'play', elapsed: 0 } };
++      state = { ...state, status: { ...state.status, input }, track: { title: 'Wrong selection', artist: 'The Quiet Hours', album: 'Low tide hours', playback: 'play', elapsed: 0 } };
+       return copy();
+     }),
+     async read() { return copy(); },

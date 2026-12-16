@@ -6,6 +6,12 @@
 experimental native drivers. Compare three correct receipts with three wrong
 amounts, or [watch both recordings](https://9lives.run/#failure).
 
+## Mosaicast on iOS and Android
+
+[Replay the native test](https://9lives.run/mosaicast) or
+[run it locally](mosaicast/README.md). Check that the player shows the
+song selected on page two, even when a playback-only check passes.
+
 ## Browser demo for finding a break and checking the repair
 
 Open [the interactive demo](https://9lives.run/demo.html) in a browser.
