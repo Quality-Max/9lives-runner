@@ -90,7 +90,7 @@ Provider CLI shell integrations on Windows remain unqualified.
 | Tool | Use it for |
 | --- | --- |
 | [qmax-mcp](https://github.com/Quality-Max/qmax-mcp) | The earlier standalone npm server for scans and inspection; its checks now ship in `9l scan`, `9l inspect` and `9l mcp`, and its hosted-account proxy is not included |
-| [9lives Python](https://github.com/Quality-Max/9lives) | Python-only healing options, Cypress/Selenium adapters and watch/report commands |
+| [9lives Python](https://github.com/Quality-Max/9lives-python) | Python-only healing options, Cypress/Selenium adapters and watch/report commands |
 | [qualitymax-grader](https://github.com/Quality-Max/qualitymax-grader) | An optional offline A–F hygiene score for a spec; its defect checks are now in `9l assess`, and the grade is not a 9lives result or coverage evidence |
 
 These are separate distributions. Installing this runner or SDK does not
