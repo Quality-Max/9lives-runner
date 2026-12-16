@@ -1,3 +1,4 @@
+import {batchIntentAttachment, DeviceBatch, type DeviceOptions} from './device-batch';
 import {test as base, type Locator, type Page, type TestInfo} from '@playwright/test';
 import {DeviceDisconnectedError, DeviceReplyError} from './device-protocol';
 import {browserTest} from './origins';
@@ -235,6 +236,7 @@ const validViewTree = (value: unknown): value is string => boundedText(value, fa
 
 type FailureCaptureInfo = Pick<TestInfo, 'status' | 'expectedStatus' | 'timeout' | 'outputPath' | 'attach'>;
 // Set by TargetApp's static block; module-private, so only the fixture runs it.
+let idle: (app: TargetApp) => boolean;
 let captureFailureOf: (app: TargetApp, info: FailureCaptureInfo) => Promise<void>;
 /** Set by the engine per attempt: "1" when it keeps a failure capture. */
 const failureCaptureKeptEnv = 'NINELIVES_FAILURE_CAPTURE_KEPT';
@@ -420,6 +422,7 @@ export class TargetApp {
   }
 
   static {
+    idle = app => !app.busy && !app.controller.signal.aborted;
     captureFailureOf = (app, info) => app.#attachFailureCapture(info);
   }
 
@@ -1074,10 +1077,10 @@ export function webTargetDriver(page: Page, appId: string, lifecycle: {
 }
 
 export type TargetFixtures = {app: TargetApp};
-type TargetOptions = {
+type TargetOptions = DeviceOptions & {
   web?: Parameters<typeof webTargetDriver>[2];
   /** Construct only; acquire resources in the driver's bounded open method. */
-  native?: (target: TargetIdentity) => TargetDriver;
+  native?: (target: TargetIdentity, info: TestInfo) => TargetDriver;
 };
 
 /** Go selects one configured project per job. The native fixture has no page,
@@ -1085,13 +1088,14 @@ type TargetOptions = {
  * Specs load without 9l (listing, editors); using `app` requires 9l run --sdk --target. */
 export function createTargetTest(options: TargetOptions) {
   const resolve = () => { engineIdentity(); return selectedTarget(); };
-  const useApp = async (target: ReturnType<typeof selectedTarget>, driver: TargetDriver, use: (app: TargetApp) => Promise<void>, info: TestInfo) => {
+  const useApp = async (target: ReturnType<typeof selectedTarget>, driver: TargetDriver, use: (app: TargetApp) => Promise<void>, info: TestInfo, lease?: ReturnType<DeviceBatch['lease']>) => {
     let app: TargetApp | undefined;
     try {
       app = new TargetApp(driver, target, {deadlineMs: Number(process.env.NINELIVES_TARGET_DEADLINE_MS)});
       await use(app);
       // The test has ended; a failed one may leave an opted-in capture.
       await captureFailureOf(app, info);
+      if (lease && info.status === 'passed' && idle(app)) lease.park();
     } finally {
       if (app) await app.close();
       else { try { await driver.close(); } catch { throw stopped('cleanup_failed'); } }
@@ -1108,10 +1112,38 @@ export function createTargetTest(options: TargetOptions) {
       await useApp(target, webTargetDriver(page, target.appId, options.web), use, info);
     }});
   }
+  const mode = process.env.NINELIVES_DEVICE_REUSE ?? options.deviceReuse ?? 'fresh';
+  if (!['fresh', 'batch'].includes(mode)) throw stopped('invalid_device_reuse');
+  if (process.env.NINELIVES_DEVICE_REUSE || mode === 'batch' || options.cleanBaseline || options.failureScreenshot || options.onDeviceEvent) {
+    return base.extend<TargetFixtures, {deviceBatch: DeviceBatch}>({
+      deviceBatch: [async ({}, use) => {
+        const batch = new DeviceBatch(options);
+        try { await use(batch); } finally { await batch.dispose(); }
+      }, {scope: 'worker', timeout: 150_000}],
+      app: async ({deviceBatch}, use, info) => {
+        const target = resolve();
+        owned(target, info);
+        if (!options.native || !['android', 'ios'].includes(target.kind)) throw stopped('unsupported_target');
+        // The reporter runs outside this worker and cannot see SDK options.
+        // Send intent per test before constructing or acquiring its driver.
+        if (mode === 'batch') await info.attach(batchIntentAttachment, {contentType: 'text/plain', body: 'batch'});
+        const owner = JSON.stringify([engineIdentity(), target.id, process.pid, info.workerIndex,
+          process.env.NINELIVES_TARGET_SCRATCH_DIR, process.env.NINELIVES_TARGET_SOCKET_DIR]);
+        let recorded = false;
+        const record = async (decision: string) => {
+          recorded = true;
+          await info.attach('9l.device-reuse', {contentType: 'text/plain', body: decision});
+        };
+        const lease = deviceBatch.lease(options.native(target, info), owner, mode === 'batch', record);
+        try { await useApp(target, lease.driver, use, info, lease); }
+        finally { if (!recorded) await record(lease.decision()); }
+      },
+    });
+  }
   return base.extend<TargetFixtures>({app: async ({}, use, info) => {
     const target = resolve();
     owned(target, info);
     if ((target.kind !== 'android-fake' && target.kind !== 'android' && target.kind !== 'ios') || !options.native) throw stopped('unsupported_target');
-    await useApp(target, options.native(target), use, info);
+    await useApp(target, options.native(target, info), use, info);
   }});
 }

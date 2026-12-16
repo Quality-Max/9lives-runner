@@ -230,6 +230,14 @@ func receiptSuite(receipt runner.Receipt) suite {
 			Name: spec, Classname: spec,
 			Error: &problem{Type: stop, Message: "no test outcome is reported: the attempt ended " + oneLine(string(receipt.Status), 32) + " (" + stop + ")", Body: body},
 		}}
+		if receipt.ValidIncompleteFlows() {
+			result.Cases = nil
+			for _, id := range receipt.IncompleteFlows {
+				result.Cases = append(result.Cases, testcase{Name: "test " + oneLine(id[:12], 12), Classname: spec,
+					Properties: cleanProperties([]property{{"testId", id}, {"flowAttemptId", receipt.FlowAttempt(id)}}),
+					Error:      &problem{Type: stop, Message: "native flow incomplete (" + stop + ")"}})
+			}
+		}
 		result.Cases = append(result.Cases, verificationCases(receipt, spec)...)
 		return result
 	}
@@ -258,6 +266,9 @@ func receiptSuite(receipt runner.Receipt) suite {
 			var own []property
 			if test.TestID != "" {
 				own = append(own, property{"testId", test.TestID})
+			}
+			if test.AttemptID != "" {
+				own = append(own, property{"flowAttemptId", test.AttemptID}, property{"deviceReuse", test.DeviceReuse}, property{"targetAssertions", strconv.Itoa(test.TargetAssertions)})
 			}
 			switch test.Status {
 			case runner.TestFlaky:

@@ -56,6 +56,19 @@ source ID out of receipts. These checks cannot prove the absence of
 keychain data or protect against a hostile host. The owner removes the
 template when retiring the environment.
 
+[Native batch reuse](native-batch.md) trusts all flows in one worker and
+their app-owned baseline indicator. Only disposable native agent drivers
+participate. The owner checks identity before reset. iOS Keychain reset is
+device-wide. Never use a personal image or data. App sandbox resets do not
+isolate system apps, external accounts or the worker environment. Use fresh
+devices and separate jobs for those boundaries. Flow JSON files alongside
+the job receipt contain bounded identifiers, status, counts, timing and
+evidence references. Interrupted manifests supply only IDs and incomplete
+outcomes. The example's run-scoped timing file contains phase durations and
+fixed fixture codes. An explicit failure screenshot option plus retention
+flags can copy screen content from either platform. The same native capture
+limits and private attachment directory apply. Treat PNGs as sensitive.
+
 The [Android instrumentation agent](device-protocol.md#android-instrumentation)
 runs in its own package on a disposable read-only emulator. Trust the SDK,
 adb server, AVD image, agent and fixture build inputs. Instrumentation has

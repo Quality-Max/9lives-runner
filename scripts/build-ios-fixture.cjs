@@ -5,7 +5,7 @@ const path=require('node:path');
 const {spawnSync}=require('node:child_process');
 const {iosAppDigest}=require('../packages/playwright/dist/ios');
 const root=path.resolve(__dirname,'..');
-const modes=['healthy','defect','missing','ambiguous','label-only','biometric','login'];
+const modes=['healthy','defect','missing','ambiguous','label-only','biometric','login','isolation'];
 function command(file,args) {
   const result=spawnSync(file,args,{cwd:root,encoding:'utf8',timeout:120000,maxBuffer:1<<20});
   assert.equal(result.status,0,`${path.basename(file)} fixture command failed`);return result.stdout.trim();
@@ -26,7 +26,17 @@ for(const mode of modes) {
 <key>UISceneDelegateClassName</key><string>SceneDelegate</string>
 </dict></array></dict></dict>
 <key>UILaunchScreen</key><dict/>${mode==='biometric'?'<key>NSFaceIDUsageDescription</key><string>Sign in to the fixture</string>':''}</dict></plist>`);
-  command('/usr/bin/xcrun',['--sdk','iphonesimulator','clang','-arch',process.arch==='arm64'?'arm64':'x86_64','-isysroot',sdk,'-mios-simulator-version-min=18.5','-fobjc-arc','-framework','UIKit','-framework','Foundation','-framework','LocalAuthentication','-framework','UserNotifications',`-DFIXTURE_MODE=@"${mode}"`,'testdata/ios/Finance.m','-o',path.join(app,'Finance')]);
+  const linker = [];
+  if (mode === 'isolation') {
+    // The Simulator needs an application identifier for a private Keychain group.
+    const entitlement = path.join(directory, 'fixture.plist');
+    fs.writeFileSync(entitlement, `<plist version="1.0"><dict>
+<key>application-identifier</key><string>TEST9LIVES.${bundleId}</string>
+<key>keychain-access-groups</key><array><string>TEST9LIVES.${bundleId}</string></array>
+</dict></plist>`);
+    linker.push('-Xlinker','-sectcreate','-Xlinker','__TEXT','-Xlinker','__entitlements','-Xlinker',entitlement);
+  }
+  command('/usr/bin/xcrun',['--sdk','iphonesimulator','clang','-arch',process.arch==='arm64'?'arm64':'x86_64','-isysroot',sdk,'-mios-simulator-version-min=18.5','-fobjc-arc','-framework','UIKit','-framework','Foundation','-framework','LocalAuthentication','-framework','UserNotifications','-framework','Security',...linker,`-DFIXTURE_MODE=@"${mode}"`,'testdata/ios/Finance.m','-o',path.join(app,'Finance')]);
   command('/usr/bin/codesign',['--force','--sign','-',app]);
   fs.writeFileSync(path.join(directory,'build.json'),JSON.stringify({app,bundleId,appSHA256:iosAppDigest(app)}));
 }

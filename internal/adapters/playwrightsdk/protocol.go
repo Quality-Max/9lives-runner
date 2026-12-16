@@ -49,6 +49,7 @@ type event struct {
 	} `json:"artifacts"`
 	TargetID      string                   `json:"targetId"`
 	TargetVersion string                   `json:"targetVersion"`
+	DeviceReuse   string                   `json:"deviceReuse"`
 	Operation     string                   `json:"operation"`
 	Control       string                   `json:"control"`
 	Reason        string                   `json:"reason"`
@@ -63,10 +64,14 @@ type event struct {
 }
 
 type testState struct {
-	retry    int
-	active   bool
-	origins  bool
-	statuses []string
+	deviceReuse   string
+	worker        string
+	nativeRuntime any // comparable native runtime without its test ID
+	began         int
+	retry         int
+	active        bool
+	origins       bool
+	statuses      []string
 	// declared is the expected status the worker reported before the first
 	// attempt ran; expected is the one it reported when the last attempt
 	// ended. They differ when a modifier ran during an attempt.
@@ -159,6 +164,13 @@ func validate(raw []byte, identity runner.AttemptIdentity, skipPins map[string]b
 	}
 	lines := bytes.Split(raw[:len(raw)-1], []byte("\n"))
 	tests := make(map[string]*testState)
+	// A claimed reuse must follow a completed passing lease of this exact
+	// worker, build, agent and runtime. A failure retires that identity.
+	type lease struct {
+		runtime any
+		end     int
+	}
+	workers := map[string]lease{}
 	steps := make(map[string]bool)
 	allowed := make(map[string]bool, len(allowOrigins))
 	for _, origin := range allowOrigins {
@@ -243,6 +255,7 @@ func validate(raw []byte, identity runner.AttemptIdentity, skipPins map[string]b
 				return invalid("missing or changed declared outcome")
 			}
 			state.retry, state.active, state.reportedAttempt, state.declared = frame.Retry, true, 0, frame.ExpectedStatus
+			state.began = frame.Seq
 			state.failedAttempt = failedStep{}
 			state.origins = false
 		case "ios_runtime":
@@ -250,6 +263,10 @@ func validate(raw []byte, identity runner.AttemptIdentity, skipPins map[string]b
 				return invalid("missing, foreign or malformed iOS runtime")
 			}
 			state.runtime = true
+			if frame.IOSRuntime.DeviceProtocol != "" {
+				state.nativeRuntime = *frame.IOSRuntime
+				state.worker = frame.IOSRuntime.Worker
+			}
 			frame.IOSRuntime.TestID = frame.TestID
 			validation.IOSRuntimes = append(validation.IOSRuntimes, *frame.IOSRuntime)
 		case "target_runtime":
@@ -257,6 +274,10 @@ func validate(raw []byte, identity runner.AttemptIdentity, skipPins map[string]b
 				return invalid("missing, foreign or malformed Android runtime")
 			}
 			state.runtime = true
+			if frame.Runtime.DeviceProtocol != "" {
+				state.nativeRuntime = *frame.Runtime
+				state.worker = frame.Runtime.Worker
+			}
 			frame.Runtime.TestID = frame.TestID
 			validation.AndroidRuntimes = append(validation.AndroidRuntimes, *frame.Runtime)
 		case "target_setup":
@@ -381,6 +402,30 @@ func validate(raw []byte, identity runner.AttemptIdentity, skipPins map[string]b
 					return invalid("unsupported artifact metadata")
 				}
 			}
+			if frame.DeviceReuse != "" {
+				if !(strings.HasPrefix(identity.Target, "android:") || strings.HasPrefix(identity.Target, "ios:")) || !runner.ValidDeviceReuse(frame.DeviceReuse) {
+					return invalid("invalid device reuse decision")
+				}
+				if state.runtime && state.nativeRuntime == nil {
+					return invalid("device reuse requires an owned native runtime")
+				}
+				previous, exists := workers[state.worker]
+				if frame.DeviceReuse == "reused" {
+					if !exists || previous.end >= state.began || previous.runtime != state.nativeRuntime {
+						return invalid("no compatible previous native flow")
+					}
+				} else if exists {
+					return invalid("unexpected repeat of a device owner")
+				}
+				if state.nativeRuntime != nil {
+					next := lease{end: frame.Seq}
+					if frame.Status == "passed" && frame.DeviceReuse != "fresh" && frame.DeviceReuse != "unverified" {
+						next.runtime = state.nativeRuntime
+					}
+					workers[state.worker] = next
+				}
+				state.deviceReuse = frame.DeviceReuse
+			}
 			state.active, state.expected = false, frame.ExpectedStatus
 			state.statuses = append(state.statuses, frame.Status)
 			if frame.Status != "skipped" {
@@ -404,6 +449,14 @@ func validate(raw []byte, identity runner.AttemptIdentity, skipPins map[string]b
 			// One entry per test, in result order. Only the opt-in
 			// diagnostics report can add titles and durations.
 			listed := runner.TestOutcome{TestID: frame.TestID, Status: runner.TestPassed}
+			if state.deviceReuse != "" {
+				if total > runner.MaxReportedTests {
+					return invalid("too many native flows")
+				}
+				listed.AttemptID = identity.FlowAttempt(frame.TestID)
+				listed.DeviceReuse = state.deviceReuse
+				listed.TargetAssertions = state.assertions
+			}
 			switch frame.Outcome {
 			case "skipped":
 				listed.Status = runner.TestSkipped
@@ -672,6 +725,9 @@ func decodeEvent(raw []byte) (event, error) {
 		fields = append(fields, "testId", "retry", "origins", "truncated", "blocked")
 	case "test_end":
 		fields = append(fields, "testId", "retry", "status", "expectedStatus", "artifacts")
+		if frame.DeviceReuse != "" {
+			fields = append(fields, "deviceReuse")
+		}
 	case "test_result":
 		fields = append(fields, "testId", "outcome")
 		if frame.Outcome == "skipped" {
@@ -973,4 +1029,39 @@ func validIOSRuntime(r runner.IOSRuntime) bool {
 		regexp.MustCompile(`^com\.apple\.CoreSimulator\.SimRuntime\.iOS-[0-9]{1,3}(-[0-9]{1,5}){1,2}$`).MatchString(r.Runtime) && r.Runtime == "com.apple.CoreSimulator.SimRuntime.iOS-"+strings.ReplaceAll(r.OS, ".", "-") &&
 		regexp.MustCompile(`^com\.apple\.CoreSimulator\.SimDeviceType\.[A-Za-z0-9-]{1,80}$`).MatchString(r.DeviceType) && oneOf(r.Architecture, "arm64", "x86_64") &&
 		(appium || native) && regexp.MustCompile(`^[1-9][0-9]{0,4}$`).MatchString(r.ViewportWidth) && regexp.MustCompile(`^[1-9][0-9]{0,4}$`).MatchString(r.ViewportHeight)
+}
+
+// NativeTestIDs recovers only a complete, bounded manifest. A partial
+// stream cannot establish any execution or passing outcome.
+func (Adapter) NativeTestIDs(raw []byte, id runner.AttemptIdentity) []string {
+	if len(raw) > maxProtocolBytes || id.RunID == "" || id.JobID == "" || id.AttemptID == "" || !ValidTarget(id.Target) {
+		return nil
+	}
+	var ids []string
+	seen := map[string]bool{}
+	total := 0
+	for index := 0; index <= total; index++ {
+		line, rest, found := bytes.Cut(raw, []byte("\n"))
+		if !found || len(line) > maxFrameBytes {
+			return nil
+		}
+		raw = rest
+		f, err := decodeEvent(line)
+		if err != nil || f.Version != Version || f.RunID != id.RunID || f.JobID != id.JobID || f.AttemptID != id.AttemptID || f.TargetID != TargetID(id.Target) || f.Seq != index+1 {
+			return nil
+		}
+		if index == 0 {
+			if f.Type != "hello" || f.TargetVersion != TargetVersion || len(f.Capabilities) != 5 || f.Capabilities[4] != TargetVersion || !equalCapabilities(f.Capabilities[:4]) || f.TotalTests < 1 || f.TotalTests > runner.MaxReportedTests {
+				return nil
+			}
+			total = f.TotalTests
+			continue
+		}
+		if f.Type != "required_test" || !testID.MatchString(f.TestID) || seen[f.TestID] {
+			return nil
+		}
+		seen[f.TestID] = true
+		ids = append(ids, f.TestID)
+	}
+	return ids
 }

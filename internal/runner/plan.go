@@ -31,9 +31,10 @@ type PlanOptions struct {
 	Reporters []string
 	// Config replaces the configuration file the adapter found, as an
 	// absolute path; Projects narrows the run to these configured projects.
-	Config   string
-	Projects []string
-	Targets  []string
+	Config      string
+	Projects    []string
+	Targets     []string
+	DeviceReuse string
 	// AllowEmpty, with ChangedSince, lets a selection of nothing end with the
 	// empty outcome.
 	AllowEmpty bool
@@ -57,10 +58,16 @@ func BuildPlan(inputs []string, opts PlanOptions) (Plan, error) {
 	if opts.Retries != nil && (*opts.Retries < 0 || *opts.Retries > 10) {
 		return Plan{}, fmt.Errorf("retries must be between 0 and 10")
 	}
+	if opts.DeviceReuse != "" && (len(opts.Targets) == 0 || (opts.DeviceReuse != "batch" && opts.DeviceReuse != "fresh")) {
+		return Plan{}, fmt.Errorf("--device-reuse requires fresh or batch with an android: or ios: target")
+	}
 	targetSet := map[string]bool{}
 	for _, target := range opts.Targets {
 		if target == "" || targetSet[target] {
 			return Plan{}, fmt.Errorf("targets must be nonempty and distinct")
+		}
+		if opts.DeviceReuse != "" && !strings.HasPrefix(target, "android:") && !strings.HasPrefix(target, "ios:") {
+			return Plan{}, fmt.Errorf("--device-reuse requires native Android or iOS targets")
 		}
 		targetSet[target] = true
 	}
@@ -228,6 +235,11 @@ func BuildPlan(inputs []string, opts PlanOptions) (Plan, error) {
 				if len(opts.ExtraArgs) > 0 {
 					job.Command = append(job.Command, opts.ExtraArgs...)
 					selections = append(selections, opts.Selection)
+				}
+				if opts.DeviceReuse != "" {
+					job.Env = mergeMaps(job.Env, map[string]string{deviceReuseEnv: opts.DeviceReuse})
+					job.Command = append(job.Command, "--workers=1", "--max-failures=0")
+					selections = append(selections, "device reuse "+opts.DeviceReuse)
 				}
 				job.Selection = strings.Join(selections, ", ")
 				job.TestFiltered = line > 0 || len(opts.ExtraArgs) > 0

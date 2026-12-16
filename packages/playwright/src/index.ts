@@ -23,3 +23,4 @@ export {expect};
 export {protocolVersion} from './protocol';
 export {createTargetTest, TargetApp, webTargetDriver, targetCapabilities, TargetSetupError, validTargetSetup, validTargetDiagnostic, failureCaptureLimits, failureCaptureAttachments, validTargetLayer, classifyLayer, failureLayers, layerEvidence} from './targets';
 export type {TargetDriver, TargetHandle, ControlState, TargetIdentity, TargetContext, TargetState, TargetFixtures, TargetOperation, TargetOperationOptions, TargetSetupRecord, SetupClassification, TargetDiagnostic, WindowObservation, TargetLayer, TargetLayerEvidence, FailureLayer, TargetPoint, TargetRect, TargetSize, ScrollDirection, TargetFailureCapture} from './targets';
+export type {DeviceOptions, DeviceEvent} from './device-batch';

@@ -20,8 +20,9 @@
   Values are read from the caller's environment and never written to the plan
   or receipts. After a worker environment is prepared, the result records
   the listed names in `passEnv`. The lists are `forwarded` (including empty
-  values), `unset`, `withheld` (service credentials), and `overridden` (by
-  job, service, or runner settings). If workers disagree, each name appears
+  values), `unset`, `withheld` (service credentials and the reserved
+  `NINELIVES_DEVICE_REUSE`), and `overridden` (by job, service, or runner
+  settings). If workers disagree, each name appears
   once, with precedence in this order: withheld, overridden, unset, forwarded.
   The lists are sorted and capped at 64 names total in that same order.
   `omitted` counts excluded names, including names too long or unsafe to
@@ -159,6 +160,9 @@
   selection cannot be established. Experimental iOS Simulator comparisons
   require an owned simulator and matching recorded app and runtime
   metadata across the pair.
+- `--device-reuse fresh|batch` overrides the SDK setting for owned native
+  agent targets. One spec declares one test per flow. See [native batch
+  reuse](native-batch.md) for admission, deadlines, receipts and migration.
 - Config and projects: `--config <file>` runs the specs with that Playwright
   config instead of the one Playwright finds (with `--sdk` it replaces the
   detected config), and `--project <name>` (repeatable, up to 16) runs only

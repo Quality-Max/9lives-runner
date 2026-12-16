@@ -138,3 +138,58 @@ func TestIOSAgentAttribution(t *testing.T) {
 		})
 	}
 }
+
+func TestNativeFlowEvidence(t *testing.T) {
+	id := owner
+	id.Target = "ios:finance"
+	second := strings.Repeat("d", 64)
+	batch := func() []map[string]any {
+		a, b := iosFrames(), iosFrames()
+		a[0]["totalTests"] = 2
+		for _, f := range [][]map[string]any{a, b} {
+			r := f[3]["iosRuntime"].(map[string]any)
+			delete(r, "appium")
+			delete(r, "xcuitest")
+			r["deviceProtocol"] = "9l.device/1"
+			r["agentSHA256"] = strings.Repeat("c", 64)
+		}
+		for _, frame := range b {
+			if frame["testId"] != nil {
+				frame["testId"] = second
+			}
+		}
+		b[4]["stepId"] = "step-2"
+		a[5]["deviceReuse"] = "first"
+		b[5]["deviceReuse"] = "reused"
+		return []map[string]any{a[0], a[1], b[1], a[2], a[3], a[4], a[5], b[2], b[3], b[4], b[5], a[6], b[6], a[7]}
+	}
+	raw := stream(batch())
+	v, err := New().ValidateAttempt(raw, id)
+	if err != nil || len(v.Tests) != 2 || v.Tests[1].DeviceReuse != "reused" || v.Tests[1].TargetAssertions != 1 || v.Tests[1].AttemptID != id.FlowAttempt(second) || v.Tests[0].AttemptID == v.Tests[1].AttemptID {
+		t.Fatalf("invalid flow evidence: %v %+v", err, v.Tests)
+	}
+	for name, change := range map[string]func([]map[string]any){
+		"foreign worker":  func(f []map[string]any) { f[8]["iosRuntime"].(map[string]any)["worker"] = second },
+		"other build":     func(f []map[string]any) { f[8]["iosRuntime"].(map[string]any)["appSHA256"] = second },
+		"first reuse":     func(f []map[string]any) { f[6]["deviceReuse"] = "reused" },
+		"unknown":         func(f []map[string]any) { f[10]["deviceReuse"] = "unexpected" },
+		"concurrent":      func(f []map[string]any) { f[6], f[7] = f[7], f[6] },
+		"duplicate owner": func(f []map[string]any) { f[10]["deviceReuse"] = "fresh" },
+	} {
+		f := batch()
+		change(f)
+		if _, err := New().ValidateAttempt(stream(f), id); err == nil {
+			t.Errorf("%s accepted", name)
+		}
+	}
+	if ids := New().NativeTestIDs(stream(batch()[:4]), id); len(ids) != 2 || ids[1] != second {
+		t.Fatal("missing interrupted manifest")
+	}
+	if ids := New().NativeTestIDs(stream(batch()[:2]), id); len(ids) != 0 {
+		t.Fatal("truncated manifest accepted")
+	}
+	id.JobID = "other"
+	if ids := New().NativeTestIDs(raw, id); len(ids) != 0 {
+		t.Fatal("foreign manifest accepted")
+	}
+}

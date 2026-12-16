@@ -892,7 +892,13 @@
     },
     "TestOutcome": {
       "properties": {
+        "attemptId": {
+          "type": "string"
+        },
         "class": {
+          "type": "string"
+        },
+        "deviceReuse": {
           "type": "string"
         },
         "durationMs": {
@@ -900,6 +906,9 @@
         },
         "status": {
           "type": "string"
+        },
+        "targetAssertions": {
+          "type": "integer"
         },
         "testId": {
           "type": "string"
@@ -1044,6 +1053,12 @@
     "goals": {
       "items": {
         "$ref": "#/$defs/GoalReceipt"
+      },
+      "type": "array"
+    },
+    "incompleteFlows": {
+      "items": {
+        "type": "string"
       },
       "type": "array"
     },

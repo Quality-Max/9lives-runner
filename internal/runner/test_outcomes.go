@@ -42,10 +42,20 @@ func TestTitle(title string) string {
 	return title[:cut] + ellipsis
 }
 
+func ValidDeviceReuse(value string) bool {
+	switch value {
+	case "fresh", "first", "reused", "incompatible", "reset-failed", "baseline-failed", "unverified", "external-state":
+		return true
+	}
+	return false
+}
+
 // Validate checks one test outcome against its closed record: known tokens,
 // a class on failed tests only, a bounded duration and a one-line title.
 func (test TestOutcome) Validate() error {
-	valid := (test.TestID == "" || failureTestID.MatchString(test.TestID)) &&
+	valid := ((test.AttemptID == "" && test.DeviceReuse == "" && test.TargetAssertions == 0) ||
+		(failureTestID.MatchString(test.AttemptID) && test.TestID != "" && ValidDeviceReuse(test.DeviceReuse) && test.TargetAssertions >= 0 && test.TargetAssertions <= 10000)) &&
+		(test.TestID == "" || failureTestID.MatchString(test.TestID)) &&
 		slices.Contains(testStatuses, test.Status) &&
 		((test.Status == TestFailed && slices.Contains(failureClasses, test.Class)) || (test.Status != TestFailed && test.Class == "")) &&
 		test.DurationMS >= 0 && test.DurationMS <= MaxTestDurationMS &&
@@ -104,6 +114,11 @@ func (receipt Receipt) ValidTests() bool {
 	if len(receipt.Tests) == 0 {
 		return !receipt.TestsTruncated
 	}
+	for _, test := range receipt.Tests {
+		if test.AttemptID != "" && test.AttemptID != receipt.FlowAttempt(test.TestID) {
+			return false
+		}
+	}
 	return receipt.Validated && validateTestList(receipt.Tests, receipt.TestsTruncated, receipt.ExecutedTests, receipt.SkippedTests, receipt.FailureCount, receipt.FlakyTests) == nil
 }
 
@@ -112,6 +127,9 @@ func (receipt Receipt) ValidTests() bool {
 // summaries: withheld, never repaired, so no report is built from it.
 func dropMalformedTestLists(result *RunSummary) {
 	for index := range result.Receipts {
+		if !result.Receipts[index].ValidIncompleteFlows() {
+			result.Receipts[index].IncompleteFlows = nil
+		}
 		if !result.Receipts[index].ValidTests() {
 			result.Receipts[index].Tests, result.Receipts[index].TestsTruncated = nil, false
 		}

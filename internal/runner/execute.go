@@ -527,9 +527,12 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 		}
 		job.Env = mergeMaps(job.Env, service.Environment())
 		credentials = opts.Services.CredentialNames()
-		withholdCredentials(callerEnv, credentials)
-		withholdCredentials(job.Env, credentials)
+		withholdEnv(job.Env, credentials)
 	}
+	// The CLI mode and its worker limits are planned together. Forwarding
+	// a caller variable must not opt in or change evidence validation.
+	withheld := append([]string{deviceReuseEnv}, credentials...)
+	withholdEnv(callerEnv, withheld)
 	evidencePath, diagnosticsPath, nativeScratch := "", "", ""
 	isolationPath, isolationOutput := "", ""
 	if channel, ok := adapterNamed(opts.Adapters, job.Adapter).(EvidenceChannel); ok {
@@ -575,12 +578,12 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 			diagnosticsPath = filepath.Join(directory, "diagnostics.json")
 			job.Env[diagnostics.DiagnosticsEnv()] = diagnosticsPath
 		}
-		// An opted-in Android failure capture is taken only when this attempt
+		// An opted-in native failure capture is taken only when this attempt
 		// will keep it: failures listed (--failure-details) and their
 		// attachments retained (--keep-attachments). Always set here, so a
 		// value from the caller's environment never decides it.
 		keeps := "0"
-		if strings.HasPrefix(job.Target, "android:") && opts.KeepAttachments && diagnosticsPath != "" {
+		if nativeScratch != "" && opts.KeepAttachments && diagnosticsPath != "" {
 			keeps = "1"
 		}
 		job.Env[FailureCaptureKeptEnv] = keeps
@@ -595,7 +598,7 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 		}
 	}
 	if opts.passEnvReport != nil {
-		opts.passEnvReport.observe(callerEnv, job.Env, credentials)
+		opts.passEnvReport.observe(callerEnv, job.Env, withheld)
 	}
 	if opts.BeforeLaunch != nil {
 		if err := opts.BeforeLaunch(ctx, plannedJob, callerEnv); err != nil {
@@ -687,6 +690,8 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 				receipt.Status, receipt.Error, receipt.Validation = StatusNotSelected, validationErr.Error(), "no test in the changed spec is selected"
 			} else if validationErr != nil {
 				receipt.Status, receipt.Error, receipt.Validation = StatusError, validationErr.Error(), invalidReport
+			} else if err := validateDeviceMode(plannedJob.Env[deviceReuseEnv], validation); err != nil {
+				receipt.Status, receipt.Error, receipt.Validation = StatusError, err.Error(), invalidReport
 			} else if err := validateValidation(validation); err != nil {
 				receipt.Status, receipt.Error, receipt.Validation = StatusError, err.Error(), invalidReport
 			} else {
@@ -791,7 +796,7 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 		// A native target's attachments, such as an opted-in failure capture,
 		// are in its private scratch: reported only to be retained.
 		nativeOutput := ""
-		if nativeScratch != "" && opts.KeepAttachments && strings.HasPrefix(job.Target, "android:") {
+		if nativeScratch != "" && opts.KeepAttachments {
 			nativeOutput = filepath.Join(nativeScratch, "playwright-output")
 		}
 		if within, ok := reporter.(AttachmentRootReporter); ok && nativeOutput != "" {
@@ -830,6 +835,11 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 			tests = withTestDetails(tests, reporter.TestDetails(detailReport))
 		}
 		receipt.Tests, receipt.TestsTruncated = boundTestOutcomes(tests)
+	}
+	if !receipt.Validated && nativeScratch != "" && plannedJob.Env[deviceReuseEnv] != "" {
+		if manifest, ok := adapterNamed(opts.Adapters, job.Adapter).(NativeManifest); ok {
+			receipt.IncompleteFlows = manifest.NativeTestIDs(output.Stdout, AttemptIdentity{RunID: runID, JobID: job.ID, AttemptID: receipt.AttemptID, Target: job.Target})
+		}
 	}
 	if sanitizer, ok := adapterNamed(opts.Adapters, job.Adapter).(EvidenceSanitizer); ok {
 		output.Stdout, output.Stderr = sanitizer.SanitizeEvidence(output.Stdout, output.Stderr, receipt.Validated)
@@ -1092,11 +1102,10 @@ func (executor localProcessExecutor) Run(ctx context.Context, job Job, outputLim
 	return result
 }
 
-// withholdCredentials removes a service's own credentials from the worker
-// environment. Names compare case-insensitively, as Windows treats them.
-func withholdCredentials(env map[string]string, names []string) {
+// Names compare case-insensitively, as Windows treats them.
+func withholdEnv(env map[string]string, names []string) {
 	for key := range env {
-		if isServiceCredential(key, names) {
+		if matchesEnvName(key, names) {
 			delete(env, key)
 		}
 	}

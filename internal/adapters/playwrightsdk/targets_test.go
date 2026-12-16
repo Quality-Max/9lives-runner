@@ -119,6 +119,21 @@ func TestPlanSchedulesTargetsWithOneAttemptEach(t *testing.T) {
 			t.Fatalf("unowned target: %+v", job)
 		}
 	}
+	batch := opts
+	batch.DeviceReuse = "batch"
+	if _, err := runner.BuildPlan([]string{path}, batch); err == nil {
+		t.Fatal("batch accepted a web target")
+	}
+	batch.Targets = []string{"ios:finance", "android:finance"}
+	native, err := runner.BuildPlan([]string{path}, batch)
+	if err != nil || len(native.Jobs) != 2 {
+		t.Fatal("native plan", err)
+	}
+	for _, job := range native.Jobs {
+		if job.Env["NINELIVES_DEVICE_REUSE"] != "batch" || !slices.Contains(job.Command, "--workers=1") || !slices.Contains(job.Command, "--retries=0") {
+			t.Fatal("unsafe batch schedule")
+		}
+	}
 	opts.MaxJobs = 1
 	plan, err = runner.BuildPlan([]string{path}, opts)
 	if err != nil || len(plan.Jobs) != 1 || len(plan.Skipped) != 1 {
