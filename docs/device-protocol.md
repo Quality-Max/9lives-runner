@@ -728,6 +728,9 @@ single code.
 | `enabled id`, `visible id`, `keyboard` | `true` or `false`. iOS checks frame intersection. Android uses visibility reported by accessibility. Neither establishes that the control is unobstructed. |
 | `keyboard-done` | iOS only. Tap one keyboard button labeled Done, done or Fertig. False if absent. This explicit action may submit the field. |
 | `checked id` | Android checkable node or iOS control with a binary string value. Other nodes return `unsupported`. |
+| `matches-state id flags` | One boolean for visibility and both flags on one control. The two characters specify enabled then checked. Use `1` for true, `0` for false or `*` to omit a flag. At least one flag is required. Checked requires an Android checkable node or an iOS switch. |
+| `tap-when id flags` | Require one actionable control. Verify the same flags immediately before tapping once. Never downgrade to `tap`. On Android the named node must itself take the click. Success has no result fields. |
+| `button-matches-state label flags`, `text-matches-state label flags`, `button-tap-when label flags`, `text-tap-when label flags` | Same checks using an exact button or text label. Partial matches cannot authorize input. |
 | `fill-only value`, `fill-only-submit value` | Require one editable field. The latter also presses Return on iOS. |
 | `elements` | Flat projection of app elements in the viewport. Each record has ten strings giving type, ID, label, left, top, width, height, enabled, scrollable and clickable. |
 | `touch x,y`, `drag x,y x,y` | iOS only. Coordinates in points within the foreground app. |

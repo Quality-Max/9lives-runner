@@ -315,6 +315,30 @@ final class Agent: XCTestCase {
         return result
     }
 
+    // Evaluate both flags on one snapshot. A star leaves that flag unconstrained.
+    @MainActor private func matchesState(_ item: XCUIElementSnapshot, _ flags: String, _ app: XCUIApplication) throws -> Bool {
+        let bits = Array(flags.utf8)
+        guard bits.count == 2, flags != "**", bits.allSatisfy({ [42, 48, 49].contains($0) }) else { throw Failure.invalid }
+        guard app.state == .runningForeground else { throw Failure.changed }
+        if bits[1] != 42 {
+            guard item.elementType == .switch, let value = item.value as? String,
+                  value == "0" || value == "1" else { throw Failure.unsupported }
+            if (value == "1") != (bits[1] == 49) { return false }
+        }
+        return (bits[0] == 42 || item.isEnabled == (bits[0] == 49)) &&
+            !item.frame.isEmpty && app.frame.intersects(item.frame)
+    }
+
+    @MainActor private func guardedTap(_ query: XCUIElementQuery, _ target: XCUIElement, _ flags: String,
+                                       _ app: XCUIApplication, _ matches: (XCUIElementSnapshot) -> Bool,
+                                       _ check: () throws -> Void) throws {
+        try check()
+        guard query.count == 1, target.isHittable, let item = try? target.snapshot(),
+              matches(item), item.isEnabled, try matchesState(item, flags, app) else { throw Failure.changed }
+        try check()
+        target.tap()
+    }
+
     @MainActor private func perform(_ op: String, _ args: [String], _ app: XCUIApplication,
                                     _ device: String, _ bundle: String, _ check: () throws -> Void,
                                     _ left: () -> TimeInterval) throws -> [String] {
@@ -419,7 +443,8 @@ final class Agent: XCTestCase {
             if let end = to { from.press(forDuration: 0.3, thenDragTo: end) }
             else { from.tap() }
             return []
-        case ("button-count", 1), ("button-visible", 1), ("button-enabled", 1), ("button-tap", 1),
+        case ("button-matches-state", 2), ("text-matches-state", 2), ("button-tap-when", 2), ("text-tap-when", 2),
+             ("button-count", 1), ("button-visible", 1), ("button-enabled", 1), ("button-tap", 1),
              ("text-count", 1), ("text-visible", 1), ("text-enabled", 1), ("text-tap", 1),
              ("contains-count", 1), ("contains-visible", 1), ("prefix-count", 1), ("prefix-visible", 1):
             let label = args[0]
@@ -440,15 +465,20 @@ final class Agent: XCTestCase {
             if op.hasSuffix("-count") { return [String(min(2, count))] }
             if op.hasSuffix("-visible"), count == 0 { return ["false"] }
             guard count == 1 else { throw count == 0 ? Failure.missing : Failure.ambiguous }
-            if op.hasSuffix("-tap") {
+            if op.hasSuffix("-tap") || op.hasSuffix("-tap-when") {
                 let target = try ready(query, label, buttonLabel: button, textLabel: !button, check)
-                try check()
-                target.tap()
+                if op.hasSuffix("-tap-when") {
+                    try guardedTap(query, target, args[1], app, { $0.label == label && (!button || $0.elementType == .button) }, check)
+                } else {
+                    try check()
+                    target.tap()
+                }
                 return []
             }
             guard let item = try? query.element.snapshot(), !button || item.elementType == .button,
                   partial ? item.label.contains(label) : prefix ? item.label.hasPrefix(label) : item.label == label,
                   app.state == .runningForeground else { throw Failure.changed }
+            if op.hasSuffix("-matches-state") { return [String(try matchesState(item, args[1], app))] }
             if op.hasSuffix("-enabled") { return [String(item.isEnabled)] }
             return [String(!item.frame.isEmpty && app.frame.intersects(item.frame))]
         case ("decline-save-password", 0): return [String(try declineSavePassword(app, check))]
@@ -474,7 +504,7 @@ final class Agent: XCTestCase {
         case ("snapshot", 0):
             // Only the success bit leaves XCTest. Never export the tree or error text.
             return [String((try? app.snapshot()) != nil)]
-        case ("fill-only", 1), ("fill-only-submit", 1), ("checked", 1), ("label", 1), ("count", 1), ("tap", 1), ("visible", 1), ("text", 1), ("enabled", 1), ("fill", 2), ("fill-submit", 2): break
+        case ("matches-state", 2), ("tap-when", 2), ("fill-only", 1), ("fill-only-submit", 1), ("checked", 1), ("label", 1), ("count", 1), ("tap", 1), ("visible", 1), ("text", 1), ("enabled", 1), ("fill", 2), ("fill-submit", 2): break
         default: throw Failure.invalid
         }
         let only = op == "fill-only" || op == "fill-only-submit"
@@ -510,6 +540,10 @@ final class Agent: XCTestCase {
         guard let initial = try? element.snapshot(), only || initial.identifier == id else { throw Failure.changed }
         let fieldID = initial.identifier
         switch op {
+        case "matches-state": return [String(try matchesState(initial, args[1], app))]
+        case "tap-when":
+            let target = try ready(query, id, check)
+            try guardedTap(query, target, args[1], app, { $0.identifier == id }, check)
         case "tap":
             let button = try ready(query, id, check)
             try check()

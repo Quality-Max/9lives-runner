@@ -1,3 +1,4 @@
+import {NativeSteps} from '@9l/playwright/native-steps';
 import {createTargetTest} from '@9l/playwright';
 import {nativeIOSTargetDriver} from '@9l/playwright/ios';
 import assert from 'node:assert/strict';
@@ -13,9 +14,10 @@ if (!/^[0-9]{1,3}(\.[0-9]{1,5}){1,2}$/.test(os)) throw new Error('invalid runtim
 const scratch = resolve(__dirname, '../../../.context');
 const fixture = JSON.parse(readFileSync(resolve(scratch, 'ios-fixture', fault ? 'healthy' : mode, 'build.json'), 'utf8'));
 let driver: ReturnType<typeof nativeIOSTargetDriver>;
+const buttonLabels = {transferButton: 'Send'};
 const test = createTargetTest({native: target => driver = nativeIOSTargetDriver({
   templateUDID: process.env.NINELIVES_IOS_TEMPLATE_UDID,
-  appId: target.appId, app: fixture.app, appSHA256: fixture.appSHA256, bundleId: fixture.bundleId,
+  buttonLabels, appId: target.appId, app: fixture.app, appSHA256: fixture.appSHA256, bundleId: fixture.bundleId,
   runtime: `com.apple.CoreSimulator.SimRuntime.iOS-${os.replaceAll('.', '-')}`,
   deviceType: 'com.apple.CoreSimulator.SimDeviceType.iPhone-16',
 })});
@@ -97,7 +99,8 @@ if (mode === 'login') {
     await assert.rejects(prefilled.text(context()), {code: 'unsupported'});
     await assert.rejects(blank.fill('Amount', context()), {code: 'unsupported'});
   }
-  await app.getByTestId('amount').fill('5', {timeoutMs: 60000});
+  const steps = new NativeSteps(app, {selectors: {'~amount': 'amount'}, timeout: 60_000});
+  await steps.driver.$('~amount').setValue('5');
   if (mode === 'healthy') {
     const amount = await field('amount');
     await assert.rejects(amount.fill('', context()), {code: 'unsupported'});
@@ -110,7 +113,8 @@ if (mode === 'login') {
     before = await app.screenDigest();
   }
   if (fault) injectFault();
-  await app.getByTestId('send').tap({timeoutMs: 15000});
+  if (mode === 'healthy' || mode === 'defect') await steps.tapTextWhenEnabled(buttonLabels.transferButton, 15_000);
+  else await app.getByTestId('send').tap({timeoutMs: 15000});
   await app.getByTestId('receipt').toBeVisible(10000);
   // Finance sets the receipt synchronously in send:. Polling a known
   // mismatch can interrupt a later XCTest read and close the probe socket.

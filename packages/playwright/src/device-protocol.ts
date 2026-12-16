@@ -28,6 +28,7 @@ export class DeviceReplyError extends Error {
 }
 
 export type DeviceRequest = ['supports', 'screen-digest'] | ['screen-digest' | 'hello' | 'clock' | 'ping' | 'viewport' | 'activate' | 'terminate' | 'keyboard' | 'snapshot' | 'decline-save-password']
+  | ['matches-state' | 'tap-when' | 'button-matches-state' | 'text-matches-state' | 'button-tap-when' | 'text-tap-when', string, string]
   | ['keyboard-done' | 'browser-state' | 'safari-address' | 'focus-address' | 'allow-notifications']
   | ['browser-link' | 'notification-visible' | 'notification-tap', string]
   | ['elements'] | ['fill-only' | 'fill-only-submit', string]
@@ -40,6 +41,9 @@ export type DeviceRequest = ['supports', 'screen-digest'] | ['screen-digest' | '
 
 function validResult(op: DeviceRequest[0], fields: string[]) {
   switch (op) {
+    case 'matches-state': case 'button-matches-state': case 'text-matches-state':
+      return fields.length === 1 && ['true', 'false'].includes(fields[0]);
+    case 'tap-when': case 'button-tap-when': case 'text-tap-when': return fields.length === 0;
     case 'supports': return fields.length === 1 && ['true', 'false'].includes(fields[0]);
     case 'screen-digest': return fields.length === 1 && /^[a-f0-9]{64}$/.test(fields[0]);
     case 'hello': return fields.length === 2;

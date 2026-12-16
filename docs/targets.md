@@ -91,7 +91,7 @@ cursor or animation. Equal samples alone cannot establish readiness.
 
 `createTargetTest({web, native})` returns a Playwright test with an `app` fixture.
 The fixture exposes `open({clean, timeoutMs}?)`, `reset({timeoutMs}?)`, `cancel()` and
-`getByTestId(id)`. Observed controls expose `tap({timeoutMs}?)`,
+`getByTestId(id)`. Observed controls expose `tap({timeoutMs, when}?)`,
 `fill(value, {submit, timeoutMs}?)` (focus the field and replace its text,
 as a user would; with `submit: true`, then press the keyboard's action key in
 it: Enter on the web, the input method's done action on Android, Return on
@@ -115,6 +115,14 @@ default). `invalid` is a reported validation error: Android's
 failed constraint validation (`:invalid`). A driver reads it through the
 handle's optional `invalid()`; a handle without it fails the assertion as
 `unsupported_state` rather than answering another state.
+
+With updated native agents, `toMatchState({enabled, checked}, timeoutMs?)`
+requires a visible control with all requested flags in one observation.
+Supply at least one boolean. To guard a single input, use
+`tap({when: {enabled: true, checked: false}})`. This checks at dispatch.
+It does not wait for the flags to become true. The
+[NativeSteps adapter](native-steps.md#conditional-input) performs both the
+wait and the guarded input. Unsupported handles reject the operation.
 
 The app also exposes `back()` on web and both Android drivers. Use `viewport()`
 to get the display size. A single `tapAt({x, y})` uses integer coordinates

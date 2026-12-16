@@ -1,5 +1,5 @@
 import {test as base, type Locator, type Page, type TestInfo} from '@playwright/test';
-import {DeviceDisconnectedError} from './device-protocol';
+import {DeviceDisconnectedError, DeviceReplyError} from './device-protocol';
 import {browserTest} from './origins';
 import {setTimeout as delay} from 'node:timers/promises';
 import {createHash} from 'node:crypto';
@@ -30,6 +30,17 @@ export type TargetForeground = 'app' | 'foreign' | 'none';
 /** What a person presents at a biometric prompt: the enrolled face or
  * finger, or one that is not enrolled. */
 export type BiometricOutcome = 'match' | 'nomatch';
+/** Conditions checked together on one visible control. */
+export type ControlState = Readonly<{enabled?: boolean; checked?: boolean}>;
+function stateGuard(when: ControlState): ControlState {
+  const {enabled, checked} = when ?? {};
+  if (!when || typeof when !== 'object' || Object.keys(when).some(k => k !== 'enabled' && k !== 'checked') ||
+      (enabled === undefined && checked === undefined) ||
+      (enabled !== undefined && typeof enabled !== 'boolean') ||
+      (checked !== undefined && typeof checked !== 'boolean')) throw stopped('unsupported_state');
+  return {enabled, checked};
+}
+
 /** Per-call bound, capped by Go's worker deadline. */
 export type TargetOperationOptions = {timeoutMs?: number};
 export const validAlertWait = (ms: number) => Number.isSafeInteger(ms) && ms >= 0 && ms <= 10000;
@@ -42,6 +53,10 @@ export type TargetFailureCapture = {screenshot?: Uint8Array; viewTree?: string};
  * honor the context deadline, must not retry mutations, and must never act on
  * an arbitrary first match. */
 export interface TargetHandle {
+  /** Check visibility and all requested flags on the same control observation. */
+  matchesState?(when: ControlState, context: TargetContext): Promise<boolean>;
+  /** Recheck the guard in the device command itself, immediately before the single tap. */
+  tapWhen?(when: ControlState, context: TargetContext): Promise<void>;
   tap(context: TargetContext): Promise<void>;
   fill(value: string, context: TargetContext): Promise<void>;
   visible(context: TargetContext): Promise<boolean>;
@@ -79,6 +94,8 @@ export interface NativeElement {
   enabled: boolean; scrollable: boolean; clickable: boolean;
 }
 export interface TargetDriver extends TargetIdentity {
+  /** Only a unique, exact label from the active native alias table. */
+  resolveExactLabel?(label: string): string | undefined;
   /** Native driver primitives. Screen data is transient and never included in receipts. */
   /** Explicit system UI operations on disposable simulators/emulators only. */
   keyboardDone?(context: TargetContext): Promise<boolean>;
@@ -226,7 +243,7 @@ const failureCaptureKeptEnv = 'NINELIVES_FAILURE_CAPTURE_KEPT';
 // implemented by a particular driver. Keep public spellings at this boundary.
 const operationMethods = {
   open: 'open', openClean: 'openClean', reset: 'reset', getByTestId: 'observeTestId',
-  back: 'back', toHaveKeyboard: 'keyboardShown', hideKeyboard: 'hideKeyboard',
+  resolveExactLabel: 'resolveExactLabel', back: 'back', toHaveKeyboard: 'keyboardShown', hideKeyboard: 'hideKeyboard',
   tapAt: 'tapAt', viewport: 'viewport', screenDigest: 'screenDigest',
   terminate: 'terminate', activate: 'activate', foreground: 'foreground',
   fingerprint: 'fingerprint', biometric: 'biometric', deviceSerial: 'deviceSerial',
@@ -769,6 +786,11 @@ export class TargetApp {
     return serial;
   }
 
+  /** Local lookup only. Never interpret an unknown label as an identifier. */
+  resolveExactLabel(label: string): string | undefined {
+    return this.driver.resolveExactLabel?.(label);
+  }
+
   getByTestId(id: string) {
     const validateId = () => {
       if (!boundedText(id, 128) || !id || /[\x00-\x1f]/.test(id)) throw stopped('invalid_test_id');
@@ -821,7 +843,34 @@ export class TargetApp {
         return handle ? check(handle, context) : false;
       }, timeoutMs, id, poll === false ? 1 : maxObservations);
     return {
-      tap: (options: TargetOperationOptions = {}) => step('tap', async context => (await required(context)).tap(context), options.timeoutMs),
+      tap: (options: TargetOperationOptions & {when?: ControlState} = {}) => {
+        const when = options.when === undefined ? undefined : stateGuard(options.when);
+        return step('tap', async context => {
+          const handle = await required(context);
+          if (!when) return handle.tap(context);
+          if (when.enabled === false || !handle.tapWhen) throw stopped('unsupported_operation');
+          await handle.tapWhen(when, context);
+        }, options.timeoutMs);
+      },
+      toMatchState: (conditions: ControlState, timeoutMs?: number) => {
+        const when = stateGuard(conditions);
+        return assertion('assert-state', async (handle, context) => {
+          if (!handle.matchesState) throw stopped('unsupported_operation');
+          try {
+            const result = await handle.matchesState(when, context);
+            if (typeof result !== 'boolean') throw stopped('invalid_property');
+            return result;
+          } catch (error) {
+            // A legacy agent or an ambiguous match cannot authorize a future tap.
+            if (error instanceof DeviceReplyError) {
+              if (error.code === 'invalid') throw stopped('unsupported_operation', error);
+              if (error.code === 'unsupported') throw stopped('unsupported_state', error);
+              if (error.code === 'ambiguous') throw stopped('ambiguous_test_id', error);
+            }
+            throw error;
+          }
+        }, timeoutMs);
+      },
       /** Focus the field, replace its text and, with `submit`, press the
        * keyboard's action key in it, as a user would: checks an app runs
        * when the field gains or loses focus, or on its done action, run. */

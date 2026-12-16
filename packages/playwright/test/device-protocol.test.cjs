@@ -1014,3 +1014,16 @@ test('open timings accumulate repeated work without counting teardown or sharing
   times.snapshot().artifact = 42;
   assert.deepEqual(times.snapshot(), {artifact: 35, 'agent-artifact': 10, 'clear-data': 55, 'broadcast-barrier': 3220});
 });
+
+test('state matches require one boolean and guarded taps require an empty acknowledgement', async () => {
+  for (const prefix of ['', 'button-', 'text-']) {
+    for (const [action, result] of [['matches-state', []], ['matches-state', ['1']],
+      ['matches-state', ['true', 'false']], ['tap-when', ['true']]]) {
+      const {peer, channel} = await connected();
+      const request = channel.call(context(), prefix + action, 'control', '1*');
+      peer.answer('ok', ...result);
+      await assert.rejects(request, /connection_closed/);
+      assert.equal(peer.destroyed, true);
+    }
+  }
+});

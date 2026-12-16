@@ -268,7 +268,7 @@ public final class Agent extends Instrumentation {
         }
     }
 
-    private AccessibilityNodeInfo readyButton(AccessibilityNodeInfo initial, String resource, String id) throws Exception {
+    private AccessibilityNodeInfo readyButton(AccessibilityNodeInfo initial, String resource, String id, boolean conditional) throws Exception {
         return new ControlRead(initial.getWindowId()) {
             boolean first = true;
             String resolvedName;
@@ -285,6 +285,7 @@ public final class Agent extends Instrumentation {
                 AccessibilityNodeInfo button = acting(node, id.equals(name), CLICK);
                 if (button == null || !node.isVisibleToUser() || !node.isEnabled() ||
                         !button.isVisibleToUser() || !button.isEnabled()) throw new Failure("notHittable");
+                if (conditional && button != node) throw new Failure("unsupported");
                 return button;
             }
         }.resolve();
@@ -503,6 +504,19 @@ public final class Agent extends Instrumentation {
         return link == null ? new String[0] : new String[]{link};
     }
 
+    // Two flags in order: enabled, checked. A star leaves a flag unconstrained.
+    // Always check the action node itself, never a different descendant.
+    static boolean matchesFlags(String flags, boolean enabled, boolean checkable, boolean checked) throws Failure {
+        if (!flags.matches("[01*][01*]") || flags.equals("**")) throw new Failure("invalid");
+        if (flags.charAt(1) != '*' && !checkable) throw new Failure("unsupported");
+        return (flags.charAt(0) == '*' || (flags.charAt(0) == '1') == enabled) &&
+                (flags.charAt(1) == '*' || (flags.charAt(1) == '1') == checked);
+    }
+
+    private boolean matchesState(AccessibilityNodeInfo node, String flags) throws Failure {
+        return matchesFlags(flags, node.isEnabled(), node.isCheckable(), node.isChecked()) && node.isVisibleToUser();
+    }
+
     private String[] perform(String op, List<String> args) throws Exception {
         if (args.isEmpty() && op.equals("hello")) return new String[]{session, target};
         if (args.isEmpty() && op.equals("clock")) return new String[]{Long.toString(System.currentTimeMillis())};
@@ -517,8 +531,9 @@ public final class Agent extends Instrumentation {
         if (args.isEmpty() && op.equals("keyboard")) return bool(keyboardVisible());
         if (args.isEmpty() && op.equals("snapshot")) return bool(snapshot(root));
         if (args.isEmpty() && op.equals("elements")) return elements(root);
+        boolean conditional = op.endsWith("matches-state") || op.endsWith("tap-when");
         if (op.startsWith("button-") || op.startsWith("text-") || op.startsWith("contains-") || op.startsWith("prefix-")) {
-            if (args.size() != 1 || args.get(0).trim().isEmpty() || args.get(0).getBytes(StandardCharsets.UTF_8).length > 256 ||
+            if (args.size() != (conditional ? 2 : 1) || args.get(0).trim().isEmpty() || args.get(0).getBytes(StandardCharsets.UTF_8).length > 256 ||
                     args.get(0).replace("\n", "").matches("(?s).*\\p{Cc}.*")) throw new Failure("invalid");
             Match mode = op.startsWith("button-") ? Match.BUTTON : op.startsWith("text-") ? Match.TEXT :
                     op.startsWith("prefix-") ? Match.PREFIX : Match.CONTAINS;
@@ -532,7 +547,10 @@ public final class Agent extends Instrumentation {
             switch (action) {
                 case "visible": return bool(item.isVisibleToUser());
                 case "enabled": return bool(item.isEnabled());
+                case "matches-state": return bool(matchesState(item, args.get(1)));
+                case "tap-when":
                 case "tap":
+                    if (conditional && !matchesState(item, args.get(1))) throw new Failure("changed");
                     if (!item.isClickable() || !item.isEnabled() || !item.isVisibleToUser()) throw new Failure("notHittable");
                     check();
                     if (!item.performAction(AccessibilityNodeInfo.ACTION_CLICK)) throw new Failure("changed");
@@ -541,7 +559,7 @@ public final class Agent extends Instrumentation {
             }
         }
         boolean only = op.equals("fill-only");
-        if (args.size() != (op.equals("fill") ? 2 : 1) || !only && !args.get(0).matches("[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}"))
+        if (args.size() != (op.equals("fill") || conditional ? 2 : 1) || !only && !args.get(0).matches("[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}"))
             throw new Failure("invalid");
         String id = only ? "" : args.get(0);
         if (op.equals("label")) {
@@ -552,8 +570,9 @@ public final class Agent extends Instrumentation {
             return bool(false);
         }
         String resource = target + ":id/" + id;
-        if (op.equals("tap")) {
-            AccessibilityNodeInfo button = readyButton(root, resource, id);
+        if (op.equals("tap") || op.equals("tap-when")) {
+            AccessibilityNodeInfo button = readyButton(root, resource, id, conditional);
+            if (conditional && !matchesState(button, args.get(1))) throw new Failure("changed");
             check();
             if (!button.performAction(AccessibilityNodeInfo.ACTION_CLICK)) throw new Failure("changed");
             return new String[0];
@@ -567,6 +586,7 @@ public final class Agent extends Instrumentation {
         AccessibilityNodeInfo node = matches.get(0);
         boolean bare = only || id.equals(node.getViewIdResourceName());
         switch (op) {
+            case "matches-state": return bool(matchesState(node, args.get(1)));
             case "visible": return bool(node.isVisibleToUser());
             case "enabled": return bool(node.isEnabled());
             case "checked":
