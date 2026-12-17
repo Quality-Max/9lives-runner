@@ -12,7 +12,7 @@ def test_landing_page_keeps_install_and_ecosystem_links():
     page = (WEBSITE / "app" / "page.tsx").read_text()
 
     assert "curl -fsSL https://9lives.run/install.sh | sh" in page
-    assert 'href="/docs"' in page
+    assert "[Documentation](https://docs.9lives.run/)" in (ROOT / "README.md").read_text()
     assert 'href="/docs/quickstart"' in page
     assert 'href={repository}' in page
     assert "https://github.com/Quality-Max/9lives-runner" in (WEBSITE / "app" / "discovery.tsx").read_text()

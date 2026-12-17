@@ -1,9 +1,10 @@
 import Link from 'next/link';
 import { Brand } from './brand';
+import { docsHome } from './discovery';
 
 export function SiteFooter() {
   return <footer className="wrap"><div className="footer-top"><Brand /><p>9lives · Open-source testing framework<br /><span>Built by QualityMax. Apache-2.0.</span></p><a href="https://github.com/Quality-Max/9lives-runner/issues">Questions &amp; feedback ↗</a></div><nav aria-label="9lives guides">
-    <Link href="/docs">Documentation</Link>
+    <a href={docsHome}>Documentation</a>
     <Link href="/docs/quickstart">First Playwright run</Link>
     <a href="/playwright-mobile-testing">Mobile testing</a>
     <a href="/playwright-android">Android</a>

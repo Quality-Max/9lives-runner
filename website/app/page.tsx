@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { results, matched, scheduled, wins } from './research/android-visibility/results';
-import { HomeData, repository } from './discovery';
+import { docsHome, HomeData, repository } from './discovery';
 import { SharedSpec } from './shared-spec';
 import { TransferDemo } from './transfer-demo';
 import { SiteFooter } from './site-footer';
@@ -76,7 +76,7 @@ export default function Home() {
     <a className="skip-link" href="#main">Skip to content</a>
     <header className="site-header wrap">
       <div className="brand-lockup"><Brand /><a className="product-logo" href="#main" aria-label="9lives home">9<span>lives</span></a></div>
-      <nav aria-label="Primary navigation"><a href="#framework">TypeScript</a><a href="#dashboard">Dashboard</a><a href="#demo">Demo</a><a href="/research">Research</a><a href="#cloud">Cloud</a><a href="#start">Get started</a><Link href="/docs">Docs</Link><a href={repository}>GitHub <span aria-hidden="true">↗</span></a></nav>
+      <nav aria-label="Primary navigation"><a href="#framework">TypeScript</a><a href="#dashboard">Dashboard</a><a href="#demo">Demo</a><a href="/research">Research</a><a href="#cloud">Cloud</a><a href="#start">Get started</a><a href={docsHome}>Docs</a><a href={repository}>GitHub <span aria-hidden="true">↗</span></a></nav>
       <ThemeToggle />
     </header>
     <main id="main">
@@ -85,7 +85,11 @@ export default function Home() {
           <p className="eyebrow">Open source · Built for Playwright teams</p>
           <h1 id="hero-title">One TypeScript test for <span>web, Android and iOS.</span></h1>
           <p className="hero-copy">9lives by QualityMax is an open-source testing framework built on Playwright Test. Share one <code>@9l/playwright</code> fixture across Chromium and two native apps without running an Appium server.</p>
-          <div className="actions"><a className="button primary" href="#start">Run it yourself <span aria-hidden="true">↓</span></a><a className="button secondary" href="/transfer-demo">Try the $5 demo →</a></div>
+          <div className="actions">
+            <a className="button primary" href="#start">Run it yourself <span aria-hidden="true">↓</span></a>
+            <a className="button secondary" href="/transfer-demo">Try the $5 demo →</a>
+            <a className="text-link" href={docsHome}>Read the docs <span aria-hidden="true">→</span></a>
+          </div>
           <p className="small-note">Local runs · No account required · Apache-2.0</p>
           <p className="small-note">Both native drivers are experimental. Use an Android emulator or iOS Simulator.</p>
           <p className="small-note"><a href="/playwright-mobile-testing">Mobile testing guide →</a> · <a href="#android-demo">Watch four Android runs at real speed ↓</a> · <a href="/mosaicast">Catch a wrong song in Mosaicast →</a></p>

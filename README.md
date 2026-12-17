@@ -12,6 +12,7 @@ share TypeScript assertions across web and native apps that expose matching
 controls. The experimental Android instrumentation and iOS Simulator XCTest
 drivers work **without Appium**.
 
+[Documentation](https://docs.9lives.run/) ·
 [Run your first spec](https://9lives.run/docs/quickstart) ·
 [Mobile testing guide](https://9lives.run/playwright-mobile-testing) ·
 [MCP results](https://9lives.run/docs/mcp) ·
@@ -397,7 +398,7 @@ device limits and the SDK handshake.
 
 ## More
 
-[Documentation](docs/README.md) · [CLI reference](docs/cli.md) ·
+[Docs in this repository](docs/README.md) · [CLI reference](docs/cli.md) ·
 [JSON contract](docs/contracts.md) · [Architecture](docs/architecture.md) ·
 [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) ·
 [Discussions](https://github.com/Quality-Max/9lives-runner/discussions) ·

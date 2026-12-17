@@ -1,4 +1,5 @@
 export const origin = 'https://9lives.run';
+export const docsHome = 'https://docs.9lives.run/';
 export const repository = 'https://github.com/Quality-Max/9lives-runner';
 export const publisher = {
   '@type': 'Organization', '@id': 'https://qualitymax.io/#organization',
