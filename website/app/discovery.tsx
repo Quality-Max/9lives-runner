@@ -1,5 +1,7 @@
-export const origin = 'https://9lives.run';
-export const docsHome = 'https://docs.9lives.run/';
+import { origin, docsUrl } from '../origins.mjs';
+
+export { origin, docsUrl };
+export const docsHome = docsUrl('/docs');
 export const repository = 'https://github.com/Quality-Max/9lives-runner';
 export const publisher = {
   '@type': 'Organization', '@id': 'https://qualitymax.io/#organization',
@@ -24,6 +26,7 @@ export function HomeData() {
     { '@type': 'VideoObject', name: 'Check a simulated $5 transfer with 9lives',
       description: 'One TypeScript test checks the displayed receipt in Chromium, on an Android emulator and in iOS Simulator before and after a deliberate defect.',
       thumbnailUrl: origin + '/transfer/native.webp', contentUrl: origin + '/transfer/native.mp4',
-      uploadDate: '2026-12-14', publisher },
+      // First production deployment of native.mp4 (GitHub deployment 8543119801).
+      uploadDate: '2026-12-14T17:26:16Z', publisher },
   ] }} />;
 }

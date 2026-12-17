@@ -5,7 +5,7 @@ import { ReceiptDemo } from './receipt-demo';
 import { CopyButton } from '../../copy-button';
 
 const title = '9lives documentation';
-export const metadata = docMeta('/docs', title);
+export const metadata = docMeta('/docs', '9lives Docs | Playwright, Android and iOS testing');
 const sections = [
   { id: 'start', heading: 'Choose a platform' },
   { id: 'example', heading: 'One test, three targets' },
@@ -38,7 +38,7 @@ export default function Docs() {
     <p className="docs-intro">The same test sends $5 on each platform. Switch builds to see which check catches the wrong amount.</p>
     <ReceiptDemo />
     <div className="docs-actions"><Link href="/docs/transfer">Run the example <ArrowRight size={15}/></Link>
-      <a href="/transfer-demo">Watch the recording <ArrowUpRight size={15}/></a></div>
+      <a href="https://9lives.run/transfer-demo">Watch the recording <ArrowUpRight size={15}/></a></div>
     <h2 id="install">Install the CLI</h2>
     <p className="docs-intro">On macOS or Linux, install the Go runner in your home directory. Existing browser specs can use your project’s Playwright installation without a 9lives account or SDK.</p>
     <figure className="doc-snippet"><figcaption>Terminal<CopyButton value={install}/></figcaption><pre><code>{install}</code></pre></figure>

@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import { docsUrl } from '../../discovery';
 import { demo, Guide, metadataFor, Sample, source } from '../guide';
 
 const topic = {
@@ -12,7 +12,7 @@ export const metadata = metadataFor(topic);
 export default function Android() {
   return <Guide topic={topic}>
     <p>Use the experimental 9lives instrumentation driver with an Android emulator. Playwright Test runs the TypeScript spec and <code>nativeAndroidTargetDriver</code> connects the app fixture to the Android agent.</p>
-    <p><Link href="/docs/native-android">Follow the native instrumentation quickstart →</Link></p>
+    <p><a href={docsUrl('/docs/native-android')}>Follow the native instrumentation quickstart →</a></p>
     <h2>Prepare the emulator</h2>
     <p>Start with the <a href={demo}>transfer project’s web setup</a> in the repository root. Install the matching CLI and SDK. Configure an API 35 virtual device and set <code>ANDROID_HOME</code>, <code>JAVA_HOME</code> and <code>NINELIVES_ANDROID_AVD</code> to match the <a href={source + 'docs/device-protocol.md#android-instrumentation'}>driver prerequisites</a>.</p>
     <Sample label="Build both Android fixtures">{`9l driver install android

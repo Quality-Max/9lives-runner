@@ -1,6 +1,5 @@
-import Link from 'next/link';
 import { results, matched, scheduled, wins } from './research/android-visibility/results';
-import { docsHome, HomeData, repository } from './discovery';
+import { docsHome, docsUrl, HomeData, repository } from './discovery';
 import { SharedSpec } from './shared-spec';
 import { TransferDemo } from './transfer-demo';
 import { SiteFooter } from './site-footer';
@@ -110,14 +109,14 @@ export default function Home() {
           <p>Keep your web specs and configuration. For a shared test, use <code>createTargetTest</code> from <code>@9l/playwright</code> and give the same control a matching test ID on each platform. Use <code>app.getByTestId()</code> for shared steps. Browser-only APIs like <code>page.route()</code> stay in web tests.</p>
           <a className="text-link" href="/transfer-demo">Step through the $5 test →</a>
           <a className="text-link" href={transferGuide}>Run the transfer example →</a>
-          <Link className="text-link" href="/docs/targets">Explore the shared API →</Link>
+          <a className="text-link" href={docsUrl('/docs/targets')}>Explore the shared API →</a>
         </div>
         <div className="status-grid">
-          <article><span className="badge">Web</span><h3>Playwright in Chromium</h3><p>Use Playwright locators in the browser. Inspect a failed test in the trace viewer or let a coding agent reproduce it with MCP.</p><Link className="text-link" href="/docs/quickstart">Run a Playwright project →</Link></article>
+          <article><span className="badge">Web</span><h3>Playwright in Chromium</h3><p>Use Playwright locators in the browser. Inspect a failed test in the trace viewer or let a coding agent reproduce it with MCP.</p><a className="text-link" href={docsUrl('/docs/quickstart')}>Run a Playwright project →</a></article>
           <article><span className="badge">Android / experimental</span><h3>Android emulator</h3><p>The Android driver uses instrumentation to interact with native controls. Bring a trusted APK, an Android 15 emulator, the Android SDK and a JDK.</p><code>9l driver install android</code></article>
           <article><span className="badge">iOS / experimental</span><h3>iOS Simulator</h3><p>On a Mac with Xcode, build the XCTest driver and run your test against a trusted Simulator build.</p><code>9l driver install ios</code></article>
         </div>
-        <div className="boundary"><strong>How agents run mobile tests</strong><p>Check the drivers with <code>9l driver list</code> and <code>9l driver doctor</code>. If MCP lists <code>target</code> on <code>run_test</code>, call it once per project. Otherwise use <code>9l run --sdk --target</code> in a shell. Check each project’s receipt for the assertions that passed.</p><Link href="/docs/device-protocol#install-and-check-drivers">Driver setup →</Link> · <a href="/compare/appium">Compare with Appium →</a> · <Link href="/docs/agent-prompts#native-mobile-tests">Agent prompts →</Link> · <Link href="/docs/compatibility">Compatibility →</Link></div>
+        <div className="boundary"><strong>How agents run mobile tests</strong><p>Check the drivers with <code>9l driver list</code> and <code>9l driver doctor</code>. If MCP lists <code>target</code> on <code>run_test</code>, call it once per project. Otherwise use <code>9l run --sdk --target</code> in a shell. Check each project’s receipt for the assertions that passed.</p><a href={docsUrl('/docs/device-protocol#install-and-check-drivers')}>Driver setup →</a> · <a href="/compare/appium">Compare with Appium →</a> · <a href={docsUrl('/docs/agent-prompts#native-mobile-tests')}>Agent prompts →</a> · <a href={docsUrl('/docs/compatibility')}>Compatibility →</a></div>
       </section>
 
       <section className="section wrap sdk-results" aria-labelledby="sdk-heading">
@@ -181,7 +180,7 @@ export default function Home() {
             <p>Open the printed URL and start your tests in another terminal. The read-only dashboard refreshes automatically and runs on your machine.</p>
             <p>Click <strong>View failures</strong>, then select a test to jump to its details. For SDK runs, <code>--failure-details</code> captures test titles and assertion messages.</p>
             <p>Add <code>--view report.html</code> to <code>9l run</code> to save a standalone report.</p>
-            <Link className="text-link" href="/docs/cli#local-dashboard">Read the dashboard guide <span aria-hidden="true">→</span></Link>
+            <a className="text-link" href={docsUrl('/docs/cli#local-dashboard')}>Read the dashboard guide <span aria-hidden="true">→</span></a>
           </div>
           <figure className="dashboard-preview">
             <a href="/dashboard/runs.webp" aria-label="Open the full-size run list screenshot"><Image src="/dashboard/runs.webp" alt="Dashboard with a passing checkout run and a failed run with a View failures link" width={1290} height={755} unoptimized /></a>
@@ -211,20 +210,20 @@ export default function Home() {
       <section className="section wrap" id="workflow" aria-labelledby="workflow-heading">
         <div className="section-heading"><p className="eyebrow">Browser tools for coding agents</p><h2 id="workflow-heading">Reproduce a failure. Check the fix.</h2><p>An agent can compare two revisions using a test you review.</p></div>
         <div className="workflow-grid">{workflow.map(step => <article key={step.number}><span className="step-number">{step.number}</span><h3>{step.title}</h3><p>{step.copy}</p><code>{step.tool}</code></article>)}</div>
-        <div className="boundary"><strong>A pass has a precise meaning.</strong><p>A passing receipt means the test’s assertions passed and the execution report was validated. Confirmation shows the test distinguishes two revisions. A caught fault means an assertion failed under that fault. None establishes full requirement coverage.</p><Link href="/docs/testing-workflows">Read the contracts and limits →</Link></div>
+        <div className="boundary"><strong>A pass has a precise meaning.</strong><p>A passing receipt means the test’s assertions passed and the execution report was validated. Confirmation shows the test distinguishes two revisions. A caught fault means an assertion failed under that fault. None establishes full requirement coverage.</p><a href={docsUrl('/docs/testing-workflows')}>Read the contracts and limits →</a></div>
       </section>
 
       <section className="section wrap start-section" id="start" aria-labelledby="start-heading">
         <div className="section-heading"><p className="eyebrow">Start locally</p><h2 id="start-heading">Start with a Playwright spec.</h2><p>The CLI uses your local Playwright installation. The SDK is optional for browser tests. For a shared test, install the matching <code>@9l/playwright</code> version and configure each native target. Ordinary specs run without an AI model.</p><p><a className="text-link" href={transferGuide}>Set up the shared TypeScript test →</a></p><p className="small-note">Native CLI · x64 &amp; ARM64 · Chromium qualified · Experimental Android &amp; iOS Simulator</p></div>
-        <div className="command-stack"><Command label="01 / Install the CLI on macOS or Linux" value={installCommand} /><Command label="02 / Add the binary to PATH" value={pathCommand} /><Command label="03 / Run one existing Playwright spec" value={runCommand} /><p className="small-note">Replace the spec path with your own. Your project needs Playwright dependencies and browsers. <Link href="/docs/install#windows">Windows ZIP installation</Link> · <Link href="/docs/quickstart">Quickstart</Link> · <a href={`${repository}/blob/main/demo/first-run/README.md`}>Runnable example</a></p></div>
-        <div className="agent-card"><div><p className="eyebrow">Inside your coding agent</p><h3>Connect the tools through MCP.</h3><p>Try <code>scan_url</code> to inspect a page. The MCP server also lets your agent run a browser test, assess its assertions and compare revisions. The agent guide covers MCP and the QA skill.</p><Link className="text-link" href="/docs/agent-setup">Set up your agent →</Link> · <Link className="text-link" href="/docs/mcp">Read MCP results →</Link></div><div><Command label="Example / Claude Code" value={mcpCommand} /><p className="small-note">The SDK adds named steps and bounded goals. Keep explicit assertions because goal completion is unverified.</p><Link className="text-link" href="/docs/goals">Read goal contracts →</Link></div></div>
+        <div className="command-stack"><Command label="01 / Install the CLI on macOS or Linux" value={installCommand} /><Command label="02 / Add the binary to PATH" value={pathCommand} /><Command label="03 / Run one existing Playwright spec" value={runCommand} /><p className="small-note">Replace the spec path with your own. Your project needs Playwright dependencies and browsers. <a href={docsUrl('/docs/install#windows')}>Windows ZIP installation</a> · <a href={docsUrl('/docs/quickstart')}>Quickstart</a> · <a href={`${repository}/blob/main/demo/first-run/README.md`}>Runnable example</a></p></div>
+        <div className="agent-card"><div><p className="eyebrow">Inside your coding agent</p><h3>Connect the tools through MCP.</h3><p>Try <code>scan_url</code> to inspect a page. The MCP server also lets your agent run a browser test, assess its assertions and compare revisions. The agent guide covers MCP and the QA skill.</p><a className="text-link" href={docsUrl('/docs/agent-setup')}>Set up your agent →</a> · <a className="text-link" href={docsUrl('/docs/mcp')}>Read MCP results →</a></div><div><Command label="Example / Claude Code" value={mcpCommand} /><p className="small-note">The SDK adds named steps and bounded goals. Keep explicit assertions because goal completion is unverified.</p><a className="text-link" href={docsUrl('/docs/goals')}>Read goal contracts →</a></div></div>
       </section>
 
       <section className="section wrap" id="page-checks" aria-labelledby="page-checks-heading">
         <div className="section-heading"><p className="eyebrow">Before the reproduction</p><h2 id="page-checks-heading">Inspect the page. Find the next test.</h2><p>One Chromium load gives nine categories of observations. <code>inspect_page</code> ranks controls and locators; <code>generate_playwright_repro</code> writes a reviewable spec for a finding.</p></div>
         <div className="check-grid">{pageChecks.map(([name, copy]) => <article key={name}><h3>{name}</h3><p>{copy}</p></article>)}</div>
         <Command label="Scan a public page" value={scanCommand} />
-        <p className="section-note">Scans are observations, not test results. Load timings are from one cold visit; INP is not measured. Authenticated pages need explicit consent, and loopback targets need <code>--allow-private-network</code>. <Link href="/docs/scan">Page-check guide →</Link></p>
+        <p className="section-note">Scans are observations, not test results. Load timings are from one cold visit; INP is not measured. Authenticated pages need explicit consent, and loopback targets need <code>--allow-private-network</code>. <a href={docsUrl('/docs/scan')}>Page-check guide →</a></p>
       </section>
 
       <section className="section wrap" id="status" aria-labelledby="status-heading">
@@ -235,7 +234,7 @@ export default function Home() {
 
       <section className="section wrap" id="cloud" aria-labelledby="cloud-heading">
         <div className="section-heading"><p className="eyebrow">9lives + QualityMax Cloud</p><h2 id="cloud-heading">Bring the framework into a hosted workflow.</h2><p>QualityMax runs 9lives in hosted coding-agent sessions and reads its execution receipts alongside QualityMax-managed test results. Use the platform for hosted test management, execution, and team workflows.</p><p>Local execution stays available without an account. Local passing results and cloud-verified results are reported separately; hosted sessions use their own qualified runner version.</p></div>
-        <div className="actions"><a className="button primary" href="https://qualitymax.io">Explore QualityMax Cloud ↗</a><Link className="text-link" href="/docs/qualitymax-coding-sessions">Read the integration contract →</Link></div>
+        <div className="actions"><a className="button primary" href="https://qualitymax.io">Explore QualityMax Cloud ↗</a><a className="text-link" href={docsUrl('/docs/qualitymax-coding-sessions')}>Read the integration contract →</a></div>
       </section>
 
       <section className="section wrap" id="ecosystem" aria-labelledby="ecosystem-heading"><div className="section-heading"><p className="eyebrow">Built by QualityMax</p><h2 id="ecosystem-heading">Open source, with room to contribute.</h2><p>9lives is part of the QualityMax ecosystem. Help improve tests, qualify more devices, or contribute to the framework. Choose the companion tools for hosted management, a QA terminal, and separate quality reviews.</p></div><div className="ecosystem-grid">{ecosystem.map(item => <a href={item.href} key={item.title}><h3>{item.title}<span aria-hidden="true">↗</span></h3><p>{item.copy}</p></a>)}</div><p className="section-note">Featured in <a href="https://aiinqa.com/ai-in-qa-issue-18/" target="_blank" rel="noreferrer">AI in QA — Issue #18</a>. Read <a href="/research">9lives Research</a> for native driver case studies. Find community <a href="/memes">memes</a> and examples in the repository. The original Python package is listed in <a href="https://github.com/cleder/awesome-python-testing" target="_blank" rel="noreferrer">awesome-python-testing</a>.</p></section>

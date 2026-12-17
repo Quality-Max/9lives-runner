@@ -1,7 +1,7 @@
 /* eslint-disable @next/next/no-html-link-for-pages -- Root navigation must request HTML to avoid the installer redirect. */
 import type { Metadata } from 'next';
 import { CopyButton } from '../copy-button';
-import { JsonLd, origin, project, publisher, repository } from '../discovery';
+import { docsHome, docsUrl, JsonLd, origin, project, publisher, repository } from '../discovery';
 import { Brand } from '../brand';
 import { ThemeToggle } from '../theme-toggle';
 import { SiteFooter } from '../site-footer';
@@ -29,9 +29,9 @@ export function Sample({ label, children }: { label: string, children: string })
 
 export function Guide({ topic, children }: { topic: Topic, children: React.ReactNode }) {
   const links = [
-    ['/docs/quickstart', 'Run a web test'], ['/playwright-mobile-testing', 'Share a test across platforms'],
+    [docsUrl('/docs/quickstart'), 'Run a web test'], ['/playwright-mobile-testing', 'Share a test across platforms'],
     ['/playwright-android', 'Android emulator'], ['/playwright-ios', 'iOS Simulator'],
-    ['/docs/mcp', 'Coding agents and MCP'], ['/compare/appium', 'Compare Appium'],
+    [docsUrl('/docs/mcp'), 'Coding agents and MCP'], ['/compare/appium', 'Compare Appium'],
     ['/compare/maestro', 'Compare Maestro'], ['/press', 'Press kit'],
   ];
   return <>
@@ -41,7 +41,7 @@ export function Guide({ topic, children }: { topic: Topic, children: React.React
     <header className="site-header wrap">
       <div className="brand-lockup"><Brand /><a className="product-logo" href="/" aria-label="9lives home">9<span>lives</span></a></div>
       <nav aria-label="Primary navigation">
-        <a href="/docs">Docs</a><a href="/#framework">Framework</a><a href="/mosaicast">Demo</a>
+        <a href={docsHome}>Docs</a><a href="/#framework">Framework</a><a href="/mosaicast">Demo</a>
         <a href="/research">Research</a><a href={repository}>GitHub ↗</a>
       </nav>
       <ThemeToggle />

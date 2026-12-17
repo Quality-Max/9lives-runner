@@ -258,9 +258,11 @@ data from that site is loaded by the guide. The search smoke test resolves
 sitemap paths and preview images against the site under test and checks the
 declared production origin before requesting an image.
 
-The homepage and README link to `https://docs.9lives.run/` on the same
-Vercel project. These links use ordinary browser navigation. The homepage
-does not prefetch content from the documentation subdomain.
+The documentation site at `https://docs.9lives.run/` shares a Vercel deployment
+with `https://9lives.run/`. Legacy guide redirects use a fixed HTTPS destination
+and preserve the query string. Do not put credentials in guide URLs. IndexNow
+checks the deployment revision and ownership proof on each of these two hosts
+before submitting that host’s sitemap. It rejects foreign hosts and redirects.
 
 When Vercel omits the repository root, the website build reads public guide
 sources and the SDK manifest over HTTPS from `raw.githubusercontent.com`.

@@ -99,3 +99,22 @@ test('HTTP receipts distinguish successful acceptance from rejected submissions'
   }
   await assert.rejects(submit({revision: 'not-a-sha'}), /commit SHA/);
 });
+
+test('submits the docs sitemap using only the verified documentation host', async () => {
+  const site = 'https://docs.9lives.run';
+  const fetcher = async (url, options) => {
+    if (url === site + '/indexnow-deployment.txt') return new Response(revision);
+    if (url === site + '/indexnow-key.txt') return new Response(key);
+    assert.equal(url, 'https://api.indexnow.org/indexnow');
+    const payload = JSON.parse(options.body);
+    assert.equal(payload.host, 'docs.9lives.run');
+    assert.equal(payload.keyLocation, site + '/indexnow-key.txt');
+    assert.ok(payload.urlList.includes(site + '/'));
+    assert.ok(payload.urlList.includes(site + '/docs/native-android'));
+    assert.ok(payload.urlList.every(u => new URL(u).origin === site));
+    return new Response('', {status: 200});
+  };
+  assert.equal(await submit({ site, revision, fetcher, attempts: 1 }), 200);
+  assert.throws(() => sitemapUrls(xml([origin + '/']), site));
+  await assert.rejects(submit({ site: 'https://example.org', revision, fetcher }), /Unexpected sitemap origin/);
+});

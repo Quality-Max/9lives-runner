@@ -12,15 +12,15 @@ Fetching the site root without `Accept: text/html` returns the installer script 
 
 ## Start here
 
-- [Documentation](https://9lives.run/docs) — Search the guides, inspect recorded transfers and choose a testing path.
-- [XCTest quickstart](https://9lives.run/docs/native-ios) — Run a UIKit transfer on iOS Simulator.
-- [Instrumentation quickstart](https://9lives.run/docs/native-android) — Run the Android Views example on an emulator.
-- [Device reuse](https://9lives.run/docs/native-batch) — Share a device across tests with verified resets.
-- [First Playwright run](https://9lives.run/docs/quickstart): Run an existing Chromium spec locally and interpret a complete result.
+- [Documentation](https://docs.9lives.run/) — Search the guides, inspect recorded transfers and choose a testing path.
+- [XCTest quickstart](https://docs.9lives.run/docs/native-ios) — Run a UIKit transfer on iOS Simulator.
+- [Instrumentation quickstart](https://docs.9lives.run/docs/native-android) — Run the Android Views example on an emulator.
+- [Device reuse](https://docs.9lives.run/docs/native-batch) — Share a device across tests with verified resets.
+- [First Playwright run](https://docs.9lives.run/docs/quickstart): Run an existing Chromium spec locally and interpret a complete result.
 - [Mobile testing](https://9lives.run/playwright-mobile-testing): Adapt checks across Chromium, an Android emulator and iOS Simulator.
 - [Android instrumentation](https://9lives.run/playwright-android): Prepare an emulator and distinguish setup failure from a wrong receipt.
 - [iOS Simulator](https://9lives.run/playwright-ios): Prepare Xcode and run the experimental XCTest fixture.
-- [Coding agents and MCP](https://9lives.run/docs/mcp): Interpret passed, failed and incomplete results and check target availability.
+- [Coding agents and MCP](https://docs.9lives.run/docs/mcp): Interpret passed, failed and incomplete results and check target availability.
 - [Appium comparison](https://9lives.run/compare/appium): Device limits and Android timings from one app.
 - [Maestro comparison](https://9lives.run/compare/maestro): Compare a scoped YAML check with a TypeScript assertion.
 - [Interactive transfer demo](https://9lives.run/transfer-demo) — Step through a simulated $5 transfer and compare six recorded results in Chromium, Android emulator and iOS Simulator.
@@ -520,4 +520,5 @@ These results describe one synthetic app in Chromium. They do not qualify other 
 - [Framework overview](https://quality-max.github.io/9lives-runner/): The offline overview of local setup, cloud workflow and capability boundaries.
 - [QualityMax](https://qualitymax.io/): The hosted platform for test management, execution and team workflows. Local passing results remain distinct from cloud-verified results.
 - [QualityMax documentation index](https://docs.qualitymax.io/llms.txt): Public QualityMax platform documentation in Markdown.
+- [Documentation sitemap](https://docs.9lives.run/sitemap.xml)
 - [Sitemap](https://9lives.run/sitemap.xml): Indexable 9lives.run pages.

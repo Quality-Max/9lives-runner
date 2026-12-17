@@ -273,7 +273,7 @@ def test_without_a_pinned_version_installs_the_latest_release(installer, final_n
         "https://github.com/Quality-Max/9lives-runner/releases/download/v0.1.1/9l-darwin-arm64.tar.gz",
         "https://github.com/Quality-Max/9lives-runner/releases/download/v0.1.1/SHA256SUMS",
     ]
-    assert "https://9lives.run/docs/quickstart" in result.stdout
+    assert "https://docs.9lives.run/docs/quickstart" in result.stdout
 
 
 def test_a_pinned_version_skips_the_latest_lookup(installer):

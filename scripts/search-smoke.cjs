@@ -2,12 +2,39 @@
 const assert = require('node:assert/strict');
 
 module.exports = async function checkSearchPages(browser, base) {
-  const { origin, sitemapUrls } = await import('../website/scripts/indexnow.mjs');
+  const { origin, docsOrigin, sitemapUrls } = await import('../website/scripts/indexnow.mjs');
   const context = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 375, height: 812 } });
   try {
     const page = await context.newPage();
     const local = path => new URL(base).origin + path;
-    const urls = sitemapUrls(await (await context.request.get(local('/sitemap.xml'))).text());
+    const urls = [
+      ...sitemapUrls(await (await context.request.get(local('/sitemap.xml'))).text()),
+      ...sitemapUrls(await (await context.request.get(local('/docs-sitemap.xml'))).text(), docsOrigin),
+    ];
+    // The local build serves both hosts. Only the docs overview has a different local path.
+    const route = url => url === docsOrigin + '/' ? '/docs' : new URL(url).pathname;
+    if (['localhost', '127.0.0.1'].includes(new URL(base).hostname)) {
+      // Exercise the production host rules on the local Next server without leaving CI.
+      for (const site of [origin, docsOrigin]) {
+        const headers = { Host: new URL(site).host };
+        const fetchPath = path => context.request.get(local(path), { headers, maxRedirects: 0 });
+        const robots = await fetchPath('/robots.txt');
+        assert.ok((await robots.text()).includes('Sitemap: ' + site + '/sitemap.xml'));
+        const listed = sitemapUrls(await (await fetchPath('/sitemap.xml')).text(), site);
+        assert.deepEqual(listed, urls.filter(url => new URL(url).origin === site));
+        if (site === docsOrigin) {
+          const home = await fetchPath('/');
+          assert.equal(home.status(), 200);
+          assert.match(await home.text(), /<h1[^>]*>9lives documentation<\/h1>/);
+        } else {
+          for (const url of urls.filter(url => new URL(url).origin === docsOrigin)) {
+            const redirect = await fetchPath(route(url) + '?ref=guide');
+            assert.equal(redirect.status(), 301, url);
+            assert.equal(redirect.headers().location, url + '?ref=guide');
+          }
+        }
+      }
+    }
     const llms = await (await context.request.get(local('/llms.txt'))).text();
     const titles = new Set();
     const guides = new Set();
@@ -15,7 +42,7 @@ module.exports = async function checkSearchPages(browser, base) {
     const articles = new Set();
     const navigation = new Set();
     for (const url of urls) {
-      const path = new URL(url).pathname;
+      const path = route(url);
       const response = await page.goto(local(path), { waitUntil: 'load' });
       assert.equal(response.status(), 200, path);
       assert.equal(response.url(), local(path), path);
@@ -38,18 +65,27 @@ module.exports = async function checkSearchPages(browser, base) {
       for (const text of data) {
         const record = JSON.parse(text);
         assert.equal(record['@context'], 'https://schema.org');
+        for (const item of record['@graph'] || []) {
+          if (item['@type'] === 'VideoObject') {
+            assert.match(item.uploadDate, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(Z|[+-]\d{2}:\d{2})$/);
+            assert.ok(Number.isFinite(Date.parse(item.uploadDate)));
+          }
+        }
         assert.ok((record['@graph'] || [record]).some(item => item['@type'] && item.url === url), path);
       }
       if (path === '/') {
         for (const link of await page.locator('nav[aria-label="9lives guides"] a').all()) {
           const href = await link.getAttribute('href');
-          // The docs subdomain serves the canonical /docs page at its root.
-          linked.add(href === 'https://docs.9lives.run/' ? '/docs' : href);
+          const target = new URL(href, origin).href;
+          assert.ok(urls.includes(target), target);
+          linked.add(route(target));
         }
       }
       if (path === '/docs') {
         for (const link of await page.locator('#docs-menu details a').all()) {
-          navigation.add(await link.getAttribute('href'));
+          const target = new URL(await link.getAttribute('href'), docsOrigin).href;
+          assert.ok(urls.includes(target), target);
+          navigation.add(route(target));
         }
       }
       if (await page.locator('main.docs-main').count()) {
@@ -64,7 +100,7 @@ module.exports = async function checkSearchPages(browser, base) {
           guides.add(path);
           assert.ok(llms.includes('(' + url + ')'), path);
         }
-        assert.equal(await attribute('nav a[aria-current="page"]', 'href'), path);
+        assert.equal(new URL(await attribute('nav a[aria-current="page"]', 'href'), url).href, url);
         assert.ok(await page.locator('article p').count() > 1, path);
         await page.evaluate(() => document.fonts.ready);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), path);

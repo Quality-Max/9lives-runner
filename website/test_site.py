@@ -13,7 +13,7 @@ def test_landing_page_keeps_install_and_ecosystem_links():
 
     assert "curl -fsSL https://9lives.run/install.sh | sh" in page
     assert "[Documentation](https://docs.9lives.run/)" in (ROOT / "README.md").read_text()
-    assert 'href="/docs/quickstart"' in page
+    assert "docsUrl('/docs/quickstart')" in page
     assert 'href={repository}' in page
     assert "https://github.com/Quality-Max/9lives-runner" in (WEBSITE / "app" / "discovery.tsx").read_text()
     brand = (WEBSITE / "app" / "brand.tsx").read_text()
@@ -59,7 +59,7 @@ def test_root_uses_accept_header_for_installer_content_negotiation():
     assert "text/html" in proxy
     assert "'/install.sh'" in proxy
     assert "NextResponse.redirect" in proxy
-    assert "matcher: ['/']" in proxy
+    assert "matcher: ['/'," in proxy
 
 
 def test_public_demo_matches_canonical_offline_demo():
