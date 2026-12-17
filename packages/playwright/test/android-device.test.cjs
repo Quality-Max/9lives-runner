@@ -195,3 +195,28 @@ test('a relaunch counts only when am start reports it', () => {
   assert.equal(launchReported(`${intent}\nError: Activity not started, unknown error code -96\nStatus: ok`), false);
   assert.equal(launchReported(''), false);
 });
+
+test('only an unambiguous am wait for the requested component qualifies for a late draw check', () => {
+  const {launchReport} = require('../dist/android-device');
+  const {validTargetSetup} = require('../dist/target-setup');
+  const target = {appPackage: 'dev.ninelives.fixture', activity: '.MainActivity'};
+  const late = 'Status: timeout\nLaunchState: UNKNOWN (-1)\nActivity: dev.ninelives.fixture/dev.ninelives.fixture.MainActivity\nWaitTime: 10500\nComplete';
+  assert.equal(launchReport(late, target), 'launch-am-timeout');
+  assert.equal(launchReport(late.replace('timeout', 'ok'), target), 'ok');
+  for (const [report, reason] of [
+    [late.replace('fixture/', 'fixture.other/'), 'launch-activity-mismatch'],
+    [late.replace('UNKNOWN (-1)', 'HOT'), 'launch-invalid-report'],
+    ['Warning: Activity not started\n' + late, 'launch-invalid-report'],
+    [late.replace('10500', 'unreadable'), 'launch-invalid-report'],
+    [late + '\nError type 3', 'launch-rejected'],
+    [late + '\n  java.lang.SecurityException: private', 'launch-rejected'],
+    [late.replace('timeout', 'ok') + '\nStatus: timeout', 'launch-invalid-report'],
+    [late.replace('timeout', 'ok').replace('Complete', ''), 'launch-invalid-report'],
+  ]) {
+    assert.equal(launchReport(report, target), reason);
+    const setup = {stage: 'open', phase: 'launch', classification: 'unknown', reason};
+    assert.ok(validTargetSetup(setup));
+    assert.ok(!validTargetSetup({...setup, phase: 'focus'}));
+    assert.ok(!validTargetSetup({...setup, reason: 'launch-private'}));
+  }
+});

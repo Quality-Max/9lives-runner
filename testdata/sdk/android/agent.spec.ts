@@ -5,11 +5,12 @@ import {execFileSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 
-const mode = process.env.NINELIVES_ANDROID_CASE ?? 'healthy';
+const scenario = process.env.NINELIVES_ANDROID_CASE ?? 'healthy';
+const mode = scenario === 'late-frame' ? 'healthy' : scenario;
 const fault = mode === 'agent-lost' || mode === 'app-gone';
 if (!fault && !['healthy', 'defect', 'state-defect', 'ambiguous', 'missing'].includes(mode)) throw new Error('invalid fixture');
 const base = resolve(__dirname, '../../../.context');
-const fixture = JSON.parse(readFileSync(resolve(base, 'android-fixture', fault ? 'healthy' : mode, 'build.json'), 'utf8'));
+const fixture = JSON.parse(readFileSync(resolve(base, 'android-fixture', fault ? 'healthy' : scenario, 'build.json'), 'utf8'));
 const buttonLabels = {transferButton: 'SEND SYNTHETIC TRANSFER'};
 const test = createTargetTest({native: target => nativeAndroidTargetDriver({
   snapshot: process.env.NINELIVES_ANDROID_SNAPSHOT || process.env.NINELIVES_ANDROID_BOOT_SHA256

@@ -126,6 +126,11 @@ test('an Android open failure reports its phase and original stop reason', () =>
   };
   const stdout = JSON.stringify({outcome: 'failed', receipts: [receipt]});
   assert.throws(() => checkedReceipt({status: 1, stdout}, 'android', 'healthy'), /instrumentation \/ operation_failed, 317000 ms/);
+  receipt.targetSetup = [{phase: 'launch', reason: 'launch-rejected'}];
+  const check = () => checkedReceipt({status: 1, stdout: JSON.stringify({outcome: 'failed', receipts: [receipt]})}, 'android', 'healthy');
+  assert.throws(check, /launch \/ operation_failed \/ launch-rejected/);
+  receipt.targetSetup[0].reason = 'launch-private';
+  assert.throws(check, error => !error.message.includes('private') && /launch \/ operation_failed,/.test(error.message));
 });
 
 test('a seeded defect requires a first-attempt failure in a live session', () => {

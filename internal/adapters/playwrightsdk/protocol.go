@@ -282,6 +282,7 @@ func validate(raw []byte, identity runner.AttemptIdentity, skipPins map[string]b
 			validation.AndroidRuntimes = append(validation.AndroidRuntimes, *frame.Runtime)
 		case "target_setup":
 			if !nativeTarget(identity.Target) || summarizing || state == nil || !state.active || frame.Retry != state.retry || frame.Setup == nil || !validTargetSetup(*frame.Setup) ||
+				(strings.HasPrefix(frame.Setup.Reason, "launch-") && !strings.HasPrefix(identity.Target, "android:")) ||
 				(frame.Setup.Stage == runner.SetupStageOpen && (state.setupOpen || state.setupRecheck)) || (frame.Setup.Stage == runner.SetupStageRecheck && state.setupRecheck) {
 				return invalid("missing, foreign, repeated or malformed target setup classification")
 			}
@@ -884,7 +885,8 @@ var setupReasons = map[string][]string{
 	runner.SetupMismatch: {"posture", "display-width", "build-digest", "build-version", "build-signer", "biometrics-unavailable", "build-sdk", "build-abi",
 		"build-installed", "build-tree", "build-platform", "runtime-metadata"},
 	runner.SetupObserver: {"window-gone-element-displayed"},
-	runner.SetupUnknown:  {"device-state-unknown"},
+	runner.SetupUnknown: {"device-state-unknown", "launch-command-failed", "launch-rejected", "launch-invalid-report",
+		"launch-activity-mismatch", "launch-am-timeout", "launch-activity-unverified", "launch-window-unverified"},
 }
 
 var stopReason = regexp.MustCompile(`^[a-z_]{1,64}$`)
@@ -924,6 +926,9 @@ func validTargetSetup(s runner.TargetSetup) bool {
 		return false
 	}
 	if s.Phase != "" && (s.Stage != runner.SetupStageOpen || s.Recovery != nil || !oneOf(s.Phase, runner.SetupPhases...)) {
+		return false
+	}
+	if strings.HasPrefix(s.Reason, "launch-") && s.Phase != "launch" {
 		return false
 	}
 	if s.Reason == "host-gateway-unreachable" && (s.Stage != runner.SetupStageOpen || (s.Phase != "gateway" && s.Phase != "boot")) {
