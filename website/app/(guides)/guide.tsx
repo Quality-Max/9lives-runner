@@ -41,7 +41,7 @@ export function Guide({ topic, children }: { topic: Topic, children: React.React
     <header className="site-header wrap">
       <div className="brand-lockup"><Brand /><a className="product-logo" href="/" aria-label="9lives home">9<span>lives</span></a></div>
       <nav aria-label="Primary navigation">
-        <a href="/#framework">Framework</a><a href="/mosaicast">Demo</a>
+        <a href="/docs">Docs</a><a href="/#framework">Framework</a><a href="/mosaicast">Demo</a>
         <a href="/research">Research</a><a href={repository}>GitHub ↗</a>
       </nav>
       <ThemeToggle />

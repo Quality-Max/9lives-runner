@@ -3,10 +3,15 @@
 `website/` is the [9lives.run](https://9lives.run) landing page, a Next.js app
 deployed by Vercel (project `9lives-run`, root directory `website`). Merging a
 change under `website/` to `main` deploys it to production; pull requests get
-preview deployments. Vercel skips a build when a commit changes nothing under
-`website/` or `install/` (`ignoreCommand` in `website/vercel.json`); when the
-previous commit is unavailable the build runs. It is a separate npm project with its own lockfile and is
-not one of the repository's npm workspaces.
+preview deployments. Vercel checks the full diff from the last successful
+deployment of the branch (`VERCEL_GIT_PREVIOUS_SHA`) to `HEAD`. It skips the
+build when that diff leaves `website/`, `install/` and the documentation
+inputs unchanged. A missing baseline triggers a build, so the first preview
+includes website changes even when the last commit only edits the changelog.
+See `ignoreCommand` in `website/vercel.json`.
+
+The website is a separate npm project with its own lockfile outside the
+repository’s npm workspaces.
 
 `install/9l.run.sh` is the canonical installer. `website/public/install.sh`
 must be a byte-identical copy: `curl -fsSL https://9lives.run/install.sh | sh`
@@ -16,6 +21,14 @@ unless `NINELIVES_VERSION=vX.Y.Z` pins another, and installs `9l`,
 `LICENSE`, `NOTICE` and `THIRD-PARTY-NOTICES.txt` by renaming them from a fresh
 staging directory. It refuses a destination `9l` that is a symlink or another
 CLI, and legal-file destinations that are not regular files.
+
+## Documentation at /docs
+
+Run `npm ci` and `npm run dev` in `website/` from a full checkout. Local builds use the Markdown and SDK manifest from that checkout. When Vercel supplies just `website/`, the build fetches the catalog sources and SDK manifest from the public repository at `VERCEL_GIT_COMMIT_SHA`. A missing commit or source file stops the build. Enable files outside the root directory in Vercel to use the checkout directly.
+
+`scripts/docs-catalog.mjs` defines the navigation, source paths and page descriptions. Add each new URL to `public/sitemap.xml`. Keep the stable slug when changing a guide’s title. Add the source to the workflow paths and the Vercel ignore command if it sits outside the existing inputs.
+
+The predev, pretest and both prebuild hooks run `node scripts/docs.mjs`. Rerun it after editing Markdown while the dev server is running. It builds the server-only page data, plain Markdown copies under `/docs-source/` and a local search index that loads when someone opens search. The compiler disables raw HTML, highlights fenced examples, checks internal heading links and sends repository links outside the catalog to GitHub. Include only public, reviewed examples. The transfer panel uses the validated records shared with `/transfer-demo`. It never starts a device.
 
 ## Checks
 

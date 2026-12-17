@@ -40,3 +40,8 @@ next-env.d.ts
 # Generated IndexNow ownership files (never commit credentials)
 /public/indexnow-key.txt
 /public/indexnow-deployment.txt
+
+# Local documentation build
+/.docs/
+/public/docs-search.json
+/public/docs-source/

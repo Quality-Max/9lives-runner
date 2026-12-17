@@ -4,7 +4,115 @@
     <loc>https://9lives.run/</loc>
   </url>
   <url>
+    <loc>https://9lives.run/docs</loc>
+  </url>
+  <url>
+    <loc>https://9lives.run/docs/testing-workflows</loc>
+  </url>
+  <url>
     <loc>https://9lives.run/docs/quickstart</loc>
+  </url>
+  <url>
+    <loc>https://9lives.run/docs/install</loc>
+  </url>
+  <url>
+    <loc>https://9lives.run/docs/read-results</loc>
+  </url>
+  <url>
+    <loc>https://9lives.run/docs/setup-diagnostics</loc>
+  </url>
+  <url>
+    <loc>https://9lives.run/docs/native-ios</loc>
+  </url>
+  <url>
+    <loc>https://9lives.run/docs/native-android</loc>
+  </url>
+  <url>
+    <loc>https://9lives.run/docs/transfer</loc>
+  </url>
+  <url>
+    <loc>https://9lives.run/docs/native-batch</loc>
+  </url>
+  <url>
+    <loc>https://9lives.run/docs/native-steps</loc>
+  </url>
+  <url>
+    <loc>https://9lives.run/docs/device-protocol</loc>
+  </url>
+  <url>
+    <loc>https://9lives.run/docs/ios-driver</loc>
+  </url>
+  <url>
+    <loc>https://9lives.run/docs/android-driver</loc>
+  </url>
+  <url>
+    <loc>https://9lives.run/docs/first-run</loc>
+  </url>
+  <url>
+    <loc>https://9lives.run/docs/ci</loc>
+  </url>
+  <url>
+    <loc>https://9lives.run/docs/scan</loc>
+  </url>
+  <url>
+    <loc>https://9lives.run/docs/test-assessment</loc>
+  </url>
+  <url>
+    <loc>https://9lives.run/docs/prove</loc>
+  </url>
+  <url>
+    <loc>https://9lives.run/docs/confirm</loc>
+  </url>
+  <url>
+    <loc>https://9lives.run/docs/verify</loc>
+  </url>
+  <url>
+    <loc>https://9lives.run/docs/healing-review</loc>
+  </url>
+  <url>
+    <loc>https://9lives.run/docs/mcp</loc>
+  </url>
+  <url>
+    <loc>https://9lives.run/docs/agent-setup</loc>
+  </url>
+  <url>
+    <loc>https://9lives.run/docs/agent-prompts</loc>
+  </url>
+  <url>
+    <loc>https://9lives.run/docs/goals</loc>
+  </url>
+  <url>
+    <loc>https://9lives.run/docs/login-goal-example</loc>
+  </url>
+  <url>
+    <loc>https://9lives.run/docs/jev</loc>
+  </url>
+  <url>
+    <loc>https://9lives.run/docs/qualitymax-coding-sessions</loc>
+  </url>
+  <url>
+    <loc>https://9lives.run/docs/cli</loc>
+  </url>
+  <url>
+    <loc>https://9lives.run/docs/targets</loc>
+  </url>
+  <url>
+    <loc>https://9lives.run/docs/sdk-bridge</loc>
+  </url>
+  <url>
+    <loc>https://9lives.run/docs/contracts</loc>
+  </url>
+  <url>
+    <loc>https://9lives.run/docs/compatibility</loc>
+  </url>
+  <url>
+    <loc>https://9lives.run/docs/architecture</loc>
+  </url>
+  <url>
+    <loc>https://9lives.run/docs/security-threat-model</loc>
+  </url>
+  <url>
+    <loc>https://9lives.run/docs/runner-efficiency</loc>
   </url>
   <url>
     <loc>https://9lives.run/playwright-mobile-testing</loc>
@@ -14,9 +122,6 @@
   </url>
   <url>
     <loc>https://9lives.run/playwright-ios</loc>
-  </url>
-  <url>
-    <loc>https://9lives.run/docs/mcp</loc>
   </url>
   <url>
     <loc>https://9lives.run/compare/appium</loc>

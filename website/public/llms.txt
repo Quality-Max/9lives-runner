@@ -12,6 +12,10 @@ Fetching the site root without `Accept: text/html` returns the installer script 
 
 ## Start here
 
+- [Documentation](https://9lives.run/docs) — Search the guides, inspect recorded transfers and choose a testing path.
+- [XCTest quickstart](https://9lives.run/docs/native-ios) — Run a UIKit transfer on iOS Simulator.
+- [Instrumentation quickstart](https://9lives.run/docs/native-android) — Run the Android Views example on an emulator.
+- [Device reuse](https://9lives.run/docs/native-batch) — Share a device across tests with verified resets.
 - [First Playwright run](https://9lives.run/docs/quickstart): Run an existing Chromium spec locally and interpret a complete result.
 - [Mobile testing](https://9lives.run/playwright-mobile-testing): Adapt checks across Chromium, an Android emulator and iOS Simulator.
 - [Android instrumentation](https://9lives.run/playwright-android): Prepare an emulator and distinguish setup failure from a wrong receipt.
