@@ -3,10 +3,15 @@
 `website/` is the [9lives.run](https://9lives.run) landing page, a Next.js app
 deployed by Vercel (project `9lives-run`, root directory `website`). Merging a
 change under `website/` to `main` deploys it to production; pull requests get
-preview deployments. Vercel skips a build when a commit changes nothing under
-`website/`, `install/` or the documentation inputs (`ignoreCommand` in `website/vercel.json`); when the
-previous commit is unavailable the build runs. It is a separate npm project with its own lockfile and is
-not one of the repository's npm workspaces.
+preview deployments. Vercel checks the full diff from the last successful
+deployment of the branch (`VERCEL_GIT_PREVIOUS_SHA`) to `HEAD`. It skips the
+build when that diff leaves `website/`, `install/` and the documentation
+inputs unchanged. A missing baseline triggers a build, so the first preview
+includes website changes even when the last commit only edits the changelog.
+See `ignoreCommand` in `website/vercel.json`.
+
+The website is a separate npm project with its own lockfile outside the
+repository’s npm workspaces.
 
 `install/9l.run.sh` is the canonical installer. `website/public/install.sh`
 must be a byte-identical copy: `curl -fsSL https://9lives.run/install.sh | sh`
