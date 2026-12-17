@@ -375,8 +375,8 @@ shows recorded before/after receipts on one synthetic app.
 
 | Component | Qualified |
 | --- | --- |
-| CLI and `@9l/playwright` | 0.10.2, released together. Install matching versions |
-| `@playwright/test` | 1.61.1 through 1.66.0 with 0.10.2 |
+| CLI and `@9l/playwright` | 0.10.3, released together. Install matching versions |
+| `@playwright/test` | 1.61.1 through 1.66.0 with 0.10.3 |
 | Browser | Chromium only |
 | Node | 24 tested, 22 minimum |
 | CLI platforms | macOS, Linux and Windows on amd64 and arm64 |

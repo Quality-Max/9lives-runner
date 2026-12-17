@@ -4,6 +4,38 @@ From 0.2.0 the CLI and `@9l/playwright` share one version and are released
 together by one `v<version>` tag. Earlier entries keep their separate CLI and
 SDK versions.
 
+## 0.10.3 — 2026-12-17
+
+Upgrade the 9lives CLI and `@9l/playwright` to 0.10.3 together. The SDK
+and CLI now report individual flow outcomes in a native batch and give
+specific reasons for Android launch failures. Tests still get a fresh
+device by default.
+
+### Added
+
+- Opt in to [native device reuse](docs/native-batch.md) with
+  `--device-reuse batch`. Tests in one Playwright worker can share an
+  owned Android emulator or iOS Simulator when the driver can reset the
+  app and verify its clean baseline. Each test keeps its own result (#460).
+- The iOS smoke reports the phases and timing of each open, including
+  the last observed phase when an attempt times out (#445).
+- The website adds Playwright guides, search metadata and an interactive
+  transfer example. Switch assertions to see which ones catch an incorrect
+  receipt on web, iOS and Android (#458, #461, #462, #463).
+
+### Fixed
+
+- A clean Android launch can now recover when Android reports a timeout
+  before the first frame appears. The driver checks the activity, focus
+  and app window within the original deadline without launching twice.
+  See [Android launch diagnostics](docs/device-protocol.md#android-launch-diagnostics)
+  for the failure reasons (#464).
+
+### Changed
+
+- The installer and CLI updater can follow a repository rename. CI and
+  the website link directly to the renamed Python project (#459).
+
 ## 0.10.2 — 2026-12-16
 
 Upgrade the 9lives CLI and `@9l/playwright` to 0.10.2 together. Reinstall
