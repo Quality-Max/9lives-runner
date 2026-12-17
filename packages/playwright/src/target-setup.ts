@@ -16,7 +16,8 @@ export const setupReasons: Record<SetupClassification, readonly string[]> = {
   /** The accessibility snapshot still reported an element whose window the
    * window manager no longer lists: observer staleness, not the app. */
   observer: ['window-gone-element-displayed'],
-  unknown: ['device-state-unknown'],
+  unknown: ['device-state-unknown', 'launch-command-failed', 'launch-rejected', 'launch-invalid-report',
+    'launch-activity-mismatch', 'launch-am-timeout', 'launch-activity-unverified', 'launch-window-unverified'],
 };
 /** The fixed parts of a driver's open; Go rejects any other value. */
 export const setupPhases = ['tools', 'artifact', 'wda', 'runtime', 'create', 'boot', 'bootstatus', 'architecture', 'install', 'server', 'session', 'metadata',
@@ -41,6 +42,7 @@ export function validTargetSetup(value: unknown): value is TargetSetupRecord {
   if (keys.some(key => !['classification', 'reason', 'stage', 'phase', 'recovery'].includes(key)) || keys.length < 3) return false;
   if (!setupClassifications.includes(r.classification as SetupClassification) || typeof r.reason !== 'string' ||
       !setupReasons[r.classification as SetupClassification].includes(r.reason) || !['open', 'recheck'].includes(r.stage as string)) return false;
+  if (r.reason.startsWith('launch-') && r.phase !== 'launch') return false;
   if (r.reason === 'host-gateway-unreachable' && (r.stage !== 'open' || (r.phase !== 'gateway' && r.phase !== 'boot'))) return false;
   if (r.classification === 'observer' && r.stage !== 'recheck') return false;
   if (r.phase !== undefined && (r.stage !== 'open' || r.recovery !== undefined || !setupPhases.includes(r.phase as SetupPhase))) return false;

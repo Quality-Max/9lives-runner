@@ -92,7 +92,9 @@ function checkedReceipt(run, platform, mode) {
     'invalid_property', 'canceled', 'setup_blocked', 'setup_dirty', 'setup_mismatch', 'setup_observer', 'setup_unknown']);
   const ms = count(receipt.durationMs);
   const phase = field(setup?.phase, setupPhases);
-  const detail = reason === 'operation_timeout' || reason === 'deadline' || reason === 'operation_failed' || !setup
+  const observation = field(setup?.reason, setupReasons.unknown);
+  const detail = phase === 'launch' && observation.startsWith('launch-') ? `${reason} / ${observation}`
+    : reason === 'operation_timeout' || reason === 'deadline' || reason === 'operation_failed' || !setup
     ? reason : field(setup.reason, Object.values(setupReasons).flat());
   assert.equal(runtimes?.length, 1,
     `${mode} did not reach a live session (${phase} / ${detail}, ${ms} ms)`);

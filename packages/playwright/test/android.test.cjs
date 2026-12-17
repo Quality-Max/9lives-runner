@@ -1514,7 +1514,7 @@ test('owned emulator checks the APK against the device, replaces a blocking inst
         try {
           assert.equal(native.setup(), undefined);
           await assert.rejects(clean ? native.openClean(context()) : native.open(context()), e => e.message.endsWith('open_failed_' + stage));
-          assert.deepEqual(native.setup(), {stage: 'open', phase, classification: 'unknown', reason: 'device-state-unknown'});
+          assert.deepEqual(native.setup(), {stage: 'open', phase, classification: 'unknown', reason: phase === 'launch' ? 'launch-invalid-report' : 'device-state-unknown'});
         } finally { await native.close(); }
         const durations = native.openTimings();
         assert.equal(Object.keys(durations).at(-1), phase);
@@ -1626,18 +1626,20 @@ test('owned emulator checks the APK against the device, replaces a blocking inst
         if (previous === undefined) delete process.env.NINELIVES_TARGET_SOCKET_DIR;
         else process.env.NINELIVES_TARGET_SOCKET_DIR = previous;
       });
-      let owned = true;
+      let owned = true, probe;
       t.mock.method(require('../dist/android-agent'), 'connectAndroidAgent', async () => ({
-        close() {},
+        close() { if (probe) probe.closed = true; },
         async call(_context, op) {
           assert.equal(op, 'snapshot');
+          if (probe) probe.snapshots++;
           return [String(owned)];
         },
       }));
       const progress = 'Test barrier failed due to 1234:com.example.private.queue/u0a99 runnable';
       const focused = "  FocusedWindows:\n    displayId=0, name='a1b2 dev.ninelives.fixture/dev.ninelives.fixture.MainActivity'\n9l-input-end";
       const props = {'ro.build.version.sdk': '35', 'ro.build.version.release': '15', 'ro.product.cpu.abi': 'x86_64', 'ro.product.cpu.abilist': 'x86_64'};
-      let launchReply = 'Status: ok', focus = focused, running = false;
+      const success = 'Status: ok\nActivity: dev.ninelives.fixture/.MainActivity\nComplete';
+      let launchReply = success, focus = focused, running = false;
       let clearReply = 'Success', barrier = 'Test barrier passed', held = () => {};
       t.mock.method(cp, 'execFile', (file, args, opts, callback) => {
         const cmd = args.slice(2).join(' ');
@@ -1658,7 +1660,18 @@ test('owned emulator checks the APK against the device, replaces a blocking inst
           else queueMicrotask(() => callback(null, barrier, ''));
           return new EventEmitter();
         }
-        else if (cmd.startsWith('shell am start ')) result = launchReply;
+        else if (cmd.startsWith('shell am start ')) {
+          commands.push(cmd);
+          queueMicrotask(() => callback(probe?.label === 'nonzero' ? new Error('private') : null, launchReply,
+            probe?.label === 'stderr' ? 'Error: private' : ''));
+          return new EventEmitter();
+        } else if (cmd.includes('dumpsys activity activities')) {
+          probe.budgets.push(opts.timeout);
+          result = probe.reads.shift();
+          assert.ok(result, probe.label);
+          if (probe.label === 'aborted') probe.controller.abort();
+          if (probe.label === 'no budget') probe.expire();
+        }
         else if (cmd.includes('pidof dev.ninelives.fixture')) result = running ? '123' : '';
         else if (cmd === 'shell input keyevent KEYCODE_BACK') result = '';
         else if (cmd.startsWith('shell am force-stop ')) result = '';
@@ -1667,6 +1680,76 @@ test('owned emulator checks the APK against the device, replaces a blocking inst
         commands.push(cmd);
         queueMicrotask(() => callback(null, result, ''));
         return new EventEmitter();
+      });
+      await t.test('only a clean, matching late frame may complete an expired Android wait', async t => {
+        const late = 'Starting: Intent { synthetic }\r\nStatus: timeout\r\nLaunchState: UNKNOWN (-1)\r\nActivity: dev.ninelives.fixture/.MainActivity\r\nWaitTime: 10500\r\nComplete';
+        const record = 'ActivityRecord{abc u0 dev.ninelives.fixture/.MainActivity t8}';
+        const pending = [
+          'topResumedActivity=' + record, 'Hist  #0: ' + record,
+          'app=ProcessRecord{def 123:dev.ninelives.fixture/u0a123}', 'state=RESUMED',
+          'reportedDrawn=false', 'reportedDrawn=true', '9l-draw-end',
+        ].join('\n');
+        const drawn = pending.replace('false', 'true');
+        for (const [label, report, reads, expected, clean = true] of [
+          ['draw after focus', late, [pending, drawn, drawn], undefined],
+          ['not clean', late, [], 'launch-am-timeout', false],
+          ['truncated', late.slice(0, -1), [], 'launch-invalid-report'],
+          ['duplicate', late + '\nStatus: ok', [], 'launch-invalid-report'],
+          ['wrong activity', late.replace('MainActivity', 'Other'), [], 'launch-activity-mismatch'],
+          ['stderr', success, [], 'launch-rejected'],
+          ['nonzero', success, [], 'launch-command-failed'],
+          ['same package, other activity', late, [drawn.replaceAll('MainActivity', 'Other')], 'launch-activity-unverified'],
+          ['missing marker', late, [drawn.slice(0, -1)], 'launch-activity-unverified'],
+          ['different task', late, [drawn.replace('t8', 't9')], 'launch-activity-unverified'],
+          ['stopped', late, [drawn.replace('RESUMED', 'STOPPED')], 'launch-activity-unverified'],
+          ['replaced process', late, [drawn, drawn.replace('123:', '124:')], 'launch-activity-unverified'],
+          ['lost window', late, [drawn], 'launch-window-unverified'],
+          ['foreign focus', late, [drawn], 'launch-window-unverified'],
+          ['short deadline', late, [pending], 'launch-am-timeout'],
+          ['aborted', late, [pending], 'launch-am-timeout'],
+          ['no budget', late, [pending], 'launch-am-timeout'],
+        ]) {
+          const controller = new AbortController();
+          const c = {...context(), signal: controller.signal};
+          commands = []; launchReply = report; owned = label !== 'lost window';
+          const instance = nativeAndroidTargetDriver({...emulator, agentAPK: apk, agentSHA256: apkSHA256});
+          const now = Date.now();
+          const clock = t.mock.method(Date, 'now', () => now);
+          const short = label === 'short deadline' || label === 'foreign focus';
+          if (short) c.deadlineMs = now + 80;
+          focus = label === 'foreign focus' ? focused.replaceAll('dev.ninelives.fixture', 'other.app') : focused;
+          const count = reads.length;
+          probe = {label, reads, controller, budgets: [], snapshots: 0, closed: false,
+            expire: () => clock.mock.mockImplementation(() => now + 10001)};
+          try {
+            const opened = clean ? instance.openClean(c) : instance.open(c);
+            if (expected) {
+              await assert.rejects(opened, error => /open_failed_app_launch$/.test(error.message) &&
+                !String(error.cause).includes('private'), label);
+              assert.equal(instance.runtime(), undefined);
+              assert.deepEqual(instance.setup(), {classification: 'unknown', stage: 'open', phase: 'launch', reason: expected}, label);
+              assert.ok(probe.closed);
+            } else {
+              await opened;
+              assert.ok(instance.runtime());
+              assert.equal(instance.setup(), undefined);
+              assert.equal(probe.snapshots, 1);
+            }
+            assert.deepEqual(probe.budgets, Array(count).fill(short ? 80 : 10000), label);
+            assert.equal(reads.length, 0, label);
+            if (label === 'foreign focus') assert.equal(probe.snapshots, 0);
+            assert.equal(ran('shell am start -W '), 1, label);
+            assert.equal(ran('shell pm clear '), Number(clean), label);
+            assert.equal(ran('shell am force-stop'), 0, label);
+          } finally {
+            await instance.close();
+            clock.mock.restore();
+            probe = undefined;
+          }
+        }
+        launchReply = success;
+        focus = focused;
+        owned = true;
       });
       const native = nativeAndroidTargetDriver({...emulator, agentAPK: apk, agentSHA256: apkSHA256});
       t.after(() => native.close());

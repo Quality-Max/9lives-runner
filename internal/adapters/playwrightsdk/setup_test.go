@@ -296,3 +296,34 @@ func TestSetupOpenPhaseIsRecorded(t *testing.T) {
 		t.Fatalf("phase-less record rejected: %v", err)
 	}
 }
+
+func TestAndroidLaunchReasonsAreClosedAndScoped(t *testing.T) {
+	identity := owner
+	identity.Target = "android:finance"
+	for _, reason := range []string{"launch-command-failed", "launch-rejected", "launch-invalid-report", "launch-activity-mismatch",
+		"launch-am-timeout", "launch-activity-unverified", "launch-window-unverified"} {
+		setup := map[string]any{"classification": "unknown", "reason": reason, "stage": "open", "phase": "launch"}
+		f := setupFrames(identity.Target, setup)
+		f[4]["category"], f[4]["operation"], f[4]["reason"] = "action", "open", "operation_failed"
+		v, err := New().ValidateAttempt(stream(f), identity)
+		if err != nil || len(v.TargetSetup) != 1 || v.TargetSetup[0].Reason != reason || v.FailureCount != 1 ||
+			len(v.FailedTests) != 1 || v.FailedTests[0].SetupPhase != "launch" || v.FailedTests[0].Reason != "operation_failed" {
+			t.Fatalf("launch %s: %+v %v", reason, v, err)
+		}
+		for _, target := range []string{"ios:finance", "android-fake:finance"} {
+			other := identity
+			other.Target = target
+			if _, err := New().ValidateAttempt(stream(setupFrames(target, setup)), other); err == nil {
+				t.Fatalf("accepted %s for %s", reason, target)
+			}
+		}
+		setup["phase"] = "focus"
+		if _, err := New().ValidateAttempt(stream(f), identity); err == nil {
+			t.Fatalf("accepted %s outside launch", reason)
+		}
+	}
+	setup := map[string]any{"classification": "unknown", "reason": "launch-private", "stage": "open", "phase": "launch"}
+	if _, err := New().ValidateAttempt(stream(setupFrames(identity.Target, setup)), identity); err == nil {
+		t.Fatal("accepted free-form launch reason")
+	}
+}

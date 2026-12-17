@@ -11,7 +11,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {targetVersion} from './protocol';
 import {targetCapabilities, failureCaptureLimits, TargetSetupError, type TargetContext, type TargetFailureCapture, type TargetDriver, type TargetHandle, type SetupPhase, type TargetSetupRecord, type TargetRect, type TargetSize, type TargetDiagnostic, type WindowObservation, type BiometricOutcome, type TargetLayerEvidence} from './targets';
 import {vmServiceAddress, flutterHasIdentifier} from './flutter-semantics';
-import {activeDisplay, deviceStatePattern, emulatorVersion, displayPattern, imePattern, inputFocusPattern, launchReported, packagePattern, parseDeviceState, parseDisplays, parseIme, parseInputFocus, parseLogicalDisplays, parsePackageVersion, parsePosture, parseSigner, parseWindows, posturePattern, windowPattern, type DisplayInfo, type InputFocus, type Posture} from './android-device';
+import {activeDisplay, deviceStatePattern, emulatorVersion, displayPattern, imePattern, inputFocusPattern, drawPattern, launchDraw, launchReport, launchReported, packagePattern, parseDeviceState, parseDisplays, parseIme, parseInputFocus, parseLogicalDisplays, parsePackageVersion, parsePosture, parseSigner, parseWindows, posturePattern, windowPattern, type DisplayInfo, type InputFocus, type Posture} from './android-device';
 export {TargetSetupError, type TargetSetupRecord} from './targets';
 
 import {deviceProtocol, type DeviceChannel} from './device-protocol';
@@ -149,8 +149,9 @@ export function androidLeasePath(serial: string) {
 const elementKey = 'element-6066-11e4-a52e-4f735466cecf';
 const timeout = (c: TargetContext) => {
   c.signal.throwIfAborted();
-  if (c.deadlineMs <= Date.now()) throw failure('deadline');
-  return c.deadlineMs - Date.now();
+  const remaining = c.deadlineMs - Date.now();
+  if (remaining <= 0) throw failure('deadline');
+  return remaining;
 };
 // Native command output stays in memory and never becomes an error message,
 // diagnostic artifact or receipt. These commands have explicit, fixed arguments.
@@ -756,10 +757,61 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
   // standard-launch activity on top of the one the session started.
   const launch = ['shell', 'am', 'start', '-W', '-a', 'android.intent.action.MAIN', '-c', 'android.intent.category.LAUNCHER',
     '-n', `${options.appPackage}/${options.activity}`];
+  // On API 35 the dispatcher can focus an undrawn activity. After am's
+  // own wait expires, observe only that same resumed activity and process.
+  // Never send another intent. A replacement, unreadable state or lost
+  // agent fails closed, even if a window from the same package has focus.
+  let launchFailure: string | undefined;
+  const waitForLateFrame = async (c: TargetContext) => {
+    const bound = {...c, deadlineMs: Math.min(c.deadlineMs, Date.now() + 10_000)};
+    let identity: string | undefined;
+    const read = async () => {
+      check(bound);
+      const output = await adbRun(shell(`{ set -o pipefail; dumpsys activity activities 2>/dev/null | grep -Eo "${drawPattern}" && echo 9l-draw-end; } | head -c 8192`), bound);
+      check(bound);
+      const state = launchDraw(output, options.appPackage, options.activity);
+      if (!state || (identity && identity !== state.identity)) {
+        launchFailure = 'launch-activity-unverified';
+        throw failure('launch_failed');
+      }
+      identity = state.identity;
+      return state.drawn;
+    };
+    while (!await read()) {
+      if (timeout(bound) <= 150) throw failure('launch_failed');
+      await delay(150, undefined, {signal: bound.signal});
+    }
+    launchFailure = 'launch-window-unverified';
+    await untilInputFocus(bound);
+    check(bound);
+    if ((await current().call(bound, 'snapshot'))[0] !== 'true' || !await read()) throw failure('launch_failed');
+  };
+  const startActivity = (c: TargetContext) => command(adb, ['-s', serial, ...launch], c, env, 'both');
+  const openActivity = async (c: TargetContext, clean: boolean) => {
+    check(c);
+    let output: string;
+    try { output = await startActivity(c); }
+    catch (error) {
+      if (!interrupted(c)) launchFailure = 'launch-command-failed';
+      throw error;
+    }
+    check(c);
+    const report = launchReport(output, options);
+    if (report !== 'ok') {
+      launchFailure = report;
+      if (!clean || report !== 'launch-am-timeout') throw failure('launch_failed');
+      await waitForLateFrame(c);
+      launchFailure = undefined;
+    } else {
+      enter('input_focus');
+      await untilInputFocus(c);
+    }
+    check(c);
+  };
   // A reported launch can precede input focus. Wait for both before
   // returning control to a test that may immediately tap (#276, #244).
   const relaunch = async (c: TargetContext) => {
-    if (!launchReported(await adbRun(launch, c))) throw failure('relaunch_failed');
+    if (!launchReported(await startActivity(c))) throw failure('relaunch_failed');
     await untilInputFocus(c);
   };
   const appCommand = (script: 'mobile: activateApp', c: TargetContext) =>
@@ -1082,9 +1134,7 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
               await clearAppData(c, () => enter('clear_app_data', 'broadcast-barrier'));
             }
             enter('app_launch');
-            if (!launchReported(await adbRun(launch, c))) throw failure('launch_failed');
-            enter('input_focus');
-            await untilInputFocus(c);
+            await openActivity(c, clean);
           } else {
             const appiumPort = await freePort();
             base = `http://127.0.0.1:${appiumPort}/${owner}`;
@@ -1486,7 +1536,7 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
   const owned: TargetDriver = {kind, appId, version, capabilities, open, openClean: c => open(c, true), reset, runtime, close,
     openTimings: () => timings.snapshot(),
     setup: () => opening && !evidence && phase
-      ? {stage: 'open', phase, classification: 'unknown', reason: 'device-state-unknown'} : undefined,
+      ? {stage: 'open', phase, classification: 'unknown', reason: launchFailure ?? 'device-state-unknown'} : undefined,
     deviceSerial: () => agent && !closed ? serial : undefined,
     async terminate(c) {
       current();

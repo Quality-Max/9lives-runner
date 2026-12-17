@@ -389,6 +389,33 @@ An explicit block or mismatch retains its own classification and reason.
 A worker killed before it reports the phase can leave this field absent.
 A phase never establishes a successful launch or a test assertion.
 
+### Android launch diagnostics
+
+On a clean native open the driver sends the launcher intent once after the
+broadcast barrier. Android's `am start -W` can report `Status: timeout` while
+the caller still has time. On API 35 a delayed first frame can already have
+input focus. Only a complete timeout report for the requested component
+allows up to ten more seconds of read-only checks within the original
+deadline. The driver requires a drawn, resumed top activity, dispatcher
+focus and an agent snapshot of the app's active window. It rechecks the
+same activity and process after the snapshot. Unsupported dump formats,
+other users or custom process names can prevent this confirmation.
+Regular opens, resets, batch reuse and activation require `Status: ok`.
+
+For an unsuccessful Android open, `targetSetup[].phase` can be `launch`
+with classification `unknown` and one of these observations. The step keeps
+its own stop reason. No command output or process identifiers enter the record.
+
+| Reason | Observation |
+| --- | --- |
+| `launch-command-failed` | The adb command failed. |
+| `launch-rejected` | A command stream contained an explicit error. |
+| `launch-invalid-report` | The report was incomplete, conflicting or unrecognized. |
+| `launch-activity-mismatch` | The report named a different component. |
+| `launch-am-timeout` | Android's wait expired without subsequent confirmation of a drawn activity. |
+| `launch-activity-unverified` | After Android's timeout the driver could not establish a stable resumed activity and process. |
+| `launch-window-unverified` | After a late draw the driver could not confirm the app window and final activity state. |
+
 ### Measuring native startup
 
 After a native Android or iOS open settles, call `driver.openTimings?.()`
@@ -418,14 +445,14 @@ npm ci
 "$ANDROID_HOME/emulator/emulator" -list-avds
 export NINELIVES_ANDROID_AVD=NineLivesAgent35
 npm run smoke:android-agent
-npm run smoke:android-agent -- ambiguous missing agent-lost app-gone
+npm run smoke:android-agent -- late-frame ambiguous missing agent-lost app-gone
 ```
 
 The [transfer spec](../testdata/sdk/android/agent.spec.ts) opens and
 resets a local fixture, fills a recipient and amount, checks the initial
 unchecked state, taps Send once, then checks receipt visibility, exact text
 and the final checked state. The healthy case also checks that leaving the
-recipient field ran validation, for five target assertions in total.
+recipient field ran validation, for six target assertions in total.
 The two defective builds must fail at the wrong receipt
 text and missing confirmation respectively. The wrong-amount build sets
 the checkbox after writing the receipt. The spec waits for that change
@@ -436,6 +463,7 @@ one attempt even when three are requested.
 
 | Optional case | What the smoke requires |
 | --- | --- |
+| `late-frame` | The responsive fixture defers drawing for 12.5 seconds and must pass all six healthy transfer assertions. |
 | `ambiguous` | A duplicate resource ID stops the tap before input. The test needs a unique target. |
 | `missing` | An absent ID stops the tap. Without independent evidence of the intended control, the cause stays unknown. |
 | `agent-lost` | The spec stops the agent before the tap. The worker reports an unreachable agent and an automation failure. |

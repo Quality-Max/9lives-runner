@@ -53,11 +53,57 @@ export function parseInputFocus(text: string, appPackage: string): InputFocus {
   return owners.length ? 'other' : 'none';
 }
 
-/** Whether `am start -W` reported the launch: `Status: ok` (a cold start, or
- * an intent delivered to the running top instance) and no `Error:` line. A
- * timeout or an activity that was not started is not a launch. */
+function matchesComponent(value: string, pkg: string, activity: string) {
+  const full = (name: string) => name.startsWith('.') ? pkg + name : name;
+  const [owner, name, extra] = value.split('/');
+  return owner === pkg && !!name && extra === undefined && full(name) === full(activity);
+}
+
+// The shell can exit successfully even for a rejected intent or an expired
+// Android wait. Only a complete, unambiguous report can identify a late draw.
+export function launchReport(output: string, expected?: {appPackage: string; activity: string}) {
+  const lines = output.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  if (lines.some(line => /^(?:Error\b|Exception\b|SecurityException\b|Failure\b|java\.|android\.util\.AndroidException|adb:)/i.test(line)))
+    return 'launch-rejected';
+  const statuses = lines.filter(line => line.startsWith('Status:'));
+  const [status] = statuses;
+  if (statuses.length !== 1 || (status !== 'Status: ok' && status !== 'Status: timeout')) return 'launch-invalid-report';
+  if (expected) {
+    const targets = lines.filter(line => line.startsWith('Activity:'));
+    if (targets.length !== 1 || !targets[0].startsWith('Activity: ') || lines.indexOf(status) >= lines.indexOf(targets[0]) ||
+        lines.indexOf('Complete') <= lines.indexOf(targets[0]) || lines.lastIndexOf('Complete') !== lines.indexOf('Complete'))
+      return 'launch-invalid-report';
+    if (!matchesComponent(targets[0].slice('Activity: '.length), expected.appPackage, expected.activity)) return 'launch-activity-mismatch';
+    // Never recover a delivery warning, partial output or an unfamiliar response.
+    if (status === 'Status: timeout') {
+      const fields = [...lines];
+      if (fields[0].startsWith('Starting: Intent ')) fields.shift();
+      fields.shift(); // Status
+      if (/^LaunchState: (?:UNKNOWN \(-?\d{1,3}\)|COLD)$/.test(fields[0])) fields.shift();
+      if (fields.shift() !== targets[0]) return 'launch-invalid-report';
+      if (/^TotalTime: \d+$/.test(fields[0])) fields.shift();
+      if (fields.length !== 2 || !/^WaitTime: \d+$/.test(fields[0]) || fields[1] !== 'Complete') return 'launch-invalid-report';
+    }
+  }
+  return status === 'Status: ok' ? 'ok' : 'launch-am-timeout';
+}
+
 export function launchReported(output: string): boolean {
-  return /^Status: ok$/m.test(output) && !/^Error:/m.test(output);
+  return launchReport(output) === 'ok';
+}
+
+// API 35. Project only activity/process records and state flags on device.
+// A later task's drawn flag must never qualify the top activity.
+export const drawPattern = 'topResumedActivity=ActivityRecord[{][^}]+[}]|Hist +#[0-9]+: ActivityRecord[{][^}]+[}]|app=ProcessRecord[{][^}]+[}]|^ +state=[A-Z_]+|reportedDrawn=(true|false)';
+export function launchDraw(output: string, pkg: string, activity: string) {
+  const lines = output.split(/\r?\n/).map(line => line.trim());
+  if (lines.at(-1) !== '9l-draw-end' || lines.filter(line => line.startsWith('topResumedActivity=')).length !== 1) return;
+  const [top, hist, app, state, draw] = lines;
+  const record = /^topResumedActivity=(ActivityRecord\{[a-f0-9]+ u0 (\S+) t\d+\})$/.exec(top);
+  if (!record || !matchesComponent(record[2], pkg, activity) || /^Hist +#0: (.+)$/.exec(hist)?.[1] !== record[1]) return;
+  const process = /^app=ProcessRecord\{[a-f0-9]+ \d+:([^/]+)\/u0a\d+\}$/.exec(app);
+  if (process?.[1] !== pkg || state !== 'state=RESUMED' || !/^reportedDrawn=(true|false)$/.test(draw)) return;
+  return {identity: record[1] + app, drawn: draw === 'reportedDrawn=true'};
 }
 
 /** The input method UiAutomator2's `hideKeyboard` capability selects on an

@@ -65,6 +65,18 @@ public class MainActivity extends Activity {
   @Override public void onCreate(Bundle state) {
     super.onCreate(state);
     note("create");
+    if (FixtureMode.VALUE.equals("late-frame")) {
+      // Keep the main looper responsive but draw after API 35's am start -W wait.
+      final View decor = getWindow().getDecorView();
+      final long until = android.os.SystemClock.uptimeMillis() + 12500;
+      decor.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+        @Override public boolean onPreDraw() {
+          if (android.os.SystemClock.uptimeMillis() < until) return false;
+          decor.getViewTreeObserver().removeOnPreDrawListener(this);
+          return true;
+        }
+      });
+    }
     if (FixtureMode.VALUE.equals("isolation")) { isolation(); return; }
     if (FixtureMode.VALUE.equals("semantics-delayed")) {
       // am start -W can finish before asynchronous app content is ready.
@@ -99,7 +111,7 @@ public class MainActivity extends Activity {
     TextView receipt = new TextView(this);
     receipt.setId(R.id.receipt);
     layout.addView(receipt);
-    if (FixtureMode.VALUE.equals("healthy")) {
+    if (FixtureMode.VALUE.equals("healthy") || FixtureMode.VALUE.equals("late-frame")) {
       recipient.setOnFocusChangeListener(new View.OnFocusChangeListener() {
         @Override public void onFocusChange(View view, boolean hasFocus) {
           if (!hasFocus && recipient.length() > 0) receipt.setText("Recipient checked");

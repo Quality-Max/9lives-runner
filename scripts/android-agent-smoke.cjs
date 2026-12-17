@@ -16,7 +16,7 @@ const failures = {
   'agent-lost': ['operation_failed', 'automation', 'unread'],
   'app-gone': ['operation_failed', 'app', 'failed'],
 };
-const cases = smokeCases(process.argv.slice(2), ['healthy', 'defect', 'state-defect'], failures);
+const cases = smokeCases(process.argv.slice(2), ['healthy', 'defect', 'state-defect'], failures, ['late-frame']);
 assert(process.env.ANDROID_HOME && process.env.JAVA_HOME, 'set ANDROID_HOME and JAVA_HOME');
 assert.match(process.env.NINELIVES_ANDROID_AVD || '', /^[a-zA-Z0-9_.-]{1,100}$/, 'set NINELIVES_ANDROID_AVD to an installed AVD');
 const root = path.resolve(__dirname, '..');
@@ -64,19 +64,20 @@ async function main() {
   fs.writeFileSync(provenance, creation.stdout, {mode: 0o600});
   const agent = installDriver(command, engine, 'android');
   const fixtures = new Map();
-  for (const mode of cases) {
-    console.log(`Running Android ${mode}`);
+  for (const scenario of cases) {
+    const mode = scenario === 'late-frame' ? 'healthy' : scenario;
+    console.log(`Running Android ${scenario}`);
     const fault = mode === 'agent-lost' || mode === 'app-gone';
-    const name = fault ? 'healthy' : mode;
+    const name = fault ? 'healthy' : scenario;
     if (!fixtures.has(name)) fixtures.set(name, build(name));
     const fixture = fixtures.get(name);
     const before = inventory();
     const run = command(engine, ['run', spec, '--sdk', '--config', 'testdata/sdk/android.config.ts', '--target', 'android:finance',
       '--agent-provenance', provenance, '--timeout', '5m', '--deadline', '6m', '--attempts', '3',
-      '--receipt-dir', path.join(work, mode), '--format', 'json',
+      '--receipt-dir', path.join(work, scenario), '--format', 'json',
       '--pass-env', 'NINELIVES_DRIVER_DIR,NINELIVES_ANDROID_CASE,NINELIVES_ANDROID_REQUIRE_HOST_GATEWAY,NINELIVES_ANDROID_SNAPSHOT,NINELIVES_ANDROID_BOOT_SHA256,NINELIVES_ANDROID_AVD,ANDROID_HOME,ANDROID_AVD_HOME,JAVA_HOME'],
-      {env: {...process.env, NINELIVES_ANDROID_CASE: mode}});
-    fs.writeFileSync(path.join(work, mode + '.json'), run.stdout, {mode: 0o600});
+      {env: {...process.env, NINELIVES_ANDROID_CASE: scenario}});
+    fs.writeFileSync(path.join(work, scenario + '.json'), run.stdout, {mode: 0o600});
     // adb can keep the exited emulator in its offline list while the
     // host is busy. Require the exact original inventory before continuing.
     const cleanupDeadline = Date.now() + 15000;
@@ -124,7 +125,7 @@ async function main() {
       assert.equal(layer.server, 'unread');
       if (mode === 'app-gone') assert.equal(layer.appProcess, 'gone');
     }
-    console.log(`${mode} passed smoke checks on Android API ${runtime.api} (${steps.at(-1).operation} ${steps.at(-1).status})`);
+    console.log(`${scenario} passed smoke checks on Android API ${runtime.api} (${steps.at(-1).operation} ${steps.at(-1).status})`);
   }
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });
