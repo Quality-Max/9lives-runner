@@ -42,7 +42,9 @@ module.exports = async function checkSearchPages(browser, base) {
       }
       if (path === '/') {
         for (const link of await page.locator('nav[aria-label="9lives guides"] a').all()) {
-          linked.add(await link.getAttribute('href'));
+          const href = await link.getAttribute('href');
+          // The docs subdomain serves the canonical /docs page at its root.
+          linked.add(href === 'https://docs.9lives.run/' ? '/docs' : href);
         }
       }
       if (path === '/docs') {

@@ -258,6 +258,10 @@ data from that site is loaded by the guide. The search smoke test resolves
 sitemap paths and preview images against the site under test and checks the
 declared production origin before requesting an image.
 
+The homepage and README link to `https://docs.9lives.run/` on the same
+Vercel project. These links use ordinary browser navigation. The homepage
+does not prefetch content from the documentation subdomain.
+
 When Vercel omits the repository root, the website build reads public guide
 sources and the SDK manifest over HTTPS from `raw.githubusercontent.com`.
 Paths come from the reviewed catalog and the revision is the full deployment
