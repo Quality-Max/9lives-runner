@@ -22,11 +22,18 @@ unless `NINELIVES_VERSION=vX.Y.Z` pins another, and installs `9l`,
 staging directory. It refuses a destination `9l` that is a symlink or another
 CLI, and legal-file destinations that are not regular files.
 
-## Documentation at /docs
+## Documentation at docs.9lives.run
+
+The documentation host serves the overview at `/` and articles at `/docs/<slug>`.
+The Next.js proxy sends legacy `9lives.run/docs` URLs to those addresses with a 301.
+It preserves the query string and leaves previews on their own host. The installer
+redirect applies only to the main landing page and previews. The docs host serves
+its own `/robots.txt` and `/sitemap.xml` from the static `docs-` files.
+Submit both hosts’ sitemaps in the 9lives.run domain property in Search Console.
 
 Run `npm ci` and `npm run dev` in `website/` from a full checkout. Local builds use the Markdown and SDK manifest from that checkout. When Vercel supplies just `website/`, the build fetches the catalog sources and SDK manifest from the public repository at `VERCEL_GIT_COMMIT_SHA`. A missing commit or source file stops the build. Enable files outside the root directory in Vercel to use the checkout directly.
 
-`scripts/docs-catalog.mjs` defines the navigation, source paths and page descriptions. Add each new URL to `public/sitemap.xml`. Keep the stable slug when changing a guide’s title. Add the source to the workflow paths and the Vercel ignore command if it sits outside the existing inputs.
+`scripts/docs-catalog.mjs` defines the navigation, source paths and page descriptions. Add each new guide URL to `public/docs-sitemap.xml`. Keep the stable slug when changing a guide’s title. Add the source to the workflow paths and the Vercel ignore command if it sits outside the existing inputs.
 
 The predev, pretest and both prebuild hooks run `node scripts/docs.mjs`. Rerun it after editing Markdown while the dev server is running. It builds the server-only page data, plain Markdown copies under `/docs-source/` and a local search index that loads when someone opens search. The compiler disables raw HTML, highlights fenced examples, checks internal heading links and sends repository links outside the catalog to GitHub. Include only public, reviewed examples. The transfer panel uses the validated records shared with `/transfer-demo`. It never starts a device.
 
@@ -113,7 +120,7 @@ links together. Add its URL to the footer, guide navigation, sitemap and
 Re-export it after changing the home page or shared footer.
 
 The Website workflow runs `scripts/search-smoke.cjs` through the usual
-`node scripts/site-smoke.cjs` check. It fetches the sitemap, visits every
+`node scripts/site-smoke.cjs` check. It fetches both sitemaps, visits every
 listed page without JavaScript and checks titles, canonical URLs, social
 images, structured data and guide links. A successful crawl establishes
 availability only. Use Search Console and Bing Webmaster Tools to check

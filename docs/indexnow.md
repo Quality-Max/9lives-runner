@@ -10,6 +10,11 @@ ownership proof required by IndexNow; the second identifies the deployed
 commit. Treat the key as a credential even though search engines must be able
 to fetch its verification file.
 
+The shared deployment serves both `9lives.run` and `docs.9lives.run`.
+Each host has its own sitemap and IndexNow submission. The workflow verifies
+the deployed commit and ownership proof separately on each host. Only URLs
+from that host are allowed in its submission.
+
 After changes to the site merge to `main`, the IndexNow GitHub workflow waits
 for up to 15 minutes for the canonical production host to serve that exact
 commit. It retrieves the ownership proof without logging it, then submits

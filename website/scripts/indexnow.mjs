@@ -3,7 +3,10 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-export const origin = 'https://9lives.run';
+import { origin, docsOrigin } from '../origins.mjs';
+
+export { origin, docsOrigin };
+const sitemaps = new Map([[origin, 'sitemap.xml'], [docsOrigin, 'docs-sitemap.xml']]);
 class IndexNowError extends Error {}
 const publicDir = new URL('../public/', import.meta.url);
 const keyFile = new URL('indexnow-key.txt', publicDir);
@@ -14,14 +17,15 @@ export function validKey(key) {
 }
 
 // These sites use a flat, repository-owned urlset, not a sitemap index.
-export function sitemapUrls(xml) {
+export function sitemapUrls(xml, site = origin) {
+  if (!sitemaps.has(site)) throw new IndexNowError('Unexpected sitemap origin');
   if (!/<urlset\b/.test(xml) || /<!DOCTYPE|<!ENTITY/i.test(xml)) {
     throw new IndexNowError('Expected a flat sitemap urlset');
   }
   const urls = [...xml.matchAll(/<loc>\s*([^<]+?)\s*<\/loc>/g)].map((match) => {
     const value = match[1].replaceAll('&amp;', '&');
     const url = new URL(value);
-    if (url.origin !== origin || url.username || url.password || url.search || url.hash) {
+    if (url.origin !== site || url.username || url.password || url.search || url.hash) {
       throw new IndexNowError('Sitemap must contain canonical public URLs only');
     }
     return url.href;
@@ -48,23 +52,24 @@ export async function prepare(env = process.env) {
   console.log('IndexNow verification files prepared');
 }
 
-async function getText(path, fetcher) {
-  const response = await fetcher(`${origin}/${path}`, {
+async function getText(site, path, fetcher) {
+  const response = await fetcher(`${site}/${path}`, {
     redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(10000),
   });
   if (response.status !== 200) throw new IndexNowError('Production verification file unavailable');
   return (await response.text()).trim();
 }
 
-export async function submit({ revision, fetcher = fetch, wait = sleep, attempts = 90 }) {
+export async function submit({ revision, fetcher = fetch, wait = sleep, attempts = 90, site = origin }) {
+  if (!sitemaps.has(site)) throw new IndexNowError('Unexpected sitemap origin');
   if (!/^[a-f0-9]{40}$/.test(revision ?? '')) throw new IndexNowError('Expected production commit SHA');
-  const urlList = sitemapUrls(await readFile(new URL('sitemap.xml', publicDir), 'utf8'));
+  const urlList = sitemapUrls(await readFile(new URL(sitemaps.get(site), publicDir), 'utf8'), site);
   let key;
   const deadline = Date.now() + 15 * 60 * 1000;
   for (let attempt = 0; attempt < attempts && Date.now() < deadline; attempt++) {
     try {
-      if (await getText('indexnow-deployment.txt', fetcher) === revision) {
-        const candidate = await getText('indexnow-key.txt', fetcher);
+      if (await getText(site, 'indexnow-deployment.txt', fetcher) === revision) {
+        const candidate = await getText(site, 'indexnow-key.txt', fetcher);
         if (validKey(candidate)) { key = candidate; break; }
       }
     } catch {
@@ -76,13 +81,13 @@ export async function submit({ revision, fetcher = fetch, wait = sleep, attempts
   const response = await fetcher('https://api.indexnow.org/indexnow', {
     method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15000),
     headers: { 'Content-Type': 'application/json; charset=utf-8' },
-    body: JSON.stringify({ host: new URL(origin).host, key,
-      keyLocation: `${origin}/indexnow-key.txt`, urlList }),
+    body: JSON.stringify({ host: new URL(site).host, key,
+      keyLocation: `${site}/indexnow-key.txt`, urlList }),
   });
   if (![200, 202].includes(response.status)) {
     throw new IndexNowError(`IndexNow rejected submission (HTTP ${response.status})`);
   }
-  console.log(`IndexNow received ${urlList.length} URLs (HTTP ${response.status})`);
+  console.log(`IndexNow received ${urlList.length} URLs for ${site} (HTTP ${response.status})`);
   if (response.status === 202) console.log('Ownership validation is pending');
   return response.status;
 }
@@ -90,7 +95,9 @@ export async function submit({ revision, fetcher = fetch, wait = sleep, attempts
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   try {
     if (process.argv[2] === 'prepare') await prepare();
-    else if (process.argv[2] === 'submit') await submit({ revision: process.env.GITHUB_SHA });
+    else if (process.argv[2] === 'submit') {
+      await Promise.all([...sitemaps.keys()].map(site => submit({ revision: process.env.GITHUB_SHA, site })));
+    }
     else throw new IndexNowError('Use prepare or submit');
   } catch (error) {
     // Even network exceptions can contain request data. Emit only a safe status.

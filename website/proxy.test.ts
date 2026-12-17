@@ -100,3 +100,31 @@ describe('installer content negotiation', () => {
     expect(response.headers.get('x-middleware-next')).toBe('1');
   });
 });
+
+describe('canonical documentation domain', () => {
+  function request(host: string, path: string) {
+    return proxy(new NextRequest('https://preview.example' + path, { headers: { host } }));
+  }
+
+  it.each([
+    ['/docs', '/'],
+    ['/docs/native-ios?source=readme', '/docs/native-ios?source=readme'],
+  ])('moves %s permanently and keeps the destination reachable', (path, target) => {
+    const response = request('9lives.run', path);
+    expect(response.status).toBe(301);
+    expect(response.headers.get('location')).toBe('https://docs.9lives.run' + target);
+    expect(request('docs.9lives.run', target).status).toBe(200);
+    expect(request('preview.example', path).status).toBe(200);
+  });
+
+  it.each([
+    ['/', '/docs'],
+    ['/robots.txt', '/docs-robots.txt'],
+    ['/sitemap.xml', '/docs-sitemap.xml'],
+  ])('serves %s on the docs host without a public redirect', (path, target) => {
+    const response = request('docs.9lives.run', path);
+    expect(new URL(response.headers.get('x-middleware-rewrite')!).pathname).toBe(target);
+    expect(request('docs.9lives.run', target).headers.get('x-middleware-rewrite')).toBeNull();
+    expect(request('9lives.run', path).headers.get('x-middleware-rewrite')).toBeNull();
+  });
+});

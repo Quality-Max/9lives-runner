@@ -16,9 +16,24 @@ async function guide(params: Params['params']) {
   return pages[path as keyof typeof pages];
 }
 
+// Keep descriptive Markdown headings in the article and use concise search titles.
+const searchTitles: Record<string, string> = {
+  quickstart: 'Run your first Playwright spec',
+  transfer: 'Test a transfer on web, Android and iOS',
+  'first-run': 'Catch a checkout bug with Playwright',
+  confirm: 'Verify a fix across two Git revisions',
+  verify: 'Verify HTTP postconditions independently',
+  'test-assessment': 'Assess Playwright test coverage',
+  mcp: 'MCP server for coding agents',
+  cli: 'CLI command reference',
+  compatibility: 'Playwright and mobile driver compatibility',
+  'ios-driver': 'Appium setup for iOS Simulator',
+  'android-driver': 'Appium and UiAutomator2 for Android',
+};
+
 export async function generateMetadata({ params }: Params) {
   const doc = await guide(params);
-  return docMeta(doc.path, doc.title + ' | 9lives Docs');
+  return docMeta(doc.path, (searchTitles[doc.slug] ?? doc.title) + ' | 9lives Docs');
 }
 
 export default async function Article({ params }: Params) {

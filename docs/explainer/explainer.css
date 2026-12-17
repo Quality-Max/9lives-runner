@@ -46,6 +46,7 @@ code { font-family: var(--font-code); font-size: .86em; }
 .hunt-banner-cta { color: var(--text-link); font-size: 13px; font-weight: 700; }
 .hunt-banner:hover .hunt-banner-cta, .hunt-banner:focus-visible .hunt-banner-cta { text-decoration: underline; text-underline-offset: 3px; }
 .actions { display: flex; gap: 12px; flex-wrap: wrap; margin-block: 30px 18px; }
+.hero .actions .text-link { align-self: center; padding-block: 12px; font-size: 13px; }
 .button { display: inline-flex; align-items: center; justify-content: center; gap: 16px; border-radius: 8px; padding: 13px 18px; min-height: 48px; font-size: 13px; font-weight: 600; }
 .primary { background: var(--btn-primary-bg); color: var(--btn-primary-text); border: 1px solid transparent; }
 .primary:hover { background: var(--btn-primary-hover); color: var(--btn-primary-text); }

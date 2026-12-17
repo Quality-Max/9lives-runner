@@ -4,6 +4,8 @@ import { fileURLToPath } from 'node:url';
 import MarkdownIt from 'markdown-it';
 import GithubSlugger from 'github-slugger';
 import hljs from 'highlight.js/lib/common';
+import { docsUrl, docsOrigin } from '../origins.mjs';
+import { sitemapUrls } from './indexnow.mjs';
 import { catalog } from './docs-catalog.mjs';
 
 process.chdir(dirname(fileURLToPath(import.meta.url)) + '/..');
@@ -59,7 +61,7 @@ function resolveLink(doc, link) {
     return (relative ? path : '') + fragment;
   }
   if (file === '.' || file === '') return repo + fragment;
-  if (file === 'docs/README.md' && !hash) return '/docs';
+  if (file === 'docs/README.md' && !hash) return docsUrl('/docs');
   const directory = !posix.extname(file);
   return repo + (directory ? '/tree/main/' : '/blob/main/') + file + fragment;
 }
@@ -97,16 +99,15 @@ for (const doc of docs) {
 for (const [source, path, hash] of fragments) {
   if (!pages[path].ids.includes(hash)) throw Error(source + ' links to missing ' + path + '#' + hash);
 }
-const sitemap = readFileSync('public/sitemap.xml', 'utf8');
-const routes = ['/docs', ...docs.map(doc => doc.path)];
-const published = Array.from(sitemap.matchAll(/<loc>https:\/\/9lives\.run(\/docs[^<]*)<\/loc>/g), m => m[1]);
-if (routes.sort().join() !== published.sort().join()) throw Error('Update the documentation URLs in public/sitemap.xml');
+const published = sitemapUrls(readFileSync('public/docs-sitemap.xml', 'utf8'), docsOrigin);
+const routes = ['/docs', ...docs.map(doc => doc.path)].map(docsUrl);
+if (routes.sort().join() !== published.sort().join()) throw Error('Update the documentation URLs in public/docs-sitemap.xml');
 // Serve plain text from this build, including guides that have not reached main yet.
 mkdirSync('public/docs-source', { recursive: true });
 for (const doc of docs) {
   writeFileSync('public/docs-source/' + doc.slug + '.txt', content.get(doc.file));
 }
-const directory = docs.map(doc => '- [' + doc.label + '](https://9lives.run' + doc.path + ') — ' + doc.description);
+const directory = docs.map(doc => '- [' + doc.label + '](' + docsUrl(doc.path) + ') — ' + doc.description);
 writeFileSync('public/docs-source/index.txt', '# 9lives documentation\n\n' + directory.join('\n') + '\n');
 mkdirSync('.docs', { recursive: true });
 writeFileSync('.docs/content.json', JSON.stringify({ docs, pages, version: JSON.parse(content.get(sdk)).version }));

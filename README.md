@@ -13,9 +13,9 @@ controls. The experimental Android instrumentation and iOS Simulator XCTest
 drivers work **without Appium**.
 
 [Documentation](https://docs.9lives.run/) ·
-[Run your first spec](https://9lives.run/docs/quickstart) ·
+[Run your first spec](https://docs.9lives.run/docs/quickstart) ·
 [Mobile testing guide](https://9lives.run/playwright-mobile-testing) ·
-[MCP results](https://9lives.run/docs/mcp) ·
+[MCP results](https://docs.9lives.run/docs/mcp) ·
 [Research](https://9lives.run/research) · [Press kit](https://9lives.run/press)
 
 The CLI includes a [built-in MCP server](#give-it-to-your-coding-agent).

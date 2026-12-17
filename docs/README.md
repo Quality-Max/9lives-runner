@@ -1,10 +1,10 @@
 # 9lives documentation
 
-[Browse the searchable documentation](https://9lives.run/docs), try the native [XCTest](native-ios.md) and [instrumentation](native-android.md) quickstarts, or [learn to read a receipt](read-results.md).
+[Browse the searchable documentation](https://docs.9lives.run/), try the native [XCTest](native-ios.md) and [instrumentation](native-android.md) quickstarts, or [learn to read a receipt](read-results.md).
 
 Start with the [mobile testing guide](https://9lives.run/playwright-mobile-testing)
 or go straight to [Android](https://9lives.run/playwright-android),
-[iOS Simulator](https://9lives.run/playwright-ios) or [agent results](https://9lives.run/docs/mcp).
+[iOS Simulator](https://9lives.run/playwright-ios) or [agent results](https://docs.9lives.run/docs/mcp).
 
 | Guide | Start here when |
 | --- | --- |
