@@ -258,6 +258,13 @@ data from that site is loaded by the guide. The search smoke test resolves
 sitemap paths and preview images against the site under test and checks the
 declared production origin before requesting an image.
 
+When Vercel omits the repository root, the website build reads public guide
+sources and the SDK manifest over HTTPS from `raw.githubusercontent.com`.
+Paths come from the reviewed catalog and the revision is the full deployment
+commit SHA. The build sends no credentials, rejects redirects and fails when
+a source is unavailable. It trusts GitHub for those bytes. The renderer
+disables raw HTML. Reader searches stay in the browser.
+
 ## Review trigger
 
 Update this model in the same PR that adds persistence, an MCP tool, an

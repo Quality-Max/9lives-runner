@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync, mkdirSync, statSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { dirname, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import MarkdownIt from 'markdown-it';
@@ -12,6 +12,27 @@ const docs = Object.entries(catalog).flatMap(([group, entries]) =>
   entries.map(([slug, label, description, file = 'docs/' + slug + '.md']) =>
     ({ group, label, slug, description, file, path: '/docs/' + slug })));
 const sources = new Map(docs.map(doc => [doc.file, doc.path]));
+// Vercel can provide only the website directory. Never mix revisions or
+// silently use main when the deployment source is unavailable.
+const sdk = 'packages/playwright/package.json';
+const files = [...sources.keys(), sdk];
+const content = new Map();
+if (process.env.VERCEL === '1' && !existsSync('../docs')) {
+  const sha = process.env.VERCEL_GIT_COMMIT_SHA;
+  if (!/^[a-f0-9]{40}$/.test(sha ?? '')) throw Error('A full Git commit SHA is required for a website-only build');
+  const base = 'https://raw.githubusercontent.com/Quality-Max/9lives-runner/' + sha + '/';
+  for (let i = 0; i < files.length; i += 6) {
+    await Promise.all(files.slice(i, i + 6).map(async file => {
+      const response = await fetch(base + file, {
+        credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout(15000),
+      });
+      if (!response.ok) throw Error('Cannot read ' + file + ' at ' + sha + ' (HTTP ' + response.status + ')');
+      content.set(file, await response.text());
+    }));
+  }
+} else {
+  for (const file of files) content.set(file, readFileSync('../' + file, 'utf8'));
+}
 const pages = {};
 const index = [];
 const fragments = [];
@@ -39,13 +60,13 @@ function resolveLink(doc, link) {
   }
   if (file === '.' || file === '') return repo + fragment;
   if (file === 'docs/README.md' && !hash) return '/docs';
-  const directory = statSync('../' + decodeURIComponent(file), { throwIfNoEntry: false })?.isDirectory();
+  const directory = !posix.extname(file);
   return repo + (directory ? '/tree/main/' : '/blob/main/') + file + fragment;
 }
 
 for (const doc of docs) {
   const slugger = new GithubSlugger();
-  const tokens = md.parse(readFileSync('../' + doc.file, 'utf8'), {});
+  const tokens = md.parse(content.get(doc.file), {});
   if (tokens[0]?.tag !== 'h1') throw Error('Missing title in ' + doc.file);
   const title = tokens[1].content.replaceAll('`', '');
   const sections = [];
@@ -83,11 +104,11 @@ if (routes.sort().join() !== published.sort().join()) throw Error('Update the do
 // Serve plain text from this build, including guides that have not reached main yet.
 mkdirSync('public/docs-source', { recursive: true });
 for (const doc of docs) {
-  writeFileSync('public/docs-source/' + doc.slug + '.txt', readFileSync('../' + doc.file));
+  writeFileSync('public/docs-source/' + doc.slug + '.txt', content.get(doc.file));
 }
 const directory = docs.map(doc => '- [' + doc.label + '](https://9lives.run' + doc.path + ') — ' + doc.description);
 writeFileSync('public/docs-source/index.txt', '# 9lives documentation\n\n' + directory.join('\n') + '\n');
 mkdirSync('.docs', { recursive: true });
-writeFileSync('.docs/content.json', JSON.stringify({ docs, pages, version: JSON.parse(readFileSync('../packages/playwright/package.json')).version }));
+writeFileSync('.docs/content.json', JSON.stringify({ docs, pages, version: JSON.parse(content.get(sdk)).version }));
 writeFileSync('public/docs-search.json', JSON.stringify(index));
 console.log('Prepared ' + docs.length + ' guides and ' + index.length + ' searchable sections.');

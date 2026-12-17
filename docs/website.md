@@ -24,7 +24,7 @@ CLI, and legal-file destinations that are not regular files.
 
 ## Documentation at /docs
 
-Run `npm ci` and `npm run dev` in `website/` from a full checkout. The build needs the repository files outside the website root. Enable the Vercel project setting that includes files outside the root directory.
+Run `npm ci` and `npm run dev` in `website/` from a full checkout. Local builds use the Markdown and SDK manifest from that checkout. When Vercel supplies just `website/`, the build fetches the catalog sources and SDK manifest from the public repository at `VERCEL_GIT_COMMIT_SHA`. A missing commit or source file stops the build. Enable files outside the root directory in Vercel to use the checkout directly.
 
 `scripts/docs-catalog.mjs` defines the navigation, source paths and page descriptions. Add each new URL to `public/sitemap.xml`. Keep the stable slug when changing a guide’s title. Add the source to the workflow paths and the Vercel ignore command if it sits outside the existing inputs.
 
