@@ -5,9 +5,13 @@ on:
     paths:
       - 'website/**'
       - 'install/**'
-      - 'docs/explainer/**'
+      - 'docs/**'
+      - 'demo/transfer/**'
+      - 'demo/first-run/**'
+      - 'packages/playwright/package.json'
       - 'scripts/site-smoke.cjs'
       - 'scripts/search-smoke.cjs'
+      - 'scripts/docs-smoke.cjs'
       - 'scripts/sync-hunt.cjs'
       - 'scripts/hunt-smoke.cjs'
       - 'demo/jev/cats.html'
@@ -19,9 +23,13 @@ on:
     paths:
       - 'website/**'
       - 'install/**'
-      - 'docs/explainer/**'
+      - 'docs/**'
+      - 'demo/transfer/**'
+      - 'demo/first-run/**'
+      - 'packages/playwright/package.json'
       - 'scripts/site-smoke.cjs'
       - 'scripts/search-smoke.cjs'
+      - 'scripts/docs-smoke.cjs'
       - 'scripts/sync-hunt.cjs'
       - 'scripts/hunt-smoke.cjs'
       - 'demo/jev/cats.html'
@@ -76,7 +84,7 @@ jobs:
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT
           ready=false
-          for attempt in $(seq 1 30); do
+          for _ in $(seq 1 30); do
             if curl --fail --silent --output /dev/null http://localhost:3000/; then
               ready=true
               break

@@ -25,6 +25,7 @@ function policy(path) {
   const browser = await chromium.launch();
   try {
     await require('./search-smoke.cjs')(browser, process.argv[2] || 'http://localhost:3000/');
+    await require('./docs-smoke.cjs')(browser, process.argv[2] || 'http://localhost:3000/');
     for (const [name, url] of [['home', process.argv[2] || 'http://localhost:3000/'], ['overview', `http://127.0.0.1:${server.address().port}/`]]) {
       const context = await browser.newContext({ colorScheme: 'light', permissions: ['clipboard-read', 'clipboard-write'] });
       const page = await context.newPage();

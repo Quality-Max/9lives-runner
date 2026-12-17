@@ -32,7 +32,7 @@ it('starts with ordinary Playwright execution and keeps optional paths clear', (
   }
   expect(screen.getByText(/The SDK is optional/)).toBeTruthy();
   expect(screen.getByText(/goal completion is unverified/)).toBeTruthy();
-  expect(screen.getAllByRole('link', { name: 'Quickstart' }).every(link => link.getAttribute('href') === 'https://github.com/Quality-Max/9lives-runner/blob/main/docs/run-existing-project.md')).toBe(true);
+  expect(screen.getAllByRole('link', { name: 'Quickstart' }).every(link => link.getAttribute('href') === '/docs/quickstart')).toBe(true);
   expect(screen.getByRole('link', { name: 'Runnable example' }).getAttribute('href')).toBe('https://github.com/Quality-Max/9lives-runner/blob/main/demo/first-run/README.md');
   expect(screen.getByRole('link', { name: 'Read the migration guide' }).getAttribute('href')).toContain('MIGRATING_TO_GO.md');
 });

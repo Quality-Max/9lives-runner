@@ -12,6 +12,8 @@ module.exports = async function checkSearchPages(browser, base) {
     const titles = new Set();
     const guides = new Set();
     const linked = new Set();
+    const articles = new Set();
+    const navigation = new Set();
     for (const url of urls) {
       const path = new URL(url).pathname;
       const response = await page.goto(local(path), { waitUntil: 'load' });
@@ -43,15 +45,31 @@ module.exports = async function checkSearchPages(browser, base) {
           linked.add(await link.getAttribute('href'));
         }
       }
-      if (await page.locator('main.guide').count()) {
-        guides.add(path);
-        assert.ok(llms.includes('(' + url + ')'), path);
+      if (path === '/docs') {
+        for (const link of await page.locator('#docs-menu details a').all()) {
+          navigation.add(await link.getAttribute('href'));
+        }
+      }
+      if (await page.locator('main.docs-main').count()) {
+        articles.add(path);
+        const source = await attribute('.docs-support a[href^="/docs-source/"]', 'href');
+        const markdown = await context.request.get(local(source));
+        assert.equal(markdown.status(), 200, source);
+        assert.match(await markdown.text(), /^# /, source);
+      }
+      if (await page.locator('main.guide, main.docs-main').count()) {
+        if (linked.has(path) || !path.startsWith('/docs/')) {
+          guides.add(path);
+          assert.ok(llms.includes('(' + url + ')'), path);
+        }
         assert.equal(await attribute('nav a[aria-current="page"]', 'href'), path);
-        assert.ok(await page.locator('article > p').count() > 1, path);
+        assert.ok(await page.locator('article p').count() > 1, path);
         await page.evaluate(() => document.fonts.ready);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), path);
       }
     }
+    assert.ok(navigation.has('/docs/native-ios') && navigation.has('/docs/native-android'));
+    assert.deepEqual(articles, navigation, 'Every documentation page must appear in navigation and the sitemap');
     assert.ok(guides.has('/docs/quickstart') && guides.has('/playwright-mobile-testing'));
     assert.deepEqual(guides, linked, 'Footer guides and sitemap must agree');
     console.log('PASS:', urls.length, 'canonical pages with HTML metadata, JSON-LD and social images');

@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { demo, Guide, metadataFor, Sample, source } from '../guide';
 
 const topic = {
@@ -11,6 +12,7 @@ export const metadata = metadataFor(topic);
 export default function IOS() {
   return <Guide topic={topic}>
     <p>9lives can run a Playwright Test scenario against a native app in iOS Simulator using the experimental XCTest driver. Qualification is limited to one documented Mac. Real iPhones and hosted CI remain unqualified.</p>
+    <p><Link href="/docs/native-ios">Follow the native XCTest quickstart →</Link></p>
     <h2>Which Mac and runtime do I need?</h2>
     <p>Follow the <a href={demo + '#add-native-targets'}>transfer demo setup</a> on Apple silicon with full Xcode, an iPhone 16 device type and a compatible Simulator runtime. Set <code>NINELIVES_IOS_OS</code> to the installed runtime version. Review the <a href={source + 'docs/device-protocol.md'}>native driver requirements</a> before building.</p>
     <Sample label="From the prepared 9lives repository">{`9l driver install ios
