@@ -4,6 +4,14 @@ From 0.2.0 the CLI and `@9l/playwright` share one version and are released
 together by one `v<version>` tag. Earlier entries keep their separate CLI and
 SDK versions.
 
+## Unreleased
+
+### Added
+
+- Search the [9lives documentation](https://9lives.run/docs) by command or
+  topic, follow the native XCTest and Android instrumentation quickstarts,
+  and compare recorded results for the same transfer test on three platforms.
+
 ## 0.10.3 — 2026-12-17
 
 Upgrade the 9lives CLI and `@9l/playwright` to 0.10.3 together. The SDK
