@@ -1562,7 +1562,7 @@ func writeResult(w io.Writer, result runner.RunSummary, paths bool) {
 	// Names the caller typed need no echo. Names a project file added do.
 	printPassEnv(w, result.PassEnv, result.ProjectSettings != nil)
 	for _, receipt := range result.Receipts {
-		fmt.Fprintf(w, "  %-8s %s", strings.ToUpper(string(receipt.Status)), displayPath(receipt.Spec))
+		fmt.Fprintf(w, "  %-8s %s", strings.ToUpper(string(receipt.Status)), shownSpec(receipt.Spec))
 		if paths && receipt.ReceiptPath != "" {
 			fmt.Fprintf(w, "  %s", displayPath(receipt.ReceiptPath))
 		}
@@ -1906,6 +1906,16 @@ func printFailureSummary(w io.Writer, summary runner.FailureSummary) {
 	if len(summary.Tests) > 0 && hintsFor(w) {
 		fmt.Fprintln(w, "           --failure-details adds each failed test's title, line and error")
 	}
+}
+
+// shownSpec is a job's spec as the report prints it: an absolute path below
+// the working directory is shortened, and anything else stays as recorded,
+// separators included.
+func shownSpec(spec string) string {
+	if !filepath.IsAbs(spec) {
+		return spec
+	}
+	return displayPath(spec)
 }
 
 // displayPath shortens a path below the working directory.
