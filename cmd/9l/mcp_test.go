@@ -18,6 +18,7 @@ import (
 
 	"github.com/Quality-Max/9lives-runner/internal/assessment"
 	"github.com/Quality-Max/9lives-runner/internal/healing/tier2"
+	"github.com/Quality-Max/9lives-runner/internal/runner"
 )
 
 type mcpHarness struct {
@@ -597,5 +598,64 @@ func TestMCPRunTestReturnsEachFailureAndItsErrorContext(t *testing.T) {
 	// label does not look like a secret name.
 	if strings.Contains(context, "me@example.com") || !strings.Contains(context, `- textbox "E-mail" [ref=e2]`) {
 		t.Fatalf("typed value survived in failureContext: %q", context)
+	}
+}
+
+// runReceipt reads the receipt of a run_test result from where the tool's
+// description says it is: the result names the run, not the path.
+func runReceipt(t *testing.T, payload map[string]any) runner.Receipt {
+	t.Helper()
+	raw, err := os.ReadFile(runReceiptPath(payload))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var receipt runner.Receipt
+	if err := json.Unmarshal(raw, &receipt); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(mcpTools[1]["description"].(string), "<runId>/job-001/job-001-attempt-001/receipt.json in the server's receipt directory (default "+defaultReceipts+")") {
+		t.Fatal("run_test no longer says where its receipt is")
+	}
+	return receipt
+}
+
+func runReceiptPath(payload map[string]any) string {
+	runID, _ := payload["runId"].(string)
+	return filepath.Join(".9lives/receipts", runID, "job-001", "job-001-attempt-001", "receipt.json")
+}
+
+// A run_test result says what the caller does not already know. Everything
+// version 1 also carried is in the receipt and saved result the run ID names.
+func TestMCPRunResultSaysNothingTwice(t *testing.T) {
+	raw, err := compactJSON(mcpRunResult{Version: MCPRunResultVersion, Status: "passed", RunID: "run-7", ExecutedTests: 1,
+		PassEnv:         unexpectedPassEnv(&runner.PassedEnvironment{Forwarded: []string{"BASE_URL"}, Unset: []string{}}),
+		mcpTargetResult: &mcpTargetResult{Validated: true, TargetAssertions: 4}})
+	if err != nil || string(raw) != `{"version":2,"status":"passed","runId":"run-7","executedTests":1,"validated":true,"targetAssertions":4}` {
+		t.Fatalf("passing target result = %s, %v", raw, err)
+	}
+	raw, err = compactJSON(mcpRunResult{Version: MCPRunResultVersion, Status: "failed", RunID: "run-8", ExecutedTests: 2, FailureCount: 1, SkippedTests: 1,
+		PassEnv: unexpectedPassEnv(&runner.PassedEnvironment{Forwarded: []string{"BASE_URL"}, Unset: []string{"PORT"}, Withheld: []string{"KEY"}, Omitted: 2})})
+	if err != nil || string(raw) != `{"version":2,"status":"failed","runId":"run-8","executedTests":2,"failureCount":1,"skippedTests":1,"passEnv":{"unset":["PORT"],"withheld":["KEY"],"omitted":2}}` {
+		t.Fatalf("failed result = %s, %v", raw, err)
+	}
+
+	digest := strings.Repeat("3109589c2689612a", 4)
+	one := runner.FailedTestSummary{TestID: digest, Class: runner.FailureAssertion, Status: "failed", Step: "assertion", Operation: "assert-text", Control: "receipt", Reason: "assertion_failed", Layer: "app", FailedSteps: 1, Attempts: 1}
+	raw, err = compactJSON(mcpSummary(&runner.FailureSummary{Stop: runner.StopTestFailed, FailedTests: 1, Tests: []runner.FailedTestSummary{one}}))
+	if err != nil || string(raw) != `{"stop":"test_failed","tests":[{"class":"assertion","operation":"assert-text","control":"receipt","reason":"assertion_failed","layer":"app"}]}` {
+		t.Fatalf("one failed test = %s, %v", raw, err)
+	}
+	// Several tests are told apart by the start of their digest, and what
+	// differs from the usual case is said: a timeout, a step without a
+	// target operation, a retried test.
+	late := runner.FailedTestSummary{TestID: strings.Repeat("ab", 32), Class: runner.FailureTimeout, Status: "timedOut", Step: "fixture", Attempts: 2}
+	raw, err = compactJSON(mcpSummary(&runner.FailureSummary{Stop: runner.StopTestFailed, FailedTests: 30, TestsTruncated: true, Tests: []runner.FailedTestSummary{one, late}}))
+	want := `{"stop":"test_failed","tests":[{"test":"3109589c2689","class":"assertion","operation":"assert-text","control":"receipt","reason":"assertion_failed","layer":"app"},` +
+		`{"test":"abababababab","class":"timeout","status":"timedOut","step":"fixture","attempts":2}],"testsTruncated":true}`
+	if err != nil || string(raw) != want {
+		t.Fatalf("two failed tests = %s, %v\nwant %s", raw, err, want)
+	}
+	if mcpSummary(nil) != nil || mcpSummary(&runner.FailureSummary{Stop: "made up"}) != nil {
+		t.Fatal("a missing or malformed summary was reported")
 	}
 }
