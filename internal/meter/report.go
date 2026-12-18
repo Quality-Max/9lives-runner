@@ -45,6 +45,8 @@ type Label struct {
 	MCPSessions int      `json:"mcpSessions,omitempty"`
 	NonText     *NonText `json:"nonText,omitempty"`
 	Errors      int64    `json:"errors,omitempty"`
+	// Unanswered counts MCP requests that were canceled or got no response.
+	Unanswered int64 `json:"unanswered,omitempty"`
 	// VsBaseline is Tokens divided by the baseline label's Tokens.
 	VsBaseline       *float64 `json:"vsBaseline,omitempty"`
 	EstimatedCostUSD *float64 `json:"estimatedCostUSD,omitempty"`
@@ -61,6 +63,8 @@ type Line struct {
 	Written   Count  `json:"written"`
 	Read      Count  `json:"read"`
 	Errors    int64  `json:"errors,omitempty"`
+	// Unanswered counts MCP requests that were canceled or got no response.
+	Unanswered int64 `json:"unanswered,omitempty"`
 }
 
 type lineKey struct{ surface, command, operation, tool string }
@@ -73,8 +77,9 @@ func Summarize(records []Record, skipped int, baseline string, rates *Rates) Rep
 	labels := map[string]*Label{}
 	lines := map[string]map[lineKey]*Line{}
 	sessions := map[string]map[string]bool{}
-	// The last initialize and tools/list record of a session describe the
-	// context that session carries; earlier ones are superseded.
+	// The last answered initialize and tools/list record of a session describe
+	// the context that session carries; earlier ones are superseded. One that
+	// failed or got no response changed nothing and is counted as a call.
 	context := map[sessionKey]Record{}
 	label := func(name string) *Label {
 		if labels[name] == nil {
@@ -94,7 +99,7 @@ func Summarize(records []Record, skipped int, baseline string, rates *Rates) Rep
 		total := label(record.Label)
 		if record.Surface == SurfaceMCP {
 			sessions[record.Label][record.Command+"\x00"+record.Session] = true
-			if record.Operation == OperationInitialize || record.Operation == OperationToolsList {
+			if (record.Operation == OperationInitialize || record.Operation == OperationToolsList) && !record.IsError && !record.Unanswered {
 				context[sessionKey{record.Label, record.Command, record.Session, record.Operation}] = record
 				continue
 			}
@@ -109,6 +114,10 @@ func Summarize(records []Record, skipped int, baseline string, rates *Rates) Rep
 		if record.IsError || (record.ExitCode != nil && *record.ExitCode != 0) {
 			entry.Errors++
 			total.Errors++
+		}
+		if record.Unanswered {
+			entry.Unanswered++
+			total.Unanswered++
 		}
 		if record.NonText != nil {
 			if total.NonText == nil {
@@ -208,6 +217,9 @@ func (report Report) WriteText(w io.Writer) {
 		}
 		if label.Errors != 0 {
 			fmt.Fprintf(w, " — %d call(s) ended in an error", label.Errors)
+		}
+		if label.Unanswered != 0 {
+			fmt.Fprintf(w, " — %d call(s) got no response", label.Unanswered)
 		}
 		fmt.Fprintln(w)
 		rows = [][]string{{"surface", "command", "operation", "calls", "written", "read"}}

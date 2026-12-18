@@ -18,6 +18,7 @@ import (
 
 	"github.com/Quality-Max/9lives-runner/internal/assessment"
 	"github.com/Quality-Max/9lives-runner/internal/healing/tier2"
+	"github.com/Quality-Max/9lives-runner/internal/meter"
 	"github.com/Quality-Max/9lives-runner/internal/runner"
 )
 
@@ -323,7 +324,10 @@ func TestMCPRunTestIsCancellable(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	h := startMCP(t, root)
+	metered := make(chan meter.Record, 4)
+	h := startMCP(t, root, func(server *mcpServer) {
+		server.meter = meter.NewMCP(defaultLabel, "9l", func(record meter.Record) { metered <- record })
+	})
 	h.send(t, `{"jsonrpc":"2.0","id":"slow","method":"tools/call","params":{"name":"run_test","arguments":{"spec":"slow.spec.ts"}}}`)
 	h.send(t, `{"jsonrpc":"2.0","id":1,"method":"ping"}`)
 	if ping := h.next(t); ping["id"] != float64(1) {
@@ -348,6 +352,16 @@ func TestMCPRunTestIsCancellable(t *testing.T) {
 	case <-h.done:
 	case <-time.After(20 * time.Second):
 		t.Fatal("server did not stop after stdin closed")
+	}
+	// The call got no response, and what the agent wrote for it is counted
+	// once.
+	select {
+	case record := <-metered:
+		if !record.Unanswered || record.Tool != "run_test" || record.Written.Tokens == 0 || record.Read != (meter.Count{}) || len(metered) != 0 {
+			t.Fatalf("the canceled call was metered as %+v with %d more records", record, len(metered))
+		}
+	default:
+		t.Fatal("the canceled call was not metered")
 	}
 	if message, ok := <-h.lines; ok {
 		t.Fatalf("unexpected response after cancellation: %v", message)

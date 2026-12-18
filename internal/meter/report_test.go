@@ -14,6 +14,42 @@ func mcpRecord(label, session, operation, tool string, written, read int64) Reco
 	return record
 }
 
+// A listing that failed or was never answered changed nothing the session
+// carries: the definitions of the last answered listing stay in context, and
+// the failure and the missing response are counted as calls.
+func TestSummarizeKeepsTheContextOfTheLastAnsweredListing(t *testing.T) {
+	failed := mcpRecord("server-a", "s1", OperationToolsList, "", 0, 12)
+	failed.IsError = true
+	canceled := mcpRecord("server-a", "s1", OperationToolsList, "", 0, 0)
+	canceled.Unanswered = true
+	lost := mcpRecord("server-a", "s1", OperationToolsCall, "tap", 7, 0)
+	lost.Unanswered = true
+	report := Summarize([]Record{
+		mcpRecord("server-a", "s1", OperationInitialize, "", 0, 50),
+		mcpRecord("server-a", "s1", OperationToolsList, "", 0, 1000),
+		failed, canceled, lost,
+	}, 0, "", nil)
+	label := report.Labels[0]
+	if label.Context.Tokens != 1050 || label.Read.Tokens != 1062 || label.Written.Tokens != 7 || label.Errors != 1 || label.Unanswered != 2 || label.Calls != 3 {
+		t.Fatalf("label = %+v", label)
+	}
+	for _, line := range label.Operations {
+		switch {
+		case line.Operation == OperationToolsList && (line.Calls != 3 || line.Errors != 1 || line.Unanswered != 1 || line.Read.Tokens != 1012):
+			t.Fatalf("tools/list = %+v", line)
+		case line.Tool == "tap" && (line.Calls != 1 || line.Unanswered != 1 || line.Written.Tokens != 7):
+			t.Fatalf("tap = %+v", line)
+		}
+	}
+	var text bytes.Buffer
+	report.WriteText(&text)
+	for _, want := range []string{"1,050 tokens of instructions and tool definitions in context", "1 call(s) ended in an error", "2 call(s) got no response"} {
+		if !strings.Contains(text.String(), want) {
+			t.Errorf("text report lacks %q:\n%s", want, text.String())
+		}
+	}
+}
+
 func TestSummarizeComparesLabelsWithTheBaseline(t *testing.T) {
 	failed := cliRecord("other-tool", 10, 900)
 	code := 1

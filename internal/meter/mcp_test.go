@@ -176,14 +176,69 @@ func TestMCPForgetsTheOldestUnansweredCall(t *testing.T) {
 	if len(s.meter.pending) != maxPendingCalls || len(s.meter.order) != maxPendingCalls {
 		t.Fatalf("pending=%d order=%d", len(s.meter.pending), len(s.meter.order))
 	}
+	// The forgotten call is recorded as it stood, once.
+	if forgotten := s.last(t); len(s.records) != 1 || !forgotten.Unanswered || forgotten.Operation != OperationToolsList {
+		t.Fatalf("records=%d forgotten=%+v", len(s.records), forgotten)
+	}
 	s.meter.Server(response(0, map[string]any{"tools": []any{}}))
-	if len(s.records) != 0 {
-		t.Fatal("the forgotten call was still recorded")
+	if len(s.records) != 1 {
+		t.Fatal("a late response recorded the forgotten call twice")
 	}
 	s.meter.Server(response(maxPendingCalls, map[string]any{"tools": []any{}}))
-	if len(s.records) != 1 || len(s.meter.pending) != maxPendingCalls-1 || len(s.meter.order) != maxPendingCalls-1 {
+	if len(s.records) != 2 || s.last(t).Unanswered || len(s.meter.pending) != maxPendingCalls-1 || len(s.meter.order) != maxPendingCalls-1 {
 		t.Fatalf("records=%d pending=%d", len(s.records), len(s.meter.pending))
 	}
+}
+
+// What an agent wrote for a call counts whether or not a response came: a
+// canceled call, an ID used again and a call still waiting when the session
+// ends are each recorded once, without a result.
+func TestMCPRecordsCanceledAndUnansweredCallsOnce(t *testing.T) {
+	s := newSession()
+	arguments := `{"spec":"tests/login.spec.ts"}`
+	call := func(id string) {
+		s.meter.Client([]byte(`{"jsonrpc":"2.0","id":` + id + `,"method":"tools/call","params":{"name":"run_test","arguments":` + arguments + `}}`))
+	}
+	unanswered := func(what string, records int) {
+		t.Helper()
+		record := s.last(t)
+		if len(s.records) != records || !record.Unanswered || record.IsError || record.Tool != "run_test" ||
+			record.Written != EstimateString("run_test "+arguments) || record.Read != (Count{}) || record.DurationMs <= 0 {
+			t.Fatalf("%s: %d records, last %+v", what, len(s.records), record)
+		}
+	}
+
+	call("1")
+	s.meter.Client([]byte(`{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1,"reason":"user"}}`))
+	unanswered("a canceled call", 1)
+	s.meter.Server(response(1, map[string]any{"content": []any{map[string]any{"type": "text", "text": "late"}}}))
+	s.meter.Client([]byte(`{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":1}}`))
+	s.meter.Client([]byte(`{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":99}}`))
+	if len(s.records) != 1 {
+		t.Fatalf("a late response or a repeated cancellation was recorded: %+v", s.records)
+	}
+
+	call(`"a"`)
+	call(`"a"`)
+	unanswered("an ID used again", 2)
+	s.meter.Server([]byte(`{"jsonrpc":"2.0","id":"a","result":{"content":[{"type":"text","text":"done"}]}}`))
+	if answered := s.last(t); len(s.records) != 3 || answered.Unanswered || answered.Read != EstimateString("done") {
+		t.Fatalf("the second use of the ID: %+v", answered)
+	}
+
+	call("3")
+	s.meter.Client([]byte(`{"jsonrpc":"2.0","id":4,"method":"tools/list"}`))
+	s.meter.Close()
+	if len(s.records) != 5 || s.records[3].Tool != "run_test" || !s.records[3].Unanswered || s.records[4].Operation != OperationToolsList || !s.records[4].Unanswered {
+		t.Fatalf("calls waiting at the end of the session: %+v", s.records[3:])
+	}
+	s.meter.Close()
+	s.meter.Server(response(3, map[string]any{}))
+	if len(s.records) != 5 || len(s.meter.pending) != 0 {
+		t.Fatalf("a closed session recorded a call twice: %d records", len(s.records))
+	}
+	var none *MCP
+	none.Close()
 }
 
 func TestMCPRecordsAnUnparsedLineAsSent(t *testing.T) {

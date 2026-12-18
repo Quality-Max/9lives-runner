@@ -81,11 +81,14 @@ type Record struct {
 	Stdout *Count `json:"stdout,omitempty"`
 	Stderr *Count `json:"stderr,omitempty"`
 	// Tools is the number of definitions a tools/list record covers.
-	Tools      int      `json:"tools,omitempty"`
-	NonText    *NonText `json:"nonText,omitempty"`
-	IsError    bool     `json:"isError,omitempty"`
-	ExitCode   *int     `json:"exitCode,omitempty"`
-	DurationMs int64    `json:"durationMs"`
+	Tools   int      `json:"tools,omitempty"`
+	NonText *NonText `json:"nonText,omitempty"`
+	IsError bool     `json:"isError,omitempty"`
+	// Unanswered marks an MCP request that was canceled, or still had no
+	// response when it was forgotten or its session ended. Its Read is empty.
+	Unanswered bool  `json:"unanswered,omitempty"`
+	ExitCode   *int  `json:"exitCode,omitempty"`
+	DurationMs int64 `json:"durationMs"`
 }
 
 // Stamp completes a record with the schema, the estimator and its time.
