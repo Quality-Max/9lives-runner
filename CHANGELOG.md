@@ -4,9 +4,26 @@ From 0.2.0 the CLI and `@9l/playwright` share one version and are released
 together by one `v<version>` tag. Earlier entries keep their separate CLI and
 SDK versions.
 
-## Unreleased
+## 0.10.4 — 2026-12-18
+
+Upgrade the 9lives CLI and `@9l/playwright` to 0.10.4 together. The native
+Android driver now accepts an explicit GPU mode for owned emulators.
 
 ### Added
+
+- Choose host rendering, SwiftShader, or emulator auto-selection with the
+  [Android GPU option](docs/android-driver.md). SwiftShader is the default.
+- The [Android benchmark](https://9lives.run/research/android-gpu) compares
+  9lives and Appium on Mosaicast and QM-Lynx, with downloadable session and
+  journey data.
+
+### Changed
+
+- Native Android reset sends force-stop and data clear in one ADB call. It
+  still checks clear success, waits for the broadcast barrier, and verifies
+  launch and input focus.
+
+### Documentation
 
 - Search the [9lives documentation](https://9lives.run/docs) by command or
   topic, follow the native XCTest and Android instrumentation quickstarts,
