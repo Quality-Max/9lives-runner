@@ -248,9 +248,12 @@ What the study does not show:
   turns. It was pointed at a running Appium server because its embedded
   driver could not start a session on this emulator. Its image result parts
   are not counted as tokens.
-- In one further run of the study, the flag form of `9l run` failed on the
-  passing build at its first `fill` and the study stopped there. The same
-  build passed 23 seconds later. That run is not in these numbers.
+- Two further runs of the 9lives flow that day failed at their first `fill`
+  with `operation_failed`
+  ([#477](https://github.com/Quality-Max/9lives-runner/issues/477)): one on
+  the passing build, which stopped that series of the study, and one on the
+  defect build in an earlier series. The run after each went as intended.
+  Neither is in these numbers.
 - Espresso and Detox were not measured.
 
 ## Limits
