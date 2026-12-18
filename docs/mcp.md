@@ -114,7 +114,8 @@ selected or its tool cache.
 | `inspect_screen` | `platform` (`android` or `ios`); for Android optional `serial` (required when several devices are attached) and `package`; for iOS optional `udid` (required when several simulators are booted); optional `format` (`json`, `markdown`), `timeout` (seconds) | `controls` ranked by handle (`stable`, `repeated`, `copy`, `none`; Android copy controls carry their `controls` alias), `apps`, `testability` with the share of controls that have a unique test ID, and `warnings`. Android reads the active window with one `uiautomator dump`; iOS reads the booted Simulator's foreground app through a private Appium session that names no app, and needs `NINELIVES_IOS_TOOLS` and, to start in seconds, `NINELIVES_IOS_WDA_PRODUCTS`. See [page checks](scan.md#test-ids-on-an-android-screen) |
 | `generate_playwright_repro` | `url`, optional `goal`, `finding` (a `scan_url` finding), `test_name`, `output_path`, `overwrite`, `sdk` | `filePath` (relative), `code` and `assumptions`. Nothing is run |
 
-Each result is the JSON text content of the tool result, with `version: 1`.
+Each result is the JSON text content of the tool result, with `version: 1`,
+encoded on one line and with `<`, `>` and `&` written as themselves.
 Only `run_test` status `passed` means the spec passed with complete,
 validated evidence; `incomplete` is never a pass. Errors in the arguments,
 such as a missing or out-of-root path, return `isError: true` with an
