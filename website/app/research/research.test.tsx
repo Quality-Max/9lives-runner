@@ -37,7 +37,14 @@ it('links to all case studies from the index and sitemap', () => {
 it('publishes the full GPU benchmark schedule and counts only matched sessions for timing', () => {
   const sessions = data('android-gpu-sessions');
   expect(sessions).toHaveLength(200);
-  expect(data('android-gpu-journeys')).toHaveLength(800);
+  const journeys = data('android-gpu-journeys');
+  for (const [tool, passed, incomplete, unstarted] of [['native', 400, 0, 0], ['appium', 392, 2, 6]] as const) {
+    const scheduled = journeys.filter(row => row[3] === tool);
+    expect(scheduled).toHaveLength(400);
+    expect(scheduled.filter(row => row[10] === 'pass')).toHaveLength(passed);
+    expect(scheduled.filter(row => row[9] === 'reset' && row[10] === 'incomplete')).toHaveLength(incomplete);
+    expect(scheduled.filter(row => row[10] === 'not_run')).toHaveLength(unstarted);
+  }
   const totals = ['native', 'appium'].map(tool => {
     const matched = sessions.filter(row => row[3] === tool && row[19] === '1');
     expect(matched).toHaveLength(98);
@@ -46,6 +53,40 @@ it('publishes the full GPU benchmark schedule and counts only matched sessions f
   expect((100 * (1 - totals[0] / totals[1])).toFixed(1)).toBe('22.8');
   render(<AndroidGpu />);
   expect(screen.getAllByRole('link').filter(link => link.hasAttribute('download'))).toHaveLength(2);
+  expect(screen.getByRole('link', { name: 'Benchmark setup and workload manifest' }).getAttribute('href'))
+    .toBe('/research/android-gpu-method.md');
+
+  const rows = within(screen.getByRole('table')).getAllByRole('row').slice(1);
+  expect(rows).toHaveLength(4);
+  const groups = [
+    ['music', 'host', 'Mosaicast', 'Host'],
+    ['music', 'swift', 'Mosaicast', 'SwiftShader'],
+    ['lynx', 'host', 'QM-Lynx', 'Host'],
+    ['lynx', 'swift', 'QM-Lynx', 'SwiftShader'],
+  ];
+  const seconds = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false });
+  for (const [i, [app, gpu, name, renderer]] of groups.entries()) {
+    const group = sessions.filter(row => row[0] === app && row[1] === gpu);
+    const [native, appium] = ['native', 'appium'].map(tool => {
+      const attempts = group.filter(row => row[3] === tool);
+      expect(attempts.map(row => Number(row[2])).sort((a, b) => a - b))
+        .toEqual(Array.from({ length: 25 }, (_, block) => block + 1));
+      return attempts.filter(row => row[19] === '1');
+    });
+    expect(native.map(row => row[2]).sort()).toEqual(appium.map(row => row[2]).sort());
+    const [nativeStats, appiumStats] = [native, appium].map(sample => {
+      const times = sample.map(row => Number(row[6])).sort((a, b) => a - b);
+      return {
+        summary: `${seconds.format(median(times))} / ${seconds.format(times[Math.ceil(0.9 * times.length) - 1])}`,
+        total: times.reduce((sum, time) => sum + time, 0),
+      };
+    });
+    const saved = (100 * (1 - nativeStats.total / appiumStats.total)).toFixed(1);
+    const row = within(rows[i]);
+    expect(row.getByRole('rowheader').textContent).toBe(name);
+    expect(row.getAllByRole('cell').map(cell => cell.textContent))
+      .toEqual([renderer, String(native.length), nativeStats.summary, appiumStats.summary, saved + '%']);
+  }
 });
 
 function median(values: number[]) {

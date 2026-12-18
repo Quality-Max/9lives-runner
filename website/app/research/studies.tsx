@@ -39,7 +39,7 @@ export const androidGpu = {
   path: '/research/android-gpu',
   label: '06 / Android 15 · Apple M2 Pro',
   title: 'Android GPU and reset benchmarks against Appium',
-  description: '9lives took 22.8% less time across 98 matched Android sessions. Host rendering helped both drivers, and the first reset still cost 9lives time.',
+  description: '9lives took 22.8% less time across 98 matched pairs of Android sessions. Host rendering helped both drivers, and the first reset still cost 9lives time.',
   image: '/research/index.png',
   date: '2026-12-18',
 };
