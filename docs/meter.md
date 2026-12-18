@@ -81,6 +81,9 @@ session. The report counts them once per session and shows them as context.
 A listing that failed or got no response leaves the context as it was and
 is counted as a call.
 
+`9l meter mcp` ends when its server exits. Output that a process started by
+the server still holds open is relayed for two more seconds at most.
+
 ## Read the report
 
 ```sh

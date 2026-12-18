@@ -7,7 +7,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
+	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -15,7 +18,16 @@ import (
 	"github.com/Quality-Max/9lives-runner/internal/meter"
 )
 
-const meterHelperEnv = "NINELIVES_METER_TEST_HELPER"
+const (
+	meterHelperEnv       = "NINELIVES_METER_TEST_HELPER"
+	meterHelperLedgerEnv = "NINELIVES_METER_TEST_LEDGER"
+)
+
+func helperProcess(mode string) *exec.Cmd {
+	command := exec.Command(os.Args[0], "-test.run=^TestMeterHelperProcess$")
+	command.Env = append(os.Environ(), meterHelperEnv+"="+mode)
+	return command
+}
 
 const (
 	helperInstructions = "Tap and read one screen."
@@ -54,6 +66,41 @@ func TestMeterHelperProcess(t *testing.T) {
 			fmt.Fprintf(os.Stdout, `{"jsonrpc":"2.0","id":%s,"result":%s}`+"\n", request.ID, result)
 		}
 		os.Exit(0)
+	case "mcp-orphan":
+		// A server that answers nothing and exits while a process it started
+		// still holds its standard output.
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		holder := helperProcess("hold")
+		holder.Stdout = os.Stdout
+		if holder.Start() != nil {
+			os.Exit(5)
+		}
+		os.Exit(0)
+	case "hold":
+		// Keeps the inherited output open and in use until nothing reads it
+		// any more.
+		for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+			if _, err := os.Stdout.Write([]byte("\n")); err != nil {
+				break
+			}
+		}
+		os.Exit(0)
+	case "wrap":
+		// 9l meter run as its own process, around a command that waits for
+		// an interrupt.
+		os.Setenv(meterHelperEnv, "wait")
+		os.Exit(meterRunCommand([]string{"--ledger", os.Getenv(meterHelperLedgerEnv), "--", os.Args[0], "-test.run=^TestMeterHelperProcess$"}, os.Stdout, os.Stderr))
+	case "wait":
+		interrupts := make(chan os.Signal, 1)
+		signal.Notify(interrupts, os.Interrupt)
+		fmt.Fprintln(os.Stdout, "ready")
+		select {
+		case <-interrupts:
+			fmt.Fprintln(os.Stdout, "interrupted")
+			os.Exit(0)
+		case <-time.After(20 * time.Second):
+			os.Exit(4)
+		}
 	}
 }
 
@@ -179,6 +226,102 @@ func TestMeterMCPRelaysAServerUnchangedAndRecordsItsSession(t *testing.T) {
 		if strings.Contains(raw, private) {
 			t.Fatalf("the ledger holds text %q: %s", private, raw)
 		}
+	}
+}
+
+// An agent harness runs commands without a terminal, often with standard
+// input from /dev/null, which is a character device. An interrupt sent to
+// the wrapper alone must still reach the command it wraps.
+func TestMeterRunPassesAnInterruptOnWithoutATerminal(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("an interrupt cannot be sent to one process on Windows")
+	}
+	wrapper := helperProcess("wrap")
+	wrapper.Env = append(wrapper.Env, meterHelperLedgerEnv+"="+filepath.Join(t.TempDir(), "meter.jsonl"))
+	stdout, err := wrapper.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := wrapper.Start(); err != nil {
+		t.Fatal(err)
+	}
+	reader := bufio.NewReader(stdout)
+	if line, err := reader.ReadString('\n'); err != nil || line != "ready\n" {
+		t.Fatalf("the wrapped command did not start: %q %v", line, err)
+	}
+	if err := wrapper.Process.Signal(os.Interrupt); err != nil {
+		t.Fatal(err)
+	}
+	rest, _ := io.ReadAll(reader)
+	if err := wrapper.Wait(); err != nil || string(rest) != "interrupted\n" {
+		t.Fatalf("the interrupt did not reach the wrapped command: output %q, %v", rest, err)
+	}
+}
+
+// The wrapper ends with its server. Output that a descendant of the server
+// still holds open is drained for a bounded time, and a call the server
+// never answered is still in the ledger.
+func TestMeterMCPEndsWithItsServerAndRecordsAnUnansweredCall(t *testing.T) {
+	ledger := filepath.Join(t.TempDir(), "meter.jsonl")
+	arguments := `{"package":"com.example.app"}`
+	request := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"read_screen","arguments":` + arguments + `}}` + "\n"
+	args := append([]string{"--ledger", ledger}, helperCommand(t, "mcp-orphan")...)
+	var out, errOut bytes.Buffer
+	done := make(chan int, 1)
+	go func() { done <- meterMCPCommand(args, strings.NewReader(request), &out, &errOut) }()
+	select {
+	case code := <-done:
+		if code != 0 {
+			t.Fatalf("code=%d stderr=%q", code, errOut.String())
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("the wrapper kept waiting for output after its server had exited")
+	}
+	records, _ := readLedger(t, ledger)
+	if len(records) != 1 || !records[0].Unanswered || records[0].Tool != "read_screen" || records[0].Written != meter.EstimateString("read_screen "+arguments) || records[0].Read != (meter.Count{}) {
+		t.Fatalf("records = %+v", records)
+	}
+}
+
+type writerFunc func([]byte) (int, error)
+
+func (write writerFunc) Write(data []byte) (int, error) { return write(data) }
+
+// A complete line is seen by the meter before the chunk that ends it is
+// forwarded, so a fast server cannot answer a request the meter has not
+// registered. The start of a line is forwarded as it arrives.
+func TestLineRelayObservesALineBeforeForwardingItsEnd(t *testing.T) {
+	var events []string
+	relay := &lineRelay{limit: 100,
+		destination: writerFunc(func(data []byte) (int, error) {
+			events = append(events, "forward "+string(data))
+			return len(data), nil
+		}),
+		observe:   func(line []byte) { events = append(events, "observe "+string(line)) },
+		oversized: func(meter.Count) { events = append(events, "oversized") }}
+	for _, chunk := range []string{`{"id":1`, "}\n" + `{"id":2}` + "\n" + `{"id"`} {
+		if n, err := relay.Write([]byte(chunk)); n != len(chunk) || err != nil {
+			t.Fatalf("write = %d %v", n, err)
+		}
+	}
+	relay.flush()
+	want := []string{`forward {"id":1`, `observe {"id":1}` + "\n", "forward }\n", `observe {"id":2}` + "\n", `forward {"id":2}` + "\n", `forward {"id"`, `observe {"id"`}
+	if strings.Join(events, "|") != strings.Join(want, "|") {
+		t.Fatalf("events = %q\nwant     %q", events, want)
+	}
+
+	// A reader that has left does not stop the writer: the rest is taken
+	// and dropped.
+	writes := 0
+	gone := &lineRelay{limit: 100, observe: func([]byte) {}, oversized: func(meter.Count) {},
+		destination: writerFunc(func([]byte) (int, error) { writes++; return 0, io.ErrClosedPipe })}
+	for range 3 {
+		if n, err := gone.Write([]byte("{}\n{}\n")); n != 6 || err != nil {
+			t.Fatalf("write to a closed destination = %d %v", n, err)
+		}
+	}
+	if writes != 1 {
+		t.Fatalf("the relay kept writing to a closed destination: %d writes", writes)
 	}
 }
 
