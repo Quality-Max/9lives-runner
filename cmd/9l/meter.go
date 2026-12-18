@@ -1,7 +1,7 @@
 package main
 
 import (
-	"bufio"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -243,11 +243,9 @@ func startMetered(command *exec.Cmd, errOut io.Writer) (stop func(), ok bool) {
 		return nil, false
 	}
 	// A terminal interrupt already reaches the command, which shares the
-	// foreground process group. Without a terminal it is passed on.
-	interactive := false
-	if info, err := os.Stdin.Stat(); err == nil {
-		interactive = info.Mode()&os.ModeCharDevice != 0
-	}
+	// foreground process group. Without a terminal it is passed on. Standard
+	// input from /dev/null is a character device and not a terminal.
+	interactive := isTerminal(os.Stdin)
 	signals := make(chan os.Signal, 2)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
 	done := make(chan struct{})
@@ -307,14 +305,14 @@ func meterMCPCommand(args []string, in io.Reader, out, errOut io.Writer) int {
 	if code >= 0 {
 		return code
 	}
+	session := meter.NewMCP(target.label, commandName(target.command[0]), func(record meter.Record) { appendRecord(target.ledger, record, errOut) })
+	fromServer := &lineRelay{destination: out, limit: meterMaxMCPLine, observe: session.Server, oversized: func(count meter.Count) { session.Unparsed(true, count) }}
 	command := exec.Command(target.command[0], target.command[1:]...)
-	command.Stderr = errOut
+	// The command copies its output into the relay, so Wait ends with the
+	// server: output a descendant still holds open is drained for at most
+	// meterWaitDelay and never keeps the wrapper running.
+	command.Stdout, command.Stderr = fromServer, errOut
 	toServer, err := command.StdinPipe()
-	if err != nil {
-		fmt.Fprintln(errOut, "9l: meter: cannot connect the server")
-		return exitUsage
-	}
-	fromServer, err := command.StdoutPipe()
 	if err != nil {
 		fmt.Fprintln(errOut, "9l: meter: cannot connect the server")
 		return exitUsage
@@ -323,55 +321,92 @@ func meterMCPCommand(args []string, in io.Reader, out, errOut io.Writer) int {
 	if !ok {
 		return exitUsage
 	}
-	session := meter.NewMCP(target.label, commandName(target.command[0]), func(record meter.Record) { appendRecord(target.ledger, record, errOut) })
 	go func() {
 		// The host closing its side ends the server's input too.
 		relayLines(in, toServer, meterMaxMCPLine, session.Client, func(count meter.Count) { session.Unparsed(false, count) })
 		_ = toServer.Close()
 	}()
-	relayLines(fromServer, out, meterMaxMCPLine, session.Server, func(count meter.Count) { session.Unparsed(true, count) })
 	_ = command.Wait()
 	stop()
+	fromServer.flush()
+	session.Close()
 	return exitCodeOf(command)
 }
 
-// relayLines copies a newline-delimited stream as it arrives and hands each
-// complete line to observe. A line over limit bytes is still relayed in
-// full; it is counted as sent and handed to oversized instead.
-func relayLines(source io.Reader, destination io.Writer, limit int, observe func([]byte), oversized func(meter.Count)) {
-	reader := bufio.NewReaderSize(source, 64<<10)
-	var line []byte
-	var long *meter.Estimator
-	for {
-		chunk, err := reader.ReadSlice('\n')
-		if len(chunk) != 0 {
-			if _, writeErr := destination.Write(chunk); writeErr != nil {
-				return
-			}
-			if long == nil && len(line)+len(chunk) > limit {
-				long = &meter.Estimator{}
-				_, _ = long.Write(line)
-				line = nil
-			}
-			if long != nil {
-				_, _ = long.Write(chunk)
-			} else {
-				line = append(line, chunk...)
-			}
+// lineRelay forwards a newline-delimited stream as it is written. It hands
+// each complete line to observe before forwarding the chunk that ends it, so
+// the other side cannot answer a message, or reuse its ID, before the meter
+// has seen it. The start of a line is forwarded as it arrives. A line over
+// limit bytes is still forwarded in full; it is counted as sent and handed
+// to oversized instead.
+type lineRelay struct {
+	destination io.Writer
+	limit       int
+	observe     func([]byte)
+	oversized   func(meter.Count)
+
+	mu   sync.Mutex
+	line []byte
+	long *meter.Estimator
+	// gone is set once the destination refuses a write. What follows is
+	// taken and dropped, so the writing side never blocks on a reader that
+	// has left.
+	gone bool
+}
+
+func (r *lineRelay) Write(data []byte) (int, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for rest := data; len(rest) != 0 && !r.gone; {
+		chunk := rest
+		end := bytes.IndexByte(rest, '\n')
+		if end >= 0 {
+			chunk = rest[:end+1]
 		}
-		if errors.Is(err, bufio.ErrBufferFull) {
-			continue
+		rest = rest[len(chunk):]
+		if r.long == nil && len(r.line)+len(chunk) > r.limit {
+			r.long = &meter.Estimator{}
+			_, _ = r.long.Write(r.line)
+			r.line = r.line[:0]
 		}
-		if long != nil {
-			oversized(long.Count())
-		} else if len(line) != 0 {
-			observe(line)
+		if r.long != nil {
+			_, _ = r.long.Write(chunk)
+		} else {
+			r.line = append(r.line, chunk...)
 		}
-		line, long = line[:0], nil
-		if err != nil {
-			return
+		if end >= 0 {
+			r.finish()
+		}
+		if _, err := r.destination.Write(chunk); err != nil {
+			r.gone = true
 		}
 	}
+	return len(data), nil
+}
+
+// finish hands the line collected so far to its observer.
+func (r *lineRelay) finish() {
+	if r.long != nil {
+		r.oversized(r.long.Count())
+	} else if len(r.line) != 0 {
+		r.observe(r.line)
+	}
+	r.line, r.long = r.line[:0], nil
+}
+
+// flush hands on a last line that did not end in a newline.
+func (r *lineRelay) flush() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.finish()
+}
+
+// relayLines copies a newline-delimited stream through a lineRelay until the
+// source ends.
+func relayLines(source io.Reader, destination io.Writer, limit int, observe func([]byte), oversized func(meter.Count)) {
+	relay := &lineRelay{destination: destination, limit: limit, observe: observe, oversized: oversized}
+	_, _ = io.Copy(relay, source)
+	relay.flush()
 }
 
 func meterReportCommand(args []string, out, errOut io.Writer) int {
