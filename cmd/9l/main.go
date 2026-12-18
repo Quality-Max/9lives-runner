@@ -116,7 +116,7 @@ Usage:
           # with --sdk add --reporter list to see a spec's console.log
           [--sdk]  # opt-in @9l/playwright engine protocol
           [--allow-origin ORIGIN]...  # with --sdk, filter routed browser requests
-          [--target web:<app-alias>|android:<app-alias>|ios:<app-alias>|android-fake:<app-alias>]...  # with --sdk; one attempt per target project
+          [--target web:<app-alias>|android:<app-alias>|ios:<app-alias>|android-fake:<app-alias>]...  # implies --sdk; one attempt per target project
           [--failure-details]  # with --sdk, collect Playwright diagnostics and per-test details
           [--pin-skip "<file> › <title>"]...  # with --sdk, accept a declared skip
           [--device-reuse fresh|batch]  # owned native SDK targets only
@@ -794,7 +794,7 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 	fs.Var(&originFlags, "allow-origin", "with --sdk, allow this browser origin (repeatable)")
 	sdk := fs.Bool("sdk", false, "use the installed @9l/playwright engine bridge")
 	var targets projectNames
-	fs.Var(&targets, "target", "with --sdk, schedule one job per target project: web:<app-alias>, android:<app-alias>, ios:<app-alias> or android-fake:<app-alias> (repeatable; no automatic retries)")
+	fs.Var(&targets, "target", "run with the SDK engine, one job per target project: web:<app-alias>, android:<app-alias>, ios:<app-alias> or android-fake:<app-alias> (repeatable; no automatic retries; implies --sdk)")
 	// --show-output belongs to run alone; plan has nothing to show.
 	showOutput := new(bool)
 	events := new(string)
@@ -871,6 +871,10 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 		return exitUsage
 	}
 	given := setFlags(fs)
+	// A target project exists only in the SDK engine, so naming one selects it.
+	if len(targets) > 0 {
+		*sdk = true
+	}
 	if projectSettings.Workers > 0 && !given["workers"] {
 		*workers = projectSettings.Workers
 	}
@@ -1074,8 +1078,8 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 		return 2
 	}
 	if len(targets) > 0 {
-		if !*sdk || len(projects) > 0 {
-			fmt.Fprintln(errOut, "9l: --target requires --sdk and cannot be combined with --project")
+		if len(projects) > 0 {
+			fmt.Fprintln(errOut, "9l: --target cannot be combined with --project")
 			return 2
 		}
 		seen := map[string]bool{}

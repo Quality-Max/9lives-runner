@@ -498,6 +498,22 @@ func TestPlanPassesRetriesThroughAndRefusesThemWithTargets(t *testing.T) {
 	if code := run([]string{"plan", "--sdk", "--target", "web:shop", "--retries", "1", spec}, &stdout, &stderr); code != 2 || !strings.Contains(stderr.String(), "cannot be combined with --retries") {
 		t.Fatalf("targets with retries: code=%d stderr=%s", code, stderr.String())
 	}
+	// A target project exists only in the SDK engine, so naming one selects
+	// that engine whether or not --sdk is typed.
+	for _, flags := range [][]string{{"--sdk", "--target", "web:shop"}, {"--target", "web:shop"}} {
+		stdout.Reset()
+		stderr.Reset()
+		var plan runner.Plan
+		if code := run(append(append([]string{"plan", "--format", "json"}, flags...), spec), &stdout, &stderr); code != 0 || json.Unmarshal(stdout.Bytes(), &plan) != nil ||
+			len(plan.Jobs) != 1 || plan.Jobs[0].Adapter != "playwright-sdk" || plan.Jobs[0].Target != "web:shop" {
+			t.Fatalf("%v: code=%d jobs=%+v stderr=%s", flags, code, plan.Jobs, stderr.String())
+		}
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"plan", "--target", "web:shop", "--project", "chromium", spec}, &stdout, &stderr); code != 2 || !strings.Contains(stderr.String(), "--target cannot be combined with --project") {
+		t.Fatalf("target with project: code=%d stderr=%s", code, stderr.String())
+	}
 	stdout.Reset()
 	stderr.Reset()
 	for _, value := range []string{"11", "-1", "-2"} {
