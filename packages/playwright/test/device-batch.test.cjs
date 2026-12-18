@@ -101,3 +101,43 @@ test('the decision reaches the reporter before user actions even without teardow
   assert.deepEqual(published, ['reused']);
   await batch.dispose();
 });
+
+test('close during reset prevents a late baseline read or a replacement boot', async () => {
+  const {flow, calls, candidate, batch} = fixture();
+  const started = Promise.withResolvers();
+  const finish = Promise.withResolvers();
+  const first = candidate({}, () => { started.resolve(); return finish.promise; });
+  const observe = first.observeTestId;
+  first.observeTestId = (...args) => { calls.push('read'); return observe(...args); };
+  await flow(first);
+  const lease = batch.lease(candidate(), 'worker', true);
+  const open = lease.driver.open({signal: new AbortController().signal, deadlineMs: Date.now() + 5000});
+  await started.promise;
+  await lease.driver.close();
+  finish.resolve('empty');
+  await assert.rejects(open, /canceled/);
+  assert.throws(() => lease.driver.mutate(), /expired/);
+  assert.deepEqual(calls, ['boot', 'read', 'mutation', 'reset', 'close']);
+});
+
+for (const stage of ['open', 'prepare']) test('closing during ' + stage + ' stops acquisition', async () => {
+  const {batch} = fixture();
+  const calls = [];
+  const started = Promise.withResolvers();
+  const finish = Promise.withResolvers();
+  const step = async name => {
+    calls.push(name);
+    if (stage === name) { started.resolve(); await finish.promise; }
+  };
+  const lease = batch.lease(managed({
+    openClean: () => step('open'),
+    observeTestId: () => step('read'),
+    close: () => step('close'),
+  }, {}, {prepare: () => step('prepare')}), 'worker', true);
+  const open = lease.driver.open({signal: new AbortController().signal, deadlineMs: Date.now() + 5000});
+  await started.promise;
+  await lease.driver.close();
+  finish.resolve();
+  await assert.rejects(open, /canceled/);
+  assert.deepEqual(calls, stage === 'open' ? ['open', 'close'] : ['open', 'prepare', 'close']);
+});

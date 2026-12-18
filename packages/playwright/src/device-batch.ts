@@ -97,6 +97,7 @@ export class DeviceBatch {
         try {
           const reset = {...c, deadlineMs: Math.min(c.deadlineMs, Date.now() + 45_000)};
           installMs = await lifecycle.get(driver)!.reset(reset);
+          check();
           decision = 'baseline-failed';
           await baseline(driver, expected, reset);
           if (Date.now() >= reset.deadlineMs) throw new Error('9lives: reset deadline');
@@ -115,7 +116,11 @@ export class DeviceBatch {
       try {
         if (batch || clean) await driver.openClean!(c);
         else await driver.open(c);
-        if (batch && expected) await hooks.prepare(c);
+        check();
+        if (batch && expected) {
+          await hooks.prepare(c);
+          check();
+        }
         if (expected) await baseline(driver, expected, c);
         check();
         ready = true;
