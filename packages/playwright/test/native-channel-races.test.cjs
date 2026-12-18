@@ -75,9 +75,11 @@ for (const fault of ['clock abort', 'transport exit', 'peer disconnect', 'local 
     else if (fault === 'peer disconnect') session.peer.destroy();
     else channel.close();
     await assert.rejects(pending, /connection_closed/);
+    // A fresh signal makes this probe independent of the canceled clock request.
+    const probe = {deadlineMs: Date.now() + 1000, signal: new AbortController().signal};
+    await assert.rejects(channel.call(probe, 'ping'), /unavailable/);
+    assert.equal(channel.locallyClosed, clock || fault === 'local close');
     await session.closed;
-    channel.close();
-    await assert.rejects(channel.call(session.c, 'ping'), /unavailable/);
     assert.equal(existsSync(session.socket), false);
   });
 }

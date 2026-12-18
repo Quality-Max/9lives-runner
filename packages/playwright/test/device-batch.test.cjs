@@ -102,7 +102,7 @@ test('the decision reaches the reporter before user actions even without teardow
   await batch.dispose();
 });
 
-test('close during reset prevents a late baseline read or a replacement boot', async () => {
+test('close during reset prevents a late baseline read or a replacement boot', async t => {
   const {flow, calls, candidate, batch} = fixture();
   const started = Promise.withResolvers();
   const finish = Promise.withResolvers();
@@ -110,6 +110,9 @@ test('close during reset prevents a late baseline read or a replacement boot', a
   const observe = first.observeTestId;
   first.observeTestId = (...args) => { calls.push('read'); return observe(...args); };
   await flow(first);
+  // Only closing the lease may prevent the next baseline read.
+  const now = Date.now();
+  t.mock.method(Date, 'now', () => now);
   const lease = batch.lease(candidate(), 'worker', true);
   const open = lease.driver.open({signal: new AbortController().signal, deadlineMs: Date.now() + 5000});
   await started.promise;
@@ -120,7 +123,9 @@ test('close during reset prevents a late baseline read or a replacement boot', a
   assert.deepEqual(calls, ['boot', 'read', 'mutation', 'reset', 'close']);
 });
 
-for (const stage of ['open', 'prepare']) test('closing during ' + stage + ' stops acquisition', async () => {
+for (const stage of ['open', 'prepare']) test('closing during ' + stage + ' stops acquisition', async t => {
+  const now = Date.now();
+  t.mock.method(Date, 'now', () => now);
   const {batch} = fixture();
   const calls = [];
   const started = Promise.withResolvers();
@@ -131,7 +136,10 @@ for (const stage of ['open', 'prepare']) test('closing during ' + stage + ' stop
   };
   const lease = batch.lease(managed({
     openClean: () => step('open'),
-    observeTestId: () => step('read'),
+    async observeTestId() {
+      await step('read');
+      return [{visible: async () => true, text: async () => 'empty'}];
+    },
     close: () => step('close'),
   }, {}, {prepare: () => step('prepare')}), 'worker', true);
   const open = lease.driver.open({signal: new AbortController().signal, deadlineMs: Date.now() + 5000});
