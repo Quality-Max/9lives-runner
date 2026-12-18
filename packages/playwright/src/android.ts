@@ -239,6 +239,8 @@ export type NativeAndroidTargetOptions = Pick<AndroidTargetOptions,
   requireHostGateway?: boolean;
   /** Restart adbd as root on the owned disposable emulator before starting instrumentation. */
   emulatorRoot?: boolean;
+  /** Emulator renderer request. Defaults to SwiftShader. Auto delegates to the emulator. */
+  gpu?: 'host' | 'swiftshader' | 'auto';
   /** Dedicated clean AVD only. Pin the saved guest boot to detect silent cold boots. */
   snapshot?: {name: string; bootIdSHA256: string};
 } & (
@@ -249,8 +251,9 @@ export type NativeAndroidTargetOptions = Pick<AndroidTargetOptions,
 /** Experimental self-instrumentation, only on an owned read-only emulator. */
 export function nativeAndroidTargetDriver(options: NativeAndroidTargetOptions): TargetDriver {
   const allowed = ['appId', 'sdkRoot', 'appPackage', 'activity', 'expected', 'requires', 'headless',
-    'avd', 'apk', 'apkSHA256', 'agentAPK', 'agentSHA256', 'buttonLabels', 'textLabels', 'requireHostGateway', 'emulatorRoot', 'snapshot'];
+    'avd', 'apk', 'apkSHA256', 'agentAPK', 'agentSHA256', 'buttonLabels', 'textLabels', 'requireHostGateway', 'emulatorRoot', 'gpu', 'snapshot'];
   if (Object.keys(options).some(key => !allowed.includes(key)) || typeof options.avd !== 'string' ||
+      (options.gpu !== undefined && !['host', 'auto', 'swiftshader'].includes(options.gpu)) ||
       (options.emulatorRoot !== undefined && typeof options.emulatorRoot !== 'boolean') ||
       (options.requireHostGateway !== undefined && typeof options.requireHostGateway !== 'boolean') ||
       !options.apk || !options.apkSHA256 || options.appPackage === agentPackage) throw failure('invalid_configuration');
@@ -261,7 +264,7 @@ export function nativeAndroidTargetDriver(options: NativeAndroidTargetOptions): 
       Object.keys(snapshot).length !== 2 || !Object.hasOwn(snapshot, 'name') || !Object.hasOwn(snapshot, 'bootIdSHA256') ||
       typeof snapshot.name !== 'string' || !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/.test(snapshot.name) ||
       typeof snapshot.bootIdSHA256 !== 'string' || !/^[a-f0-9]{64}$/.test(snapshot.bootIdSHA256))) throw failure('invalid_configuration');
-  const settings = {emulatorRoot: options.emulatorRoot, buttonLabels, textLabels, requireHostGateway, snapshot: snapshot && {...snapshot}};
+  const settings = {gpu: options.gpu, emulatorRoot: options.emulatorRoot, buttonLabels, textLabels, requireHostGateway, snapshot: snapshot && {...snapshot}};
   if (!('agentAPK' in options) && !('agentSHA256' in options)) {
     const installed = installedDriver('android');
     return createAndroidDriver(options, {agentAPK: installed.path, agentSHA256: installed.sha256, ...settings});
@@ -282,7 +285,7 @@ const nativePhases: Partial<Record<string, SetupPhase>> = {
 };
 
 function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: string; agentSHA256: string} &
-    Pick<NativeAndroidTargetOptions, 'buttonLabels' | 'textLabels' | 'requireHostGateway' | 'emulatorRoot' | 'snapshot'>): TargetDriver {
+    Pick<NativeAndroidTargetOptions, 'buttonLabels' | 'textLabels' | 'requireHostGateway' | 'emulatorRoot' | 'gpu' | 'snapshot'>): TargetDriver {
   const physical = options.deviceSerial !== undefined;
   const controls = structuredClone(options.controls ?? {});
   if (!/^[a-zA-Z0-9_-]{1,64}$/.test(options.appId) ||
@@ -876,8 +879,15 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
     } catch { /* unread */ }
     return 'unread';
   };
-  const clearAppData = async (c: TargetContext, onCleared?: () => void) => {
-    if (await adbRun(['shell', 'pm', 'clear', options.appPackage], c) !== 'Success') throw failure('reset_failed');
+  const clearAppData = async (c: TargetContext, mode: 'reset' | 'clear', onCleared?: () => void) => {
+    // One adb round trip on the owned native emulator. The package is validated
+    // above and && prevents a failed stop from proceeding to clear.
+    const pkg = options.appPackage;
+    if (mode === 'reset' && !native) await adbRun(['shell', 'am', 'force-stop', pkg], c);
+    const args = mode === 'reset' && native
+      ? shell(`am force-stop ${pkg} && pm clear ${pkg}`)
+      : ['shell', 'pm', 'clear', pkg];
+    if (await adbRun(args, c) !== 'Success') throw failure('reset_failed');
     check(c);
     // A queued data-clear broadcast can force-stop a just-launched app
     // even after pm reports Success. Drain it before any am start.
@@ -1027,7 +1037,8 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
               // gateway, barrier and focus checks remain mandatory when requested.
               const bootArgs = resume ? ['-snapshot', resume, '-no-snapshot-save']
                 : native ? ['-no-snapshot', '-no-boot-anim'] : ['-no-snapshot'];
-              emulator = spawn(emulatorPath, ['-avd', options.avd!, '-read-only', ...bootArgs, '-no-audio', '-report-console', `unix:${consoleSocket}`, ...(options.headless === false ? [] : ['-no-window']), '-gpu', 'swiftshader_indirect'], {env, stdio: 'ignore'});
+              const gpu = native?.gpu === 'host' || native?.gpu === 'auto' ? native.gpu : 'swiftshader_indirect';
+              emulator = spawn(emulatorPath, ['-avd', options.avd!, '-read-only', ...bootArgs, '-no-audio', '-report-console', `unix:${consoleSocket}`, ...(options.headless === false ? [] : ['-no-window']), '-gpu', gpu], {env, stdio: 'ignore'});
               emulator.on('error', () => {});
               return emulator;
             });
@@ -1131,7 +1142,7 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
             // Clear only the verified app on this disposable emulator.
             if (clean) {
               enter('clear_app_data');
-              await clearAppData(c, () => enter('clear_app_data', 'broadcast-barrier'));
+              await clearAppData(c, 'clear', () => enter('clear_app_data', 'broadcast-barrier'));
             }
             enter('app_launch');
             await openActivity(c, clean);
@@ -1261,8 +1272,7 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
         await requireGateway(c, 'reset');
         check(c);
       }
-      await adbRun(['shell', 'am', 'force-stop', options.appPackage], c);
-      await clearAppData(c);
+      await clearAppData(c, 'reset');
       await relaunch(c);
     },
     async observeTestId(id, c) { return (await matches(id, c)).slice(0, 2).map(() => handle(id)); },
@@ -1610,8 +1620,7 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
       if (native.requireHostGateway) await requireGateway(c, 'reset');
       const pkg = options.appPackage;
       await verify(c);
-      await adbRun(['shell', 'am', 'force-stop', pkg], c);
-      await clearAppData(c);
+      await clearAppData(c, 'reset');
       await adbRun(['shell', 'cmd', 'appops', 'reset', pkg], c);
       // Filter on-device. No notification bodies or permission names leave the guest.
       const state = await adbRun(shell(`dumpsys package ${pkg} | awk "/User 0:/{u=1} u && /runtime permissions:/{r=1} r && /granted=true/{g=1} END{if(u && !g)print 1}"`), c);

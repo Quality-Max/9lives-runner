@@ -1203,6 +1203,8 @@ test('owned emulator verifies snapshots before any install or session', {skip: p
       const snapshot = {name: 'clean', bootIdSHA256: createHash('sha256').update(boot).digest('hex')};
       const {toolsRoot, biometrics, ...base} = options;
       const config = {...base, agentAPK: apk, agentSHA256: apkSHA256};
+      for (const gpu of [null, [], 'host -wipe-data', 'swiftshader_indirect', false])
+        assert.throws(() => nativeAndroidTargetDriver({...config, gpu}), /invalid_configuration/);
       assert.throws(() => androidTargetDriver({...base, snapshot}), /invalid_configuration/);
       for (const bad of [null, [], 'clean', {}, {...snapshot, name:'../a'}, {...snapshot, name:'-wipe-data'},
         {...snapshot, unknown:true}, {...snapshot, name:'x'.repeat(65)}, {...snapshot, bootIdSHA256:'short'}]) {
@@ -1223,18 +1225,19 @@ test('owned emulator verifies snapshots before any install or session', {skip: p
         assert.equal(commands.some(cmd => cmd.includes(' install ')), user === '0');
       }
       const clean = 'package:android\npackage:com.android.settings';
-      for (const [saved, packages, stage] of [
+      for (const [saved, packages, stage, gpu] of [
         [boot.replace('0', '1'), clean, 'snapshot_boot'], ['', clean, 'snapshot_boot'],
         [boot, '', 'snapshot_packages'], [boot, clean + '\nunreadable', 'snapshot_packages'],
         [boot, clean + '\npackage:dev.ninelives.fixture', 'snapshot_packages'],
         [boot, clean + '\npackage:dev.ninelives.agent', 'snapshot_packages'],
         [boot, clean, 'build_identity'], [undefined, '', 'build_identity'],
+        ...['host', 'auto', 'swiftshader'].map(gpu => [undefined, '', 'build_identity', gpu]),
       ]) {
         device = {boot:saved, packages};
         commands.length = 0;
         spawned.length = 0;
         const chosen = saved === undefined ? undefined : {...snapshot};
-        const instance = nativeAndroidTargetDriver({...config, snapshot: chosen});
+        const instance = nativeAndroidTargetDriver({...config, snapshot: chosen, gpu});
         if (chosen) chosen.name = 'changed-after-creation';
         try {
           // The fake SDK cannot identify the app signer after installation.
@@ -1244,6 +1247,8 @@ test('owned emulator verifies snapshots before any install or session', {skip: p
         assert.ok(emulator.includes('-read-only'));
         assert.equal(emulator.includes('-no-snapshot'), !chosen);
         assert.equal(emulator.includes('-no-boot-anim'), !chosen);
+        assert.equal(emulator.filter(arg => arg === '-gpu').length, 1);
+        assert.equal(emulator[emulator.indexOf('-gpu') + 1], !gpu || gpu === 'swiftshader' ? 'swiftshader_indirect' : gpu);
         assert.equal(emulator.join(' ').includes('-snapshot clean -no-snapshot-save'), !!chosen);
         assert.equal(commands.some(cmd => cmd.includes('boot_id')), !!chosen);
         assert.equal(commands.some(cmd => cmd.endsWith(' root')), false);
@@ -1640,6 +1645,7 @@ test('owned emulator checks the APK against the device, replaces a blocking inst
       const props = {'ro.build.version.sdk': '35', 'ro.build.version.release': '15', 'ro.product.cpu.abi': 'x86_64', 'ro.product.cpu.abilist': 'x86_64'};
       const success = 'Status: ok\nActivity: dev.ninelives.fixture/.MainActivity\nComplete';
       let launchReply = success, focus = focused, running = false;
+      const stopClear = "shell sh -c 'am force-stop dev.ninelives.fixture && pm clear dev.ninelives.fixture'";
       let clearReply = 'Success', barrier = 'Test barrier passed', held = () => {};
       t.mock.method(cp, 'execFile', (file, args, opts, callback) => {
         const cmd = args.slice(2).join(' ');
@@ -1650,7 +1656,7 @@ test('owned emulator checks the APK against the device, replaces a blocking inst
         else if (cmd.startsWith('shell getprop ') && Object.hasOwn(props, args.at(-1))) result = props[args.at(-1)];
         else if (cmd.startsWith('shell pm path ')) result = 'package:/data/app/test/base.apk';
         else if (cmd.startsWith('shell sha256sum ')) result = apkSHA256;
-        else if (cmd.startsWith('shell pm clear ')) result = clearReply;
+        else if (cmd === stopClear || cmd.startsWith('shell pm clear ')) result = clearReply;
         else if (cmd.startsWith('shell am wait-for-broadcast-barrier')) {
           commands.push(cmd);
           if (barrier === 'hold') {
@@ -1819,11 +1825,11 @@ test('owned emulator checks the APK against the device, replaces a blocking inst
           for (const leaked of ['com.example.private', 'Unknown command', 'u0a99']) assert.ok(!error.message.includes(leaked), `${label}: no device text`);
         } else await reset;
         const cleared = clear === 'Success';
-        assert.equal(ran('shell am force-stop dev.ninelives.fixture'), 1, `${label}: one force-stop`);
-        assert.equal(ran('shell pm clear dev.ninelives.fixture'), 1, `${label}: one clear`);
+        assert.equal(ran(stopClear), 1, `${label}: stop and clear in one call`);
+        assert.equal(ran('shell am force-stop ') + ran('shell pm clear '), 0);
         assert.equal(ran('shell am wait-for-broadcast-barrier --flush-broadcast-loopers'), Number(cleared), `${label}: barrier only after a successful clear, never retried`);
         assert.equal(ran('shell am start '), Number(!outcome), `${label}: relaunch only after a final confirmation`);
-        const order = ['shell am force-stop ', 'shell pm clear ', 'shell am wait-for-broadcast-barrier', 'shell am start ']
+        const order = [stopClear, 'shell am wait-for-broadcast-barrier', 'shell am start ']
           .map(prefix => commands.findIndex(cmd => cmd.startsWith(prefix))).filter(index => index >= 0);
         assert.deepEqual(order, [...order].sort((a, b) => a - b), `${label}: force-stop, clear, barrier, relaunch in order`);
       }

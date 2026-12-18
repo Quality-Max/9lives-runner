@@ -13,6 +13,13 @@ emulator. The native driver does not accept an attached device. See
 [Android restart and Back](device-protocol.md#android-restart-and-back)
 for native lifecycle and navigation actions.
 
+On an owned emulator, pass `gpu: 'host'` to `nativeAndroidTargetDriver` to
+request host rendering, or `gpu: 'auto'` to let the emulator choose. Omitting
+the option or setting `gpu: 'swiftshader'` keeps the existing
+`-gpu swiftshader_indirect` default. The driver makes one launch attempt.
+Check the guest's SurfaceFlinger GLES renderer before attributing measurements
+to a GPU mode. A requested mode alone does not establish which renderer ran.
+
 ## Quickstart
 
 The target drives an owned emulator or an attached phone through Appium
@@ -372,9 +379,10 @@ emulator. Close aborts transports and stops its emulator/server. Go also stops
 the worker process group on outer cancellation/deadline and removes temporary
 native output after the worker exits. The shared adb daemon is preserved.
 
-Reset force-stops the app and requires `pm clear` to report success. Like a
-clean first launch, it waits for Android's broadcast barrier before starting
-the app. A pending clear can otherwise stop the new process. If the barrier
+Native reset sends `am force-stop` and `pm clear` in one ADB shell call.
+The second command runs only if the first succeeds. Both drivers require
+`pm clear` to report success and wait for Android's broadcast barrier before
+starting the app. A pending clear can otherwise stop the new process. If the barrier
 is not confirmed, the driver skips the launch and fails the operation.
 The relaunch must be reported by `am start -W` (`Status: ok`) and must reach
 input focus: reset returns once the input dispatcher focuses the app's window

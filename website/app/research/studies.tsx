@@ -35,9 +35,20 @@ export const visibility = {
   description: 'Both tools completed 100 journeys. 9lives finished sooner in every pair. We also tested what happens when the SDK checks visibility in a single read.',
 };
 
-export function researchMetadata({ path, title, description }: Pick<typeof timings, 'path' | 'title' | 'description'>): Metadata {
+export const androidGpu = {
+  path: '/research/android-gpu',
+  label: '06 / Android 15 · Apple M2 Pro',
+  title: 'Android GPU and reset benchmarks against Appium',
+  description: '9lives took 22.8% less time across 98 matched Android sessions. Host rendering helped both drivers, and the first reset still cost 9lives time.',
+  image: '/research/index.png',
+  date: '2026-12-18',
+};
+
+type StudyMetadata = Pick<typeof timings, 'path' | 'title' | 'description'> & {image?: string};
+
+export function researchMetadata({ path, title, description, image }: StudyMetadata): Metadata {
   const index = path === '/research';
-  const image = (index ? '/research/index' : path) + '.png';
+  image ??= (index ? '/research/index' : path) + '.png';
   const heading = index ? '9lives Research by QualityMax' : title + ' | 9lives Research';
   return {
     title: heading, description, alternates: { canonical: path },
@@ -49,13 +60,13 @@ export function researchMetadata({ path, title, description }: Pick<typeof timin
   };
 }
 
-export function Study({ study, children }: { study: typeof timings, children: React.ReactNode }) {
-  const studies = [timings, transfer, nativeTS, stability, visibility];
+export function Study({ study, children }: { study: typeof timings & { image?: string; date?: string }, children: React.ReactNode }) {
+  const studies = [timings, transfer, nativeTS, stability, visibility, androidGpu];
   const next = studies[(studies.findIndex(item => item.path === study.path) + 1) % studies.length];
-  const date = [nativeTS.path, stability.path, visibility.path].includes(study.path) ? '2026-12-15' : '2026-12-14';
+  const date = study.date ?? ([nativeTS.path, stability.path, visibility.path].includes(study.path) ? '2026-12-15' : '2026-12-14');
   return <article className="study">
     <JsonLd data={{ '@type': 'TechArticle', headline: study.title, description: study.description,
-      url: origin + study.path, image: origin + study.path + '.png', author: publisher,
+      url: origin + study.path, image: origin + (study.image ?? study.path + '.png'), author: publisher,
       publisher, datePublished: date, about: project }} />
     <a className="back" href="/research">← 9lives Research</a>
     <header>
