@@ -43,20 +43,13 @@ const (
 
 var mcpProtocols = map[string]bool{"2025-06-18": true, "2025-03-26": true, "2024-11-05": true}
 
-const mcpInstructions = "9lives Go runner. run_test executes one Playwright spec with bounded time and validated receipts, optionally on one explicit SDK target; " +
-	"only status passed with complete evidence means the test passed. heal_test re-runs a failing spec and repairs a drifted " +
-	"selector (offline Tier 1, then the configured agent CLI or API), verifying the candidate in an isolated copy before " +
-	"saving it as <spec>.healed or, with apply=true, writing it in place. The opt-in competition check requires human review. " +
-	"needs_human means an assertion failed: a possible " +
-	"real bug that healing will not mask. assess_test statically reviews a spec or directory for weak or missing assertions " +
-	"and analysis limits without running it. confirm_finding compares a reproduction spec across two environment variants or across Git revisions; only verdict confirmed means its assertions failed before " +
-	"and passed after, and even that does not show the spec tests the finding. scan_url loads a page once in Chromium and reports " +
-	"console, link, accessibility, Core Web Vitals, SEO, security-header, cookie, mixed-content and page-weight findings; " +
-	"inspect_page returns the page's structure and ranked role/name locators. Both are observations, not authorization to change " +
-	"a site; loopback targets need allow_private_network. inspect_screen ranks the controls on an attached Android device's or " +
-	"booted iOS Simulator's screen by their test IDs; it taps and types nothing. generate_playwright_repro writes a deterministic spec for a finding, URL " +
-	"or goal and runs nothing; run it with run_test, or generate it with sdk true and use confirm_finding. Paths must be inside " +
-	"the server's working directory."
+// mcpInstructions and the tool definitions below are read by the model in
+// every session, so they state what changes a call or how to read a result
+// and leave the rest to docs/mcp.md. A result names its own fields.
+const mcpInstructions = "9lives Go runner. Only run_test status passed with complete evidence means a test passed. " +
+	"scan_url, inspect_page and inspect_screen observe; their results do not authorize changing a site or an app. " +
+	"Paths must be inside the server's working directory. " +
+	"A timeout is in seconds and defaults to 300, or the server's NINELIVES_RUN_TIMEOUT, unless its tool says otherwise."
 
 // mcpTools are advertised by tools/list.
 var mcpTools = []map[string]any{
@@ -79,16 +72,16 @@ var mcpTools = []map[string]any{
 	{
 		"name":        "run_test",
 		"title":       "Run a Playwright spec",
-		"description": "Execute one Playwright spec through the installed project with a bounded timeout. Returns status passed, failed or incomplete, test counts and the receipt path. With target, runs one SDK project with retries disabled and reports target, validated, targetAssertions and a metadata-only failureSummary on failure. Ordinary runs include each failed test with its failing line and error, Playwright's error context for the first failure (error, ARIA snapshot of the page, marked source). A test.fail() test that passed is listed as failed with expectedStatus failed, status passed and the message 'Expected to fail, but passed.'; it has no error context. incomplete is never a pass.",
+		"description": "Execute one Playwright spec through the installed project with a bounded timeout. Returns status passed, failed or incomplete, test counts, the receipt path and each failed test with its failing line and error. With target, runs one SDK project with retries disabled and reports whether its target evidence validated. incomplete is never a pass.",
 		"annotations": executionAnnotations,
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"env":         mcpEnvSchema,
 				"spec":        map[string]any{"type": "string", "description": "Path to the spec file"},
-				"target":      map[string]any{"type": "string", "description": "One exact @9l/playwright target project: web:<alias>, android:<alias>, ios:<alias> or android-fake:<alias> (synthetic). Only web targets support --allow-origin."},
-				"config":      map[string]any{"type": "string", "description": "Optional path to the Playwright configuration file for this target. Requires target."},
-				"run_timeout": map[string]any{"type": "integer", "minimum": 1, "description": "Max seconds for the run (default 300, or NINELIVES_RUN_TIMEOUT)"},
+				"target":      map[string]any{"type": "string", "description": "@9l/playwright target project: web:<alias>, android:<alias>, ios:<alias> or the synthetic android-fake:<alias>"},
+				"config":      map[string]any{"type": "string", "description": "Playwright configuration file for the target"},
+				"run_timeout": map[string]any{"type": "integer", "minimum": 1, "description": "Seconds"},
 			},
 			"required":             []string{"spec"},
 			"additionalProperties": false,
@@ -97,18 +90,18 @@ var mcpTools = []map[string]any{
 	{
 		"name":        "heal_test",
 		"title":       "Heal a failing Playwright spec",
-		"description": "Execute the code in a Playwright spec and, if a locator action failed, propose a selector-only repair, verify it in an isolated copy and return the diff with candidate target review evidence when available. state is passed, verified (saved as savedPath), applied, needs_human, unverified, provider_error, canceled, ambiguous or inconclusive. needs_human means a failing assertion: do not force the test green.",
+		"description": "Execute the code in a Playwright spec and, if a locator action failed, propose a selector-only repair, verify it in an isolated copy and return its state and diff. State verified saved the candidate as savedPath. State needs_human means an assertion failed, possibly a real bug: do not force the test green.",
 		"annotations": executionAnnotations,
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"env":               mcpEnvSchema,
 				"spec":              map[string]any{"type": "string", "description": "Path to the spec file"},
-				"check_competition": map[string]any{"type": "boolean", "default": false, "description": "Check one competing repair only for test fixtures that reset state on each run and use stable unique control keys. Requires human review."},
-				"review_trace":      map[string]any{"type": "boolean", "default": false, "description": "Save a local masked pre-input action diagram"},
-				"apply":             map[string]any{"type": "boolean", "default": false, "description": "Write the verified candidate to the spec in place (default: save <spec>.healed)"},
-				"max_proposals":     map[string]any{"type": "integer", "minimum": 1, "maximum": 5, "default": 1, "description": "Maximum Tier 2 proposals"},
-				"run_timeout":       map[string]any{"type": "integer", "minimum": 1, "description": "Max seconds for each verification run (default 300, or NINELIVES_RUN_TIMEOUT)"},
+				"check_competition": map[string]any{"type": "boolean", "description": "Also check one competing repair. Only for fixtures that reset state on each run and use stable unique control keys; requires human review."},
+				"review_trace":      map[string]any{"type": "boolean", "description": "Save a local masked pre-input action diagram"},
+				"apply":             map[string]any{"type": "boolean", "description": "Write the verified candidate into the spec (default: save <spec>.healed)"},
+				"max_proposals":     map[string]any{"type": "integer", "minimum": 1, "maximum": 5, "description": "Tier 2 proposals (default 1)"},
+				"run_timeout":       map[string]any{"type": "integer", "minimum": 1, "description": "Seconds per run"},
 			},
 			"required":             []string{"spec"},
 			"additionalProperties": false,
@@ -122,8 +115,8 @@ var mcpTools = []map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"path":         map[string]any{"type": "string", "description": "Spec file or directory"},
-				"requirements": map[string]any{"type": "string", "description": "Optional reviewed requirement contract JSON"},
-				"screens":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": 64, "description": "Optional saved inspect_screen or `9l inspect --format json` results; target tests' test IDs are checked against them"},
+				"requirements": map[string]any{"type": "string", "description": "Reviewed requirement contract JSON"},
+				"screens":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "maxItems": 64, "description": "Saved inspect_screen JSON results to check target tests' test IDs against"},
 			},
 			"required":             []string{"path"},
 			"additionalProperties": false,
@@ -132,19 +125,19 @@ var mcpTools = []map[string]any{
 	{
 		"name":        "confirm_finding",
 		"title":       "Confirm a reported finding",
-		"description": "Execute the code in a reproduction spec, which must import test from @9l/playwright, across Git revisions or on the working tree with two allowlisted environment variants. verdict is confirmed (assertion failed before, passed after), not-reproduced, fix-ineffective, regressed or inconclusive. Write the reproduction before fixing a finding; do not call a finding confirmed without this verdict.",
+		"description": "Execute the code in a reproduction spec, which must import test from @9l/playwright, across Git revisions or on the working tree with two allowlisted environment variants. Only verdict confirmed means its assertions failed before and passed after; do not call a finding confirmed without it, and even then it does not show the spec tests the finding. Write the reproduction before fixing a finding.",
 		"annotations": executionAnnotations,
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"unfixed_env": mcpEnvSchema,
 				"fixed_env":   mcpEnvSchema,
-				"spec":        map[string]any{"type": "string", "description": "Path to the reproduction spec in the working tree"},
-				"unfixed":     map[string]any{"type": "string", "description": "Git revision the finding was reported against, such as HEAD or main"},
+				"spec":        map[string]any{"type": "string", "description": "Path to the reproduction spec"},
+				"unfixed":     map[string]any{"type": "string", "description": "Git revision with the finding, such as main"},
 				"fixed":       map[string]any{"type": "string", "description": "Git revision with the fix (default: the working tree)"},
-				"finding_id":  map[string]any{"type": "string", "description": "Short label recorded as given, such as an issue key"},
+				"finding_id":  map[string]any{"type": "string", "description": "Label recorded as given, such as an issue key"},
 				"finding":     map[string]any{"type": "string", "description": "Finding text; only its SHA-256 is recorded"},
-				"run_timeout": map[string]any{"type": "integer", "minimum": 1, "description": "Max seconds for each of the two runs (default 300, or NINELIVES_RUN_TIMEOUT)"},
+				"run_timeout": map[string]any{"type": "integer", "minimum": 1, "description": "Seconds per run"},
 			},
 			"required":             []string{"spec"},
 			"additionalProperties": false,
@@ -153,15 +146,15 @@ var mcpTools = []map[string]any{
 	{
 		"name":        "scan_url",
 		"title":       "Scan a URL",
-		"description": "Load a URL once in Chromium and report console errors, failed requests, broken links, accessibility, Core Web Vitals (INP is not measured), SEO, security headers, cookies and trackers, mixed content and page weight, with a 0-100 score (100 minus 35, 20, 10, 4 and 0 points per critical, high, medium, low and info finding after deduplication, floored at 0; A from 90, B from 75, C from 60, D from 40, else F; the result's scoring object states these with the grade), graded findings, reproduction steps and suggested fixes. Repeated prefetch and RSC aborts by the page's own router are one info finding with occurrences and a capped urls list. Makes outbound requests. baseline (a previous JSON result or a path to one) adds a delta of new, fixed and unchanged findings. format markdown returns a graded report; issue returns one tracker-ready block per finding. storage_state_path loads a Playwright storage-state file for an authenticated page and requires acknowledge_private_content true; its credentials are never returned. screenshot writes a temporary file.",
+		"description": "Load a URL once in Chromium and report graded findings from the selected checks, with a 0-100 score, reproduction steps and suggested fixes. performance is Core Web Vitals without INP; cookies includes trackers. Makes outbound requests.",
 		"annotations": map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": true},
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": mergeProperties(pageProperties, map[string]any{
 				"checks":     map[string]any{"type": "array", "minItems": 1, "items": map[string]any{"type": "string", "enum": browsercheck.Checks}, "description": "Checks to run (default: all)"},
-				"baseline":   map[string]any{"type": []string{"string", "object"}, "description": "A previous scan result, or a path to one saved as JSON"},
-				"max_links":  map[string]any{"type": "integer", "minimum": 0, "maximum": 250, "description": "Maximum links to check (default 50)"},
-				"screenshot": map[string]any{"type": "boolean", "description": "Capture a screenshot to a temporary file"},
+				"baseline":   map[string]any{"type": []string{"string", "object"}, "description": "A previous JSON result or a path to one; adds a delta of new, fixed and unchanged findings"},
+				"max_links":  map[string]any{"type": "integer", "minimum": 0, "maximum": 250, "description": "Links to check (default 50)"},
+				"screenshot": map[string]any{"type": "boolean", "description": "Write a screenshot to a temporary file"},
 				"weight_budget": map[string]any{
 					"type": "object",
 					"properties": map[string]any{
@@ -172,10 +165,9 @@ var mcpTools = []map[string]any{
 						"script_bytes":    map[string]any{"type": "integer", "minimum": 1},
 					},
 					"additionalProperties": false,
-					"description":          "Page-weight budget to scan against",
 				},
-				"format":       map[string]any{"type": "string", "enum": []string{"json", "markdown", "issue"}, "default": "json"},
-				"min_severity": map[string]any{"type": "string", "enum": severities, "description": "With format issue, only findings at or above this severity"},
+				"format":       map[string]any{"type": "string", "enum": []string{"json", "markdown", "issue"}, "description": "markdown is a graded report, issue one tracker-ready block per finding (default json)"},
+				"min_severity": map[string]any{"type": "string", "enum": severities, "description": "With format issue, the lowest severity to include"},
 			}),
 			"required":             []string{"url"},
 			"additionalProperties": false,
@@ -184,14 +176,14 @@ var mcpTools = []map[string]any{
 	{
 		"name":        "inspect_page",
 		"title":       "Inspect a page",
-		"description": "Load a URL in Chromium and return its title, headings, forms and interactive controls with ranked role/name, label and test-id locators, each control's locator stability, a page testability verdict and, on request, Chromium's accessibility tree. Makes outbound requests; does not intentionally change the page. storage_state_path loads a Playwright storage-state file for an authenticated page and requires acknowledge_private_content true; its credentials are never returned.",
+		"description": "Load a URL in Chromium and return its title, headings, forms and interactive controls with ranked role/name, label and test-id locators, each control's locator stability and a page testability verdict. Makes outbound requests; does not intentionally change the page.",
 		"annotations": map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": false, "openWorldHint": true},
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": mergeProperties(pageProperties, map[string]any{
-				"include_accessibility_tree": map[string]any{"type": "boolean", "description": "Include Chromium's accessibility tree"},
-				"include_forms":              map[string]any{"type": "boolean", "description": "Include form structure"},
-				"format":                     map[string]any{"type": "string", "enum": []string{"json", "markdown"}, "default": "json"},
+				"include_accessibility_tree": map[string]any{"type": "boolean"},
+				"include_forms":              map[string]any{"type": "boolean"},
+				"format":                     map[string]any{"type": "string", "enum": []string{"json", "markdown"}},
 			}),
 			"required":             []string{"url"},
 			"additionalProperties": false,
@@ -200,16 +192,16 @@ var mcpTools = []map[string]any{
 	{
 		"name":        "inspect_screen",
 		"title":       "Inspect a device screen",
-		"description": "Rank each control on a device screen by the handle the 9lives driver would find it with: stable (a unique test ID, used with app.getByTestId), repeated (an ID other elements share, which getByTestId refuses as ambiguous), copy (only its text or label; on Android with the controls alias that reaches it, on iOS unreachable for the 9lives driver) or none (coordinates only), plus the share with a unique test ID. android reads the active window of an attached device with one uiautomator dump over adb, installs nothing and fails while an Appium or UiAutomator2 session holds uiautomator. ios reads the foreground app of a booted Simulator through a private Appium session that names no app, so the app is not launched, reset or terminated; WebDriverAgent is installed on the simulator, needs the pinned iOS tools (NINELIVES_IOS_TOOLS) and starts in seconds with NINELIVES_IOS_WDA_PRODUCTS, minutes without. Nothing is tapped or typed; the result quotes on-screen text.",
+		"description": "Rank each control on a device screen by the handle the 9lives driver would find it with: stable (a unique test ID, for app.getByTestId), repeated (a shared ID, which getByTestId refuses), copy (text or label only) or none (coordinates only). android reads an attached device's active window with one uiautomator dump over adb and fails while an Appium or UiAutomator2 session holds uiautomator. ios reads a booted Simulator's foreground app through a private Appium session that does not launch, reset or terminate the app; it installs WebDriverAgent on the simulator and can take minutes to start. Nothing is tapped or typed; the result quotes on-screen text.",
 		"annotations": map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false},
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"platform": map[string]any{"type": "string", "enum": []string{"android", "ios"}},
-				"serial":   map[string]any{"type": "string", "description": "Android: adb serial; required when several devices are attached"},
-				"package":  map[string]any{"type": "string", "description": "Android: report only controls of this package"},
-				"udid":     map[string]any{"type": "string", "description": "iOS: simulator UDID; required when several simulators are booted"},
-				"format":   map[string]any{"type": "string", "enum": []string{"json", "markdown"}, "default": "json"},
+				"serial":   map[string]any{"type": "string", "description": "Android adb serial; required with several devices attached"},
+				"package":  map[string]any{"type": "string", "description": "Android: only this package's controls"},
+				"udid":     map[string]any{"type": "string", "description": "iOS simulator UDID; required with several simulators booted"},
+				"format":   map[string]any{"type": "string", "enum": []string{"json", "markdown"}},
 				"timeout":  map[string]any{"type": "integer", "minimum": 1, "description": "Seconds"},
 			},
 			"required":             []string{"platform"},
@@ -219,7 +211,7 @@ var mcpTools = []map[string]any{
 	{
 		"name":        "generate_playwright_repro",
 		"title":       "Generate a Playwright reproduction",
-		"description": "Write a minimal Playwright spec for a scan finding, URL or plain-language goal from deterministic templates. Makes no network request and runs nothing. output_path is relative to the server's working directory and must name a .spec or .test file (default: a new file below .9lives/repros); an existing file is replaced only with overwrite true. sdk true imports from @9l/playwright, as confirm_finding requires. Review the selectors and assertions before relying on it.",
+		"description": "Write a minimal Playwright spec for a scan finding, URL or plain-language goal from deterministic templates. Makes no network request and runs nothing. Review the selectors and assertions before relying on it.",
 		"annotations": map[string]any{"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false},
 		"inputSchema": map[string]any{
 			"type": "object",
@@ -228,9 +220,9 @@ var mcpTools = []map[string]any{
 				"goal":        map[string]any{"type": "string", "description": "What the reproduction should show"},
 				"finding":     map[string]any{"type": "object", "description": "A finding from scan_url"},
 				"test_name":   map[string]any{"type": "string", "description": "Test title"},
-				"output_path": map[string]any{"type": "string", "description": "Spec path relative to the working directory"},
-				"overwrite":   map[string]any{"type": "boolean", "default": false},
-				"sdk":         map[string]any{"type": "boolean", "default": false, "description": "Import test and expect from @9l/playwright"},
+				"output_path": map[string]any{"type": "string", "description": "A .spec or .test path relative to the working directory (default: a new file below .9lives/repros)"},
+				"overwrite":   map[string]any{"type": "boolean", "description": "Replace an existing file"},
+				"sdk":         map[string]any{"type": "boolean", "description": "Import from @9l/playwright, as confirm_finding requires"},
 			},
 			"required":             []string{"url"},
 			"additionalProperties": false,
@@ -241,8 +233,8 @@ var mcpTools = []map[string]any{
 // pageProperties are the scan_url and inspect_page arguments that choose and load the page.
 var pageProperties = map[string]any{
 	"url":                         map[string]any{"type": "string", "format": "uri", "description": "http or https URL"},
-	"allow_private_network":       map[string]any{"type": "boolean", "description": "Permit a loopback target such as a locally started app; other private addresses stay blocked"},
-	"storage_state_path":          map[string]any{"type": "string", "description": "Playwright storage-state file inside the working directory, for an authenticated page"},
+	"allow_private_network":       map[string]any{"type": "boolean", "description": "Permit a loopback target; other private addresses stay blocked"},
+	"storage_state_path":          map[string]any{"type": "string", "description": "Playwright storage-state file for an authenticated page; its credentials are never returned"},
 	"acknowledge_private_content": map[string]any{"type": "boolean", "const": true, "description": "Required with storage_state_path: the result may contain private page content"},
 	"viewport": map[string]any{
 		"type": "object",
@@ -253,7 +245,7 @@ var pageProperties = map[string]any{
 		"required":             []string{"width", "height"},
 		"additionalProperties": false,
 	},
-	"timeout": map[string]any{"type": "integer", "minimum": 1, "description": "Max seconds for the check (default 300, or NINELIVES_RUN_TIMEOUT)"},
+	"timeout": map[string]any{"type": "integer", "minimum": 1, "description": "Seconds"},
 }
 
 func mergeProperties(sets ...map[string]any) map[string]any {
@@ -1187,16 +1179,30 @@ func (s *mcpServer) result(id json.RawMessage, result any) {
 }
 
 func (s *mcpServer) toolResult(id json.RawMessage, payload any, isError bool) {
-	text, err := json.MarshalIndent(payload, "", "  ")
+	// One line, as a model reads it: indentation and \u003c escapes add
+	// tokens and no information.
+	text, err := compactJSON(payload)
 	if err != nil {
 		text, isError = []byte(`{"error":"result could not be encoded"}`), true
 	}
 	s.result(id, map[string]any{"content": []map[string]any{{"type": "text", "text": string(text)}}, "isError": isError})
 }
 
+// compactJSON encodes a value on one line and leaves <, > and & as they
+// are. Line and paragraph separators stay escaped, so a message is one line.
+func compactJSON(value any) ([]byte, error) {
+	var buffer bytes.Buffer
+	encoder := json.NewEncoder(&buffer)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(value); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(buffer.Bytes(), []byte("\n")), nil
+}
+
 // send writes one message per line; stdout carries nothing else.
 func (s *mcpServer) send(message any) {
-	data, err := json.Marshal(message)
+	data, err := compactJSON(message)
 	if err != nil {
 		return
 	}

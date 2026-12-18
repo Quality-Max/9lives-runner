@@ -285,7 +285,7 @@ func TestMCPServerMetersWhatItSendsAnAgent(t *testing.T) {
 	h.next(t)
 	definitions := meter.Count{}
 	for _, tool := range mcpTools {
-		raw, err := json.Marshal(tool)
+		raw, err := compactJSON(tool)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -373,4 +373,60 @@ func mustRead(t *testing.T, path string) []byte {
 		t.Fatal(err)
 	}
 	return raw
+}
+
+// mcpContextBudget is the most estimated tokens the server's instructions and
+// tool definitions may cost. Every session pays them before its first call,
+// so a description that grows has to fit or raise this number on purpose.
+const mcpContextBudget = 2700
+
+func TestMCPInstructionsAndDefinitionsFitTheirTokenBudget(t *testing.T) {
+	total := meter.EstimateString(mcpInstructions).Tokens
+	for _, tool := range mcpTools {
+		raw, err := compactJSON(tool)
+		if err != nil {
+			t.Fatal(err)
+		}
+		total += meter.Estimate(raw).Tokens
+	}
+	if total > mcpContextBudget {
+		t.Fatalf("instructions and tool definitions cost %d estimated tokens, over the budget of %d", total, mcpContextBudget)
+	}
+	// The statements an agent must not lose to a trim.
+	definitions := map[string]string{}
+	for _, tool := range mcpTools {
+		definitions[tool["name"].(string)] = tool["description"].(string)
+	}
+	for tool, want := range map[string]string{
+		"run_test":                  "incomplete is never a pass",
+		"heal_test":                 "do not force the test green",
+		"confirm_finding":           "do not call a finding confirmed without it",
+		"scan_url":                  "Makes outbound requests",
+		"inspect_page":              "Makes outbound requests",
+		"inspect_screen":            "Nothing is tapped or typed",
+		"generate_playwright_repro": "runs nothing",
+	} {
+		if !strings.Contains(definitions[tool], want) {
+			t.Errorf("%s no longer says %q", tool, want)
+		}
+	}
+	if !strings.Contains(mcpInstructions, "Only run_test status passed with complete evidence means a test passed") {
+		t.Error("the instructions no longer say what a pass is")
+	}
+}
+
+// A message is one line a model reads as written: no indentation and no
+// \u003c in place of the characters a locator or an error is made of.
+func TestMCPMessagesAreCompactAndUnescaped(t *testing.T) {
+	raw, err := compactJSON(map[string]any{"text": "<button> & \u2028", "n": []int{1, 2}})
+	if err != nil || string(raw) != `{"n":[1,2],"text":"<button> & \u2028"}` {
+		t.Fatalf("compactJSON = %s, %v", raw, err)
+	}
+	var out bytes.Buffer
+	server := &mcpServer{out: &out}
+	server.toolResult(json.RawMessage(`1`), map[string]any{"locator": "page.locator('a > b')", "version": 1}, false)
+	want := `{"id":1,"jsonrpc":"2.0","result":{"content":[{"text":"{\"locator\":\"page.locator('a > b')\",\"version\":1}","type":"text"}],"isError":false}}` + "\n"
+	if out.String() != want {
+		t.Fatalf("tool result:\n%s\nwant\n%s", out.String(), want)
+	}
 }

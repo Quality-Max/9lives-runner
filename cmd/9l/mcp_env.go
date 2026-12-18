@@ -20,12 +20,14 @@ const (
 
 var mcpEnvName = regexp.MustCompile(mcpEnvNamePattern)
 
+// mcpEnvSchema is what a client is told about a per-call environment. The
+// name pattern, the count and the size limits are enforced by
+// resolveEnvironment, whose errors state them; repeating them in each of the
+// four places the schema is advertised would cost every session their tokens.
 var mcpEnvSchema = map[string]any{
 	"type":                 "object",
-	"description":          "Per-call test environment. Keys must be enabled at server startup and values must be strings. An empty string sets an empty value.",
-	"propertyNames":        map[string]any{"pattern": mcpEnvNamePattern},
-	"additionalProperties": map[string]any{"type": "string", "maxLength": mcpMaxEnvValueBytes},
-	"maxProperties":        runner.MaxPassEnvNames,
+	"description":          "Test environment for this call. Names must be enabled at server startup.",
+	"additionalProperties": map[string]any{"type": "string"},
 }
 
 type mcpCallEnv struct {

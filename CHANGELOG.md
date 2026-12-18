@@ -28,6 +28,13 @@ SDK versions.
   and drops the cancel command and the `--failure-details` tip, which a
   terminal still gets. `--format json` is unchanged. See the
   [CLI guide](docs/cli.md#build-and-use).
+- The MCP server's instructions and tool definitions state what changes a
+  call or how to read a result and leave the rest to the
+  [MCP guide](docs/mcp.md). The advertised `env` schema no longer repeats
+  the name pattern and size limits, which the server still enforces. Tool
+  names, arguments and result fields are unchanged.
+- MCP messages and tool results are encoded on one line without HTML
+  escapes. A result decodes to the same JSON as before.
 
 ## 0.10.4 — 2026-12-18
 
