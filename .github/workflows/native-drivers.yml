@@ -16,6 +16,7 @@ on:
       - 'packages/playwright/tsconfig*.json'
       - 'packages/playwright/src/**'
       - 'scripts/*-agent-smoke.cjs'
+      - 'scripts/native-lifecycle.cjs'
       - 'scripts/build-android-fixture.cjs'
       - 'scripts/build-ios-fixture.cjs'
       - 'scripts/smoke-branch.cjs'
@@ -41,6 +42,21 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  lifecycle:
+    name: Native session lifecycle
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npm run build --workspace @9l/playwright
+      - run: node --test scripts/native-lifecycle.cjs packages/playwright/test/device-batch.test.cjs packages/playwright/test/device-protocol.test.cjs
+
   smoke:
     name: ${{ matrix.suite }} native driver
     strategy:
