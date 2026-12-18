@@ -35,7 +35,9 @@ import (
 var version = "0.10.4"
 
 func main() {
-	code := run(os.Args[1:], os.Stdout, os.Stderr)
+	out, errOut, record := meterInvocation(os.Args[1:], os.Stdout, os.Stderr)
+	code := run(os.Args[1:], out, errOut)
+	record(code)
 	offerAutomaticUpdate(os.Args[1:], code)
 	os.Exit(code)
 }
@@ -87,6 +89,8 @@ func run(args []string, out, errOut io.Writer) int {
 		return inspectCommand(args[1:], out, errOut)
 	case "star":
 		return starCommand(args[1:], out, errOut)
+	case "meter":
+		return meterCommand(args[1:], os.Stdin, out, errOut)
 	default:
 		fmt.Fprintf(errOut, "9l: unknown command %q\n", args[0])
 		usage(errOut)
@@ -156,6 +160,9 @@ Usage:
   9l version [--format text|json]  # json: contract versions for host integrations
   9l update [--check | --yes]  # check Latest; ask before replacing the runner
   9l star [--gh]  # open the GitHub repository; --gh stars it with your gh login
+  9l meter run|mcp [--ledger FILE] [--label NAME] -- <command> [args...]  # experimental: run any command or stdio MCP server
+          # unchanged and record estimated tokens of what an agent writes and reads; counts only, never text
+  9l meter report [--ledger FILE]... [--baseline LABEL] [--format text|json]  # compare labels; NINELIVES_METER=FILE makes 9l record itself
   # assess/run accept --agent-provenance <snapshot.json> to check the captured scope
 
 The Go runner currently executes Playwright specs from existing projects.

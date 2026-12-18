@@ -764,6 +764,17 @@ Keep the URL private.
 Use `--view FILE` for a standalone HTML export or
 `9l result <run-id> --format json` for machine-readable results.
 
+## Token meter
+
+`9l meter` is experimental. It estimates the tokens an agent writes and reads
+when it works through a command or a stdio MCP server, and keeps the counts
+in a local ledger. Set `NINELIVES_METER=FILE` and every `9l` command and
+`9l mcp` record themselves. `9l meter run -- <command>` and
+`9l meter mcp -- <server command>` apply the same count to any other tool,
+and `9l meter report` compares the labels. The ledger holds counts only, the
+tokens are estimates and nothing here changes a result, receipt or exit
+code. See the [token meter guide](meter.md).
+
 ## Interrupted runs
 
 On macOS and Linux, `run`, `prove`, `assess`, `heal` and `mcp` make a bounded

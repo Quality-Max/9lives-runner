@@ -23,6 +23,7 @@ import (
 	"github.com/Quality-Max/9lives-runner/internal/browsercheck"
 	"github.com/Quality-Max/9lives-runner/internal/confirm"
 	"github.com/Quality-Max/9lives-runner/internal/healing/tier2"
+	"github.com/Quality-Max/9lives-runner/internal/meter"
 	"github.com/Quality-Max/9lives-runner/internal/prove/wrongtarget"
 	"github.com/Quality-Max/9lives-runner/internal/runner"
 )
@@ -301,6 +302,8 @@ type mcpServer struct {
 	healReceipt string
 	out         io.Writer
 	log         io.Writer
+	// meter counts what an agent reads and writes; nil unless NINELIVES_METER is set.
+	meter *meter.MCP
 
 	writeMu sync.Mutex
 	// Heals run one at a time. A queued heal waits on this one-slot channel
@@ -391,7 +394,7 @@ func mcpCommand(args []string, in io.Reader, out, errOut io.Writer) int {
 		return exitUsage
 	}
 	server := &mcpServer{approval: approval, allowedOrigins: originFlags.origins, passEnv: passEnv, allowEnv: allowEnv, provider: provider, model: *model, runTimeout: nativeRunTimeout(),
-		receiptDir: *receiptDir, healReceipt: *healReceipts, out: out, log: errOut, calls: map[string]context.CancelFunc{}, healSlot: make(chan struct{}, 1)}
+		receiptDir: *receiptDir, healReceipt: *healReceipts, out: out, log: errOut, meter: meterServer(errOut), calls: map[string]context.CancelFunc{}, healSlot: make(chan struct{}, 1)}
 	{
 		cwd, err := os.Getwd()
 		if err == nil {
@@ -485,6 +488,7 @@ func (s *mcpServer) handle(ctx context.Context, line []byte) {
 	if len(line) == 0 {
 		return
 	}
+	s.meter.Client(line)
 	var message mcpMessage
 	if line[0] != '{' {
 		code, text := -32700, "Parse error"
@@ -1199,4 +1203,5 @@ func (s *mcpServer) send(message any) {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	_, _ = s.out.Write(append(data, '\n'))
+	s.meter.Server(data)
 }

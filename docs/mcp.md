@@ -279,6 +279,10 @@ closure. The check runs before launch against files on a mutable filesystem.
   `.9lives/healing-receipts`).
 - Protocol versions `2025-06-18`, `2025-03-26` and `2024-11-05` are accepted;
   the server offers tools only.
+- With `NINELIVES_METER=FILE` in the server's environment, the server
+  appends estimated token counts for its instructions, tool definitions, call
+  arguments and result text to that local file. It records counts only and
+  changes no message. See the [token meter](meter.md).
 
 ### `prove_wrong_target`
 

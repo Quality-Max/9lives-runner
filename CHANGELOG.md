@@ -4,6 +4,18 @@ From 0.2.0 the CLI and `@9l/playwright` share one version and are released
 together by one `v<version>` tag. Earlier entries keep their separate CLI and
 SDK versions.
 
+## Unreleased
+
+### Added
+
+- Estimate what a task costs an agent in tokens with the experimental
+  [token meter](docs/meter.md). Set `NINELIVES_METER=FILE` to have every `9l`
+  command and the MCP server record what the agent wrote and read. Wrap any
+  other command with `9l meter run` or any stdio MCP server with
+  `9l meter mcp` to count it the same way, then compare labels with
+  `9l meter report`. The ledger holds counts only. Tokens are estimates
+  under the named estimator `9l-est/1`, not a provider's billed usage.
+
 ## 0.10.4 — 2026-12-18
 
 Upgrade the 9lives CLI and `@9l/playwright` to 0.10.4 together. The native

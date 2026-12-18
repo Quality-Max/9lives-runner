@@ -1,0 +1,187 @@
+{
+  "measured": "2026-12-18",
+  "estimator": "9l-est/1",
+  "source": "9eedacc69d5d9a09079baf960fe592601a2c1291 plus the uncommitted token meter",
+  "host": "one arm64 Mac, Android API 35 emulator (SwiftShader), repository synthetic transfer fixture",
+  "tools": {
+    "9l": "local build of the 0.10.4 tree",
+    "maestro": "2.11.0",
+    "appium": "3.8.0 with appium-uiautomator2-driver 8.7.0",
+    "tiktoken": "o200k_base and cl100k_base"
+  },
+  "method": "Each text is what the meter counted for one command or one MCP tool result in a single study run. The reference counts come from tiktoken on the same bytes. A tool result is counted one text part at a time.",
+  "samples": [
+    {
+      "text": "9l command, text: 9l inspect",
+      "task": "read one screen",
+      "bytes": 1070,
+      "estimate": 295,
+      "o200k_base": 315,
+      "cl100k_base": 301
+    },
+    {
+      "text": "9l command, --format json: 9l inspect",
+      "task": "read one screen",
+      "bytes": 1784,
+      "estimate": 541,
+      "o200k_base": 546,
+      "cl100k_base": 528
+    },
+    {
+      "text": "maestro command: maestro hierarchy",
+      "task": "read one screen",
+      "bytes": 47685,
+      "estimate": 9649,
+      "o200k_base": 9524,
+      "cl100k_base": 9551
+    },
+    {
+      "text": "appium page source: page-source",
+      "task": "read one screen",
+      "bytes": 14227,
+      "estimate": 3957,
+      "o200k_base": 3709,
+      "cl100k_base": 3681
+    },
+    {
+      "text": "9l mcp tool result: inspect_screen",
+      "task": "read one screen",
+      "bytes": 1799,
+      "estimate": 546,
+      "o200k_base": 553,
+      "cl100k_base": 535
+    },
+    {
+      "text": "maestro mcp tool result: list_devices",
+      "task": "read one screen",
+      "bytes": 1370,
+      "estimate": 364,
+      "o200k_base": 369,
+      "cl100k_base": 367
+    },
+    {
+      "text": "maestro mcp tool result: inspect_screen",
+      "task": "read one screen",
+      "bytes": 5609,
+      "estimate": 1883,
+      "o200k_base": 1716,
+      "cl100k_base": 1662
+    },
+    {
+      "text": "9l command, text: 9l run",
+      "task": "run the flow on the passing build",
+      "bytes": 673,
+      "estimate": 255,
+      "o200k_base": 254,
+      "cl100k_base": 251
+    },
+    {
+      "text": "9l command, --format json: 9l run",
+      "task": "run the flow on the passing build",
+      "bytes": 3662,
+      "estimate": 1351,
+      "o200k_base": 1340,
+      "cl100k_base": 1318
+    },
+    {
+      "text": "maestro command: maestro test",
+      "task": "run the flow on the passing build",
+      "bytes": 368,
+      "estimate": 89,
+      "o200k_base": 98,
+      "cl100k_base": 98
+    },
+    {
+      "text": "9l mcp tool result: run_test",
+      "task": "run the flow on the passing build",
+      "bytes": 727,
+      "estimate": 253,
+      "o200k_base": 257,
+      "cl100k_base": 256
+    },
+    {
+      "text": "maestro mcp tool result: list_devices",
+      "task": "run the flow on the passing build",
+      "bytes": 1261,
+      "estimate": 336,
+      "o200k_base": 339,
+      "cl100k_base": 337
+    },
+    {
+      "text": "maestro mcp tool result: run",
+      "task": "run the flow on the passing build",
+      "bytes": 317,
+      "estimate": 83,
+      "o200k_base": 90,
+      "cl100k_base": 85
+    },
+    {
+      "text": "9l command, text: 9l run",
+      "task": "run the flow on the defect build",
+      "bytes": 1159,
+      "estimate": 361,
+      "o200k_base": 358,
+      "cl100k_base": 355
+    },
+    {
+      "text": "9l command, --format json: 9l run",
+      "task": "run the flow on the defect build",
+      "bytes": 4420,
+      "estimate": 1581,
+      "o200k_base": 1548,
+      "cl100k_base": 1522
+    },
+    {
+      "text": "maestro command: maestro test",
+      "task": "run the flow on the defect build",
+      "bytes": 936,
+      "estimate": 217,
+      "o200k_base": 227,
+      "cl100k_base": 226
+    },
+    {
+      "text": "9l mcp tool result: run_test",
+      "task": "run the flow on the defect build",
+      "bytes": 1212,
+      "estimate": 406,
+      "o200k_base": 407,
+      "cl100k_base": 406
+    },
+    {
+      "text": "maestro mcp tool result: list_devices",
+      "task": "run the flow on the defect build",
+      "bytes": 1261,
+      "estimate": 336,
+      "o200k_base": 339,
+      "cl100k_base": 337
+    },
+    {
+      "text": "maestro mcp tool result: run",
+      "task": "run the flow on the defect build",
+      "bytes": 364,
+      "estimate": 97,
+      "o200k_base": 104,
+      "cl100k_base": 100
+    }
+  ],
+  "estimateVsO200kBase": {
+    "meanAbsoluteDifference": 0.0334,
+    "largestDifference": 0.0973,
+    "pooledDifference": 0.0229
+  },
+  "estimateVsCl100kBase": {
+    "meanAbsoluteDifference": 0.0311,
+    "largestDifference": 0.133,
+    "pooledDifference": 0.0312
+  },
+  "bytesDividedByFourVsO200kBase": {
+    "meanAbsoluteDifference": 0.1697,
+    "smallest": -0.3376,
+    "largest": 0.2517
+  },
+  "limits": [
+    "19 texts from one synthetic five-control screen and one flow; one run each.",
+    "The estimator constants were chosen on 18 repository files, and the repeated-character rule was added after an earlier pass of this study over-counted one boxed banner by 54%, so these texts are not independent of the rules.",
+    "No comparison with a tokenizer that has no local vocabulary, including Claude models."
+  ]
+}
