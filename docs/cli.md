@@ -688,7 +688,7 @@ have to repeat, in `.9lives/config.json` in the directory 9l runs from:
 {
   "version": 1,
   "passEnv": ["API_PORT", "API_URL", "WEB_URL"],
-  "run": { "workers": 3, "timeout": "25m" }
+  "run": { "workers": 3, "timeout": "25m", "targets": ["android:finance"] }
 }
 ```
 
@@ -702,6 +702,13 @@ have to repeat, in `.9lives/config.json` in the directory 9l runs from:
   (`min(CPUs, 8)` jobs and `5m` per job). `--workers` and `--timeout` on the
   command line win. `--headed` still runs one job at a time unless
   `--workers` is given.
+- `run.targets` (at most 16 distinct [target projects](targets.md)) is what
+  `run` and `plan` use when the command line names no project, so the
+  project's usual command is `9l run <spec>`. A `--target` or a `--project`
+  on the command line replaces the whole list. A listed target selects the
+  SDK engine and its rules exactly as `--target` does, so `--retries` is
+  refused while the list applies. `9l mcp` does not read it: a `run_test`
+  call names its own `target`.
 - The schema is closed and data only: an unknown member (member names are
   case-sensitive), another `version`, a name with `=`, `,` or whitespace,
   an out-of-range value, a file over 64 KiB or anything but a regular file
@@ -715,7 +722,7 @@ have to repeat, in `.9lives/config.json` in the directory 9l runs from:
   `--pass-env` name; the server reads the file once, when it starts.
 - `9l doctor` prints the file it found (or that there is none), the
   effective `--workers` and `--timeout` with where each came from (`file`
-  or `default`), and the file's names, and fails on an invalid file.
+  or `default`), the file's targets and names, and fails on an invalid file.
   `9l doctor --format json` adds the same as `projectSettings`.
 
 The default receipt directory is `.9lives/receipts`. To commit the settings

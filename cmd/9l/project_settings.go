@@ -17,6 +17,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/Quality-Max/9lives-runner/internal/adapters/playwrightsdk"
 	"github.com/Quality-Max/9lives-runner/internal/runner"
 	"github.com/Quality-Max/9lives-runner/internal/strictjson"
 )
@@ -29,6 +30,7 @@ const (
 	maxProjectSettingsBytes = 64 << 10
 	maxProjectPassEnvNames  = 256
 	maxProjectWorkers       = 256
+	maxProjectTargets       = 16
 	maxProjectTimeout       = 24 * time.Hour
 )
 
@@ -41,8 +43,9 @@ type projectSettings struct {
 }
 
 type projectRunSettings struct {
-	Workers *int    `json:"workers,omitempty"`
-	Timeout *string `json:"timeout,omitempty"`
+	Workers *int     `json:"workers,omitempty"`
+	Timeout *string  `json:"timeout,omitempty"`
+	Targets []string `json:"targets,omitempty"`
 }
 
 // loadedSettings is a validated project file, or the zero value when the
@@ -53,6 +56,7 @@ type loadedSettings struct {
 	PassEnv []string
 	Workers int           // 0 when the file does not set it
 	Timeout time.Duration // 0 when the file does not set it
+	Targets []string      // target projects a run uses when its command line names none
 }
 
 // reference is what a run result records about the file.
@@ -111,7 +115,7 @@ func parseProjectSettings(raw []byte) (loadedSettings, error) {
 	}
 	// encoding/json matches member names without regard to case; the schema
 	// is closed, so "passenv" is an unknown member, not passEnv.
-	if member, ok := unknownMember(raw, []string{"version", "passEnv", "run"}, "run", []string{"workers", "timeout"}); !ok {
+	if member, ok := unknownMember(raw, []string{"version", "passEnv", "run"}, "run", []string{"workers", "timeout", "targets"}); !ok {
 		return invalid(fmt.Sprintf("not the settings schema: unknown member %q", member))
 	}
 	if file.Version != 1 {
@@ -144,6 +148,15 @@ func parseProjectSettings(raw []byte) (loadedSettings, error) {
 			}
 			settings.Timeout = timeout
 		}
+		if len(run.Targets) > maxProjectTargets {
+			return invalid(fmt.Sprintf(`"run.targets" lists more than %d target projects`, maxProjectTargets))
+		}
+		for index, target := range run.Targets {
+			if !playwrightsdk.ValidTarget(target) || slices.Contains(run.Targets[:index], target) {
+				return invalid(fmt.Sprintf(`"run.targets" entry %d must be a distinct web:<app-alias>, android:<app-alias>, ios:<app-alias> or android-fake:<app-alias> project`, index+1))
+			}
+		}
+		settings.Targets = slices.Clone(run.Targets)
 	}
 	return settings, nil
 }

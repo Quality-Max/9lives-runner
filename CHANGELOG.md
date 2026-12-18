@@ -20,6 +20,12 @@ SDK versions.
 - `--target` selects the SDK engine by itself, so `9l run <spec> --target
   android:<alias>` no longer needs `--sdk` typed beside it. `--sdk --target`
   still works.
+- `.9lives/config.json` accepts `run.targets`, the target projects `9l run`
+  and `9l plan` use when the command line names no project. With the
+  project's environment names in `passEnv`, its usual command is
+  `9l run <spec>`. A `--target` or `--project` on the command line replaces
+  the list, and `9l doctor` prints it. An older `9l` rejects a file that
+  has the member.
 
 ### Changed
 
