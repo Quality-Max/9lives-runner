@@ -93,7 +93,9 @@ func TestRunAndResultReportPassEnvNames(t *testing.T) {
 		t.Fatalf("result code=%d stderr=%s", code, textErr.String())
 	}
 	text := textOut.String()
-	if !strings.Contains(text, "--pass-env forwarded: QUA135_SIDE_BASE_URL\n") || !strings.Contains(text, "--pass-env NOT SET, not forwarded: QUA135_SIDE_PORT\n") {
+	// The caller typed both names: the one that was not set is reported and
+	// the one that was forwarded as asked is not echoed.
+	if strings.Contains(text, "--pass-env forwarded") || !strings.Contains(text, "--pass-env NOT SET, not forwarded: QUA135_SIDE_PORT\n") {
 		t.Fatalf("text result %q", text)
 	}
 	var savedOut bytes.Buffer
@@ -106,12 +108,21 @@ func TestRunAndResultReportPassEnvNames(t *testing.T) {
 func TestPrintResultAndRepeatShowPassEnvNames(t *testing.T) {
 	passEnv := &runner.PassedEnvironment{Forwarded: []string{"BASE_URL"}, Unset: []string{"SIDE_PORT"}, Withheld: []string{"PROVIDER_KEY"}, Overridden: []string{"CI"}, Omitted: 2}
 	var out bytes.Buffer
-	printResult(&out, runner.RunSummary{Outcome: runner.OutcomePassed, Complete: true, PassEnv: passEnv})
+	// Names a project file added were not typed by the caller, so the run
+	// that used one lists what it forwarded.
+	printResult(&out, runner.RunSummary{Outcome: runner.OutcomePassed, Complete: true, PassEnv: passEnv, ProjectSettings: &runner.ProjectSettings{Path: projectSettingsPath}})
 	printRepeatSummary(&out, RepeatSummary{Outcome: "passed", PassEnv: passEnv}, "")
 	for _, want := range []string{"--pass-env forwarded: BASE_URL\n", "--pass-env NOT SET, not forwarded: SIDE_PORT\n", "--pass-env withheld service credentials: PROVIDER_KEY\n", "--pass-env overridden by worker configuration: CI\n", "--pass-env: 2 more listed name(s) not shown\n"} {
 		if strings.Count(out.String(), want) != 2 {
 			t.Fatalf("missing %q in %q", want, out.String())
 		}
+	}
+	// Without a project file every name came from the command line: only
+	// the names that did not arrive as given are reported.
+	out.Reset()
+	printResult(&out, runner.RunSummary{Outcome: runner.OutcomePassed, Complete: true, PassEnv: passEnv})
+	if strings.Contains(out.String(), "forwarded: BASE_URL") || strings.Count(out.String(), "--pass-env") != 4 {
+		t.Fatalf("typed names were echoed, or a problem was dropped: %q", out.String())
 	}
 	out.Reset()
 	printResult(&out, runner.RunSummary{Outcome: runner.OutcomePassed, Complete: true})

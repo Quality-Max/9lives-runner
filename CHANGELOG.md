@@ -15,6 +15,19 @@ SDK versions.
   `9l meter mcp` to count it the same way, then compare labels with
   `9l meter report`. The ledger holds counts only. Tokens are estimates
   under the named estimator `9l-est/1`, not a provider's billed usage.
+- `9l run --paths` and `9l result --paths` print each job's receipt path in
+  the text report.
+
+### Changed
+
+- The text report of `9l run` and `9l result` is shorter. Its header lists
+  only the counts that are not zero, paths are shown below the working
+  directory, and a job's receipt path needs `--paths`. A `--pass-env` name
+  forwarded as typed is no longer echoed; a name that was not set, withheld
+  or overridden still is. Captured output keeps the `run <id> started` line
+  and drops the cancel command and the `--failure-details` tip, which a
+  terminal still gets. `--format json` is unchanged. See the
+  [CLI guide](docs/cli.md#build-and-use).
 
 ## 0.10.4 — 2026-12-18
 

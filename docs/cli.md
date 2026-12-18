@@ -821,6 +821,42 @@ go build -o 9l ./cmd/9l
 Flags may appear before or after spec arguments. Directories are searched
 recursively; shell-style globs use Go's `filepath.Glob` rules.
 
+The text report of `9l run` and `9l result` is written to be read once, by a
+person or by an agent that pays for every token of it:
+
+```text
+run run-20261218T120250Z-07188c2af2e5 started
+run run-20261218T120250Z-07188c2af2e5: 1 passed, 1 failed (1.097s)
+  PASSED   tests/login.spec.ts
+  FAILED   tests/pay.spec.ts
+           ✗ pays an invoice  pay.spec.ts:2  [assertion]
+             Error: expect(locator).toHaveText(expected) failed
+             Locator:  getByTestId('receipt')
+             Expected: "Sent $5 to Ada"
+             Received: "Sent $50 to Ada"
+             context: test-results/9l-job-002/pay-pays-an-invoice/error-context.md
+  Attachments are Playwright's own files; the project's next run may delete them. --keep-attachments copies them into the receipt.
+  FAILED: every planned job ran and at least one test failed
+```
+
+- The header lists the job and skipped-input counts that are not zero. A
+  run with none reads `0 passed`, and its closing line says why that is not
+  a pass.
+- Paths below the working directory are shown relative to it.
+- A job's receipt path is printed only with `--paths`. Receipts stay at
+  `<receipt-dir>/<run-id>/<job-id>/<attempt-id>/`, and `--format json`
+  always carries each path.
+- A `--pass-env` name that was forwarded as typed is not echoed. A name
+  that was not set, withheld or overridden is always reported, and a run
+  that took names from the project file lists what it forwarded.
+- A terminal also gets the command that cancels the run and, after a failed
+  engine run, a tip about `--failure-details`. Captured output leaves both
+  out. The `started` line is always printed, because `9l status` and
+  `9l cancel` need the run ID while the run is going.
+
+The text report is for reading and may change between releases; a host
+should parse `--format json`, which is the versioned contract.
+
 ```bash
 ./9l plan --max-jobs 20 tests/
 ./9l run tests/ --receipt-dir .9lives/receipts --pass-env BASE_URL
