@@ -21,7 +21,10 @@ function harness(t) {
   };
   async function session(slot, identity, mode = 'normal', barrier) {
     const controller = new AbortController();
-    const c = {signal: controller.signal, deadlineMs: Date.now() + 5000};
+    // Keep the command deadline beyond the test timeout so an ignored
+    // disconnect cannot pass by expiring the command.
+    t.after(() => controller.abort());
+    const c = {signal: controller.signal, deadlineMs: Date.now() + 60000};
     const seen = [];
     let closed;
     const opening = connectDeviceAgent(dir + '/' + slot, identity, 'fixture', c, () => {
@@ -36,9 +39,9 @@ function harness(t) {
         if (op === 'hello') {
           if (mode === 'abort') controller.abort();
           else reply(identity, 'fixture');
-        } else if (op === 'snapshot') {
+        } else if (op === 'text') {
           if (mode === 'disconnect') child.emit('exit', 1);
-          else reply(String(slot % 2 === 0));
+          else reply(identity);
         } else assert.fail('unexpected request');
       });
       return child;
@@ -50,12 +53,12 @@ function harness(t) {
       const channel = await opening;
       try {
         if (barrier) await barrier();
-        const result = channel.call(c, 'snapshot');
+        const result = channel.call(c, 'text', 'session');
         if (mode === 'disconnect') {
           await assert.rejects(result, /connection_closed/);
-          await assert.rejects(channel.call(c, 'snapshot'), /unavailable/);
-        } else assert.deepEqual(await result, [String(slot % 2 === 0)]);
-        assert.deepEqual(seen, ['hello', 'snapshot']);
+          await assert.rejects(channel.call(c, 'text', 'session'), /unavailable/);
+        } else assert.deepEqual(await result, [identity]);
+        assert.deepEqual(seen, ['hello', 'text']);
       } finally { channel.close(); }
     }
     await closed;
