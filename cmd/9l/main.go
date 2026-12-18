@@ -110,6 +110,7 @@ Usage:
           [--reporter html,...]  # also run project reporters beside the evidence reporter
           [--keep-attachments]  # copy failed tests' error context, screenshots, traces into receipts
           [--events ndjson]  # stream progress on stdout; read the final result with 9l result
+          [--paths]  # with text output, also print each job's receipt path
           [--isolation-check]  # advisory grouped versus solo Playwright runs under the same deadline
           [--show-output]  # stream test stdout/stderr to stderr while it runs; never saved, redaction best effort;
           # with --sdk add --reporter list to see a spec's console.log
@@ -125,7 +126,7 @@ Usage:
           [--verify CHECKS.json]  # experimental, one spec: after the test process stops, 9l itself probes the declared
                                   # HTTP GET/HEAD postconditions; a contradicted check fails the run (docs/verify.md)
   9l status <run-id> [--receipt-dir DIR]
-  9l result <run-id> [--format text|json] [--receipt-dir DIR] [--junit FILE] [--view FILE]
+  9l result <run-id> [--format text|json] [--paths] [--receipt-dir DIR] [--junit FILE] [--view FILE]
   9l cancel <run-id> [--receipt-dir DIR]
   9l dashboard [--receipt-dir DIR] [--port PORT]
           # optional read-only web view of the saved runs on 127.0.0.1 until interrupted; it starts and changes nothing
@@ -818,6 +819,7 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 	goalInputPrice := fs.Int64("goal-input-micros-per-million", 0, "explicit conservative input price, millionths of USD per million tokens")
 	goalOutputPrice := fs.Int64("goal-output-micros-per-million", 0, "explicit conservative output price, millionths of USD per million tokens")
 	receiptDir := fs.String("receipt-dir", defaultReceipts, "directory for evidence receipts")
+	paths := fs.Bool("paths", false, "with text output, also print each job's receipt path")
 	junitPath := fs.String("junit", "", "also write a JUnit XML report of the run to this file, for CI dashboards; an incomplete run is reported as errors, never as passed tests")
 	viewPath := fs.String("view", "", "also write one self-contained HTML page of the run to this file: outcome, timeline, jobs, tests and failures from the saved receipts; it has no script and loads nothing")
 	verifyPath := fs.String("verify", "", "experimental: after the test process tree has stopped, probe the HTTP postconditions declared in this checks file from the 9l process; needs one exact spec, and a contradicted check fails the run")
@@ -1236,11 +1238,11 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 				if progress != nil {
 					return // run_started already identifies the run.
 				}
+				started := out
 				if *format == "json" {
-					fmt.Fprintf(errOut, "run %s started; use `9l cancel %s --receipt-dir %s` to cancel\n", plan.RunID, plan.RunID, *receiptDir)
-				} else {
-					fmt.Fprintf(out, "run %s started; use `9l cancel %s --receipt-dir %s` to cancel\n", plan.RunID, plan.RunID, *receiptDir)
+					started = errOut
 				}
+				fmt.Fprint(started, startedLine(plan.RunID, *receiptDir, hintsFor(started)))
 			},
 			ProgressOutput:  progress,
 			BeforeJobs:      beforeJobs,
@@ -1294,7 +1296,7 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 	} else if *format == "json" {
 		_ = json.NewEncoder(out).Encode(result)
 	} else {
-		printResult(out, result)
+		writeResult(out, result, *paths)
 		if *isolationCheck {
 			printIsolation(out, isolation)
 		}
@@ -1402,8 +1404,9 @@ func stateCommand(command string, args []string, out, errOut io.Writer) int {
 	format := fs.String("format", "json", "text or json")
 	receiptDir := fs.String("receipt-dir", defaultReceipts, "directory containing run state")
 	valueFlags := map[string]bool{"-format": true, "--format": true, "-receipt-dir": true, "--receipt-dir": true}
-	junitPath, viewPath := new(string), new(string)
+	junitPath, viewPath, paths := new(string), new(string), new(bool)
 	if command == "result" {
+		paths = fs.Bool("paths", false, "with --format text, also print each job's receipt path")
 		junitPath = fs.String("junit", "", "also write a JUnit XML report of the saved result to this file")
 		viewPath = fs.String("view", "", "also write one self-contained HTML page of the saved run to this file")
 		valueFlags["-junit"], valueFlags["--junit"] = true, true
@@ -1492,7 +1495,7 @@ func stateCommand(command string, args []string, out, errOut io.Writer) int {
 	if *format == "json" {
 		_ = json.NewEncoder(out).Encode(result)
 	} else {
-		printResult(out, result)
+		writeResult(out, result, *paths)
 	}
 	return page.finish(result, *receiptDir, report.finish(result, 0, errOut), errOut)
 }
@@ -1528,24 +1531,40 @@ func printPlan(w io.Writer, plan runner.Plan, format string) int {
 	return 0
 }
 
-func printResult(w io.Writer, result runner.RunSummary) {
+// hintsFor reports whether a stream is read by a person at a terminal, who
+// gets hints that captured output leaves out.
+var hintsFor = isTerminal
+
+// startedLine names a run as it starts, which is what `9l status` and
+// `9l cancel` need while it runs. The command to cancel it is spelled out for
+// a person at a terminal only.
+func startedLine(runID, receiptDir string, hints bool) string {
+	if !hints {
+		return fmt.Sprintf("run %s started\n", runID)
+	}
+	return fmt.Sprintf("run %s started; use `9l cancel %s --receipt-dir %s` to cancel\n", runID, runID, receiptDir)
+}
+
+// printResult prints the text report of a run without receipt paths.
+func printResult(w io.Writer, result runner.RunSummary) { writeResult(w, result, false) }
+
+// writeResult prints the text report: one header, then one line per job with
+// whatever the result says beyond its status. It is written to be read once
+// by a person or an agent, so it names nothing twice: counts that are zero
+// are left out, paths are shown below the working directory, and a job's
+// receipt path appears only with paths. The run ID finds everything else.
+func writeResult(w io.Writer, result runner.RunSummary, paths bool) {
 	clearable := false
-	fmt.Fprintf(w, "run %s: %d passed, %d failed, %d canceled, %d timed out, %d errors", result.RunID, result.Passed, result.Failed, result.Canceled, result.TimedOut, result.Errors)
-	if result.Partial > 0 {
-		fmt.Fprintf(w, ", %d partial", result.Partial)
-	}
-	if len(result.NotSelected) > 0 {
-		fmt.Fprintf(w, ", %d not selected", len(result.NotSelected))
-	}
-	fmt.Fprintf(w, " (%s)\n", time.Duration(result.DurationMS)*time.Millisecond)
+	fmt.Fprintf(w, "run %s: %s (%s)\n", result.RunID, resultCounts(result), time.Duration(result.DurationMS)*time.Millisecond)
 	if result.ProjectSettings != nil {
 		fmt.Fprintf(w, "  project settings: %s\n", result.ProjectSettings.Path)
 	}
-	printPassEnv(w, result.PassEnv)
+	// Names the caller typed need no echo. Names a project file added do.
+	printPassEnv(w, result.PassEnv, result.ProjectSettings != nil)
 	for _, receipt := range result.Receipts {
-		fmt.Fprintf(w, "  %-8s %s", strings.ToUpper(string(receipt.Status)), receipt.Spec)
-		if receipt.ReceiptPath != "" {
-			fmt.Fprintf(w, "  %s", filepath.Clean(receipt.ReceiptPath))
+		fmt.Fprintf(w, "  %-8s %s", strings.ToUpper(string(receipt.Status)), displayPath(receipt.Spec))
+		if paths && receipt.ReceiptPath != "" {
+			fmt.Fprintf(w, "  %s", displayPath(receipt.ReceiptPath))
 		}
 		fmt.Fprintln(w)
 		if receipt.Error != "" {
@@ -1582,6 +1601,30 @@ func printResult(w io.Writer, result runner.RunSummary) {
 	if sentence := outcomeSentence(result); sentence != "" {
 		fmt.Fprintln(w, "  "+sentence)
 	}
+}
+
+// resultCounts lists the job and input counts that are not zero, and
+// "0 passed" for a run with none.
+func resultCounts(result runner.RunSummary) string {
+	var counts []string
+	for _, count := range []struct {
+		n    int
+		noun string
+	}{
+		{result.Passed, "passed"}, {result.Failed, "failed"}, {result.Canceled, "canceled"}, {result.TimedOut, "timed out"},
+		{result.Errors, "errors"}, {result.Partial, "partial"}, {len(result.Skipped), "skipped"}, {len(result.NotSelected), "not selected"},
+	} {
+		if count.n == 1 && count.noun == "errors" {
+			count.noun = "error"
+		}
+		if count.n > 0 {
+			counts = append(counts, fmt.Sprintf("%d %s", count.n, count.noun))
+		}
+	}
+	if len(counts) == 0 {
+		return "0 passed"
+	}
+	return strings.Join(counts, ", ")
 }
 
 // parallelTimeoutsNote explains a run whose failed tests mostly ran out of
@@ -1686,12 +1729,14 @@ func outcomeSentence(result runner.RunSummary) string {
 	return ""
 }
 
-// printPassEnv prints how the runner handled the listed names.
-func printPassEnv(w io.Writer, passEnv *runner.PassedEnvironment) {
+// printPassEnv prints how the runner handled the listed names. Every name
+// that did not reach the tests as given is reported. The forwarded names are
+// listed only with forwarded, for names the caller did not type.
+func printPassEnv(w io.Writer, passEnv *runner.PassedEnvironment, forwarded bool) {
 	if passEnv == nil {
 		return
 	}
-	if len(passEnv.Forwarded) > 0 {
+	if forwarded && len(passEnv.Forwarded) > 0 {
 		fmt.Fprintf(w, "  --pass-env forwarded: %s\n", strings.Join(passEnv.Forwarded, ", "))
 	}
 	if len(passEnv.Unset) > 0 {
@@ -1858,7 +1903,7 @@ func printFailureSummary(w io.Writer, summary runner.FailureSummary) {
 	if summary.TestsTruncated && len(summary.Tests) > 0 {
 		fmt.Fprintf(w, "           … %d more failed test(s) not listed\n", summary.FailedTests-len(summary.Tests))
 	}
-	if len(summary.Tests) > 0 {
+	if len(summary.Tests) > 0 && hintsFor(w) {
 		fmt.Fprintln(w, "           --failure-details adds each failed test's title, line and error")
 	}
 }

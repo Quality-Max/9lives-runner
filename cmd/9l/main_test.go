@@ -175,10 +175,22 @@ func TestPrintResultShowsTheFailureSummaryWithoutDetails(t *testing.T) {
 		"           ✗ test c2c2c2c2c2c2 [action-timeout] in open: operation_timeout (setup unknown) in phase gateway\n" +
 		"           ✗ test c2c2c2c2c2c2 [timeout] timed out in a failed browser step\n" +
 		"           ✗ test [assertion] in a failed assertion step\n" +
-		"           … 18 more failed test(s) not listed\n" +
-		"           --failure-details adds each failed test's title, line and error\n"
-	if !strings.Contains(out.String(), want) {
+		"           … 18 more failed test(s) not listed\n"
+	tip := "           --failure-details adds each failed test's title, line and error\n"
+	// Captured output ends with the facts. The tip is for a terminal.
+	if !strings.HasSuffix(out.String(), want+"  FAILED: every planned job ran and at least one test failed\n") || strings.Contains(out.String(), tip) {
 		t.Fatalf("text summary:\n%s", out.String())
+	}
+	atTerminal(t)
+	out.Reset()
+	printResult(&out, runner.RunSummary{Outcome: runner.OutcomeFailed, Failed: 1, Complete: true, Receipts: []runner.Receipt{{
+		Status: runner.StatusFailed, Spec: "tests/pay.spec.ts", FailureCount: 22,
+		FailureSummary: &runner.FailureSummary{Stop: runner.StopTestFailed, FailedTests: 22, TestsTruncated: true, Tests: []runner.FailedTestSummary{
+			{Class: runner.FailureAssertion, Status: "failed", Step: "assertion"},
+		}},
+	}}})
+	if !strings.Contains(out.String(), "           … 21 more failed test(s) not listed\n"+tip) {
+		t.Fatalf("terminal summary:\n%s", out.String())
 	}
 	// Detailed failures already name each test; the summary is not repeated.
 	out.Reset()
@@ -637,5 +649,78 @@ func TestPrintResultNamesTheFailedLayer(t *testing.T) {
 		if got := layerSummary(l); got != c.want {
 			t.Fatalf("unexpected layer summary:\n got %s\nwant %s", got, c.want)
 		}
+	}
+}
+
+// atTerminal makes the commands under test print what a person at a terminal
+// gets, until the test ends.
+func atTerminal(t *testing.T) {
+	t.Helper()
+	previous := hintsFor
+	hintsFor = func(io.Writer) bool { return true }
+	t.Cleanup(func() { hintsFor = previous })
+}
+
+// The text report is read once by a person or an agent. It leaves out counts
+// that are zero, shows paths below the working directory and names a
+// receipt path only on request; the run ID finds the rest.
+func TestTextResultNamesNothingTwice(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(root)
+	receipt := func(status runner.ReceiptStatus, name string) runner.Receipt {
+		return runner.Receipt{Status: status, Spec: filepath.Join(root, "tests", name+".spec.ts"),
+			ReceiptPath: filepath.Join(root, ".9lives", "receipts", "run-7", name, "receipt.json")}
+	}
+	passed := runner.RunSummary{RunID: "run-7", Outcome: runner.OutcomePassed, Complete: true, Passed: 2, DurationMS: 1500,
+		Receipts: []runner.Receipt{receipt(runner.StatusPassed, "pay"), receipt(runner.StatusPassed, "login")}}
+	var out bytes.Buffer
+	printResult(&out, passed)
+	if want := "run run-7: 2 passed (1.5s)\n  PASSED   " + filepath.Join("tests", "pay.spec.ts") + "\n  PASSED   " + filepath.Join("tests", "login.spec.ts") + "\n"; out.String() != want {
+		t.Fatalf("passing report:\n%q\nwant\n%q", out.String(), want)
+	}
+	out.Reset()
+	writeResult(&out, passed, true)
+	if want := "  PASSED   " + filepath.Join("tests", "pay.spec.ts") + "  " + filepath.Join(".9lives", "receipts", "run-7", "pay", "receipt.json") + "\n"; !strings.Contains(out.String(), want) {
+		t.Fatalf("report with paths:\n%s", out.String())
+	}
+
+	mixed := runner.RunSummary{RunID: "run-8", Outcome: runner.OutcomeIncomplete, Passed: 1, Failed: 2, Canceled: 1, TimedOut: 3, Errors: 4, Partial: 5,
+		Skipped: []runner.Skipped{{Input: "c", Reason: "not a spec"}}, NotSelected: []runner.Skipped{{Input: "a"}, {Input: "b"}}, Receipts: []runner.Receipt{receipt(runner.StatusFailed, "pay")}}
+	out.Reset()
+	printResult(&out, mixed)
+	if !strings.HasPrefix(out.String(), "run run-8: 1 passed, 2 failed, 1 canceled, 3 timed out, 4 errors, 5 partial, 1 skipped, 2 not selected (0s)\n  FAILED   "+filepath.Join("tests", "pay.spec.ts")+"\n") ||
+		strings.Contains(out.String(), "receipt.json") {
+		t.Fatalf("mixed report:\n%s", out.String())
+	}
+	out.Reset()
+	printResult(&out, runner.RunSummary{RunID: "run-9", Outcome: runner.OutcomeFailed, Complete: true, Failed: 1})
+	if !strings.HasPrefix(out.String(), "run run-9: 1 failed (0s)\n") {
+		t.Fatalf("failed report:\n%s", out.String())
+	}
+	out.Reset()
+	printResult(&out, runner.RunSummary{RunID: "run-9", Outcome: runner.OutcomeIncomplete, Errors: 1})
+	if !strings.HasPrefix(out.String(), "run run-9: 1 error (0s)\n") {
+		t.Fatalf("error report:\n%s", out.String())
+	}
+	// A run in which nothing reached an outcome still states a count, and
+	// its closing line still says it is not a pass.
+	out.Reset()
+	printResult(&out, runner.RunSummary{RunID: "run-0", Outcome: runner.OutcomeIncomplete})
+	if !strings.HasPrefix(out.String(), "run run-0: 0 passed (0s)\n  INCOMPLETE: ") {
+		t.Fatalf("empty report:\n%q", out.String())
+	}
+}
+
+// A run that is still going is found by its ID, so every run names itself as
+// it starts; only a terminal is also told the command that cancels it.
+func TestStartedLineAlwaysNamesTheRun(t *testing.T) {
+	if got := startedLine("run-7", ".9lives/receipts", false); got != "run run-7 started\n" {
+		t.Fatalf("captured: %q", got)
+	}
+	if got := startedLine("run-7", ".9lives/receipts", true); got != "run run-7 started; use `9l cancel run-7 --receipt-dir .9lives/receipts` to cancel\n" {
+		t.Fatalf("terminal: %q", got)
 	}
 }
