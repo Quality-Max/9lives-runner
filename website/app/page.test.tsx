@@ -104,3 +104,15 @@ it('shows only paired results in the Research preview', () => {
   expect(chart.textContent).not.toContain('6.64 s');
   expect(chart.querySelector('a')?.getAttribute('href')).toBe('/research/android-visibility');
 });
+
+it('links the experimental QTML example to the contract and the runnable experiment', () => {
+  render(<Home />);
+  const section = screen.getByRole('region', { name: 'Which record did the test open?' });
+  expect(section.id).toBe('qtml');
+  expect(section.textContent).toContain('Experimental integration');
+  expect(Array.from(section.querySelectorAll('a'), link => link.href)).toEqual([
+    'https://github.com/Quality-Max/qtml',
+    'https://github.com/Quality-Max/qtml/tree/master/examples/9lives',
+    'https://github.com/Quality-Max/9lives-runner/blob/main/docs/prove.md#wrong-target-fixture-experiment',
+  ]);
+});

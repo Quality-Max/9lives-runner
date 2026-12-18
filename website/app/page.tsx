@@ -213,6 +213,29 @@ export default function Home() {
         <div className="boundary"><strong>A pass has a precise meaning.</strong><p>A passing receipt means the test’s assertions passed and the execution report was validated. Confirmation shows the test distinguishes two revisions. A caught fault means an assertion failed under that fault. None establishes full requirement coverage.</p><a href={docsUrl('/docs/testing-workflows')}>Read the contracts and limits →</a></div>
       </section>
 
+      <section className="section wrap qtml" id="qtml" aria-labelledby="qtml-heading">
+        <div>
+          <p className="eyebrow">QTML · Experimental integration</p>
+          <h2 id="qtml-heading">Which record did the test open?</h2>
+          <p>Two records have an <strong>Edit</strong> button. A repaired test can open B and still pass if it only checks that an editor appeared.</p>
+          <p><a href="https://github.com/Quality-Max/qtml">QTML (Quality Testing Meta Language)</a> describes the intended action, the required outcome and which repairs are allowed. In this example, the test must click <code>edit-a</code> and open <code>editor-a</code>.</p>
+          <a className="text-link" href="https://github.com/Quality-Max/qtml/tree/master/examples/9lives">Explore QTML examples for Chromium, Android and iOS <span aria-hidden="true">→</span></a>
+        </div>
+        <figure>
+          <figcaption>Three ways a locator repair can play out</figcaption>
+          <table>
+            <thead><tr><th scope="col">Clicked</th><th scope="col">Opened</th><th scope="col">Contract</th></tr></thead>
+            <tbody>
+              <tr><td>Edit B</td><td>Editor B</td><td>Wrong button</td></tr>
+              <tr><td>Edit A</td><td>Editor B</td><td>Wrong record</td></tr>
+              <tr><td>Edit A</td><td>Editor A</td><td><strong>Matches</strong></td></tr>
+            </tbody>
+          </table>
+          <p>“An editor is visible” passes all three.</p>
+          <a className="text-link" href={`${repository}/blob/main/docs/prove.md#wrong-target-fixture-experiment`}>Reproduce the wrong-target experiment <span aria-hidden="true">→</span></a>
+        </figure>
+      </section>
+
       <section className="section wrap start-section" id="start" aria-labelledby="start-heading">
         <div className="section-heading"><p className="eyebrow">Start locally</p><h2 id="start-heading">Start with a Playwright spec.</h2><p>The CLI uses your local Playwright installation. The SDK is optional for browser tests. For a shared test, install the matching <code>@9l/playwright</code> version and configure each native target. Ordinary specs run without an AI model.</p><p><a className="text-link" href={transferGuide}>Set up the shared TypeScript test →</a></p><p className="small-note">Native CLI · x64 &amp; ARM64 · Chromium qualified · Experimental Android &amp; iOS Simulator</p></div>
         <div className="command-stack"><Command label="01 / Install the CLI on macOS or Linux" value={installCommand} /><Command label="02 / Add the binary to PATH" value={pathCommand} /><Command label="03 / Run one existing Playwright spec" value={runCommand} /><p className="small-note">Replace the spec path with your own. Your project needs Playwright dependencies and browsers. <a href={docsUrl('/docs/install#windows')}>Windows ZIP installation</a> · <a href={docsUrl('/docs/quickstart')}>Quickstart</a> · <a href={`${repository}/blob/main/demo/first-run/README.md`}>Runnable example</a></p></div>

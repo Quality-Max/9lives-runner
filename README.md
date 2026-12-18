@@ -351,6 +351,23 @@ A validated report only describes what ran. Review the assertions against
 the requirement. [Reproduce a false green](demo/readme) or
 [try the browser game](https://9lives.run/hunt.html) to see a scoring bug.
 
+## QTML and locator repair
+
+Two records have an **Edit** button. A repaired test clicks B and passes
+because an editor opened. The requirement was to edit A.
+
+[QTML (Quality Testing Meta Language)](https://github.com/Quality-Max/qtml)
+lets you write down the intended action, the required outcome and which
+repairs are allowed. In the [record A contract](https://github.com/Quality-Max/qtml/blob/master/examples/9lives/open.qtml.json),
+the test must click `edit-a` and `editor-a` must appear. A digest can show
+that the contract stayed the same. Only execution evidence can show which
+record opened.
+
+[Reproduce the wrong-target experiment](docs/prove.md#wrong-target-fixture-experiment)
+in Chromium to see which assertion catches the redirected click.
+The QTML integration is experimental. The [Chromium, Android and iOS examples](https://github.com/Quality-Max/qtml/tree/master/examples/9lives)
+describe the research prototype. Ordinary `9l heal` does not require QTML.
+
 ## Evidence
 
 An [independent field report](docs/reviews/field-report-2026-10-09.md) on CLI

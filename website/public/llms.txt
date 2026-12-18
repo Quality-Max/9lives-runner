@@ -278,6 +278,10 @@ Verdicts are `confirmed`, `not-reproduced`, `fix-ineffective`, `regressed` or `i
 
 Healing runs the failing spec, verifies a selector-only candidate in an isolated copy, and saves it as `<spec>.healed` unless you approve applying it. An assertion failure returns `needs_human`: a possible real bug that healing does not mask. `--provider claude`, `codex` or `opencode` uses that CLI's own login.
 
+### What is QTML?
+
+[QTML (Quality Testing Meta Language)](https://github.com/Quality-Max/qtml) describes test intent, expected outcomes and permitted repairs. The [experimental 9lives examples](https://github.com/Quality-Max/qtml/tree/master/examples/9lives) cover Chromium, Android and iOS. A matching contract digest establishes that the reviewed document is unchanged. Verifying a repair also requires observing the actual target and outcome. Ordinary healing does not require QTML.
+
 ### Check a page and find stable locators
 
 ```sh
