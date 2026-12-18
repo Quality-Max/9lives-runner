@@ -791,7 +791,7 @@
     "The failing 9lives MCP call carries the study's build selector in its env argument. The Maestro and Appium runs get the defect build installed outside the metered commands.",
     "WebdriverIO printed absolute spec paths. Its Appium server was already running and is not counted.",
     "appium-mcp has no test of its own: a script made each call and decided the outcome from the text it read, so its calls stand for model turns. It was pointed at a running Appium server with remoteServerUrl because its embedded driver could not start a session on this emulator. Its image result parts are tallied as nonText and not counted as tokens.",
-    "In one further run of the study the flag form of 9l run failed on the passing build at its first fill (operation_failed) and the study stopped there. The same build passed 23 seconds later. That run is not in these numbers.",
+    "Two further runs of the 9lives flow that day failed at their first fill with operation_failed (issue 477): one on the passing build, which stopped that series of the study, and one on the defect build in an earlier series. The run after each went as intended. Neither is in these numbers.",
     "Espresso and Detox were not measured."
   ]
 }
