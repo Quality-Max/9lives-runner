@@ -104,7 +104,7 @@ selected or its tool cache.
 
 | Tool | Arguments | Result |
 | --- | --- | --- |
-| `run_test` | `spec`, optional `target`, `config` (requires `target`), `env` and `run_timeout` (seconds) | `status` `passed`, `failed` or `incomplete`; test counts, `reason`, receipt path and `passEnv`. [Target runs](#run-one-sdk-target) include assertion counts and structured failures. Ordinary runs include bounded `failure` context, `failures` (each failed test's title, failing line, error start, `expectedStatus`, last `status` and attachments; a `test.fail()` test that passed has `status` `passed` and the message `Expected to fail, but passed.`); `failureContext` (the first failure's Playwright `error-context.md`, redacted, at most 8 KiB) |
+| `run_test` | `spec`, optional `target`, `config` (requires `target`), `env` and `run_timeout` (seconds) | The [run result](#the-run_test-result), `version: 2`: `status` `passed`, `failed` or `incomplete`; `runId`, test counts and `reason`. [Target runs](#run-one-sdk-target) add `validated`, `targetAssertions` and a `failureSummary`. Ordinary runs add `failures` (each failed test's title, failing line, error start, `expectedStatus`, last `status` and attachments; a `test.fail()` test that passed has `status` `passed` and the message `Expected to fail, but passed.`) and `failureContext` (the first failure's Playwright `error-context.md`, redacted, at most 8 KiB) |
 | `heal_test` | `spec`, optional `env`, `apply` (default false), `max_proposals` (1–5, default 1), `run_timeout`, `review_trace` (default false), [`check_competition`](healing-review.md#checking-for-a-competing-passing-repair) (default false) | Native healing session: `state`, run results (`original`, `tier1`, `verified`), `attemptHistory`, `attemptHistoryTruncated`, `acceptedAttempt` when verified, [target review evidence](healing-review.md), `savedPath` or `applied`, `diff`, a `note` for `needs_human`, and `passEnv` |
 | `assess_test` | `path` (spec or directory), optional `requirements`, `screens` (saved inspect results to [check test IDs against](test-assessment.md#test-ids-against-inspected-screens)) | The [assessment](test-assessment.md) report under `report`; a suite with unassessed files also carries `error` |
 | `confirm_finding` | `spec`, either `unfixed` (Git revision) with optional `fixed` (default the working tree), or both `unfixed_env` and `fixed_env` (allowlisted objects), plus optional `finding_id`, `finding`, `run_timeout` (seconds, per run) | The [confirmation](confirm.md) report under `report` and its `reportPath`; only `verdict` `confirmed` means the reproduction failed before and passed after |
@@ -114,8 +114,9 @@ selected or its tool cache.
 | `inspect_screen` | `platform` (`android` or `ios`); for Android optional `serial` (required when several devices are attached) and `package`; for iOS optional `udid` (required when several simulators are booted); optional `format` (`json`, `markdown`), `timeout` (seconds) | `controls` ranked by handle (`stable`, `repeated`, `copy`, `none`; Android copy controls carry their `controls` alias), `apps`, `testability` with the share of controls that have a unique test ID, and `warnings`. Android reads the active window with one `uiautomator dump`; iOS reads the booted Simulator's foreground app through a private Appium session that names no app, and needs `NINELIVES_IOS_TOOLS` and, to start in seconds, `NINELIVES_IOS_WDA_PRODUCTS`. See [page checks](scan.md#test-ids-on-an-android-screen) |
 | `generate_playwright_repro` | `url`, optional `goal`, `finding` (a `scan_url` finding), `test_name`, `output_path`, `overwrite`, `sdk` | `filePath` (relative), `code` and `assumptions`. Nothing is run |
 
-Each result is the JSON text content of the tool result, with `version: 1`,
-encoded on one line and with `<`, `>` and `&` written as themselves.
+Each result is the JSON text content of the tool result, encoded on one
+line and with `<`, `>` and `&` written as themselves. A `run_test` result
+has `version: 2`; every other result, and every error, has `version: 1`.
 Only `run_test` status `passed` means the spec passed with complete,
 validated evidence; `incomplete` is never a pass. Errors in the arguments,
 such as a missing or out-of-root path, return `isError: true` with an
@@ -166,6 +167,41 @@ with `overwrite: true`, never through a symbolic link. `sdk: true` imports
 Use `run_test` to execute a generated reproduction; there is no separate tool
 that runs inline code.
 
+## The run_test result
+
+An agent pays for every token of a result, so version 2 says what the caller
+does not already know and leaves the rest to the files the run saved.
+
+```json
+{"version":2,"status":"failed","runId":"run-20261218T120442Z-b3bc590071b8","executedTests":1,"failureCount":1,"validated":true,"targetAssertions":3,"failureSummary":{"stop":"test_failed","tests":[{"class":"assertion","operation":"assert-text","control":"receipt","reason":"assertion_failed","layer":"app"}]}}
+```
+
+- `runId` names the run. Its receipt is
+  `<receipt-dir>/<runId>/job-001/job-001-attempt-001/receipt.json` and its
+  saved result `<receipt-dir>/<runId>/result.json`, where the receipt
+  directory is `.9lives/receipts` unless the server was started with
+  `--receipt-dir`. `9l result <runId>` prints the saved result.
+- `executedTests` is always present. `failureCount` and `skippedTests` are
+  present when they are not zero.
+- `passEnv` is present only when a listed name did not reach the test as
+  given, and then holds `unset`, `withheld`, `overridden` or `omitted`. The
+  saved result lists the forwarded names.
+- `approval` is present when the call was authorized by a form or by the
+  unattended flag. A call accepted without either has none; its receipt
+  records `mechanism: legacy`.
+- `failureSummary.tests` holds for each failed test its `class` and, when
+  known, `operation`, `control`, `reason`, `setup`, `setupPhase` and `layer`.
+  `step` appears when no target operation was named, `status` when it is
+  not `failed`, `attempts` when there was more than one, and `test` (the
+  first twelve characters of the test digest the receipt uses) when several
+  tests are listed. The receipt's `failureSummary` has every field.
+- `failure`, the error read from the run's output, appears only when no
+  failed test was parsed to carry it.
+
+Version 1 also returned `spec`, `target`, `receipt`, `passEnv.forwarded`,
+the legacy `approval`, zero counts and the receipt's whole `failureSummary`.
+A host that read those reads them from the receipt and the saved result.
+
 ## Run one SDK target
 
 Check `tools/list` for `target` under `run_test.inputSchema.properties`.
@@ -190,9 +226,9 @@ target or a config without a target is rejected before execution. Use
 `9l run --sdk --target` if the server lacks this option or if you need to
 run several projects together.
 
-For each receipt, check `target`, `status`, `validated`, `executedTests`
-and `targetAssertions`. The last field counts successful instrumented
-checks. A validated failure still fails. On failure, inspect
+For each result, check `status`, `validated`, `executedTests` and
+`targetAssertions`. The last field counts successful instrumented checks.
+The receipt names the `target` that ran. A validated failure still fails. On failure, inspect
 `failureSummary.tests` for the operation, class and layer when available.
 The target result omits raw Playwright failure text and page snapshots.
 If the worker exits before reporting evidence, the result and receipt
@@ -226,8 +262,10 @@ commits or working-tree environment variants and gates the pair before running
 either side. Each launch also
 rechecks its own inputs, so a change while the first side runs can prevent the
 second launch. A drift refusal yields an incomplete run or an inconclusive
-comparison. Results and receipts record the approval mechanism and, for the
-explicit modes, its digest and any client name supplied at initialization.
+comparison. Receipts record the approval mechanism and, for the explicit
+modes, its digest and any client name supplied at initialization. Results
+carry the same record, except that a `run_test` result omits the `legacy`
+one.
 
 The client presents and reports consent. Its self-reported name does not
 establish the approver’s identity. An approved spec, its config, and installed
@@ -258,8 +296,10 @@ closure. The check runs before launch against files on a mutable filesystem.
   `NINELIVES_RUN_ID`, `PATH` and `NODE_OPTIONS` are reserved. Overrides
   apply only to that call, including healing verification. The same rules
   apply independently to the two `confirm_finding` variant objects.
-- `run_test`, `heal_test` and `confirm_finding` return `passEnv` when names
-  were configured for the execution. The `forwarded` and `unset` lists contain
+- `heal_test` and `confirm_finding` return `passEnv` when names were
+  configured for the execution; `run_test` returns it only for names that
+  did not arrive as given (see [the run_test result](#the-run_test-result)).
+  The `forwarded` and `unset` lists contain
   names only, as in the [`9l run` result](cli.md). An empty string counts as
   forwarded. A configured name with no value remains unset, which can cause a
   test to use its own defaults. Revision confirmation returns startup settings

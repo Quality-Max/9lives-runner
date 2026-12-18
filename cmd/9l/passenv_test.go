@@ -146,9 +146,15 @@ func TestMCPRunAndHealReportPassEnvNames(t *testing.T) {
 		s.passEnv = []string{"QUA135_SIDE_BASE_URL", "QUA135_SIDE_PORT"}
 		s.provider = scriptedProvider{"no candidate"}
 	})
+	// run_test names only what did not arrive; the saved result lists every name.
 	payload, isError := h.toolCall(t, 1, "run_test", map[string]any{"spec": "side.spec.ts"})
-	if isError || payload["status"] != "passed" || !reflect.DeepEqual(payload["passEnv"], wantPassEnv) {
+	if isError || payload["status"] != "passed" || !reflect.DeepEqual(payload["passEnv"], map[string]any{"unset": []any{"QUA135_SIDE_PORT"}}) {
 		t.Fatalf("run_test %v (isError=%v)", payload, isError)
+	}
+	var saved runner.RunSummary
+	if raw, err := os.ReadFile(filepath.Join(".9lives/receipts", payload["runId"].(string), "result.json")); err != nil || json.Unmarshal(raw, &saved) != nil ||
+		saved.PassEnv == nil || !reflect.DeepEqual(saved.PassEnv.Forwarded, []string{"QUA135_SIDE_BASE_URL"}) {
+		t.Fatalf("saved result passEnv %+v (%v)", saved.PassEnv, err)
 	}
 	healed, isError := h.toolCall(t, 2, "heal_test", map[string]any{"spec": "side.spec.ts"})
 	if isError || healed["state"] != "passed" || !reflect.DeepEqual(healed["passEnv"], wantPassEnv) {
@@ -173,6 +179,9 @@ func TestMCPPerCallEnvironmentReachesRunAndHeal(t *testing.T) {
 		want := map[string]any{
 			"forwarded": []any{"QUA135_ALLOW_ONLY", "QUA135_SIDE_BASE_URL"},
 			"unset":     []any{"QUA135_SIDE_PORT"},
+		}
+		if tool == "run_test" {
+			delete(want, "forwarded")
 		}
 		if isError || (payload["status"] != "passed" && payload["state"] != "passed") ||
 			!reflect.DeepEqual(payload["passEnv"], want) {

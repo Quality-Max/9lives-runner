@@ -28,8 +28,18 @@ import (
 	"github.com/Quality-Max/9lives-runner/internal/runner"
 )
 
-// MCPToolResultVersion is the version of the JSON each MCP tool returns.
+// MCPToolResultVersion is the version of the JSON an MCP tool returns, and of
+// every error result. run_test results have their own, MCPRunResultVersion.
 const MCPToolResultVersion = 1
+
+// MCPRunResultVersion is the version of the JSON run_test returns. Version 2
+// says what the caller does not already know: it names the run instead of
+// echoing the spec, the target and the receipt path, leaves out counts that
+// are zero, lists only the environment names that did not arrive as given,
+// and summarizes each failed test without the fields its receipt repeats.
+// The receipt and the saved result of the run keep everything version 1
+// carried.
+const MCPRunResultVersion = 2
 
 const (
 	mcpLatestProtocol = "2025-06-18"
@@ -72,7 +82,7 @@ var mcpTools = []map[string]any{
 	{
 		"name":        "run_test",
 		"title":       "Run a Playwright spec",
-		"description": "Execute one Playwright spec through the installed project with a bounded timeout. Returns status passed, failed or incomplete, test counts, the receipt path and each failed test with its failing line and error. With target, runs one SDK project with retries disabled and reports whether its target evidence validated. incomplete is never a pass.",
+		"description": "Execute one Playwright spec through the installed project with a bounded timeout. Returns status passed, failed or incomplete, a runId, test counts and each failed test with its failing line and error. With target, runs one SDK project with retries disabled and reports whether its target evidence validated. The receipt is <runId>/job-001/job-001-attempt-001/receipt.json in the server's receipt directory (default .9lives/receipts). incomplete is never a pass.",
 		"annotations": executionAnnotations,
 		"inputSchema": map[string]any{
 			"type": "object",
@@ -823,33 +833,105 @@ type mcpRunArgs struct {
 	Config json.RawMessage `json:"config"`
 }
 
+// mcpTargetResult is what a target run adds to a run_test result.
 type mcpTargetResult struct {
-	Target           string                 `json:"target"`
-	Validated        bool                   `json:"validated"`
-	TargetAssertions int                    `json:"targetAssertions"`
-	FailureSummary   *runner.FailureSummary `json:"failureSummary,omitempty"`
+	Validated        bool               `json:"validated"`
+	TargetAssertions int                `json:"targetAssertions"`
+	FailureSummary   *mcpFailureSummary `json:"failureSummary,omitempty"`
 }
 
+// mcpFailureSummary is a receipt's failure summary as an agent reads it.
+type mcpFailureSummary struct {
+	Stop           string          `json:"stop"`
+	Tests          []mcpFailedTest `json:"tests,omitempty"`
+	TestsTruncated bool            `json:"testsTruncated,omitempty"`
+}
+
+// mcpFailedTest is one failed test of a summary. Test is the first twelve
+// characters of the engine's test digest and is given only when the summary
+// lists several tests, to tell them apart; Status only when it is not
+// "failed"; Step only when no target operation was named; Attempts only when
+// there was more than one.
+type mcpFailedTest struct {
+	Test       string `json:"test,omitempty"`
+	Class      string `json:"class"`
+	Status     string `json:"status,omitempty"`
+	Step       string `json:"step,omitempty"`
+	Operation  string `json:"operation,omitempty"`
+	Control    string `json:"control,omitempty"`
+	Reason     string `json:"reason,omitempty"`
+	Setup      string `json:"setup,omitempty"`
+	SetupPhase string `json:"setupPhase,omitempty"`
+	Layer      string `json:"layer,omitempty"`
+	Attempts   int    `json:"attempts,omitempty"`
+}
+
+func mcpSummary(summary *runner.FailureSummary) *mcpFailureSummary {
+	// Loaded results drop malformed summaries; never return one regardless.
+	if summary == nil || summary.Validate() != nil {
+		return nil
+	}
+	brief := &mcpFailureSummary{Stop: summary.Stop, TestsTruncated: summary.TestsTruncated}
+	for _, test := range summary.Tests {
+		entry := mcpFailedTest{
+			Class: test.Class, Operation: test.Operation, Control: test.Control, Reason: test.Reason,
+			Setup: test.Setup, SetupPhase: test.SetupPhase, Layer: test.Layer,
+		}
+		if len(summary.Tests) > 1 {
+			entry.Test = test.TestID[:min(12, len(test.TestID))]
+		}
+		if test.Status != "failed" {
+			entry.Status = test.Status
+		}
+		if test.Operation == "" {
+			entry.Step = test.Step
+		}
+		if test.Attempts > 1 {
+			entry.Attempts = test.Attempts
+		}
+		brief.Tests = append(brief.Tests, entry)
+	}
+	return brief
+}
+
+// mcpPassEnv lists the names that did not reach the test as the caller gave
+// them. A name that was forwarded is not echoed.
+type mcpPassEnv struct {
+	Unset      []string `json:"unset,omitempty"`
+	Withheld   []string `json:"withheld,omitempty"`
+	Overridden []string `json:"overridden,omitempty"`
+	Omitted    int      `json:"omitted,omitempty"`
+}
+
+func unexpectedPassEnv(passEnv *runner.PassedEnvironment) *mcpPassEnv {
+	if passEnv == nil || len(passEnv.Unset)+len(passEnv.Withheld)+len(passEnv.Overridden)+passEnv.Omitted == 0 {
+		return nil
+	}
+	return &mcpPassEnv{Unset: passEnv.Unset, Withheld: passEnv.Withheld, Overridden: passEnv.Overridden, Omitted: passEnv.Omitted}
+}
+
+// mcpRunResult is the run_test result, version MCPRunResultVersion.
 type mcpRunResult struct {
+	Version       int    `json:"version"`
+	Status        string `json:"status"`
+	RunID         string `json:"runId"`
+	ExecutedTests int    `json:"executedTests"`
+	FailureCount  int    `json:"failureCount,omitempty"`
+	SkippedTests  int    `json:"skippedTests,omitempty"`
 	*mcpTargetResult
-	BrowserOrigins []runner.BrowserOrigins `json:"browserOrigins,omitempty"`
-	Version        int                     `json:"version"`
-	Spec           string                  `json:"spec"`
-	Status         string                  `json:"status"`
-	RunID          string                  `json:"runId"`
-	ExecutedTests  int                     `json:"executedTests"`
-	FailureCount   int                     `json:"failureCount"`
-	SkippedTests   int                     `json:"skippedTests"`
-	Reason         string                  `json:"reason,omitempty"`
-	Failure        string                  `json:"failure,omitempty"`
+	Reason string `json:"reason,omitempty"`
 	// Failures names each failed test with its failing line, error start and
 	// attachments; FailureContext is the first failure's Playwright
 	// error-context.md (error, ARIA snapshot of the page, marked source).
-	Failures       []runner.TestFailure `json:"failures,omitempty"`
-	FailureContext string               `json:"failureContext,omitempty"`
-	Receipt        string               `json:"receipt,omitempty"`
-	// PassEnv describes the listed names in the worker environment.
-	PassEnv  *runner.PassedEnvironment `json:"passEnv,omitempty"`
+	// Failure is the error read from the run's output, given only when no
+	// failed test was parsed to carry it.
+	Failure        string                  `json:"failure,omitempty"`
+	Failures       []runner.TestFailure    `json:"failures,omitempty"`
+	FailureContext string                  `json:"failureContext,omitempty"`
+	BrowserOrigins []runner.BrowserOrigins `json:"browserOrigins,omitempty"`
+	PassEnv        *mcpPassEnv             `json:"passEnv,omitempty"`
+	// Approval is the consent a client gave for this call. A call the server
+	// accepted without prompting has none here; its receipt records that.
 	Approval *runner.ExecutionApproval `json:"approval,omitempty"`
 }
 
@@ -933,7 +1015,10 @@ func (s *mcpServer) runTest(ctx context.Context, args mcpRunArgs) (any, error) {
 	if errors.As(err, &setup) {
 		return nil, toolError{setup.Error()}
 	}
-	result := mcpRunResult{Version: MCPToolResultVersion, Spec: spec, RunID: summary.RunID, PassEnv: summary.PassEnv, Approval: approved.record}
+	result := mcpRunResult{Version: MCPRunResultVersion, RunID: summary.RunID, PassEnv: unexpectedPassEnv(summary.PassEnv)}
+	if approved.record != nil && approved.record.Mechanism != approvalLegacy {
+		result.Approval = approved.record
+	}
 	switch runExitCode(summary, err != nil) {
 	case exitPassed:
 		result.Status = "passed"
@@ -946,21 +1031,20 @@ func (s *mcpServer) runTest(ctx context.Context, args mcpRunArgs) (any, error) {
 		receipt := summary.Receipts[len(summary.Receipts)-1]
 		result.ExecutedTests, result.FailureCount, result.SkippedTests = receipt.ExecutedTests, receipt.FailureCount, receipt.SkippedTests
 		result.BrowserOrigins = receipt.BrowserOrigins
-		result.Reason, result.Receipt = bounded(receipt.Error), receipt.ReceiptPath
+		result.Reason = bounded(receipt.Error)
 		if len(opts.Targets) > 0 {
 			// Do not parse the SDK worker's stdout as a Playwright failure report.
 			result.mcpTargetResult = &mcpTargetResult{
-				Target: receipt.Target, Validated: receipt.Validated,
-				TargetAssertions: receipt.TargetAssertions, FailureSummary: receipt.FailureSummary,
+				Validated: receipt.Validated, TargetAssertions: receipt.TargetAssertions, FailureSummary: mcpSummary(receipt.FailureSummary),
 			}
 			return result, nil
 		}
-		if receipt.Status != runner.StatusPassed && receipt.Evidence.StdoutPath != "" {
+		result.Failures = receipt.Failures
+		if len(result.Failures) == 0 && receipt.Status != runner.StatusPassed && receipt.Evidence.StdoutPath != "" {
 			if raw, readErr := os.ReadFile(receipt.Evidence.StdoutPath); readErr == nil {
 				result.Failure = bounded(playwright.FailureContext(raw))
 			}
 		}
-		result.Failures = receipt.Failures
 		result.FailureContext = firstFailureContext(receipt.Failures)
 	} else if err != nil {
 		result.Reason = "execution did not complete"

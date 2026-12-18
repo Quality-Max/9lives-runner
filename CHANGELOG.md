@@ -34,7 +34,16 @@ SDK versions.
   the name pattern and size limits, which the server still enforces. Tool
   names, arguments and result fields are unchanged.
 - MCP messages and tool results are encoded on one line without HTML
-  escapes. A result decodes to the same JSON as before.
+  escapes. Except for `run_test`, a result decodes to the same JSON as
+  before.
+- **Breaking for hosts that parse it:** the MCP `run_test` result is now
+  `version: 2`. It returns `runId` in place of the echoed `spec`, `target`
+  and `receipt` path, leaves out `failureCount` and `skippedTests` when they
+  are zero, returns `passEnv` only for names that did not arrive as given
+  and `approval` only for a call that was approved, and summarizes each
+  failed test without the fields its receipt repeats. The receipt and the
+  saved result the run ID names carry everything version 1 returned. See
+  [the run_test result](docs/mcp.md#the-run_test-result).
 
 ## 0.10.4 — 2026-12-18
 
