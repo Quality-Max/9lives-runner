@@ -179,6 +179,80 @@ Delete the file to reset it. `9l gc` does not remove it.
   caches them or truncates them.
 - State what you did not measure. A label with no records has no result.
 
+## One measured study
+
+On 2026-12-18 the same three tasks were given to 9lives, Maestro 2.11.0 and
+Appium 3.8.0 (UiAutomator2 8.7.0) on the repository's synthetic transfer
+fixture and one API 35 emulator, one run each. Appium was driven twice: by
+the WebdriverIO 10.2.0 test runner with Mocha and the spec reporter, and
+through `appium-mcp` 3.1.0. Every tool got the shortest command that works
+from the repository root, and every run's outcome was checked. Numbers are
+estimated tokens; the counts per operation are in
+[token-study.json](benchmarks/2026-12-18/token-study.json).
+
+Run the transfer flow from the command line. Written is the command, read is
+its output:
+
+| Command | Passing build: written | read | Failing build: written | read |
+| --- | ---: | ---: | ---: | ---: |
+| `9l run <spec>` with `passEnv` and `run.targets` in the project file | 12 | 99 | 12 | 189 |
+| `9l run <spec> --target android:<alias> --pass-env <names>` | 30 | 71 | 34 | 161 |
+| `maestro --udid <serial> test <flow>` | 16 | 89 | 16 | 217 |
+| Appium: `npx wdio run wdio.conf.cjs` with `logLevel: 'error'` | 8 | 261 | 8 | 528 |
+| Appium: the same at WebdriverIO's default log level | 8 | 3,397 | not run | not run |
+
+Run the transfer flow over MCP. The last column is in the model's context
+for the whole session:
+
+| Server | Calls | Written | Results read | Instructions and definitions |
+| --- | ---: | ---: | ---: | ---: |
+| 9lives `run_test`, passing build | 1 | 25 | 46 | 2,635 |
+| 9lives `run_test`, failing build | 1 | 36 | 90 | 2,635 |
+| Maestro `list_devices` and `run`, passing build | 2 | 28 | 419 | 2,883 |
+| Maestro `list_devices` and `run`, failing build | 2 | 28 | 433 | 2,883 |
+| `appium-mcp`: a session, five finds, two fills, a tap and two reads, passing build | 12 | 385 | 511 | 9,961 |
+| `appium-mcp`: the same calls, failing build | 12 | 385 | 507 | 9,961 |
+
+Read one screen:
+
+| Command or tool | Written | Read |
+| --- | ---: | ---: |
+| `9l inspect` | 18 | 295 |
+| 9lives MCP `inspect_screen` | 28 | 370 |
+| `appium-mcp` `generate_locators`, in a session that cost 86 written and 59 read to open and close | 4 | 1,508 |
+| Maestro MCP `inspect_screen`, after a `list_devices` of 4 written and 336 read | 14 | 1,883 |
+| Appium page source through a WebDriver script | 28 | 3,957 |
+| `appium-mcp` `appium_get_page_source`, in the same session | 8 | 3,964 |
+| `maestro hierarchy` | 8 | 9,649 |
+
+What the study does not show:
+
+- It is one run per row on one machine and one five-control screen. A run
+  ID and a duration move a report by a few tokens between runs, and the
+  estimate was up to 13.3% from a reference tokenizer on this kind of text.
+  The passing command-line rows of 9lives and Maestro are within that
+  margin of each other, written plus read: 111 or 101 against 105.
+- The project file shortens the 9lives command and lengthens its report,
+  which then names the file and the environment names it forwarded.
+- Maestro's command names the device because the machine can have several
+  attached. Without `--udid` it is 10 tokens, 2 fewer than `9l run <spec>`.
+  Its `list_devices` result grows with the number of devices.
+- The failing 9lives MCP call is longer than the passing one because the
+  study selects the defect build through the call's `env`. The Maestro and
+  Appium runs had that build installed outside the metered commands.
+- WebdriverIO ran from its own project directory against an Appium server
+  that was already running and is not counted. It printed absolute spec
+  paths.
+- `appium-mcp` has no test of its own. A script made each call and decided
+  the outcome from the text it read, so the 12 calls stand for 12 model
+  turns. It was pointed at a running Appium server because its embedded
+  driver could not start a session on this emulator. Its image result parts
+  are not counted as tokens.
+- In one further run of the study, the flag form of `9l run` failed on the
+  passing build at its first `fill` and the study stopped there. The same
+  build passed 23 seconds later. That run is not in these numbers.
+- Espresso and Detox were not measured.
+
 ## Limits
 
 - The meter sees a tool's own traffic. It does not see the agent's
