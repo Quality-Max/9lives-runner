@@ -5,11 +5,14 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Quality-Max/9lives-runner/internal/runner"
 )
 
 func TestProjectSettingsAreAClosedNamesOnlySchema(t *testing.T) {
@@ -129,6 +132,56 @@ func TestRunAppliesTheProjectSettings(t *testing.T) {
 	}
 	if limits := plan("--workers", "2"); limits["maxParallel"] != float64(2) {
 		t.Fatalf("the flag did not override the file: %v", limits)
+	}
+}
+
+// The file's targets are what `9l run <spec>` uses when the command line names
+// no project, so a project's usual command needs no flags. A --target or a
+// --project on the command line replaces them.
+func TestProjectTargetsStandInWhenTheCommandNamesNoProject(t *testing.T) {
+	t.Chdir(proveProject(t))
+	writeProjectSettings(t, `{"version":1,"run":{"targets":["web:shop","android-fake:shop"]}}`)
+	plan := func(args ...string) []runner.Job {
+		t.Helper()
+		var out, errOut bytes.Buffer
+		var plan runner.Plan
+		if code := run(append([]string{"plan", "tests/shop.spec.ts", "--format", "json"}, args...), &out, &errOut); code != 0 || json.Unmarshal(out.Bytes(), &plan) != nil {
+			t.Fatalf("plan %v: code=%d %s", args, code, errOut.String())
+		}
+		return plan.Jobs
+	}
+	jobs := plan()
+	if len(jobs) != 2 || jobs[0].Adapter != "playwright-sdk" || jobs[0].Target != "web:shop" || jobs[1].Target != "android-fake:shop" {
+		t.Fatalf("the file's targets were not planned: %+v", jobs)
+	}
+	if jobs := plan("--target", "ios:shop"); len(jobs) != 1 || jobs[0].Target != "ios:shop" {
+		t.Fatalf("--target did not replace the file's targets: %+v", jobs)
+	}
+	if jobs := plan("--project", "chromium"); len(jobs) != 1 || jobs[0].Target != "" || jobs[0].Adapter != "playwright" {
+		t.Fatalf("--project did not replace the file's targets: %+v", jobs)
+	}
+
+	project := doctorProjectSettings()
+	var out bytes.Buffer
+	printDoctorProjectSettings(&out, project)
+	if !reflect.DeepEqual(project.Targets, []string{"web:shop", "android-fake:shop"}) || !strings.Contains(out.String(), "--target from the file, unless --target or --project is given: web:shop, android-fake:shop\n") {
+		t.Fatalf("doctor: %+v\n%s", project, out.String())
+	}
+
+	tooMany := `{"version":1,"run":{"targets":[`
+	for index := 0; index <= maxProjectTargets; index++ {
+		tooMany += fmt.Sprintf(`"web:a%d",`, index)
+	}
+	for name, raw := range map[string]string{
+		"an alias alone":   `{"version":1,"run":{"targets":["shop"]}}`,
+		"an unknown kind":  `{"version":1,"run":{"targets":["windows:shop"]}}`,
+		"the same twice":   `{"version":1,"run":{"targets":["web:shop","web:shop"]}}`,
+		"one string":       `{"version":1,"run":{"targets":"web:shop"}}`,
+		"too many targets": strings.TrimSuffix(tooMany, ",") + `]}}`,
+	} {
+		if _, err := parseProjectSettings([]byte(raw)); err == nil || !strings.HasPrefix(err.Error(), projectSettingsPath+": ") {
+			t.Errorf("%s: accepted or unnamed: %v", name, err)
+		}
 	}
 }
 

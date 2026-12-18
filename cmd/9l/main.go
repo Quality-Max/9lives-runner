@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -871,6 +872,10 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 		return exitUsage
 	}
 	given := setFlags(fs)
+	// The file's targets stand in when the command line names no project.
+	if len(targets) == 0 && len(projects) == 0 {
+		targets = slices.Clone(projectSettings.Targets)
+	}
 	// A target project exists only in the SDK engine, so naming one selects it.
 	if len(targets) > 0 {
 		*sdk = true
