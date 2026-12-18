@@ -227,7 +227,7 @@ func printRepeatSummary(out io.Writer, s RepeatSummary, path string) {
 		fmt.Fprintf(out, "; stopped by %s after %d of %d", s.StoppedBy, s.Executed, s.Requested)
 	}
 	fmt.Fprintf(out, "; outcome %s\n", s.Outcome)
-	printPassEnv(out, s.PassEnv)
+	printPassEnv(out, s.PassEnv, true)
 	for _, c := range s.Categories {
 		fmt.Fprintf(out, "  %d× %s\n", c.Runs, c.Category)
 	}

@@ -30,7 +30,7 @@ The requirement is {ticket link or acceptance criteria}; treat it as fixed.
    false positive.
 4. run_test the spec.
 
-Report the run_test status, the receipt path, each criterion with the
+Report the run_test status, the run ID, each criterion with the
 assertion that checks it, and any criterion you could not check. Do not call
 the test done unless run_test returned status passed.
 ```

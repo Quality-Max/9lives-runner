@@ -688,7 +688,7 @@ have to repeat, in `.9lives/config.json` in the directory 9l runs from:
 {
   "version": 1,
   "passEnv": ["API_PORT", "API_URL", "WEB_URL"],
-  "run": { "workers": 3, "timeout": "25m" }
+  "run": { "workers": 3, "timeout": "25m", "targets": ["android:finance"] }
 }
 ```
 
@@ -702,6 +702,13 @@ have to repeat, in `.9lives/config.json` in the directory 9l runs from:
   (`min(CPUs, 8)` jobs and `5m` per job). `--workers` and `--timeout` on the
   command line win. `--headed` still runs one job at a time unless
   `--workers` is given.
+- `run.targets` (at most 16 distinct [target projects](targets.md)) is what
+  `run` and `plan` use when the command line names no project, so the
+  project's usual command is `9l run <spec>`. A `--target` or a `--project`
+  on the command line replaces the whole list. A listed target selects the
+  SDK engine and its rules exactly as `--target` does, so `--retries` is
+  refused while the list applies. `9l mcp` does not read it: a `run_test`
+  call names its own `target`.
 - The schema is closed and data only: an unknown member (member names are
   case-sensitive), another `version`, a name with `=`, `,` or whitespace,
   an out-of-range value, a file over 64 KiB or anything but a regular file
@@ -715,7 +722,7 @@ have to repeat, in `.9lives/config.json` in the directory 9l runs from:
   `--pass-env` name; the server reads the file once, when it starts.
 - `9l doctor` prints the file it found (or that there is none), the
   effective `--workers` and `--timeout` with where each came from (`file`
-  or `default`), and the file's names, and fails on an invalid file.
+  or `default`), the file's targets and names, and fails on an invalid file.
   `9l doctor --format json` adds the same as `projectSettings`.
 
 The default receipt directory is `.9lives/receipts`. To commit the settings
@@ -764,6 +771,17 @@ Keep the URL private.
 Use `--view FILE` for a standalone HTML export or
 `9l result <run-id> --format json` for machine-readable results.
 
+## Token meter
+
+`9l meter` is experimental. It estimates the tokens an agent writes and reads
+when it works through a command or a stdio MCP server, and keeps the counts
+in a local ledger. Set `NINELIVES_METER=FILE` and every `9l` command and
+`9l mcp` record themselves. `9l meter run -- <command>` and
+`9l meter mcp -- <server command>` apply the same count to any other tool,
+and `9l meter report` compares the labels. The ledger holds counts only, the
+tokens are estimates and nothing here changes a result, receipt or exit
+code. See the [token meter guide](meter.md).
+
 ## Interrupted runs
 
 On macOS and Linux, `run`, `prove`, `assess`, `heal` and `mcp` make a bounded
@@ -809,6 +827,42 @@ go build -o 9l ./cmd/9l
 
 Flags may appear before or after spec arguments. Directories are searched
 recursively; shell-style globs use Go's `filepath.Glob` rules.
+
+The text report of `9l run` and `9l result` is written to be read once, by a
+person or by an agent that pays for every token of it:
+
+```text
+run run-20261218T120250Z-07188c2af2e5 started
+run run-20261218T120250Z-07188c2af2e5: 1 passed, 1 failed (1.097s)
+  PASSED   tests/login.spec.ts
+  FAILED   tests/pay.spec.ts
+           ✗ pays an invoice  pay.spec.ts:2  [assertion]
+             Error: expect(locator).toHaveText(expected) failed
+             Locator:  getByTestId('receipt')
+             Expected: "Sent $5 to Ada"
+             Received: "Sent $50 to Ada"
+             context: test-results/9l-job-002/pay-pays-an-invoice/error-context.md
+  Attachments are Playwright's own files; the project's next run may delete them. --keep-attachments copies them into the receipt.
+  FAILED: every planned job ran and at least one test failed
+```
+
+- The header lists the job and skipped-input counts that are not zero. A
+  run with none reads `0 passed`, and its closing line says why that is not
+  a pass.
+- Paths below the working directory are shown relative to it.
+- A job's receipt path is printed only with `--paths`. Receipts stay at
+  `<receipt-dir>/<run-id>/<job-id>/<attempt-id>/`, and `--format json`
+  always carries each path.
+- A `--pass-env` name that was forwarded as typed is not echoed. A name
+  that was not set, withheld or overridden is always reported, and a run
+  that took names from the project file lists what it forwarded.
+- A terminal also gets the command that cancels the run and, after a failed
+  engine run, a tip about `--failure-details`. Captured output leaves both
+  out. The `started` line is always printed, because `9l status` and
+  `9l cancel` need the run ID while the run is going.
+
+The text report is for reading and may change between releases; a host
+should parse `--format json`, which is the versioned contract.
 
 ```bash
 ./9l plan --max-jobs 20 tests/

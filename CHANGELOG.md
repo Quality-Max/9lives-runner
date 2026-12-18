@@ -4,6 +4,58 @@ From 0.2.0 the CLI and `@9l/playwright` share one version and are released
 together by one `v<version>` tag. Earlier entries keep their separate CLI and
 SDK versions.
 
+## Unreleased
+
+### Added
+
+- Estimate what a task costs an agent in tokens with the experimental
+  [token meter](docs/meter.md). Set `NINELIVES_METER=FILE` to have every `9l`
+  command and the MCP server record what the agent wrote and read. Wrap any
+  other command with `9l meter run` or any stdio MCP server with
+  `9l meter mcp` to count it the same way, then compare labels with
+  `9l meter report`. The ledger holds counts only. Tokens are estimates
+  under the named estimator `9l-est/1`, not a provider's billed usage. The
+  guide records [one measured study](docs/meter.md#one-measured-study) of
+  the same three tasks with 9lives, Maestro and Appium.
+- `9l run --paths` and `9l result --paths` print each job's receipt path in
+  the text report.
+- `--target` selects the SDK engine by itself, so `9l run <spec> --target
+  android:<alias>` no longer needs `--sdk` typed beside it. `--sdk --target`
+  still works.
+- `.9lives/config.json` accepts `run.targets`, the target projects `9l run`
+  and `9l plan` use when the command line names no project. With the
+  project's environment names in `passEnv`, its usual command is
+  `9l run <spec>`. A `--target` or `--project` on the command line replaces
+  the list, and `9l doctor` prints it. An older `9l` rejects a file that
+  has the member.
+
+### Changed
+
+- The text report of `9l run` and `9l result` is shorter. Its header lists
+  only the counts that are not zero, paths are shown below the working
+  directory, and a job's receipt path needs `--paths`. A `--pass-env` name
+  forwarded as typed is no longer echoed; a name that was not set, withheld
+  or overridden still is. Captured output keeps the `run <id> started` line
+  and drops the cancel command and the `--failure-details` tip, which a
+  terminal still gets. `--format json` is unchanged. See the
+  [CLI guide](docs/cli.md#build-and-use).
+- The MCP server's instructions and tool definitions state what changes a
+  call or how to read a result and leave the rest to the
+  [MCP guide](docs/mcp.md). The advertised `env` schema no longer repeats
+  the name pattern and size limits, which the server still enforces. Tool
+  names, arguments and result fields are unchanged.
+- MCP messages and tool results are encoded on one line without HTML
+  escapes. Except for `run_test`, a result decodes to the same JSON as
+  before.
+- **Breaking for hosts that parse it:** the MCP `run_test` result is now
+  `version: 2`. It returns `runId` in place of the echoed `spec`, `target`
+  and `receipt` path, leaves out `failureCount` and `skippedTests` when they
+  are zero, returns `passEnv` only for names that did not arrive as given
+  and `approval` only for a call that was approved, and summarizes each
+  failed test without the fields its receipt repeats. The receipt and the
+  saved result the run ID names carry everything version 1 returned. See
+  [the run_test result](docs/mcp.md#the-run_test-result).
+
 ## 0.10.4 — 2026-12-18
 
 Upgrade the 9lives CLI and `@9l/playwright` to 0.10.4 together. The native

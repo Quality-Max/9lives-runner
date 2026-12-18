@@ -60,7 +60,9 @@ func TestMCPExecutionApproval(t *testing.T) {
 		{name: "heal-decline", tool: "heal_test", mode: approvalElicit, capable: true, action: "decline", want: "declined"},
 		{name: "accepted", mode: approvalElicit, capable: true, action: "accept", starts: true, want: `"mechanism":"elicit"`},
 		{name: "unattended", mode: approvalUnattended, starts: true, want: `"mechanism":"unattended"`},
-		{name: "legacy", starts: true, want: `"mechanism":"legacy"`},
+		// A call nobody was asked about carries no approval; its receipt
+		// records that it ran without one.
+		{name: "legacy", starts: true, want: `"status":"incomplete"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			const synthetic = "local-approval-fixture-value"
@@ -128,6 +130,15 @@ func TestMCPExecutionApproval(t *testing.T) {
 			reply := approvalToolText(t, message)
 			if message["id"] != float64(2) || !strings.Contains(reply, tc.want) || strings.Contains(reply, synthetic) {
 				t.Fatalf("unexpected tool response: %s", reply)
+			}
+			if tc.name == "legacy" {
+				var payload map[string]any
+				if err := json.Unmarshal([]byte(reply), &payload); err != nil || payload["approval"] != nil {
+					t.Fatalf("legacy result %s: %v", reply, err)
+				}
+				if receipt := runReceipt(t, payload); receipt.Approval == nil || receipt.Approval.Mechanism != approvalLegacy {
+					t.Fatalf("legacy receipt approval = %+v", receipt.Approval)
+				}
 			}
 			data, err := os.ReadFile(filepath.Join(root, "approval-start"))
 			if tc.starts {

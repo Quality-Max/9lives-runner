@@ -27,6 +27,7 @@ or go straight to [Android](https://9lives.run/playwright-android),
 | [Setup diagnostics](setup-diagnostics.md) | You want `9l doctor` checks before the first run |
 | [Healing targets](healing-targets.md) | You are checking which locator repairs healing supports |
 | [Runner efficiency](runner-efficiency.md) | You want the runner's measured overhead and its limits |
+| [Token meter](meter.md) | You want to estimate what a task costs an agent in tokens through `9l`, its MCP server or another tool (experimental) |
 | [CLI reference](cli.md) | You need plans, budgets, receipts or cancellation |
 | [CLI contract](contracts.md) | You are integrating `9l` into another tool through its JSON output and exit codes |
 | [Agent setup](agent-setup.md) | You want the optional QA skill workflow |

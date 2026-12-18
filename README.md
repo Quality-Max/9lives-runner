@@ -305,7 +305,7 @@ For browser testing, try these prompts.
 Use the 9lives MCP tools to write a Playwright test for {behavior} from
 {acceptance criteria}. Build locators from inspect_page {url}, map every
 criterion to an expect() assertion, resolve every assess_test concern, then
-run_test it. Report the status, receipt path and any criterion left unchecked.
+run_test it. Report the status, run ID and any criterion left unchecked.
 It is not done unless run_test returned passed.
 ```
 

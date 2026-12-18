@@ -27,7 +27,7 @@ runner and its contract versions before decoding anything else:
   "commands": [
     "plan", "run", "status", "result", "cancel", "assess", "provenance", "prove",
     "confirm", "tier1", "heal-native", "heal", "mcp", "scan", "inspect",
-    "doctor", "driver", "version", "update", "star"
+    "doctor", "driver", "version", "update", "star", "meter"
   ]
 }
 ```
