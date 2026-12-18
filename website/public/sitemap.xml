@@ -52,6 +52,9 @@
     <loc>https://9lives.run/research/android-stability</loc>
   </url>
   <url>
+    <loc>https://9lives.run/research/android-gpu</loc>
+  </url>
+  <url>
     <loc>https://9lives.run/research/android-visibility</loc>
   </url>
 </urlset>

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import AndroidStability from './android-stability/page';
+import AndroidGpu from './android-gpu/page';
 import AndroidVisibility from './android-visibility/page';
 import { blocks as visibilityBlocks } from './android-visibility/blocks';
 import * as latest from './android-visibility/results';
@@ -13,7 +14,7 @@ import { results as paired, confirmation, scheduled as planned, matched, wins as
 import Research from './page';
 import AndroidComparison from './react-native-typescript/page';
 import { results, scheduled, pairs, wins } from './react-native-typescript/results';
-import { timings, transfer, nativeTS, stability, visibility } from './studies';
+import { timings, transfer, nativeTS, stability, visibility, androidGpu } from './studies';
 import FlutterTimings from './flutter-driver-timings/page';
 import { comparisons } from './flutter-driver-timings/timings';
 import TransferDefect from './transfer-defect/page';
@@ -27,10 +28,24 @@ function data(file: string) {
 
 it('links to all case studies from the index and sitemap', () => {
   render(<Research />);
-  for (const study of [timings, transfer, nativeTS, stability, visibility]) {
+  for (const study of [timings, transfer, nativeTS, stability, visibility, androidGpu]) {
     expect(screen.getByText(study.title).closest('a')?.getAttribute('href')).toBe(study.path);
     expect(readFileSync('public/sitemap.xml', 'utf8')).toContain('https://9lives.run' + study.path + '</loc>');
   }
+});
+
+it('publishes the full GPU benchmark schedule and counts only matched sessions for timing', () => {
+  const sessions = data('android-gpu-sessions');
+  expect(sessions).toHaveLength(200);
+  expect(data('android-gpu-journeys')).toHaveLength(800);
+  const totals = ['native', 'appium'].map(tool => {
+    const matched = sessions.filter(row => row[3] === tool && row[19] === '1');
+    expect(matched).toHaveLength(98);
+    return matched.reduce((sum, row) => sum + Number(row[6]), 0);
+  });
+  expect((100 * (1 - totals[0] / totals[1])).toFixed(1)).toBe('22.8');
+  render(<AndroidGpu />);
+  expect(screen.getAllByRole('link').filter(link => link.hasAttribute('download'))).toHaveLength(2);
 });
 
 function median(values: number[]) {

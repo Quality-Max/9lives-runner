@@ -2,7 +2,7 @@ import { JsonLd, origin, publisher } from '../discovery';
 import { results } from './react-native-typescript/results';
 import { results as paired } from './android-stability/results';
 import { results as latest, matched } from './android-visibility/results';
-import { researchMetadata, timings, transfer, nativeTS, stability, visibility } from './studies';
+import { researchMetadata, timings, transfer, nativeTS, stability, visibility, androidGpu } from './studies';
 
 const description = 'How long does a mobile test take, and what did it prove? Explore our native driver experiments, inspect individual runs and try the public demo.';
 export const metadata = researchMetadata({ path: '/research', title: '9lives Research', description });
@@ -22,7 +22,7 @@ function Orbits() {
 export default function Research() {
   return <>
     <JsonLd data={{ '@type': 'CollectionPage', name: '9lives Research', description, publisher,
-      url: origin + '/research', hasPart: [visibility, stability, nativeTS, transfer, timings].map(
+      url: origin + '/research', hasPart: [androidGpu, visibility, stability, nativeTS, transfer, timings].map(
         study => ({ '@type': 'TechArticle', headline: study.title, url: origin + study.path })) }} />
     <header className="research-intro">
       <div>
@@ -33,8 +33,21 @@ export default function Research() {
       <Orbits />
     </header>
     <section aria-labelledby="cases">
-      <div className="case-heading"><h2 id="cases">Case studies</h2><time dateTime="2026-12-15">15 Dec 2026</time></div>
+      <div className="case-heading"><h2 id="cases">Case studies</h2><time dateTime={androidGpu.date}>18 Dec 2026</time></div>
       <div className="cases">
+        <a className="latest-case" href={androidGpu.path}>
+          <div className="preview" aria-hidden="true">
+            <span>Full session totals · 98 pairs</span>
+            <div className="preview-line"><span>9lives</span><i style={{width: '77.2%'}} /><strong>85.4 min</strong></div>
+            <div className="preview-line"><span>Appium</span><i style={{width: '100%'}} /><strong>110.5 min</strong></div>
+          </div>
+          <div className="case-copy">
+            <p className="eyebrow">{androidGpu.label}</p>
+            <h3>{androidGpu.title}</h3>
+            <p>{androidGpu.description}</p>
+            <strong>Compare both apps and download the timings →</strong>
+          </div>
+        </a>
         <a className="latest-case visibility-feature" href={visibility.path}>
           <div className="preview" aria-hidden="true">
             <span>Matched median · {matched} pairs</span>
