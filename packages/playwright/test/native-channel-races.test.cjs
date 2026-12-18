@@ -14,7 +14,10 @@ function fixture(t) {
   t.after(() => rmSync(dir, {recursive: true, force: true}));
   return async function start(identity = 'first') {
     const controller = new AbortController();
-    const c = {signal: controller.signal, deadlineMs: Date.now() + 5000};
+    // A command timeout also closes the channel. Only the injected fault
+    // should be able to do that before the test times out.
+    t.after(() => controller.abort());
+    const c = {signal: controller.signal, deadlineMs: Date.now() + 30000};
     const child = new EventEmitter();
     const ready = Promise.withResolvers();
     const opening = connectDeviceAgent(socket, identity, 'app', c, () => {
