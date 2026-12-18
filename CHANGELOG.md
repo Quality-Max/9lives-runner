@@ -14,7 +14,9 @@ SDK versions.
   other command with `9l meter run` or any stdio MCP server with
   `9l meter mcp` to count it the same way, then compare labels with
   `9l meter report`. The ledger holds counts only. Tokens are estimates
-  under the named estimator `9l-est/1`, not a provider's billed usage.
+  under the named estimator `9l-est/1`, not a provider's billed usage. The
+  guide records [one measured study](docs/meter.md#one-measured-study) of
+  the same three tasks with 9lives, Maestro and Appium.
 - `9l run --paths` and `9l result --paths` print each job's receipt path in
   the text report.
 - `--target` selects the SDK engine by itself, so `9l run <spec> --target
