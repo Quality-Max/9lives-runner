@@ -149,3 +149,34 @@ for (const stage of ['open', 'prepare']) test('closing during ' + stage + ' stop
   await assert.rejects(open, /canceled/);
   assert.deepEqual(calls, stage === 'open' ? ['open', 'close'] : ['open', 'prepare', 'close']);
 });
+
+for (const stage of ['retry', 'lookup', 'visible']) test('closing during baseline ' + stage + ' stops further reads', async t => {
+  const now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const {batch} = fixture();
+  const calls = [];
+  const started = Promise.withResolvers();
+  const finish = Promise.withResolvers();
+  const pause = async () => { started.resolve(); await finish.promise; };
+  const lease = batch.lease(managed({
+    async openClean() {},
+    async observeTestId() {
+      calls.push('lookup');
+      if (stage === 'retry' && calls.length === 1) { started.resolve(); return []; }
+      if (stage === 'lookup') await pause();
+      return [{
+        async visible() { calls.push('visible'); if (stage === 'visible') await pause(); return true; },
+        async text() { calls.push('text'); return 'empty'; },
+      }];
+    },
+    async close() { calls.push('close'); },
+  }, {}, {async prepare() {}}), 'worker', true);
+  const open = lease.driver.open({signal: new AbortController().signal, deadlineMs: now + 5000});
+  await started.promise;
+  // Let the empty lookup resume and schedule its retry before closing.
+  if (stage === 'retry') await Promise.resolve();
+  await lease.driver.close();
+  finish.resolve();
+  await assert.rejects(open, /canceled/);
+  assert.deepEqual(calls, stage === 'visible' ? ['lookup', 'visible', 'close'] : ['lookup', 'close']);
+});
