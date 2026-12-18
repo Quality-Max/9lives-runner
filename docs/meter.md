@@ -72,8 +72,14 @@ model and are not counted. Images and other non-text result parts are
 tallied separately as items and bytes, never as tokens. An MCP line over
 32 MiB is relayed in full and counted as sent under the operation `unparsed`.
 
+A request that is canceled, or that still has no response when its session
+ends, is recorded as `unanswered` with what was written for it and nothing
+read. A response that arrives after the cancellation is not counted.
+
 Instructions and tool definitions sit in the model's context for the whole
 session. The report counts them once per session and shows them as context.
+A listing that failed or got no response leaves the context as it was and
+is counted as a call.
 
 ## Read the report
 
@@ -89,8 +95,8 @@ read. With both rate options it adds an estimated cost: read tokens at your
 input price, written tokens at your output price. No price is built in.
 
 `--format json` prints `version: 1` with the same totals: per label `calls`,
-`written`, `read`, `tokens`, `context`, `mcpSessions`, `errors`, `nonText`,
-`vsBaseline`, `estimatedCostUSD` and `operations`.
+`written`, `read`, `tokens`, `context`, `mcpSessions`, `errors`,
+`unanswered`, `nonText`, `vsBaseline`, `estimatedCostUSD` and `operations`.
 
 ## The estimate
 

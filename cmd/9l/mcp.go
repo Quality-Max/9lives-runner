@@ -445,6 +445,8 @@ func (s *mcpServer) serve(ctx context.Context, in io.Reader) {
 		}
 		s.mu.Unlock()
 		s.wg.Wait()
+		// A call that was canceled got no response; it is still counted.
+		s.meter.Close()
 	}()
 	for {
 		select {
@@ -1292,6 +1294,7 @@ func (s *mcpServer) send(message any) {
 	}
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
-	_, _ = s.out.Write(append(data, '\n'))
+	// Counted before it is written, so the host cannot reuse the ID first.
 	s.meter.Server(data)
+	_, _ = s.out.Write(append(data, '\n'))
 }
