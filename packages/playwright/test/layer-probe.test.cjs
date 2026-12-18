@@ -235,7 +235,7 @@ test('Android probe: read-only, asks the agent directly, and finds a control tha
     assert.deepEqual(evidence, {...healthy, control: 'absent', twin: 'other-type', appTree: 'present'});
     assert.equal(classifyLayer(evidence), 'app-accessibility');
     // The service port is forwarded for the read and released after it.
-    assert.deepEqual(ran.filter(command => command[0] === 'forward'), [['forward', 'tcp:0', 'tcp:38211'], ['forward', '--remove', 'tcp:40123']]);
+    assert.deepEqual(ran.filter(command => command[0] === 'forward'), [['forward', 'tcp:0', 'tcp:38211'], ['forward', '--list'], ['forward', '--remove', 'tcp:40123']]);
     // The log is read for the app's own running process and that one line only.
     assert.equal(ran.find(command => command[3]?.includes('logcat'))[3], `'p=$(pidof -s dev.ninelives.fixture) && logcat -d --pid="$p" -s flutter 2>/dev/null | grep -F "Dart VM service is listening on" | tail -n 1 | head -c 512'`);
     assert.equal(service.calls.find(call => call.url).url, 'ws://127.0.0.1:40123/Zx9_=/ws');

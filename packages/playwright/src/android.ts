@@ -17,6 +17,7 @@ export {TargetSetupError, type TargetSetupRecord} from './targets';
 import {deviceProtocol, type DeviceChannel} from './device-protocol';
 import {installedDriver} from './installed-driver';
 import {deviceAgentActions, type TextLabels} from './device-agent';
+import {allocatedPort, releaseForward, type AndroidForward} from './android-forward';
 import {agentPackage, androidAgentSocket, androidFailure as failure, connectAndroidAgent, hostGatewayProbe, waitForHostGateway} from './android-agent';
 import {androidVersions, validAndroidRuntime, type AndroidRuntime} from './android-runtime';
 import {androidDefaults, androidToolPaths, androidToolingPaths} from './android-env';
@@ -534,7 +535,7 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
   // For the layer probe: how the last lookup and the last command ended, and
   // the class and bounds each control last had. Driver memory only.
   let flutterRead: Promise<void> | undefined;
-  let flutterForward: {local: string; remote: string} | undefined;
+  let flutterForward: AndroidForward | undefined;
   let probing = false, commandFailed = false, lookupBefore: TargetLayerEvidence['lookupBefore'] = 'none';
   type Seen = {className: string; bounds: string};
   const seen = new Map<string, Seen>();
@@ -832,19 +833,10 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
         }
         const alive = await adbRun(['shell', 'sh', '-c', "'pidof io.appium.uiautomator2.server io.appium.uiautomator2.server.test || true'"], c);
         if (alive) throw failure('helper_cleanup_failed');
-        // Removing only our own forward never touches another device/session.
-        if (systemPort || flutterForward) {
-          const forwards = await adbRun(['forward', '--list'], c);
-          for (const line of forwards.split('\n')) {
-            const [device, local, remote] = line.split(/\s+/);
-            if (device !== serial) continue;
-            // Retry a failed Flutter cleanup only if both ends still match.
-            if ((systemPort && local === `tcp:${systemPort}`) ||
-                (flutterForward && local === flutterForward.local && remote === flutterForward.remote)) {
-              await adbRun(['forward', '--remove', local], c);
-            }
-          }
-        }
+        // UiAutomator2 uses its default on-device server port. A different
+        // target on this phone may belong to another ADB client.
+        if (systemPort) await releaseForward(adbRun, c, serial, {local: `tcp:${systemPort}`, remote: 'tcp:6790'});
+        if (flutterForward) await releaseForward(adbRun, c, serial, flutterForward);
         if (mockPermission) await adbRun(['shell', 'appops', 'set', 'io.appium.settings', 'android:mock_location', mockPermission], c);
         if (mockStorePresent !== undefined) {
           await adbRun(shell(mockStorePresent ? `cp ${mockBackup} ${mockStore} && rm ${mockBackup}` : `rm -f ${mockStore}`), c);
@@ -1496,16 +1488,17 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
             // Once adb starts, let it report the allocated port even if close
             // aborts the read. Cleanup owns its own deadline for the same reason.
             const remote = `tcp:${address.port}`;
-            const forwarded = await adbRun(['forward', 'tcp:0', remote], {
+            const forwarded = allocatedPort(await adbRun(['forward', 'tcp:0', remote], {
               signal: new AbortController().signal, deadlineMs: Math.min(c.deadlineMs - 500, Date.now() + 2000),
-            });
-            if (!/^[0-9]{1,5}$/.test(forwarded)) return;
+            }));
+            if (!forwarded) return;
             flutterForward = {local: `tcp:${forwarded}`, remote};
             result.appTree = await flutterHasIdentifier(Number(forwarded), address.path, id, within(left() - 500));
           } catch { /* unavailable */ } finally {
             if (flutterForward) {
               try {
-                await adbRun(['forward', '--remove', flutterForward.local], {signal: new AbortController().signal, deadlineMs: Date.now() + 5000});
+                const cleanupContext = {signal: new AbortController().signal, deadlineMs: Date.now() + 5000};
+                await releaseForward(adbRun, cleanupContext, serial, flutterForward);
                 flutterForward = undefined;
               } catch { /* phone cleanup checks the mapping before releasing the lease */ }
             }
