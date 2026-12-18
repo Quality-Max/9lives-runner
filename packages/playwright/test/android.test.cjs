@@ -1656,7 +1656,14 @@ test('owned emulator checks the APK against the device, replaces a blocking inst
         else if (cmd.startsWith('shell getprop ') && Object.hasOwn(props, args.at(-1))) result = props[args.at(-1)];
         else if (cmd.startsWith('shell pm path ')) result = 'package:/data/app/test/base.apk';
         else if (cmd.startsWith('shell sha256sum ')) result = apkSHA256;
-        else if (cmd === stopClear || cmd.startsWith('shell pm clear ')) result = clearReply;
+        else if (cmd === stopClear || cmd.startsWith('shell pm clear ')) {
+          if (clearReply instanceof Error) {
+            commands.push(cmd);
+            queueMicrotask(() => callback(clearReply, 'Success', 'Error: com.example.private'));
+            return new EventEmitter();
+          }
+          result = clearReply;
+        }
         else if (cmd.startsWith('shell am wait-for-broadcast-barrier')) {
           commands.push(cmd);
           if (barrier === 'hold') {
@@ -1811,6 +1818,7 @@ test('owned emulator checks the APK against the device, replaces a blocking inst
         ['interrupted while waiting', 'Success', 'hold', /./],
         ['clear refused', 'Failed', 'Test barrier passed', /reset_failed$/],
         ['clear unanswered', '', 'Test barrier passed', /reset_failed$/],
+        ['stop and clear exits nonzero', exitError, 'Test barrier passed', /device_command_failed$/],
         // A failed reset leaves nothing behind: the next one starts over.
         ['passed again', 'Success', 'Test barrier passed', undefined],
       ]) {
