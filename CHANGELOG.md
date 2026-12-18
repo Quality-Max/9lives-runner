@@ -17,6 +17,9 @@ SDK versions.
   under the named estimator `9l-est/1`, not a provider's billed usage.
 - `9l run --paths` and `9l result --paths` print each job's receipt path in
   the text report.
+- `--target` selects the SDK engine by itself, so `9l run <spec> --target
+  android:<alias>` no longer needs `--sdk` typed beside it. `--sdk --target`
+  still works.
 
 ### Changed
 
