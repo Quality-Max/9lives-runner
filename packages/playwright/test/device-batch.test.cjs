@@ -101,3 +101,82 @@ test('the decision reaches the reporter before user actions even without teardow
   assert.deepEqual(published, ['reused']);
   await batch.dispose();
 });
+
+test('close during reset prevents a late baseline read or a replacement boot', async t => {
+  const {flow, calls, candidate, batch} = fixture();
+  const started = Promise.withResolvers();
+  const finish = Promise.withResolvers();
+  const first = candidate({}, () => { started.resolve(); return finish.promise; });
+  const observe = first.observeTestId;
+  first.observeTestId = (...args) => { calls.push('read'); return observe(...args); };
+  await flow(first);
+  // Only closing the lease may prevent the next baseline read.
+  const now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const lease = batch.lease(candidate(), 'worker', true);
+  const open = lease.driver.open({signal: new AbortController().signal, deadlineMs: Date.now() + 5000});
+  await started.promise;
+  await lease.driver.close();
+  finish.resolve('empty');
+  await assert.rejects(open, /canceled/);
+  assert.throws(() => lease.driver.mutate(), /expired/);
+  assert.deepEqual(calls, ['boot', 'read', 'mutation', 'reset', 'close']);
+});
+
+for (const stage of ['open', 'prepare']) test('closing during ' + stage + ' stops acquisition', async t => {
+  const now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const {batch} = fixture();
+  const calls = [];
+  const started = Promise.withResolvers();
+  const finish = Promise.withResolvers();
+  const step = async name => {
+    calls.push(name);
+    if (stage === name) { started.resolve(); await finish.promise; }
+  };
+  const lease = batch.lease(managed({
+    openClean: () => step('open'),
+    async observeTestId() {
+      await step('read');
+      return [{visible: async () => true, text: async () => 'empty'}];
+    },
+    close: () => step('close'),
+  }, {}, {prepare: () => step('prepare')}), 'worker', true);
+  const open = lease.driver.open({signal: new AbortController().signal, deadlineMs: Date.now() + 5000});
+  await started.promise;
+  await lease.driver.close();
+  finish.resolve();
+  await assert.rejects(open, /canceled/);
+  assert.deepEqual(calls, stage === 'open' ? ['open', 'close'] : ['open', 'prepare', 'close']);
+});
+
+for (const stage of ['retry', 'lookup', 'visible']) test('closing during baseline ' + stage + ' stops further reads', async t => {
+  const now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const {batch} = fixture();
+  const calls = [];
+  const started = Promise.withResolvers();
+  const finish = Promise.withResolvers();
+  const pause = async () => { started.resolve(); await finish.promise; };
+  const lease = batch.lease(managed({
+    async openClean() {},
+    async observeTestId() {
+      calls.push('lookup');
+      if (stage === 'retry' && calls.length === 1) { started.resolve(); return []; }
+      if (stage === 'lookup') await pause();
+      return [{
+        async visible() { calls.push('visible'); if (stage === 'visible') await pause(); return true; },
+        async text() { calls.push('text'); return 'empty'; },
+      }];
+    },
+    async close() { calls.push('close'); },
+  }, {}, {async prepare() {}}), 'worker', true);
+  const open = lease.driver.open({signal: new AbortController().signal, deadlineMs: now + 5000});
+  await started.promise;
+  // Let the empty lookup resume and schedule its retry before closing.
+  if (stage === 'retry') await Promise.resolve();
+  await lease.driver.close();
+  finish.resolve();
+  await assert.rejects(open, /canceled/);
+  assert.deepEqual(calls, stage === 'visible' ? ['lookup', 'visible', 'close'] : ['lookup', 'close']);
+});

@@ -32,13 +32,17 @@ export function managed(driver: TargetDriver, configuration: unknown, hooks: Omi
   return driver;
 }
 
-async function baseline(driver: TargetDriver, expected: NonNullable<DeviceOptions['cleanBaseline']>, c: TargetContext) {
+async function baseline(driver: TargetDriver, expected: NonNullable<DeviceOptions['cleanBaseline']>, c: TargetContext, check: () => void) {
   const end = Math.min(c.deadlineMs, Date.now() + 10_000);
   const probe = {...c, deadlineMs: end};
   while (Date.now() < end) {
+    // A lease can close while waiting for a retry or any individual read.
+    check();
     const matches = await driver.observeTestId(expected.testId, probe);
+    check();
     if (matches.length > 1) break;
     if (matches.length && await matches[0].visible(probe)) {
+      check();
       if (await matches[0].text(probe) === expected.text) return;
       break;
     }
@@ -97,8 +101,9 @@ export class DeviceBatch {
         try {
           const reset = {...c, deadlineMs: Math.min(c.deadlineMs, Date.now() + 45_000)};
           installMs = await lifecycle.get(driver)!.reset(reset);
+          check();
           decision = 'baseline-failed';
-          await baseline(driver, expected, reset);
+          await baseline(driver, expected, reset, check);
           if (Date.now() >= reset.deadlineMs) throw new Error('9lives: reset deadline');
           check();
           decision = 'reused';
@@ -115,8 +120,12 @@ export class DeviceBatch {
       try {
         if (batch || clean) await driver.openClean!(c);
         else await driver.open(c);
-        if (batch && expected) await hooks.prepare(c);
-        if (expected) await baseline(driver, expected, c);
+        check();
+        if (batch && expected) {
+          await hooks.prepare(c);
+          check();
+        }
+        if (expected) await baseline(driver, expected, c, check);
         check();
         ready = true;
       } finally {
