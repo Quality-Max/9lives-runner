@@ -62,6 +62,10 @@ to version 2; hosts parsing that result must adapt as described below.
 
 ### Fixed
 
+- Android semantics qualification uses the standard native lifecycle budget
+  for reset, matching the other native scenarios; assertions and mutation
+  retry behavior are unchanged.
+
 - Fresh MCP tool listings remove stale definitions from token totals, and
   enabling metering preserves terminal hints.
 - Native sessions stop closed leases before baseline reads; lifecycle tests
