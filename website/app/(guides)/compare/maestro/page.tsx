@@ -1,3 +1,4 @@
+import './timing-table.css';
 import { timing } from '../maestro-timing';
 import { Guide, metadataFor, Sample } from '../../guide';
 import { count, guide, study, tokens } from '../tokens';
@@ -40,9 +41,16 @@ export default function Maestro() {
     <h2>How long did the same transfer check take?</h2>
     <p>We scheduled 20 cold-start pairs per platform on one Mac, alternating which tool ran first. Both tools used the same app build within each platform. We required a passing test and one matching receipt from the app. Timing uses only pairs in which both tools met those requirements. The Android series resumed after an interrupted run, which still counts toward the 20 scheduled runs for each tool.</p>
     {([['Android 15 Pixel 6 emulator', timing.android], ['iOS 18.6 iPhone 16 Simulator', timing.ios]] as const).map(([platform, study]) =>
-      <table key={platform}>
-        <caption>{platform} · {study.completePairs} of {study.pairs} complete pairs</caption>
-        <thead><tr><th scope="col">Tool</th><th scope="col">Verified runs</th><th scope="col">Cold run median / p90 (s)</th><th scope="col">In-app median / p90 (s)</th></tr></thead>
+      <table className="maestro-timing" key={platform}>
+        <caption>{platform}<span>{study.completePairs} of {study.pairs} complete pairs</span></caption>
+        <thead>
+          <tr>
+            <th scope="col">Tool</th>
+            <th scope="col">Verified runs</th>
+            <th scope="col">Cold run<span>Median / p90 (s)</span></th>
+            <th scope="col">In-app<span>Median / p90 (s)</span></th>
+          </tr>
+        </thead>
         <tbody><TimingRows study={study} /></tbody>
       </table>
     )}

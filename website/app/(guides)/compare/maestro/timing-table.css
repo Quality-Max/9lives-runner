@@ -1,0 +1,41 @@
+.maestro-timing {
+  width: 100%;
+  margin-block: 24px;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.maestro-timing caption {
+  padding-block-end: 10px;
+  text-align: left;
+  font-size: 1rem;
+  font-weight: 650;
+}
+
+.maestro-timing caption span,
+.maestro-timing thead span {
+  display: block;
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+
+.maestro-timing th,
+.maestro-timing td {
+  padding: 10px clamp(4px, 1.5vw, 14px);
+  border-bottom: 1px solid var(--border-default);
+  text-align: right;
+}
+
+.maestro-timing th:first-child {
+  text-align: left;
+}
+
+.maestro-timing thead {
+  background: var(--bg-secondary);
+}
+
+.maestro-timing td {
+  white-space: nowrap;
+}
