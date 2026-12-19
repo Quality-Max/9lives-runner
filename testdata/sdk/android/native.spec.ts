@@ -358,7 +358,9 @@ test('native semantics: bare ids, hints, merged labels and validation state', as
   };
   try {
     await app.open({timeoutMs: 180000});
-    await app.reset({timeoutMs: 30000});
+    // Use the native 60 s lifecycle budget, as the transfer and operations
+    // cases do. Hosted cold-reset checks can exceed 30 s before any lookup.
+    await app.reset();
     // reset's am start -W can return before asynchronous content is drawn.
     // Use the same bounded cold-relaunch allowance as the operations case;
     // subsequent assertions retain their ordinary bounds.
