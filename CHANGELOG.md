@@ -4,7 +4,11 @@ From 0.2.0 the CLI and `@9l/playwright` share one version and are released
 together by one `v<version>` tag. Earlier entries keep their separate CLI and
 SDK versions.
 
-## Unreleased
+## 0.11.0 — 2026-12-19
+
+Upgrade the CLI and `@9l/playwright` to 0.11.0 together. This release adds
+the experimental token meter and changes the MCP `run_test` result contract
+to version 2; hosts parsing that result must adapt as described below.
 
 ### Added
 
@@ -55,6 +59,22 @@ SDK versions.
   failed test without the fields its receipt repeats. The receipt and the
   saved result the run ID names carry everything version 1 returned. See
   [the run_test result](docs/mcp.md#the-run_test-result).
+
+### Fixed
+
+- Fresh MCP tool listings remove stale definitions from token totals, and
+  enabling metering preserves terminal hints.
+- Native sessions stop closed leases before baseline reads; lifecycle tests
+  cover cleanup, isolation and transport recovery.
+- Android cleanup verifies ADB forward targets before removing forwards.
+- Android benchmark reporting and reset-failure handling have additional
+  behavioral verification.
+
+### Documentation
+
+- Explain QTML with the wrong-record example in the README and website.
+- Publish the token-meter guide and measured comparisons, and build Vercel
+  previews when the previously deployed commit is absent from the clone.
 
 ## 0.10.4 — 2026-12-18
 
