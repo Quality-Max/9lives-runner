@@ -8,6 +8,8 @@ deployment of the branch (`VERCEL_GIT_PREVIOUS_SHA`) to `HEAD`. It skips the
 build when that diff leaves `website/`, `install/` and the documentation
 inputs unchanged. A missing baseline triggers a build, so the first preview
 includes website changes even when the last commit only edits the changelog.
+So does a baseline the clone no longer has, as after a rebase, or any other
+failure of the comparison.
 See `ignoreCommand` in `website/vercel.json`.
 
 The website is a separate npm project with its own lockfile outside the
