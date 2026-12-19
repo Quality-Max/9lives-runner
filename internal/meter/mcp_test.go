@@ -260,3 +260,20 @@ func mustJSON(value any) string {
 	}
 	return string(raw)
 }
+
+func TestMCPRefreshRemovesDefinitions(t *testing.T) {
+	s := newSession()
+	for i, tools := range []string{`[{"name":"old"},{"name":"keep"}]`, `[{"name":"keep"}]`, `[]`} {
+		id := i + 1
+		s.meter.Client([]byte(fmt.Sprintf(`{"id":%d,"method":"tools/list"}`, id)))
+		s.meter.Server([]byte(fmt.Sprintf(`{"id":%d,"result":{"tools":%s}}`, id, tools)))
+		got := s.last(t)
+		if got.Tools != 2-i {
+			t.Fatalf("refresh %d: %+v", i, got)
+		}
+		report := Summarize(s.records, 0, "", nil)
+		if report.Labels[0].Context != got.Read {
+			t.Fatal("report retained stale definitions")
+		}
+	}
+}

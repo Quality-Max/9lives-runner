@@ -573,3 +573,12 @@ func TestMCPMessagesAreCompactAndUnescaped(t *testing.T) {
 		t.Fatalf("tool result:\n%s\nwant\n%s", out.String(), want)
 	}
 }
+
+func TestMeterPreservesTerminalDetection(t *testing.T) {
+	for _, w := range []io.Writer{os.Stdout, os.Stderr, &bytes.Buffer{}} {
+		wrapped := &countingWriter{w: &countingWriter{w: w}}
+		if isTerminal(wrapped) != isTerminal(w) {
+			t.Fatal("meter changed terminal detection")
+		}
+	}
+}
