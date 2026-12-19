@@ -1,5 +1,13 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
+
+// An owned emulator's configuration that has finished changing. Open waits
+// for it before the launch; the host's own AVDs never decide a test.
+const configurationReplies = [];
+const settledConfiguration = '  mGlobalConfiguration={1.0 310mcc260mnc [en_US] port finger winConfig={ mRotation=ROTATION_0} as.3 s.9 fontWeightAdjustment=0}\n9l-overlay';
+process.env.ANDROID_AVD_HOME = require('node:path').join(require('node:os').tmpdir(), '9l-no-avd-home');
+// Settling is exercised in android-device.test.cjs; driver tests only need a settled read.
+Object.assign(require('../dist/android').launchSettle, {quietMs: 0, pollMs: 1});
 const {validAndroidRuntime, androidVersions} = require('../dist/android-runtime');
 
 test('native metadata rejects unknown fields, content, missing identity and unsupported versions', () => {
@@ -1153,6 +1161,7 @@ test('owned emulator verifies snapshots before any install or session', {skip: p
       if (/aapt2(\.exe)?$/.test(file)) result = args.at(-1).endsWith('agent.apk') ?
         "package: name='dev.ninelives.agent'" : "package: name='dev.ninelives.fixture' versionCode='7'";
       else if (args.includes('sys.boot_completed')) result = '1';
+      else if (args.at(-1)?.includes('mGlobalConfiguration')) result = configurationReplies.shift() ?? settledConfiguration;
       else if (args.includes('/proc/sys/kernel/random/boot_id')) result = device.boot;
       else if (args.includes('id') && args.includes('-u')) result = device.user;
       else if (args.includes('packages')) result = device.packages;
@@ -1392,6 +1401,7 @@ test('owned emulator checks the APK against the device, replaces a blocking inst
       let result = '', error = null, stderr = '';
       if (/aapt2(\.exe)?$/.test(file)) result = badging;
       else if (args.includes('sys.boot_completed')) result = '1';
+      else if (args.at(-1)?.includes('mGlobalConfiguration')) result = configurationReplies.shift() ?? settledConfiguration;
       else if (args.includes('ro.build.version.sdk')) result = '35';
       else if (args.includes('ro.product.cpu.abilist')) result = 'arm64-v8a';
       else if (args[2] === 'install') {
@@ -1539,6 +1549,37 @@ test('owned emulator checks the APK against the device, replaces a blocking inst
             if (launches) assert.ok(wait < commands.findIndex(cmd => cmd.startsWith('shell am start ')));
           }
         }
+      }
+      // An owned emulator launches only once its configuration has settled:
+      // the profile's overlay enabled and two equal reads. An unreadable
+      // configuration is named and nothing is launched.
+      const avdHome = path.join(dir, 'avd-home'), avdDir = path.join(avdHome, 'q.avd');
+      await fs.mkdir(avdDir, {recursive: true});
+      await fs.writeFile(path.join(avdHome, 'QualityMax_API_35.ini'), `path=${avdDir}\n`);
+      await fs.writeFile(path.join(avdDir, 'config.ini'), 'hw.device.manufacturer=Google\nhw.device.name=pixel_6\n');
+      const line = sequence => settledConfiguration.split('\n')[0].replace('s.9 ', `s.${sequence} `);
+      const overlay = on => `\n9l-overlay\n${on ? '[x]' : '[ ]'} com.android.internal.emulation.pixel_6`;
+      const reads = () => commands.filter(cmd => cmd.includes('mGlobalConfiguration'));
+      digest = apkSHA256; clearReply = 'Success'; barrierReply = 'Test barrier passed';
+      for (const [label, home, replies, configurationReads, reason] of [
+        ['unreadable', undefined, ['  mGlobalConfiguration={1.0}\n9l-overlay'], 1, 'launch-configuration-unsettled'],
+        ['changing', undefined, [line(10) + '\n9l-overlay', line(11) + '\n9l-overlay'], 4, 'launch-invalid-report'],
+        ['overlay pending', avdHome, [line(9) + overlay(false), line(9) + overlay(false), line(9) + overlay(true), line(9) + overlay(true)], 4, 'launch-invalid-report'],
+      ]) {
+        commands = []; configurationReplies.splice(0, Infinity, ...replies);
+        const previousHome = process.env.ANDROID_AVD_HOME;
+        if (home) process.env.ANDROID_AVD_HOME = home;
+        const native = nativeAndroidTargetDriver(nativeOptions);
+        try {
+          await assert.rejects(native.openClean(context()), e => e.message.endsWith('open_failed_app_launch'), label);
+          assert.deepEqual(native.setup(), {stage: 'open', phase: 'launch', classification: 'unknown', reason}, label);
+        } finally { await native.close(); process.env.ANDROID_AVD_HOME = previousHome; }
+        assert.equal(configurationReplies.length, 0, label);
+        assert.equal(reads().length, configurationReads, label);
+        assert.equal(reads().every(cmd => cmd.includes('emulation\\.pixel_6') === !!home), true, label);
+        const launch = commands.findIndex(cmd => cmd.startsWith('shell am start '));
+        assert.equal(ran('shell am start '), reason === 'launch-configuration-unsettled' ? 0 : 1, label);
+        if (launch >= 0) assert.ok(commands.findLastIndex(cmd => cmd.includes('mGlobalConfiguration')) < launch, label);
       }
     });
 

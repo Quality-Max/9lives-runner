@@ -17,7 +17,7 @@ export const setupReasons: Record<SetupClassification, readonly string[]> = {
    * window manager no longer lists: observer staleness, not the app. */
   observer: ['window-gone-element-displayed'],
   unknown: ['device-state-unknown', 'launch-command-failed', 'launch-rejected', 'launch-invalid-report',
-    'launch-activity-mismatch', 'launch-am-timeout', 'launch-activity-unverified', 'launch-window-unverified'],
+    'launch-activity-mismatch', 'launch-am-timeout', 'launch-activity-unverified', 'launch-window-unverified', 'launch-configuration-unsettled'],
 };
 /** The fixed parts of a driver's open; Go rejects any other value. */
 export const setupPhases = ['tools', 'artifact', 'wda', 'runtime', 'create', 'boot', 'bootstatus', 'architecture', 'install', 'server', 'session', 'metadata',

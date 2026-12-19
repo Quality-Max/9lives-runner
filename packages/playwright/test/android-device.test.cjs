@@ -220,3 +220,33 @@ test('only an unambiguous am wait for the requested component qualifies for a la
     assert.ok(!validTargetSetup({...setup, reason: 'launch-private'}));
   }
 });
+
+const {parseAvdDeviceName, parseConfigurationState, configurationScript} = require('../dist/android-device');
+const config = (s) => `  mGlobalConfiguration={1.0 310mcc260mnc [en_US] ldltr sw411dp w411dp h914dp 420dpi nrml long port finger -keyb/v/h -nav/h winConfig={ mBounds=Rect(0, 0 - 1080, 2400) mRotation=ROTATION_0} as.3 s.${s} fontWeightAdjustment=0}`;
+
+test('the AVD device profile is a plain name or nothing', () => {
+  assert.equal(parseAvdDeviceName('hw.device.manufacturer=Google\nhw.device.name=pixel_6\n'), 'pixel_6');
+  assert.equal(parseAvdDeviceName('hw.device.name = pixel_9_pro_fold\r\n'), 'pixel_9_pro_fold');
+  assert.equal(parseAvdDeviceName('hw.device.name=pixel_6;reboot\n'), undefined);
+  assert.equal(parseAvdDeviceName('hw.device.name=Nexus 5\n'), undefined);
+  assert.equal(parseAvdDeviceName(''), undefined);
+});
+
+test('the configuration read names its sequence and the profile overlay, or nothing', () => {
+  assert.deepEqual(parseConfigurationState(`${config(64)}\n9l-overlay\n[x] com.android.internal.emulation.pixel_6\n`, 'pixel_6'), {sequence: '64', overlay: 'enabled'});
+  assert.deepEqual(parseConfigurationState(`${config(36)}\n9l-overlay\n[ ] com.android.internal.emulation.pixel_6\n`, 'pixel_6'), {sequence: '36', overlay: 'disabled'});
+  // An image without the profile's overlay waits on the configuration alone.
+  assert.deepEqual(parseConfigurationState(`${config(20)}\n9l-overlay\n`, 'pixel_6'), {sequence: '20', overlay: 'absent'});
+  assert.deepEqual(parseConfigurationState(`${config(20)}\n9l-overlay\n`), {sequence: '20', overlay: 'absent'});
+  // Missing, repeated or foreign lines are unreadable, never settled.
+  assert.equal(parseConfigurationState('9l-overlay\n', 'pixel_6'), undefined);
+  assert.equal(parseConfigurationState(`${config(20)}\n`, 'pixel_6'), undefined);
+  assert.equal(parseConfigurationState(`${config(20)}\n${config(21)}\n9l-overlay\n`, 'pixel_6'), undefined);
+  assert.equal(parseConfigurationState(`${config(20)}\n9l-overlay\n[x] com.android.internal.emulation.pixel_7\n`, 'pixel_6'), undefined);
+  assert.equal(parseConfigurationState(`${config(20)}\n9l-overlay\n[x] com.android.internal.emulation.pixel_6\n`), undefined);
+  assert.equal(parseConfigurationState('  mGlobalConfiguration={1.0 ?mcc0mnc}\n9l-overlay\n'), undefined);
+  // The device filter is a fixed shape the profile name cannot escape.
+  assert.match(configurationScript('pixel_6'), /emulation\\.pixel_6\\\$" \| head -c 256$/);
+  assert.doesNotMatch(configurationScript(), /overlay list/);
+  assert.doesNotMatch(configurationScript('pixel_6'), /'/);
+});

@@ -886,7 +886,7 @@ var setupReasons = map[string][]string{
 		"build-installed", "build-tree", "build-platform", "runtime-metadata"},
 	runner.SetupObserver: {"window-gone-element-displayed"},
 	runner.SetupUnknown: {"device-state-unknown", "launch-command-failed", "launch-rejected", "launch-invalid-report",
-		"launch-activity-mismatch", "launch-am-timeout", "launch-activity-unverified", "launch-window-unverified"},
+		"launch-activity-mismatch", "launch-am-timeout", "launch-activity-unverified", "launch-window-unverified", "launch-configuration-unsettled"},
 }
 
 var stopReason = regexp.MustCompile(`^[a-z_]{1,64}$`)

@@ -1,0 +1,820 @@
+{
+  "measured": "2026-12-19",
+  "source": "41ea8b0333347640dab7bb7708099c37bf0297e3",
+  "cliSHA256": "209481c462cb918aaaab35266b0f922b09c6e45bc470964e8635a92d5333f7e0",
+  "sdkBundleSHA256": "2995e4c08db3c4b49f71596b2eee080792ab793fe87cf6f53dd9854759c09991",
+  "pullRequest": "https://github.com/Quality-Max/9lives-runner/pull/481",
+  "host": "one Apple M5 Pro Mac, macOS 27.2, on AC power with sleep prevented",
+  "tools": {
+    "9l": "local build of the source commit (CLI and @9l/playwright), which includes the Android launch fix of the pull request",
+    "maestro": "2.11.0",
+    "android": "Android 15 (API 35) Google APIs arm64 Pixel 6 AVD, emulator 37.2.13.0, SwiftShader, read-only cold boot without snapshot",
+    "ios": "iOS 18.6 iPhone 16 Simulator, Xcode 27.3, a new simulator per run"
+  },
+  "workload": {
+    "android": "repository synthetic transfer fixture: enter recipient Ada and amount 5, send, assert the receipt Sent $5 to Ada and the confirmation checkbox",
+    "ios": "repository synthetic iOS transfer fixture: enter amount 5, send, assert the receipt Sent $5"
+  },
+  "method": "20 pairs per platform. Each run cold-starts its own emulator or simulator and installs the same app build. Odd pairs run 9lives first, even pairs run Maestro first. No retries. One device at a time. Maestro used its default waits with clearState and retryTapIfNoChange false; the 9lives spec has no manual waits. Both tools had to report a pass, and the app had to log the correct receipt exactly once.",
+  "interruption": "The Android series stopped during the fourth slot. That slot had no terminal evidence and was counted as incomplete. The remaining slots resumed on the same host with the same build after a pause. The resumed harness added a timeout to log capture after the wall clock stopped.",
+  "metrics": {
+    "coldRunSeconds": "host monotonic time from starting the tool run (including device boot, install and teardown) to its end; Maestro includes the wrapper that boots and removes its device",
+    "inAppSeconds": "device clock time from the app screen being created to the app showing the correct receipt",
+    "statistics": "descriptive median and nearest-rank p90 over complete pairs; no significance test"
+  },
+  "limits": [
+    "One host and one device image per platform; results on other hardware or CI runners may differ.",
+    "The two platforms run different flows, so do not compare Android with iOS.",
+    "Input and waiting mechanisms differ between the tools.",
+    "A synthetic five-control screen, not a production app.",
+    "We maintain 9lives."
+  ],
+  "android": {
+    "pairs": 20,
+    "completed": {
+      "9lives": 19,
+      "Maestro": 20
+    },
+    "runs": [
+      {
+        "pair": 1,
+        "position": 1,
+        "tool": "9lives",
+        "status": "passed",
+        "coldRunSeconds": 24.013,
+        "inAppSeconds": 1.204385,
+        "completePair": true
+      },
+      {
+        "pair": 1,
+        "position": 2,
+        "tool": "Maestro",
+        "status": "passed",
+        "coldRunSeconds": 42.446,
+        "inAppSeconds": 14.150943,
+        "completePair": true
+      },
+      {
+        "pair": 2,
+        "position": 1,
+        "tool": "Maestro",
+        "status": "passed",
+        "coldRunSeconds": 42.446,
+        "inAppSeconds": 14.294019,
+        "completePair": false
+      },
+      {
+        "pair": 2,
+        "position": 2,
+        "tool": "9lives",
+        "status": "incomplete",
+        "coldRunSeconds": null,
+        "inAppSeconds": null,
+        "completePair": false
+      },
+      {
+        "pair": 3,
+        "position": 1,
+        "tool": "9lives",
+        "status": "passed",
+        "coldRunSeconds": 23.894,
+        "inAppSeconds": 1.491376,
+        "completePair": true
+      },
+      {
+        "pair": 3,
+        "position": 2,
+        "tool": "Maestro",
+        "status": "passed",
+        "coldRunSeconds": 41.465,
+        "inAppSeconds": 13.471231,
+        "completePair": true
+      },
+      {
+        "pair": 4,
+        "position": 1,
+        "tool": "Maestro",
+        "status": "passed",
+        "coldRunSeconds": 42.444,
+        "inAppSeconds": 14.839401,
+        "completePair": true
+      },
+      {
+        "pair": 4,
+        "position": 2,
+        "tool": "9lives",
+        "status": "passed",
+        "coldRunSeconds": 23.939,
+        "inAppSeconds": 1.505939,
+        "completePair": true
+      },
+      {
+        "pair": 5,
+        "position": 1,
+        "tool": "9lives",
+        "status": "passed",
+        "coldRunSeconds": 23.87,
+        "inAppSeconds": 1.368024,
+        "completePair": true
+      },
+      {
+        "pair": 5,
+        "position": 2,
+        "tool": "Maestro",
+        "status": "passed",
+        "coldRunSeconds": 43.507,
+        "inAppSeconds": 13.864951,
+        "completePair": true
+      },
+      {
+        "pair": 6,
+        "position": 1,
+        "tool": "Maestro",
+        "status": "passed",
+        "coldRunSeconds": 42.491,
+        "inAppSeconds": 14.161256,
+        "completePair": true
+      },
+      {
+        "pair": 6,
+        "position": 2,
+        "tool": "9lives",
+        "status": "passed",
+        "coldRunSeconds": 23.936,
+        "inAppSeconds": 1.415416,
+        "completePair": true
+      },
+      {
+        "pair": 7,
+        "position": 1,
+        "tool": "9lives",
+        "status": "passed",
+        "coldRunSeconds": 22.929,
+        "inAppSeconds": 1.073964,
+        "completePair": true
+      },
+      {
+        "pair": 7,
+        "position": 2,
+        "tool": "Maestro",
+        "status": "passed",
+        "coldRunSeconds": 42.556,
+        "inAppSeconds": 13.294858,
+        "completePair": true
+      },
+      {
+        "pair": 8,
+        "position": 1,
+        "tool": "Maestro",
+        "status": "passed",
+        "coldRunSeconds": 42.514,
+        "inAppSeconds": 14.35081,
+        "completePair": true
+      },
+      {
+        "pair": 8,
+        "position": 2,
+        "tool": "9lives",
+        "status": "passed",
+        "coldRunSeconds": 24.0,
+        "inAppSeconds": 1.373597,
+        "completePair": true
+      },
+      {
+        "pair": 9,
+        "position": 1,
+        "tool": "9lives",
+        "status": "passed",
+        "coldRunSeconds": 24.803,
+        "inAppSeconds": 1.306228,
+        "completePair": true
+      },
+      {
+        "pair": 9,
+        "position": 2,
+        "tool": "Maestro",
+        "status": "passed",
+        "coldRunSeconds": 44.568,
+        "inAppSeconds": 14.27404,
+        "completePair": true
+      },
+      {
+        "pair": 10,
+        "position": 1,
+        "tool": "Maestro",
+        "status": "passed",
+        "coldRunSeconds": 44.527,
+        "inAppSeconds": 15.543549,
+        "completePair": true
+      },
+      {
+        "pair": 10,
+        "position": 2,
+        "tool": "9lives",
+        "status": "passed",
+        "coldRunSeconds": 25.006,
+        "inAppSeconds": 1.593622,
+        "completePair": true
+      },
+      {
+        "pair": 11,
+        "position": 1,
+        "tool": "9lives",
+        "status": "passed",
+        "coldRunSeconds": 23.833,
+        "inAppSeconds": 1.477265,
+        "completePair": true
+      },
+      {
+        "pair": 11,
+        "position": 2,
+        "tool": "Maestro",
+        "status": "passed",
+        "coldRunSeconds": 43.572,
+        "inAppSeconds": 14.119276,
+        "completePair": true
+      },
+      {
+        "pair": 12,
+        "position": 1,
+        "tool": "Maestro",
+        "status": "passed",
+        "coldRunSeconds": 44.559,
+        "inAppSeconds": 13.97758,
+        "completePair": true
+      },
+      {
+        "pair": 12,
+        "position": 2,
+        "tool": "9lives",
+        "status": "passed",
+        "coldRunSeconds": 25.054,
+        "inAppSeconds": 1.798289,
+        "completePair": true
+      },
+      {
+        "pair": 13,
+        "position": 1,
+        "tool": "9lives",
+        "status": "passed",
+        "coldRunSeconds": 23.725,
+        "inAppSeconds": 1.315525,
+        "completePair": true
+      },
+      {
+        "pair": 13,
+        "position": 2,
+        "tool": "Maestro",
+        "status": "passed",
+        "coldRunSeconds": 40.456,
+        "inAppSeconds": 12.320935,
+        "completePair": true
+      },
+      {
+        "pair": 14,
+        "position": 1,
+        "tool": "Maestro",
+        "status": "passed",
+        "coldRunSeconds": 43.428,
+        "inAppSeconds": 13.946423,
+        "completePair": true
+      },
+      {
+        "pair": 14,
+        "position": 2,
+        "tool": "9lives",
+        "status": "passed",
+        "coldRunSeconds": 23.909,
+        "inAppSeconds": 1.347276,
+        "completePair": true
+      },
+      {
+        "pair": 15,
+        "position": 1,
+        "tool": "9lives",
+        "status": "passed",
+        "coldRunSeconds": 24.839,
+        "inAppSeconds": 1.551269,
+        "completePair": true
+      },
+      {
+        "pair": 15,
+        "position": 2,
+        "tool": "Maestro",
+        "status": "passed",
+        "coldRunSeconds": 42.44,
+        "inAppSeconds": 15.345258,
+        "completePair": true
+      },
+      {
+        "pair": 16,
+        "position": 1,
+        "tool": "Maestro",
+        "status": "passed",
+        "coldRunSeconds": 44.437,
+        "inAppSeconds": 14.156864,
+        "completePair": true
+      },
+      {
+        "pair": 16,
+        "position": 2,
+        "tool": "9lives",
+        "status": "passed",
+        "coldRunSeconds": 23.964,
+        "inAppSeconds": 1.45525,
+        "completePair": true
+      },
+      {
+        "pair": 17,
+        "position": 1,
+        "tool": "9lives",
+        "status": "passed",
+        "coldRunSeconds": 22.892,
+        "inAppSeconds": 1.135487,
+        "completePair": true
+      },
+      {
+        "pair": 17,
+        "position": 2,
+        "tool": "Maestro",
+        "status": "passed",
+        "coldRunSeconds": 41.389,
+        "inAppSeconds": 12.421643,
+        "completePair": true
+      },
+      {
+        "pair": 18,
+        "position": 1,
+        "tool": "Maestro",
+        "status": "passed",
+        "coldRunSeconds": 43.465,
+        "inAppSeconds": 14.336805,
+        "completePair": true
+      },
+      {
+        "pair": 18,
+        "position": 2,
+        "tool": "9lives",
+        "status": "passed",
+        "coldRunSeconds": 23.866,
+        "inAppSeconds": 1.237208,
+        "completePair": true
+      },
+      {
+        "pair": 19,
+        "position": 1,
+        "tool": "9lives",
+        "status": "passed",
+        "coldRunSeconds": 23.767,
+        "inAppSeconds": 1.325751,
+        "completePair": true
+      },
+      {
+        "pair": 19,
+        "position": 2,
+        "tool": "Maestro",
+        "status": "passed",
+        "coldRunSeconds": 43.431,
+        "inAppSeconds": 14.567221,
+        "completePair": true
+      },
+      {
+        "pair": 20,
+        "position": 1,
+        "tool": "Maestro",
+        "status": "passed",
+        "coldRunSeconds": 42.446,
+        "inAppSeconds": 15.415758,
+        "completePair": true
+      },
+      {
+        "pair": 20,
+        "position": 2,
+        "tool": "9lives",
+        "status": "passed",
+        "coldRunSeconds": 23.944,
+        "inAppSeconds": 1.11909,
+        "completePair": true
+      }
+    ],
+    "completePairs": 19,
+    "coldRunSeconds": {
+      "9lives": {
+        "median": 23.94,
+        "p90": 25.01
+      },
+      "Maestro": {
+        "median": 42.56,
+        "p90": 44.56
+      },
+      "pairsWhere9livesFaster": 19,
+      "medianPairedSavingSeconds": 19.5
+    },
+    "inAppSeconds": {
+      "9lives": {
+        "median": 1.37,
+        "p90": 1.59
+      },
+      "Maestro": {
+        "median": 14.16,
+        "p90": 15.42
+      },
+      "pairsWhere9livesFaster": 19,
+      "medianPairedSavingSeconds": 12.75
+    }
+  },
+  "ios": {
+    "pairs": 20,
+    "completed": {
+      "9lives": 20,
+      "Maestro": 20
+    },
+    "runs": [
+      {
+        "pair": 1,
+        "position": 1,
+        "tool": "9lives",
+        "status": "passed",
+        "coldRunSeconds": 42.143,
+        "inAppSeconds": 4.624993,
+        "completePair": true
+      },
+      {
+        "pair": 1,
+        "position": 2,
+        "tool": "Maestro",
+        "status": "passed",
+        "coldRunSeconds": 43.662,
+        "inAppSeconds": 4.170749,
+        "completePair": true
+      },
+      {
+        "pair": 2,
+        "position": 1,
+        "tool": "Maestro",
+        "status": "passed",
+        "coldRunSeconds": 41.231,
+        "inAppSeconds": 4.068252,
+        "completePair": true
+      },
+      {
+        "pair": 2,
+        "position": 2,
+        "tool": "9lives",
+        "status": "passed",
+        "coldRunSeconds": 33.946,
+        "inAppSeconds": 4.35073,
+        "completePair": true
+      },
+      {
+        "pair": 3,
+        "position": 1,
+        "tool": "9lives",
+        "status": "passed",
+        "coldRunSeconds": 34.768,
+        "inAppSeconds": 4.200322,
+        "completePair": true
+      },
+      {
+        "pair": 3,
+        "position": 2,
+        "tool": "Maestro",
+        "status": "passed",
+        "coldRunSeconds": 41.257,
+        "inAppSeconds": 4.205611,
+        "completePair": true
+      },
+      {
+        "pair": 4,
+        "position": 1,
+        "tool": "Maestro",
+        "status": "passed",
+        "coldRunSeconds": 36.178,
+        "inAppSeconds": 4.305176,
+        "completePair": true
+      },
+      {
+        "pair": 4,
+        "position": 2,
+        "tool": "9lives",
+        "status": "passed",
+        "coldRunSeconds": 29.563,
+        "inAppSeconds": 4.429053,
+        "completePair": true
+      },
+      {
+        "pair": 5,
+        "position": 1,
+        "tool": "9lives",
+        "status": "passed",
+        "coldRunSeconds": 29.223,
+        "inAppSeconds": 4.408847,
+        "completePair": true
+      },
+      {
+        "pair": 5,
+        "position": 2,
+        "tool": "Maestro",
+        "status": "passed",
+        "coldRunSeconds": 41.582,
+        "inAppSeconds": 4.086857,
+        "completePair": true
+      },
+      {
+        "pair": 6,
+        "position": 1,
+        "tool": "Maestro",
+        "status": "passed",
+        "coldRunSeconds": 41.61,
+        "inAppSeconds": 3.980115,
+        "completePair": true
+      },
+      {
+        "pair": 6,
+        "position": 2,
+        "tool": "9lives",
+        "status": "passed",
+        "coldRunSeconds": 30.094,
+        "inAppSeconds": 4.324155,
+        "completePair": true
+      },
+      {
+        "pair": 7,
+        "position": 1,
+        "tool": "9lives",
+        "status": "passed",
+        "coldRunSeconds": 33.971,
+        "inAppSeconds": 4.269956,
+        "completePair": true
+      },
+      {
+        "pair": 7,
+        "position": 2,
+        "tool": "Maestro",
+        "status": "passed",
+        "coldRunSeconds": 36.05,
+        "inAppSeconds": 4.260674,
+        "completePair": true
+      },
+      {
+        "pair": 8,
+        "position": 1,
+        "tool": "Maestro",
+        "status": "passed",
+        "coldRunSeconds": 42.031,
+        "inAppSeconds": 4.296923,
+        "completePair": true
+      },
+      {
+        "pair": 8,
+        "position": 2,
+        "tool": "9lives",
+        "status": "passed",
+        "coldRunSeconds": 34.847,
+        "inAppSeconds": 4.227034,
+        "completePair": true
+      },
+      {
+        "pair": 9,
+        "position": 1,
+        "tool": "9lives",
+        "status": "passed",
+        "coldRunSeconds": 34.842,
+        "inAppSeconds": 4.247256,
+        "completePair": true
+      },
+      {
+        "pair": 9,
+        "position": 2,
+        "tool": "Maestro",
+        "status": "passed",
+        "coldRunSeconds": 41.699,
+        "inAppSeconds": 4.081999,
+        "completePair": true
+      },
+      {
+        "pair": 10,
+        "position": 1,
+        "tool": "Maestro",
+        "status": "passed",
+        "coldRunSeconds": 36.177,
+        "inAppSeconds": 4.263893,
+        "completePair": true
+      },
+      {
+        "pair": 10,
+        "position": 2,
+        "tool": "9lives",
+        "status": "passed",
+        "coldRunSeconds": 29.824,
+        "inAppSeconds": 4.39393,
+        "completePair": true
+      },
+      {
+        "pair": 11,
+        "position": 1,
+        "tool": "9lives",
+        "status": "passed",
+        "coldRunSeconds": 34.933,
+        "inAppSeconds": 4.258046,
+        "completePair": true
+      },
+      {
+        "pair": 11,
+        "position": 2,
+        "tool": "Maestro",
+        "status": "passed",
+        "coldRunSeconds": 41.471,
+        "inAppSeconds": 4.310334,
+        "completePair": true
+      },
+      {
+        "pair": 12,
+        "position": 1,
+        "tool": "Maestro",
+        "status": "passed",
+        "coldRunSeconds": 36.94,
+        "inAppSeconds": 4.172604,
+        "completePair": true
+      },
+      {
+        "pair": 12,
+        "position": 2,
+        "tool": "9lives",
+        "status": "passed",
+        "coldRunSeconds": 30.494,
+        "inAppSeconds": 4.381759,
+        "completePair": true
+      },
+      {
+        "pair": 13,
+        "position": 1,
+        "tool": "9lives",
+        "status": "passed",
+        "coldRunSeconds": 35.039,
+        "inAppSeconds": 4.283623,
+        "completePair": true
+      },
+      {
+        "pair": 13,
+        "position": 2,
+        "tool": "Maestro",
+        "status": "passed",
+        "coldRunSeconds": 37.509,
+        "inAppSeconds": 4.235352,
+        "completePair": true
+      },
+      {
+        "pair": 14,
+        "position": 1,
+        "tool": "Maestro",
+        "status": "passed",
+        "coldRunSeconds": 42.548,
+        "inAppSeconds": 4.131098,
+        "completePair": true
+      },
+      {
+        "pair": 14,
+        "position": 2,
+        "tool": "9lives",
+        "status": "passed",
+        "coldRunSeconds": 29.707,
+        "inAppSeconds": 4.401445,
+        "completePair": true
+      },
+      {
+        "pair": 15,
+        "position": 1,
+        "tool": "9lives",
+        "status": "passed",
+        "coldRunSeconds": 35.958,
+        "inAppSeconds": 4.413207,
+        "completePair": true
+      },
+      {
+        "pair": 15,
+        "position": 2,
+        "tool": "Maestro",
+        "status": "passed",
+        "coldRunSeconds": 37.163,
+        "inAppSeconds": 4.227058,
+        "completePair": true
+      },
+      {
+        "pair": 16,
+        "position": 1,
+        "tool": "Maestro",
+        "status": "passed",
+        "coldRunSeconds": 42.104,
+        "inAppSeconds": 3.953825,
+        "completePair": true
+      },
+      {
+        "pair": 16,
+        "position": 2,
+        "tool": "9lives",
+        "status": "passed",
+        "coldRunSeconds": 35.68,
+        "inAppSeconds": 4.237878,
+        "completePair": true
+      },
+      {
+        "pair": 17,
+        "position": 1,
+        "tool": "9lives",
+        "status": "passed",
+        "coldRunSeconds": 34.873,
+        "inAppSeconds": 4.229581,
+        "completePair": true
+      },
+      {
+        "pair": 17,
+        "position": 2,
+        "tool": "Maestro",
+        "status": "passed",
+        "coldRunSeconds": 41.839,
+        "inAppSeconds": 4.14399,
+        "completePair": true
+      },
+      {
+        "pair": 18,
+        "position": 1,
+        "tool": "Maestro",
+        "status": "passed",
+        "coldRunSeconds": 42.07,
+        "inAppSeconds": 4.110675,
+        "completePair": true
+      },
+      {
+        "pair": 18,
+        "position": 2,
+        "tool": "9lives",
+        "status": "passed",
+        "coldRunSeconds": 29.311,
+        "inAppSeconds": 4.383579,
+        "completePair": true
+      },
+      {
+        "pair": 19,
+        "position": 1,
+        "tool": "9lives",
+        "status": "passed",
+        "coldRunSeconds": 29.145,
+        "inAppSeconds": 4.39172,
+        "completePair": true
+      },
+      {
+        "pair": 19,
+        "position": 2,
+        "tool": "Maestro",
+        "status": "passed",
+        "coldRunSeconds": 42.49,
+        "inAppSeconds": 4.083284,
+        "completePair": true
+      },
+      {
+        "pair": 20,
+        "position": 1,
+        "tool": "Maestro",
+        "status": "passed",
+        "coldRunSeconds": 41.698,
+        "inAppSeconds": 3.934246,
+        "completePair": true
+      },
+      {
+        "pair": 20,
+        "position": 2,
+        "tool": "9lives",
+        "status": "passed",
+        "coldRunSeconds": 35.587,
+        "inAppSeconds": 4.274328,
+        "completePair": true
+      }
+    ],
+    "completePairs": 20,
+    "coldRunSeconds": {
+      "9lives": {
+        "median": 34.37,
+        "p90": 35.68
+      },
+      "Maestro": {
+        "median": 41.6,
+        "p90": 42.49
+      },
+      "pairsWhere9livesFaster": 20,
+      "medianPairedSavingSeconds": 6.58
+    },
+    "inAppSeconds": {
+      "9lives": {
+        "median": 4.34,
+        "p90": 4.41
+      },
+      "Maestro": {
+        "median": 4.16,
+        "p90": 4.3
+      },
+      "pairsWhere9livesFaster": 3,
+      "medianPairedSavingSeconds": -0.2
+    }
+  }
+}
