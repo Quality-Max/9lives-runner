@@ -8,6 +8,8 @@ deployment of the branch (`VERCEL_GIT_PREVIOUS_SHA`) to `HEAD`. It skips the
 build when that diff leaves `website/`, `install/` and the documentation
 inputs unchanged. A missing baseline triggers a build, so the first preview
 includes website changes even when the last commit only edits the changelog.
+So does a baseline the clone no longer has, as after a rebase, or any other
+failure of the comparison.
 See `ignoreCommand` in `website/vercel.json`.
 
 The website is a separate npm project with its own lockfile outside the
@@ -118,6 +120,11 @@ its installer contract. Maintain a guide's visible answer, metadata and source
 links together. Add its URL to the footer, guide navigation, sitemap and
 `llms.txt`. The GitHub Pages overview uses the main site's canonical URL.
 Re-export it after changing the home page or shared footer.
+
+The token counts on the two comparison pages come from
+`website/app/(guides)/compare/tokens.ts`. Its test checks every number against
+the recorded [token study](benchmarks/2026-12-18/token-study.json), so a new
+study updates both files.
 
 The Website workflow runs `scripts/search-smoke.cjs` through the usual
 `node scripts/site-smoke.cjs` check. It fetches both sitemaps, visits every

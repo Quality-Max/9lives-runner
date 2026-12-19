@@ -28,7 +28,16 @@ npm run smoke:targets
 Each target is also a project name in the selected Playwright configuration.
 The part after `:` is a public app alias of 1–64 letters, digits, `_` or `-`;
 never put a URL, device serial, credential or user data there. Targets must
-be distinct, require `--sdk`, and cannot be combined with `--project`.
+be distinct and cannot be combined with `--project`. A target exists only in
+the SDK engine, so `--target` selects it: `--sdk` may be typed with it and
+need not be. `--config` is needed only when the configuration is not the
+[nearest one enclosing the spec](sdk-bridge.md).
+
+A project that always runs the same targets can list them once as
+`run.targets` in its [project settings](cli.md#project-settings); `9l run
+<spec>` then runs them, and a `--target` or `--project` on the command line
+replaces the list.
+
 Go reserves one job per spec/target within the existing job, parallelism,
 output and time budgets. A budget that omits a target makes the run incomplete.
 Target workers have one attempt, even when Go or Playwright retries are configured.

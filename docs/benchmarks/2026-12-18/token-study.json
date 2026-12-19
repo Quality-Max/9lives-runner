@@ -1,0 +1,797 @@
+{
+  "measured": "2026-12-18",
+  "estimator": "9l-est/1",
+  "source": "c77e9bebf1d7b76ebe0f3e12d31fe0abe2fcbacc",
+  "host": "one arm64 Mac, Android API 35 emulator (SwiftShader), repository synthetic transfer fixture",
+  "tools": {
+    "9l": "local build of the source commit",
+    "maestro": "2.11.0",
+    "appium": "3.8.0 with appium-uiautomator2-driver 8.7.0",
+    "webdriverio": "10.2.0 test runner with the Mocha framework and the spec reporter",
+    "appium-mcp": "3.1.0"
+  },
+  "method": "One run of each row, counted by 9l meter (9l-est/1 estimated tokens, not billed usage). Written is the command line or the tool name and arguments; read is standard output and error or the result text; instructionsAndDefinitions is what an MCP session puts in context once and is part of read. Every command is the shortest that works from the repository root with relative paths. Each run's outcome was checked: the passing build passes, the defect build fails on the receipt text, each screen reading lists the send control. A label's errors count the commands and calls that reported a failure, which the defect build is meant to cause; 9lives run_test reports a failed test in its result and not as a tool error.",
+  "tasks": [
+    {
+      "task": "run the transfer flow on the passing build",
+      "labels": [
+        {
+          "label": "9lives-cli",
+          "what": "9l run <spec> --target android:finance --pass-env <names>",
+          "calls": 1,
+          "written": {
+            "bytes": 105,
+            "tokens": 30
+          },
+          "read": {
+            "bytes": 146,
+            "tokens": 71
+          },
+          "operations": [
+            {
+              "operation": "run",
+              "calls": 1,
+              "written": 30,
+              "read": 71
+            }
+          ]
+        },
+        {
+          "label": "9lives-cli-json",
+          "what": "the flag form of 9l run with --format json",
+          "calls": 1,
+          "written": {
+            "bytes": 119,
+            "tokens": 33
+          },
+          "read": {
+            "bytes": 3244,
+            "tokens": 1197
+          },
+          "operations": [
+            {
+              "operation": "run",
+              "calls": 1,
+              "written": 33,
+              "read": 1197
+            }
+          ]
+        },
+        {
+          "label": "9lives-cli-project",
+          "what": "9l run <spec>, with passEnv and run.targets in .9lives/config.json",
+          "calls": 1,
+          "written": {
+            "bytes": 37,
+            "tokens": 12
+          },
+          "read": {
+            "bytes": 257,
+            "tokens": 99
+          },
+          "operations": [
+            {
+              "operation": "run",
+              "calls": 1,
+              "written": 12,
+              "read": 99
+            }
+          ]
+        },
+        {
+          "label": "9lives-mcp",
+          "what": "9l mcp: run_test with a spec and a target",
+          "calls": 1,
+          "written": {
+            "bytes": 80,
+            "tokens": 25
+          },
+          "read": {
+            "bytes": 12641,
+            "tokens": 2681
+          },
+          "instructionsAndDefinitions": {
+            "bytes": 12510,
+            "tokens": 2635
+          },
+          "operations": [
+            {
+              "operation": "initialize",
+              "calls": 1,
+              "written": 0,
+              "read": 108
+            },
+            {
+              "operation": "run_test",
+              "calls": 1,
+              "written": 25,
+              "read": 46
+            },
+            {
+              "operation": "tools/list",
+              "calls": 1,
+              "written": 0,
+              "read": 2527
+            }
+          ]
+        },
+        {
+          "label": "appium-mcp",
+          "what": "appium-mcp against a running Appium server: create a session, find five controls, fill two, tap one, read two, delete the session",
+          "calls": 12,
+          "written": {
+            "bytes": 1176,
+            "tokens": 385
+          },
+          "read": {
+            "bytes": 45431,
+            "tokens": 10472
+          },
+          "instructionsAndDefinitions": {
+            "bytes": 43976,
+            "tokens": 9961
+          },
+          "nonText": {
+            "items": 1,
+            "bytes": 5396
+          },
+          "operations": [
+            {
+              "operation": "initialize",
+              "calls": 1,
+              "written": 0,
+              "read": 169
+            },
+            {
+              "operation": "appium_find_element",
+              "calls": 5,
+              "written": 125,
+              "read": 200
+            },
+            {
+              "operation": "appium_gesture",
+              "calls": 1,
+              "written": 34,
+              "read": 47
+            },
+            {
+              "operation": "appium_get_element_attribute",
+              "calls": 1,
+              "written": 38,
+              "read": 51
+            },
+            {
+              "operation": "appium_get_text",
+              "calls": 1,
+              "written": 30,
+              "read": 54
+            },
+            {
+              "operation": "appium_session_management",
+              "calls": 2,
+              "written": 86,
+              "read": 59
+            },
+            {
+              "operation": "appium_set_value",
+              "calls": 2,
+              "written": 72,
+              "read": 100
+            },
+            {
+              "operation": "tools/list",
+              "calls": 1,
+              "written": 0,
+              "read": 9792
+            }
+          ]
+        },
+        {
+          "label": "appium-wdio",
+          "what": "npx wdio run wdio.conf.cjs with logLevel error, from the WebdriverIO project directory",
+          "calls": 1,
+          "written": {
+            "bytes": 26,
+            "tokens": 8
+          },
+          "read": {
+            "bytes": 781,
+            "tokens": 261
+          },
+          "operations": [
+            {
+              "operation": "test",
+              "calls": 1,
+              "written": 8,
+              "read": 261
+            }
+          ]
+        },
+        {
+          "label": "appium-wdio-info",
+          "what": "npx wdio run wdio.conf.cjs at WebdriverIO's default log level",
+          "calls": 1,
+          "written": {
+            "bytes": 26,
+            "tokens": 8
+          },
+          "read": {
+            "bytes": 7324,
+            "tokens": 3397
+          },
+          "operations": [
+            {
+              "operation": "test",
+              "calls": 1,
+              "written": 8,
+              "read": 3397
+            }
+          ]
+        },
+        {
+          "label": "maestro-cli",
+          "what": "maestro --udid <serial> test <flow>",
+          "calls": 1,
+          "written": {
+            "bytes": 58,
+            "tokens": 16
+          },
+          "read": {
+            "bytes": 368,
+            "tokens": 89
+          },
+          "operations": [
+            {
+              "operation": "test",
+              "calls": 1,
+              "written": 16,
+              "read": 89
+            }
+          ]
+        },
+        {
+          "label": "maestro-mcp",
+          "what": "maestro mcp: list_devices, then run",
+          "calls": 2,
+          "written": {
+            "bytes": 88,
+            "tokens": 28
+          },
+          "read": {
+            "bytes": 13580,
+            "tokens": 3302
+          },
+          "instructionsAndDefinitions": {
+            "bytes": 12002,
+            "tokens": 2883
+          },
+          "operations": [
+            {
+              "operation": "initialize",
+              "calls": 1,
+              "written": 0,
+              "read": 539
+            },
+            {
+              "operation": "list_devices",
+              "calls": 1,
+              "written": 4,
+              "read": 336
+            },
+            {
+              "operation": "run",
+              "calls": 1,
+              "written": 24,
+              "read": 83
+            },
+            {
+              "operation": "tools/list",
+              "calls": 1,
+              "written": 0,
+              "read": 2344
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "task": "run the transfer flow on the build whose receipt text is wrong",
+      "labels": [
+        {
+          "label": "9lives-cli",
+          "what": "9l run <spec> --target android:finance --pass-env <names>",
+          "calls": 1,
+          "written": {
+            "bytes": 119,
+            "tokens": 34
+          },
+          "read": {
+            "bytes": 559,
+            "tokens": 161
+          },
+          "errors": 1,
+          "operations": [
+            {
+              "operation": "run",
+              "calls": 1,
+              "written": 34,
+              "read": 161
+            }
+          ]
+        },
+        {
+          "label": "9lives-cli-json",
+          "what": "the flag form of 9l run with --format json",
+          "calls": 1,
+          "written": {
+            "bytes": 133,
+            "tokens": 37
+          },
+          "read": {
+            "bytes": 4016,
+            "tokens": 1449
+          },
+          "errors": 1,
+          "operations": [
+            {
+              "operation": "run",
+              "calls": 1,
+              "written": 37,
+              "read": 1449
+            }
+          ]
+        },
+        {
+          "label": "9lives-cli-project",
+          "what": "9l run <spec>, with passEnv and run.targets in .9lives/config.json",
+          "calls": 1,
+          "written": {
+            "bytes": 37,
+            "tokens": 12
+          },
+          "read": {
+            "bytes": 670,
+            "tokens": 189
+          },
+          "errors": 1,
+          "operations": [
+            {
+              "operation": "run",
+              "calls": 1,
+              "written": 12,
+              "read": 189
+            }
+          ]
+        },
+        {
+          "label": "9lives-mcp",
+          "what": "9l mcp: run_test with a spec and a target",
+          "calls": 1,
+          "written": {
+            "bytes": 116,
+            "tokens": 36
+          },
+          "read": {
+            "bytes": 12818,
+            "tokens": 2725
+          },
+          "instructionsAndDefinitions": {
+            "bytes": 12510,
+            "tokens": 2635
+          },
+          "operations": [
+            {
+              "operation": "initialize",
+              "calls": 1,
+              "written": 0,
+              "read": 108
+            },
+            {
+              "operation": "run_test",
+              "calls": 1,
+              "written": 36,
+              "read": 90
+            },
+            {
+              "operation": "tools/list",
+              "calls": 1,
+              "written": 0,
+              "read": 2527
+            }
+          ]
+        },
+        {
+          "label": "appium-mcp",
+          "what": "appium-mcp against a running Appium server: create a session, find five controls, fill two, tap one, read two, delete the session",
+          "calls": 12,
+          "written": {
+            "bytes": 1176,
+            "tokens": 385
+          },
+          "read": {
+            "bytes": 45431,
+            "tokens": 10468
+          },
+          "instructionsAndDefinitions": {
+            "bytes": 43976,
+            "tokens": 9961
+          },
+          "nonText": {
+            "items": 1,
+            "bytes": 5396
+          },
+          "operations": [
+            {
+              "operation": "initialize",
+              "calls": 1,
+              "written": 0,
+              "read": 169
+            },
+            {
+              "operation": "appium_find_element",
+              "calls": 5,
+              "written": 125,
+              "read": 200
+            },
+            {
+              "operation": "appium_gesture",
+              "calls": 1,
+              "written": 34,
+              "read": 47
+            },
+            {
+              "operation": "appium_get_element_attribute",
+              "calls": 1,
+              "written": 38,
+              "read": 51
+            },
+            {
+              "operation": "appium_get_text",
+              "calls": 1,
+              "written": 30,
+              "read": 54
+            },
+            {
+              "operation": "appium_session_management",
+              "calls": 2,
+              "written": 86,
+              "read": 55
+            },
+            {
+              "operation": "appium_set_value",
+              "calls": 2,
+              "written": 72,
+              "read": 100
+            },
+            {
+              "operation": "tools/list",
+              "calls": 1,
+              "written": 0,
+              "read": 9792
+            }
+          ]
+        },
+        {
+          "label": "appium-wdio",
+          "what": "npx wdio run wdio.conf.cjs with logLevel error, from the WebdriverIO project directory",
+          "calls": 1,
+          "written": {
+            "bytes": 26,
+            "tokens": 8
+          },
+          "read": {
+            "bytes": 1581,
+            "tokens": 528
+          },
+          "errors": 1,
+          "operations": [
+            {
+              "operation": "test",
+              "calls": 1,
+              "written": 8,
+              "read": 528
+            }
+          ]
+        },
+        {
+          "label": "maestro-cli",
+          "what": "maestro --udid <serial> test <flow>",
+          "calls": 1,
+          "written": {
+            "bytes": 58,
+            "tokens": 16
+          },
+          "read": {
+            "bytes": 936,
+            "tokens": 217
+          },
+          "errors": 1,
+          "operations": [
+            {
+              "operation": "test",
+              "calls": 1,
+              "written": 16,
+              "read": 217
+            }
+          ]
+        },
+        {
+          "label": "maestro-mcp",
+          "what": "maestro mcp: list_devices, then run",
+          "calls": 2,
+          "written": {
+            "bytes": 88,
+            "tokens": 28
+          },
+          "read": {
+            "bytes": 13627,
+            "tokens": 3316
+          },
+          "instructionsAndDefinitions": {
+            "bytes": 12002,
+            "tokens": 2883
+          },
+          "errors": 1,
+          "operations": [
+            {
+              "operation": "initialize",
+              "calls": 1,
+              "written": 0,
+              "read": 539
+            },
+            {
+              "operation": "list_devices",
+              "calls": 1,
+              "written": 4,
+              "read": 336
+            },
+            {
+              "operation": "run",
+              "calls": 1,
+              "written": 24,
+              "read": 97
+            },
+            {
+              "operation": "tools/list",
+              "calls": 1,
+              "written": 0,
+              "read": 2344
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "task": "read the transfer screen",
+      "labels": [
+        {
+          "label": "9lives-cli",
+          "what": "9l inspect --android --serial <serial> --package <id>",
+          "calls": 1,
+          "written": {
+            "bytes": 75,
+            "tokens": 18
+          },
+          "read": {
+            "bytes": 1070,
+            "tokens": 295
+          },
+          "operations": [
+            {
+              "operation": "inspect",
+              "calls": 1,
+              "written": 18,
+              "read": 295
+            }
+          ]
+        },
+        {
+          "label": "9lives-cli-json",
+          "what": "the same 9l inspect with --format json",
+          "calls": 1,
+          "written": {
+            "bytes": 89,
+            "tokens": 21
+          },
+          "read": {
+            "bytes": 1784,
+            "tokens": 541
+          },
+          "operations": [
+            {
+              "operation": "inspect",
+              "calls": 1,
+              "written": 21,
+              "read": 541
+            }
+          ]
+        },
+        {
+          "label": "9lives-mcp",
+          "what": "9l mcp: inspect_screen",
+          "calls": 1,
+          "written": {
+            "bytes": 101,
+            "tokens": 28
+          },
+          "read": {
+            "bytes": 13845,
+            "tokens": 3005
+          },
+          "instructionsAndDefinitions": {
+            "bytes": 12510,
+            "tokens": 2635
+          },
+          "operations": [
+            {
+              "operation": "initialize",
+              "calls": 1,
+              "written": 0,
+              "read": 108
+            },
+            {
+              "operation": "inspect_screen",
+              "calls": 1,
+              "written": 28,
+              "read": 370
+            },
+            {
+              "operation": "tools/list",
+              "calls": 1,
+              "written": 0,
+              "read": 2527
+            }
+          ]
+        },
+        {
+          "label": "appium",
+          "what": "the UiAutomator2 page source through a WebDriver script",
+          "calls": 1,
+          "written": {
+            "bytes": 73,
+            "tokens": 28
+          },
+          "read": {
+            "bytes": 14227,
+            "tokens": 3957
+          },
+          "operations": [
+            {
+              "operation": "page-source",
+              "calls": 1,
+              "written": 28,
+              "read": 3957
+            }
+          ]
+        },
+        {
+          "label": "appium-mcp",
+          "what": "appium-mcp against a running Appium server: create a session, appium_get_page_source, generate_locators, delete the session",
+          "calls": 4,
+          "written": {
+            "bytes": 353,
+            "tokens": 98
+          },
+          "read": {
+            "bytes": 64632,
+            "tokens": 15492
+          },
+          "instructionsAndDefinitions": {
+            "bytes": 43976,
+            "tokens": 9961
+          },
+          "nonText": {
+            "items": 3,
+            "bytes": 64857
+          },
+          "operations": [
+            {
+              "operation": "initialize",
+              "calls": 1,
+              "written": 0,
+              "read": 169
+            },
+            {
+              "operation": "appium_get_page_source",
+              "calls": 1,
+              "written": 8,
+              "read": 3964
+            },
+            {
+              "operation": "appium_session_management",
+              "calls": 2,
+              "written": 86,
+              "read": 59
+            },
+            {
+              "operation": "generate_locators",
+              "calls": 1,
+              "written": 4,
+              "read": 1508
+            },
+            {
+              "operation": "tools/list",
+              "calls": 1,
+              "written": 0,
+              "read": 9792
+            }
+          ]
+        },
+        {
+          "label": "maestro-cli",
+          "what": "maestro --udid <serial> hierarchy",
+          "calls": 1,
+          "written": {
+            "bytes": 38,
+            "tokens": 8
+          },
+          "read": {
+            "bytes": 47683,
+            "tokens": 9649
+          },
+          "operations": [
+            {
+              "operation": "hierarchy",
+              "calls": 1,
+              "written": 8,
+              "read": 9649
+            }
+          ]
+        },
+        {
+          "label": "maestro-mcp",
+          "what": "maestro mcp: list_devices, then inspect_screen",
+          "calls": 2,
+          "written": {
+            "bytes": 60,
+            "tokens": 18
+          },
+          "read": {
+            "bytes": 18870,
+            "tokens": 5102
+          },
+          "instructionsAndDefinitions": {
+            "bytes": 12002,
+            "tokens": 2883
+          },
+          "operations": [
+            {
+              "operation": "initialize",
+              "calls": 1,
+              "written": 0,
+              "read": 539
+            },
+            {
+              "operation": "inspect_screen",
+              "calls": 1,
+              "written": 14,
+              "read": 1883
+            },
+            {
+              "operation": "list_devices",
+              "calls": 1,
+              "written": 4,
+              "read": 336
+            },
+            {
+              "operation": "tools/list",
+              "calls": 1,
+              "written": 0,
+              "read": 2344
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "limits": [
+    "One run per row on one machine. A run ID and a duration change a report by a few tokens between runs.",
+    "The estimate differed from a reference tokenizer by 3.3% on average and up to 13.3% on this kind of text (token-estimator.json). A gap under about 15% is no finding.",
+    "Maestro's command names the device with --udid because the machine can have several attached; without it the command is 6 estimated tokens shorter. Its list_devices result grows with the number of devices.",
+    "The failing 9lives MCP call carries the study's build selector in its env argument. The Maestro and Appium runs get the defect build installed outside the metered commands.",
+    "WebdriverIO printed absolute spec paths. Its Appium server was already running and is not counted.",
+    "appium-mcp has no test of its own: a script made each call and decided the outcome from the text it read, so its calls stand for model turns. It was pointed at a running Appium server with remoteServerUrl because its embedded driver could not start a session on this emulator. Its image result parts are tallied as nonText and not counted as tokens.",
+    "Two further runs of the 9lives flow that day failed at their first fill with operation_failed (issue 477): one on the passing build, which stopped that series of the study, and one on the defect build in an earlier series. The run after each went as intended. Neither is in these numbers.",
+    "Espresso and Detox were not measured."
+  ]
+}

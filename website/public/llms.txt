@@ -315,6 +315,17 @@ Other MCP hosts use the same command. If another `9l` may come first on `PATH`, 
 
 The server exposes these tools: `run_test`, `heal_test`, `assess_test`, `confirm_finding`, `prove_wrong_target`, `scan_url`, `inspect_page`, `inspect_screen` and `generate_playwright_repro`. Only `run_test` status `passed` means the spec passed with complete, validated evidence; `incomplete` is never a pass. `generate_playwright_repro` writes a spec and runs nothing; execute it with `run_test`. Paths must stay inside the directory the server started in.
 
+### Estimate what a task costs an agent in tokens
+
+```sh
+export NINELIVES_METER=.9lives/meter.jsonl
+9l run tests/checkout.spec.ts --timeout 2m
+9l meter run --label playwright -- npx playwright test tests/checkout.spec.ts
+9l meter report --format json
+```
+
+The experimental [token meter](https://docs.9lives.run/docs/meter) estimates what an agent writes (a command line, or a tool name and its arguments) and reads (output, or result text) through `9l`, `9l mcp` or any wrapped command. `9l meter mcp -- <server command>` relays another stdio MCP server and counts its instructions, tool definitions and calls. First check that `9l version --format json` lists `meter` under `commands`. The ledger is local and holds counts only. The numbers are estimates under a named estimator, not a provider's billed usage, and a meter record is not execution evidence. The guide records one measured study with Maestro and Appium and states its limits: one run each on one five-control Android screen.
+
 ### A prompt for an agent that reproduces and confirms a bug
 
 This prompt is not from the documentation; it combines the documented tools in order.
@@ -493,6 +504,7 @@ These results describe one synthetic app in Chromium. They do not qualify other 
 - [CLI reference](https://raw.githubusercontent.com/Quality-Max/9lives-runner/main/docs/cli.md): Every command and flag, receipts, failure classes and exit codes.
 - [CLI contract](https://raw.githubusercontent.com/Quality-Max/9lives-runner/main/docs/contracts.md): JSON output, schemas and exit codes for tools that integrate `9l`.
 - [MCP server](https://raw.githubusercontent.com/Quality-Max/9lives-runner/main/docs/mcp.md): Tool arguments, results and boundaries for `9l mcp`.
+- [Token meter](https://raw.githubusercontent.com/Quality-Max/9lives-runner/main/docs/meter.md): Estimated tokens written and read through `9l`, its MCP server or a wrapped tool, the ledger, and one measured study with its limits.
 - [Coding agent setup](https://raw.githubusercontent.com/Quality-Max/9lives-runner/main/docs/agent-setup.md): MCP, the 9lives QA skill, and QualityMax-connected projects.
 - [9lives QA skill](https://raw.githubusercontent.com/Quality-Max/9lives-runner/main/skills/9lives-qa/SKILL.md): Requirements, provenance, assessment and execution workflow for agents.
 - [Test assessment](https://raw.githubusercontent.com/Quality-Max/9lives-runner/main/docs/test-assessment.md): Requirements contracts, outcome annotations and provenance.

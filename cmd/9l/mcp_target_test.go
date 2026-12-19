@@ -1,13 +1,10 @@
 package main
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/Quality-Max/9lives-runner/internal/runner"
 )
 
 func TestMCPRunTargetValidation(t *testing.T) {
@@ -68,16 +65,12 @@ func TestMCPRunTargetRequiresEvidence(t *testing.T) {
 			writeTestFile(t, filepath.Join(root, "node_modules/@9l/playwright/dist/reporter.js"), "")
 			h := startMCP(t, root)
 			payload, failed := h.toolCall(t, 1, "run_test", map[string]any{"spec": "transfer.spec.ts", "target": "ios:finance"})
-			if failed || payload["status"] != "incomplete" || payload["validated"] != false || payload["targetAssertions"] != float64(0) || payload["target"] != "ios:finance" {
-				t.Fatalf("missing evidence: status=%v validated=%v target=%v checks=%v", payload["status"], payload["validated"], payload["target"], payload["targetAssertions"])
+			if failed || payload["status"] != "incomplete" || payload["validated"] != false || payload["targetAssertions"] != float64(0) {
+				t.Fatalf("missing evidence: status=%v validated=%v checks=%v", payload["status"], payload["validated"], payload["targetAssertions"])
 			}
-			raw, err := os.ReadFile(payload["receipt"].(string))
-			if err != nil {
-				t.Fatal(err)
-			}
-			var receipt runner.Receipt
-			if err := json.Unmarshal(raw, &receipt); err != nil {
-				t.Fatal(err)
+			receipt := runReceipt(t, payload)
+			if receipt.Target != "ios:finance" {
+				t.Fatalf("receipt target %q", receipt.Target)
 			}
 			if !receipt.Executed || receipt.ExitCode != tc.exitCode || receipt.Error == "" || payload["reason"] != receipt.Error {
 				t.Fatal("expected worker exit and a receipt explaining the missing evidence")
@@ -85,7 +78,7 @@ func TestMCPRunTargetRequiresEvidence(t *testing.T) {
 			if strings.Contains(mustJSON(t, payload), "worker output marker") {
 				t.Error("returned raw SDK worker output")
 			}
-			if strings.Contains(string(raw), "worker output marker") {
+			if raw, err := os.ReadFile(runReceiptPath(payload)); err != nil || strings.Contains(string(raw), "worker output marker") {
 				t.Error("stored raw SDK worker output in the receipt")
 			}
 		})
@@ -155,18 +148,11 @@ func TestMCPRunTargetTransfer(t *testing.T) {
 			"spec": "transfer.spec.ts", "config": "finance.config.ts", "target": "web:finance",
 			"env": map[string]string{"TRANSFER_CASE": tc.mode},
 		})
-		if failed || payload["status"] != tc.status || payload["target"] != "web:finance" || payload["validated"] != true || payload["executedTests"] != float64(1) || payload["targetAssertions"] != tc.checks {
-			t.Fatalf("%s: status=%v target=%v validated=%v executed=%v checks=%v error=%v reason=%v", tc.mode, payload["status"], payload["target"], payload["validated"], payload["executedTests"], payload["targetAssertions"], payload["error"], payload["reason"])
+		if failed || payload["status"] != tc.status || payload["validated"] != true || payload["executedTests"] != float64(1) || payload["targetAssertions"] != tc.checks {
+			t.Fatalf("%s: status=%v validated=%v executed=%v checks=%v error=%v reason=%v", tc.mode, payload["status"], payload["validated"], payload["executedTests"], payload["targetAssertions"], payload["error"], payload["reason"])
 		}
-		raw, err := os.ReadFile(payload["receipt"].(string))
-		if err != nil {
-			t.Fatal(err)
-		}
-		var receipt runner.Receipt
-		if err := json.Unmarshal(raw, &receipt); err != nil {
-			t.Fatal(err)
-		}
-		if receipt.Target != payload["target"] || receipt.Validated != payload["validated"] || float64(receipt.TargetAssertions) != tc.checks || receipt.Attempt != 1 || receipt.Adapter != "playwright-sdk" {
+		receipt := runReceipt(t, payload)
+		if receipt.Target != "web:finance" || receipt.Validated != payload["validated"] || float64(receipt.TargetAssertions) != tc.checks || receipt.Attempt != 1 || receipt.Adapter != "playwright-sdk" {
 			t.Fatalf("%s: wrong SDK receipt", tc.mode)
 		}
 		if origins, ok := payload["browserOrigins"].([]any); !ok || len(origins) != 1 || len(receipt.BrowserOrigins) != 1 {

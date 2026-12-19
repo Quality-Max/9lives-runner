@@ -45,3 +45,5 @@ Fault injection, independent HTTP checks and revision confirmation are experimen
 Start with [example prompts](agent-prompts.md). A coding agent can inspect a page, generate a reproduction, run a test and return the evidence. Use [execution approval](mcp.md#execution-approval) when the host supports it. For a broken locator, [review the candidate](healing-review.md) and verify the original assertions before applying a change.
 
 [Bounded goals](goals.md) can choose actions from observed controls. Keep the final business assertion explicit. A model reporting completion leaves that assertion unverified. See the [security model](security-threat-model.md) for what crosses a process or provider boundary.
+
+An agent pays for each command it writes and each result it reads. The experimental [token meter](meter.md) estimates both for `9l`, its MCP server and any other tool you wrap, so you can compare the same task across tools.

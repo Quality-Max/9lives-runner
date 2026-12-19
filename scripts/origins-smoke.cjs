@@ -209,7 +209,7 @@ async function main() {
     const mcpPlain = await mcp(path.join(evidence, 'mcp-plain'), [], ordinarySpec, false, {legacyOnly: true});
     assert.equal(mcpPlain.status, 'passed');
     assert.equal(mcpPlain.browserOrigins, undefined);
-    assert.deepEqual(mcpPlain.approval, {mechanism: 'legacy', client: 'origin-smoke'});
+    assert.equal(mcpPlain.approval, undefined); // a call nobody approved carries none; its receipt says legacy
     await approvedComposition(evidence, policy, mainOrigin);
     await secureOrigins(evidence);
     const uninstrumented = await mcp(path.join(evidence, 'mcp-uninstrumented'), policy, ordinarySpec, true);

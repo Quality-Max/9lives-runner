@@ -223,6 +223,7 @@ type doctorProject struct {
 	PassEnv []string      `json:"passEnv"`
 	Workers doctorSetting `json:"workers"`
 	Timeout doctorSetting `json:"timeout"`
+	Targets []string      `json:"targets,omitempty"`
 }
 
 func doctorProjectSettings() doctorProject {
@@ -243,6 +244,7 @@ func doctorProjectSettings() doctorProject {
 	if settings.Timeout > 0 {
 		project.Timeout = doctorSetting{settings.Timeout.String(), "file"}
 	}
+	project.Targets = settings.Targets
 	return project
 }
 
@@ -257,6 +259,9 @@ func printDoctorProjectSettings(out io.Writer, project doctorProject) {
 		fmt.Fprintf(out, "Project settings [ok]: none (%s not found); built-in defaults apply\n", project.Path)
 	}
 	fmt.Fprintf(out, "  run --workers %s (%s), --timeout %s (%s)\n", project.Workers.Value, project.Workers.Source, project.Timeout.Value, project.Timeout.Source)
+	if len(project.Targets) > 0 {
+		fmt.Fprintf(out, "  --target from the file, unless --target or --project is given: %s\n", strings.Join(project.Targets, ", "))
+	}
 	if len(project.PassEnv) > 0 {
 		fmt.Fprintf(out, "  --pass-env from the file: %s\n", strings.Join(project.PassEnv, ", "))
 	}

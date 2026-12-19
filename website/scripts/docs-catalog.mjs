@@ -31,6 +31,7 @@ export const catalog = {
     ['mcp', 'MCP server', 'Connect a coding agent to the 9lives MCP server, inspect a page, run a trusted test and decide which operations require explicit approval.'],
     ['agent-setup', 'Agent setup', 'Set up a trusted workspace for a coding agent, connect the 9lives MCP server and install the QA skill to run and review Playwright tests.'],
     ['agent-prompts', 'Example prompts', 'Give your coding agent a scoped task for a browser or mobile test. Use example prompts to request a reproduction and review execution evidence.'],
+    ['meter', 'Token meter', 'Estimate the tokens a coding agent writes and reads through 9l, its MCP server or another tool. Compare one task across tools and check the limits.'],
     ['goals', 'Bounded goals', 'Use bounded natural-language goals in a Playwright test. Learn how the agent chooses observed controls and where to add explicit assertions.'],
     ['login-goal-example', 'Login example', 'Explore the optional Jev diagnostics in 9lives. Review a failed step, inspect locator candidates and decide whether to test a repair.'],
     ['jev', 'Jev diagnostics', 'Try a bounded login goal against local fixtures. Follow the controls the agent can use and check the login result with an explicit assertion.'],
