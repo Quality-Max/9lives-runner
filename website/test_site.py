@@ -72,6 +72,7 @@ RAW_PREFIX = "https://raw.githubusercontent.com/Quality-Max/9lives-runner/main/"
 CLI_COMMANDS = {
     "plan", "run", "status", "result", "dashboard", "cancel", "heal", "heal-native", "mcp", "tier1", "assess",
     "provenance", "prove", "confirm", "scan", "inspect", "doctor", "driver", "update", "star", "version", "help",
+    "meter",
 }
 
 

@@ -1,4 +1,7 @@
 import { Guide, metadataFor, Sample } from '../../guide';
+import { count, guide, study, tokens } from '../tokens';
+
+const { run, defect, mcpRun, screen } = tokens;
 
 const topic = {
   path: '/compare/maestro',
@@ -19,6 +22,10 @@ export default function Maestro() {
     <p>The <a href="/mosaicast">9lives Mosaicast example</a> scopes the check to a specific control. The app must expose that identifier.</p>
     <Sample label="9lives · TypeScript assertion">{`await app.getByTestId('now-playing-title').toHaveText('Last light');`}</Sample>
     <p>In either tool, scope the assertion to the player. A title check verifies the displayed track. It cannot verify the audio itself.</p>
+    <h2>What does a coding agent write and read with each tool?</h2>
+    <p>We gave both tools the same transfer flow on one Android emulator and counted estimated tokens with the experimental <a href={guide}>9lives token meter</a>. From the command line they were level. <code>9l run</code> wrote {run.nine.written} and read {run.nine.read}. <code>maestro test</code> with a device flag wrote {run.maestro.written} and read {run.maestro.read}. On a build that shows the wrong amount, 9lives read {defect.nine.read} and Maestro read {defect.maestro.read}.</p>
+    <p>Over MCP, 9lives ran the flow in {mcpRun.nine.calls} call that wrote {mcpRun.nine.written} and read {mcpRun.nine.read}. Maestro listed devices and then ran the flow, {mcpRun.maestro.calls} calls that wrote {mcpRun.maestro.written} and read {mcpRun.maestro.read}. Reading one screen returned {count(screen.nine.read)} from 9lives and {count(screen.maestro.read)} from Maestro. Each server&apos;s instructions and tool definitions were about the same size, {count(mcpRun.nine.context)} and {count(mcpRun.maestro.context)}.</p>
+    <p>Each number is one run on a five-control screen. It estimates tokens and does not report a provider&apos;s billed usage. We maintain 9lives. Read the <a href={study}>method and limits</a>, then meter your own flow.</p>
     <h2>How should I evaluate a switch?</h2>
     <p>Keep a working YAML flow as a baseline. Try a <a href="/playwright-mobile-testing">shared TypeScript scenario</a> on one healthy build and one with an incorrect title. Compare the work to set up devices, the failures reported and the readability of the checks. The 9lives native drivers are experimental. We have no head-to-head Maestro timing result here.</p>
   </Guide>;

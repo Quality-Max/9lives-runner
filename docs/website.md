@@ -119,6 +119,11 @@ links together. Add its URL to the footer, guide navigation, sitemap and
 `llms.txt`. The GitHub Pages overview uses the main site's canonical URL.
 Re-export it after changing the home page or shared footer.
 
+The token counts on the two comparison pages come from
+`website/app/(guides)/compare/tokens.ts`. Its test checks every number against
+the recorded [token study](benchmarks/2026-12-18/token-study.json), so a new
+study updates both files.
+
 The Website workflow runs `scripts/search-smoke.cjs` through the usual
 `node scripts/site-smoke.cjs` check. It fetches both sitemaps, visits every
 listed page without JavaScript and checks titles, canonical URLs, social
