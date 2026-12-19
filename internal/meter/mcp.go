@@ -35,6 +35,7 @@ type MCP struct {
 
 type pendingCall struct {
 	operation, tool string
+	cursor          string
 	written         Count
 	started         time.Time
 }
@@ -93,7 +94,13 @@ func (m *MCP) Client(line []byte) {
 	}
 	call := pendingCall{operation: message.Method, started: m.now()}
 	switch message.Method {
-	case OperationInitialize, OperationToolsList:
+	case OperationInitialize:
+	case OperationToolsList:
+		var params struct {
+			Cursor string `json:"cursor"`
+		}
+		_ = json.Unmarshal(message.Params, &params)
+		call.cursor = params.Cursor
 	case OperationToolsCall:
 		var params struct {
 			Name      string          `json:"name"`
@@ -208,7 +215,7 @@ func (m *MCP) Server(line []byte) {
 		_ = json.Unmarshal(message.Result, &result)
 		record.Read = EstimateString(result.Instructions)
 	case call.operation == OperationToolsList:
-		record.Read, record.Tools = m.define(message.Result)
+		record.Read, record.Tools = m.define(message.Result, call.cursor)
 	default:
 		readResult(message.Result, &record)
 	}
@@ -232,15 +239,18 @@ func (m *MCP) Unparsed(fromServer bool, count Count) {
 	m.sink(record)
 }
 
-// define merges one tools/list page into the session's definitions and
-// returns their total, so a paged or repeated listing counts each tool once.
-func (m *MCP) define(raw json.RawMessage) (Count, int) {
+// define replaces definitions on a fresh listing and merges continuation pages.
+// It returns their total, so a paged or repeated listing counts each tool once.
+func (m *MCP) define(raw json.RawMessage, cursor string) (Count, int) {
 	var result struct {
 		Tools []json.RawMessage `json:"tools"`
 	}
 	_ = json.Unmarshal(raw, &result)
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if cursor == "" {
+		m.definitions = map[string]Count{}
+	}
 	for _, tool := range result.Tools {
 		var named struct {
 			Name string `json:"name"`

@@ -109,6 +109,9 @@ func starHint(out, errOut io.Writer) {
 }
 
 func isTerminal(w io.Writer) bool {
+	if counted, ok := w.(*countingWriter); ok {
+		return isTerminal(counted.w)
+	}
 	file, ok := w.(*os.File)
 	return ok && updateTerminal(file)
 }
