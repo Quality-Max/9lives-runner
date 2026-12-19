@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
+import timing from '../../../../docs/benchmarks/2026-12-19/maestro-timing.json';
 import Appium from './appium/page';
 import Maestro from './maestro/page';
 import { guide, study, tokens } from './tokens';
@@ -60,5 +61,33 @@ it('links each comparison to the meter guide and the limits of its study', () =>
     expect(text).toContain('does not report a provider\'s billed usage');
     expect(text).toContain('We maintain 9lives.');
     cleanup();
+  }
+});
+
+it('reports timing only for complete pairs and shows the full verification denominator', () => {
+  render(<Maestro />);
+  for (const [platform, study] of [['Android', timing.android], ['iOS', timing.ios]] as const) {
+    const table = screen.getByRole('table', { name: new RegExp(platform) });
+    expect(table.querySelector('caption')?.textContent).toContain(
+      `${study.completePairs} of ${study.pairs} complete pairs`,
+    );
+    expect(study.runs).toHaveLength(study.pairs * 2);
+    for (const tool of ['9lives', 'Maestro'] as const) {
+      const row = within(table).getByRole('row', { name: new RegExp(tool) });
+      const runs = study.runs.filter(run => run.tool === tool);
+      expect(runs).toHaveLength(study.pairs);
+      const verified = runs.filter(run => run.status === 'passed').length;
+      expect(row.textContent).toContain(`${verified}/${study.pairs}`);
+      for (const clock of ['coldRunSeconds', 'inAppSeconds'] as const) {
+        const times = runs.filter(run => run.completePair).map(run => run[clock]!).sort((a, b) => a - b);
+        expect(times).toHaveLength(study.completePairs);
+        const median = (times[Math.floor((times.length - 1) / 2)] + times[Math.floor(times.length / 2)]) / 2;
+        const p90 = times[Math.ceil(0.9 * times.length) - 1];
+        const reported = study[clock][tool];
+        expect(Math.abs(reported.median - median)).toBeLessThan(0.005001);
+        expect(Math.abs(reported.p90 - p90)).toBeLessThan(0.005001);
+        expect(row.textContent).toContain(`${reported.median.toFixed(2)} / ${reported.p90.toFixed(2)}`);
+      }
+    }
   }
 });
