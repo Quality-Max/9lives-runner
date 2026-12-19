@@ -19,10 +19,13 @@ themselves under the label `9lives`.
 
 ```sh
 export NINELIVES_METER=.9lives/meter.jsonl
-9l run tests/transfer.spec.ts --sdk --target android:finance
+9l run tests/transfer.spec.ts --target android:finance
 9l inspect --android
 9l meter report
 ```
+
+`9l version --format json` lists `meter` under `commands` when the CLI you
+run has it.
 
 For an MCP host, set the same variable in the server's environment:
 

@@ -25,7 +25,8 @@ target. A missing report cannot produce a passing result.
 
 [Mosaicast replay](https://9lives.run/mosaicast) · [Why 9lives?](#why-9lives) · [Run the example](demo/transfer/README.md) · [Install the CLI](#install-and-run) ·
 [Native drivers](docs/device-protocol.md#install-and-check-drivers) ·
-[Agent setup](docs/agent-setup.md) · [Compatibility](#compatibility) · [9lives.run](https://9lives.run/)
+[Agent setup](docs/agent-setup.md) · [Token cost](#what-does-a-test-run-cost-an-agent-in-tokens) ·
+[Compatibility](#compatibility) · [9lives.run](https://9lives.run/)
 
 ## One spec, three targets
 
@@ -351,6 +352,55 @@ A validated report only describes what ran. Review the assertions against
 the requirement. [Reproduce a false green](demo/readme) or
 [try the browser game](https://9lives.run/hunt.html) to see a scoring bug.
 
+## What does a test run cost an agent in tokens?
+
+An agent pays for the command it writes and for everything it reads back.
+The experimental [token meter](docs/meter.md) estimates both for `9l`, its
+MCP server and any other command or stdio MCP server. Give two tools the
+same task and compare. The ledger is local and holds counts only.
+
+```sh
+export NINELIVES_METER=.9lives/meter.jsonl
+9l run tests/transfer.spec.ts --sdk --target android:finance
+9l meter run --label maestro -- maestro test flow.yaml
+9l meter report
+```
+
+`9l version --format json` lists `meter` under `commands` when your CLI
+has it.
+
+We gave 9lives, Maestro 2.11.0 and Appium 3.8.0 the same tasks on the
+[transfer example](demo/transfer/README.md) and one Android emulator, one
+run each. Numbers are estimated tokens, written + read, and not a
+provider's billed usage. We maintain 9lives.
+
+| Task for the agent | 9lives | Maestro | Appium |
+| --- | ---: | ---: | ---: |
+| Run the flow from the command line | 30 + 71 | 16 + 89 | 8 + 261 |
+| The same on a build that shows the wrong amount | 34 + 161 | 16 + 217 | 8 + 528 |
+| Run the flow over MCP | 25 + 46 in 1 call | 28 + 419 in 2 calls | 385 + 511 in 12 calls |
+| Instructions and tool definitions the MCP server adds to context | 2,635 | 2,883 | 9,961 |
+| Read one screen over MCP | 28 + 370 | 14 + 1,883 | 4 + 1,508 |
+
+- **The passing command-line runs of 9lives and Maestro are level.** Their
+  totals are within the estimate's margin of each other, and so are the two
+  servers' definitions. With its target and environment names in
+  [`.9lives/config.json`](docs/cli.md#project-settings), `9l run <spec>`
+  wrote 12 and read 99. Without its device flag, Maestro's command is
+  shorter still.
+- **Appium ran through other tools.** The command line is WebdriverIO 10.2.0
+  with `logLevel: 'error'`; at its default log level the same run read
+  3,397. The MCP rows are `appium-mcp` 3.1.0, which has no test of its own,
+  so a script made each call in place of a model.
+- **The screen rows leave out session setup.** Maestro first listed devices
+  (4 + 336) and `appium-mcp` opened and closed a session (86 + 59).
+- **This is a small study.** It covers one five-control screen on one Mac.
+  Espresso and Detox were not measured, and two 9lives runs that failed at
+  their first `fill` were left out and [reported](https://github.com/Quality-Max/9lives-runner/issues/477).
+
+[Method, every row and the limits](docs/meter.md#one-measured-study) ·
+[Counts per operation](docs/benchmarks/2026-12-18/token-study.json)
+
 ## QTML and locator repair
 
 Two records have an **Edit** button. A repaired test clicks B and passes
@@ -384,6 +434,7 @@ shows recorded before/after receipts on one synthetic app.
 - Locator healing verified in isolation: [Tier 1](docs/native-tier1.md), [Tier 2](docs/native-tier2.md)
 - Page checks, `9l scan` and `9l inspect`: [page checks](docs/scan.md)
 - Engine-observed HTTP postconditions, experimental `9l run --verify`: [verify](docs/verify.md)
+- Estimated tokens an agent writes and reads, experimental `9l meter`: [token meter](docs/meter.md)
 - Experimental Appium drivers for [Android](docs/android-driver.md) and [iOS Simulator](docs/ios-driver.md).
 - [Native Android and iOS drivers](docs/device-protocol.md#install-and-check-drivers) (experimental).
 - Hosted sessions in QualityMax Cloud: [integration contract](docs/qualitymax-coding-sessions.md)

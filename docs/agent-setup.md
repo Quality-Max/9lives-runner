@@ -65,6 +65,14 @@ median of those 24 sums (19.95 s). Both use in-app times. The separate
 of the revised driver alone. These CSVs support recalculation of the
 reported numbers. They do not contain the private app or raw receipts.
 
+To compare what the same task costs an agent in tokens, use the experimental
+[token meter](meter.md). Set `NINELIVES_METER` for `9l` and its MCP server,
+wrap any other tool with `9l meter run` or `9l meter mcp`, and read both with
+`9l meter report`. Its counts are estimates and its ledger holds no command
+output. The guide's [measured study](meter.md#one-measured-study) lists what
+one run each of 9lives, Maestro and Appium wrote and read, and what it did
+not measure.
+
 ## Native Android and iOS Simulator
 
 Use the CLI to manage the experimental drivers. For execution, check

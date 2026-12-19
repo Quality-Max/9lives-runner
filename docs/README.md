@@ -63,6 +63,7 @@ with a maintainer status note. They describe the release the reviewer used.
 - **Android (experimental)** supports Appium and UiAutomator2 on the [documented emulators and phone](android-driver.md). The separate [instrumentation agent](device-protocol.md#android-instrumentation) runs the Android Views fixture on API 35 emulators locally and in CI.
 - **iOS Simulator (experimental)** has an [Appium driver](ios-driver.md) qualified on one Mac. The separate [XCTest agent](device-protocol.md#native-driver-ci) runs the UIKit fixture locally and in CI.
 - **Independent postcondition checks (experimental):** `9l run <spec> --verify <checks.json>` has the engine probe HTTP postconditions declared outside the spec after the test process has stopped; a contradicted check fails a test that reported itself passed. It covers only state reachable by HTTP `GET` or `HEAD`; see the [verify guide](verify.md).
+- **Token meter (experimental):** `9l meter` estimates the tokens an agent writes and reads through `9l`, its MCP server or any other command or stdio MCP server, and keeps counts only in a local ledger. The [guide](meter.md) records [one measured study](meter.md#one-measured-study) with Maestro and Appium. The numbers are estimates from one run each, not a provider's billed usage.
 - **Planned:** broader independent behavioral verification, verified replay, real iPhones and wider mobile qualification.
 
 ## Capabilities and their boundaries
