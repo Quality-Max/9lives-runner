@@ -11,7 +11,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {targetVersion} from './protocol';
 import {targetCapabilities, failureCaptureLimits, TargetSetupError, type TargetContext, type TargetFailureCapture, type TargetDriver, type TargetHandle, type SetupPhase, type TargetSetupRecord, type TargetRect, type TargetSize, type TargetDiagnostic, type WindowObservation, type BiometricOutcome, type TargetLayerEvidence} from './targets';
 import {vmServiceAddress, flutterHasIdentifier} from './flutter-semantics';
-import {activeDisplay, deviceStatePattern, emulatorVersion, displayPattern, imePattern, inputFocusPattern, drawPattern, launchDraw, launchReport, launchReported, packagePattern, parseDeviceState, parseDisplays, parseIme, parseInputFocus, parseLogicalDisplays, parsePackageVersion, parsePosture, parseSigner, parseWindows, posturePattern, windowPattern, type DisplayInfo, type InputFocus, type Posture} from './android-device';
+import {activeDisplay, configurationScript, deviceStatePattern, emulatorVersion, displayPattern, imePattern, inputFocusPattern, drawPattern, launchDraw, launchReport, launchReported, packagePattern, parseDeviceState, parseDisplays, parseIme, parseAvdDeviceName, parseConfigurationState, parseInputFocus, parseLogicalDisplays, parsePackageVersion, parsePosture, parseSigner, parseWindows, posturePattern, windowPattern, type DisplayInfo, type InputFocus, type Posture} from './android-device';
 export {TargetSetupError, type TargetSetupRecord} from './targets';
 
 import {deviceProtocol, type DeviceChannel} from './device-protocol';
@@ -284,6 +284,21 @@ const nativePhases: Partial<Record<string, SetupPhase>> = {
   host_gateway: 'gateway', agent_start: 'instrumentation', clear_app_data: 'clear-data',
   app_launch: 'launch', input_focus: 'focus', runtime_identity: 'metadata',
 };
+
+/** How long the global configuration must stay unchanged before an owned
+ * emulator's launch, the most the wait may take, and the read interval.
+ * Tests shorten the window; nothing else changes it. */
+export const launchSettle = {quietMs: 1500, boundMs: 60_000, pollMs: 200};
+
+// The owned AVD's device profile, read from its config.ini on the host. An
+// unreadable or unusual profile waits for the configuration alone.
+async function avdDeviceName(avd: string, env: NodeJS.ProcessEnv): Promise<string | undefined> {
+  try {
+    const home = env.ANDROID_AVD_HOME ?? join(env.ANDROID_USER_HOME ?? env.ANDROID_EMULATOR_HOME ?? join(homedir(), '.android'), 'avd');
+    const path = /^path=(.+)$/m.exec(await readFile(join(home, `${avd}.ini`), 'utf8'))?.[1]?.trim();
+    return path && isAbsolute(path) ? parseAvdDeviceName(await readFile(join(path, 'config.ini'), 'utf8')) : undefined;
+  } catch { return undefined; }
+}
 
 function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: string; agentSHA256: string} &
     Pick<NativeAndroidTargetOptions, 'buttonLabels' | 'textLabels' | 'requireHostGateway' | 'emulatorRoot' | 'gpu' | 'snapshot'>): TargetDriver {
@@ -790,6 +805,40 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
     check(bound);
     if ((await current().call(bound, 'snapshot'))[0] !== 'true' || !await read()) throw failure('launch_failed');
   };
+  // After boot completed, an owned emulator still changes the system
+  // configuration for a few seconds: the network's MCC/MNC and the device
+  // profile's emulation overlay, whose resources arrive about half a second
+  // after it is enabled. Each change relaunches a standard activity, and a
+  // relaunch during a fill replaces the field. Launch only once the profile's
+  // overlay (when the image has one) is enabled and the global configuration
+  // has not changed for a quiet window. Never on a phone.
+  const untilConfigurationSettles = async (c: TargetContext) => {
+    // A monotonic clock measures the quiet window and bounds the wait, so a
+    // host clock change can neither end it early nor hold it open.
+    const started = performance.now();
+    const device = await avdDeviceName(options.avd!, env);
+    // The overlay's own change counts: its resources arrive after it is enabled.
+    let reading: string | undefined, quietSince = started;
+    for (;;) {
+      check(c);
+      const state = parseConfigurationState(await adbRun(shell(configurationScript(device)), c), device);
+      check(c);
+      if (!state) {
+        launchFailure = 'launch-configuration-unsettled';
+        throw failure('launch_failed');
+      }
+      const now = performance.now();
+      if (`${state.sequence} ${state.overlay}` !== reading || state.overlay === 'disabled') {
+        reading = `${state.sequence} ${state.overlay}`;
+        quietSince = now;
+      } else if (now - quietSince >= launchSettle.quietMs) return;
+      if (now - started >= launchSettle.boundMs || timeout(c) <= launchSettle.pollMs) {
+        launchFailure = 'launch-configuration-unsettled';
+        throw failure('launch_failed');
+      }
+      await delay(launchSettle.pollMs, undefined, {signal: c.signal});
+    }
+  };
   const startActivity = (c: TargetContext) => command(adb, ['-s', serial, ...launch], c, env, 'both');
   const openActivity = async (c: TargetContext, clean: boolean) => {
     check(c);
@@ -1137,6 +1186,7 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
               await clearAppData(c, 'clear', () => enter('clear_app_data', 'broadcast-barrier'));
             }
             enter('app_launch');
+            if (!physical) await untilConfigurationSettles(c);
             await openActivity(c, clean);
           } else {
             const appiumPort = await freePort();

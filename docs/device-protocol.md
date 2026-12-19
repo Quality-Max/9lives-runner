@@ -375,7 +375,7 @@ a crashed agent.
 | `install`, `build-identity`, `agent-install` | Checking compatibility, installing the app, verifying the build or installing the agent |
 | `gateway`, `instrumentation` | Checking the optional host gateway or connecting the agent |
 | `clear-data`, `broadcast-barrier` | Clearing app data for a clean open and waiting for pending broadcasts |
-| `launch`, `focus` | Launching the app or waiting for input focus |
+| `launch`, `focus` | Waiting for the emulator's system configuration to settle, launching the app or waiting for input focus |
 | `metadata` | Reading and validating runtime identity |
 
 On iOS the phases are `tools`, `artifact`, `wda`, `runtime`, `create`, `boot`,
@@ -390,6 +390,15 @@ A worker killed before it reports the phase can leave this field absent.
 A phase never establishes a successful launch or a test assertion.
 
 ### Android launch diagnostics
+
+On an owned emulator the driver first waits for the system configuration to
+settle. After boot completed, Android still applies the network's MCC/MNC and
+the device profile's emulation overlay (for example
+`com.android.internal.emulation.pixel_6`). Each change relaunches a standard
+activity, and a relaunch during a fill replaces the field. The driver reads
+the AVD's `hw.device.name`, waits until that overlay is enabled when the
+image lists it, and then until the global configuration sequence has not
+changed for 1.5 seconds. It never waits on a phone.
 
 On a clean native open the driver sends the launcher intent once after the
 broadcast barrier. Android's `am start -W` can report `Status: timeout` while
@@ -415,6 +424,7 @@ its own stop reason. No command output or process identifiers enter the record.
 | `launch-am-timeout` | Android's wait expired without subsequent confirmation of a drawn activity. |
 | `launch-activity-unverified` | After Android's timeout the driver could not establish a stable resumed activity and process. |
 | `launch-window-unverified` | After a late draw the driver could not confirm the app window and final activity state. |
+| `launch-configuration-unsettled` | Before the launch on an owned emulator, the system configuration could not be read or did not settle within 60 seconds. |
 
 ### Measuring native startup
 

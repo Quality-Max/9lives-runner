@@ -209,3 +209,36 @@ export async function emulatorVersion(run: () => Promise<string>, properties: ()
   try { version = parseEmulatorVersion(await run()); } catch { interrupted(); }
   return version ?? parsePackageRevision(await properties().catch(() => ''));
 }
+
+/** The AVD's device profile (`hw.device.name` in its config.ini), whose
+ * emulation overlay the emulator enables a few seconds after Android reports
+ * boot completed. Only a plain profile name is accepted. */
+export function parseAvdDeviceName(config: string): string | undefined {
+  return /^hw\.device\.name[ \t]*=[ \t]*([a-z0-9_]{1,64})[ \t]*$/m.exec(config)?.[1];
+}
+
+/** One read of the system configuration that relaunches activities when it
+ * changes: the global configuration's sequence number and, for a named
+ * device profile, whether its emulation overlay is listed and enabled. The
+ * driver filters on the device: the configuration line, a marker, then the
+ * overlay's own list line if present. */
+export const configurationMarker = '9l-overlay';
+export function configurationScript(device?: string): string {
+  const overlay = device ? `cmd overlay list 2>/dev/null | grep -E "^ *\\[[ x]\\] com\\.android\\.internal\\.emulation\\.${device}\\$" | head -c 256` : 'true';
+  return `dumpsys window 2>/dev/null | grep -E "^ *mGlobalConfiguration=" | head -c 2048; echo ${configurationMarker}; ${overlay}`;
+}
+export type ConfigurationState = {sequence: string; overlay: 'enabled' | 'disabled' | 'absent'};
+export function parseConfigurationState(output: string, device?: string): ConfigurationState | undefined {
+  const lines = output.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  const marker = lines.indexOf(configurationMarker);
+  if (marker !== 1 || lines.lastIndexOf(configurationMarker) !== marker) return;
+  const sequence = /^mGlobalConfiguration=\{.* s\.([0-9]{1,9})(?: [^{}]*)?\}$/.exec(lines[0])?.[1];
+  if (!sequence) return;
+  const rest = lines.slice(2);
+  if (!device || rest.length === 0) return rest.length === 0 ? {sequence, overlay: 'absent'} : undefined;
+  if (rest.length !== 1) return;
+  const name = `com.android.internal.emulation.${device}`;
+  if (rest[0] === `[x] ${name}`) return {sequence, overlay: 'enabled'};
+  if (rest[0] === `[ ] ${name}`) return {sequence, overlay: 'disabled'};
+  return;
+}

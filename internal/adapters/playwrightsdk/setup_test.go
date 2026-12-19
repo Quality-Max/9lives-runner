@@ -301,7 +301,7 @@ func TestAndroidLaunchReasonsAreClosedAndScoped(t *testing.T) {
 	identity := owner
 	identity.Target = "android:finance"
 	for _, reason := range []string{"launch-command-failed", "launch-rejected", "launch-invalid-report", "launch-activity-mismatch",
-		"launch-am-timeout", "launch-activity-unverified", "launch-window-unverified"} {
+		"launch-am-timeout", "launch-activity-unverified", "launch-window-unverified", "launch-configuration-unsettled"} {
 		setup := map[string]any{"classification": "unknown", "reason": reason, "stage": "open", "phase": "launch"}
 		f := setupFrames(identity.Target, setup)
 		f[4]["category"], f[4]["operation"], f[4]["reason"] = "action", "open", "operation_failed"
