@@ -2,7 +2,6 @@
 import { readFileSync } from 'node:fs';
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
-import timing from '../../../../docs/benchmarks/2026-12-19/maestro-timing.json';
 import Appium from './appium/page';
 import Maestro from './maestro/page';
 import { guide, study, tokens } from './tokens';
@@ -64,7 +63,24 @@ it('links each comparison to the meter guide and the limits of its study', () =>
   }
 });
 
+type TimingRun = {
+  tool: '9lives' | 'Maestro';
+  status: string;
+  completePair: boolean;
+  coldRunSeconds: number | null;
+  inAppSeconds: number | null;
+};
+type TimingStudy = {
+  pairs: number;
+  completePairs: number;
+  runs: TimingRun[];
+  coldRunSeconds: Record<TimingRun['tool'], { median: number; p90: number }>;
+  inAppSeconds: Record<TimingRun['tool'], { median: number; p90: number }>;
+};
+
 it('reports timing only for complete pairs and shows the full verification denominator', () => {
+  const timing: Record<'android' | 'ios', TimingStudy> =
+    JSON.parse(readFileSync('../docs/benchmarks/2026-12-19/maestro-timing.json', 'utf8'));
   render(<Maestro />);
   for (const [platform, study] of [['Android', timing.android], ['iOS', timing.ios]] as const) {
     const table = screen.getByRole('table', { name: new RegExp(platform) });
