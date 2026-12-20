@@ -19,7 +19,8 @@ export const catalog = {
   ],
   'Web & execution': [
     ['first-run', 'Checkout tutorial', 'Run the local checkout example, introduce a defect and see why a passing Playwright test can miss it. Then add an assertion that catches it.', 'demo/first-run/README.md'],
-    ['ci', 'GitHub Actions & CI', 'Run a trusted Playwright spec with 9lives in GitHub Actions. Configure the runner and export JSON, JUnit and HTML reports for CI.'],
+    ['ticket-shop', 'Ticket shop', 'Test checkout discounts, idempotent retries and last-seat inventory with Playwright. Run the example in VS Code, GitHub Actions, GitLab CI or through MCP.', 'examples/ticket-shop/README.md'],
+    ['ci', 'GitHub Actions & GitLab CI', 'Run Playwright tests with 9lives in GitHub Actions and GitLab CI. Export JSON, JUnit and HTML reports and check each result.'],
     ['scan', 'Page checks', 'Scan a public page for accessibility issues, broken links, performance and six other checks. Inspect the results and understand their limits.'],
     ['test-assessment', 'Test assessment', 'Assess what a Playwright spec checks, review evidence for its assertions and identify gaps between the test and the intended behavior.'],
     ['prove', 'Fault testing', 'Inject a controlled browser network fault with 9l prove. Check whether a Playwright assertion fails and compare the result with a baseline.'],

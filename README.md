@@ -22,6 +22,7 @@ valid even when the assertion fails. If the device never starts, the amount stay
 | --- | --- |
 | Run a Chromium spec I already have | [Install the CLI](#install-and-run) and use your existing Playwright project. |
 | Let Codex or Claude Code check a change | [Connect the MCP server](#give-it-to-your-coding-agent) and inspect the result for each target. |
+| Catch a duplicate order after a retry | [Run the ticket shop](examples/ticket-shop/README.md) with [GitHub Actions](.github/workflows/ticket-shop.yml), [GitLab CI](examples/ticket-shop/.gitlab-ci.yml) or [VS Code](examples/ticket-shop/.vscode/tasks.json). |
 | Share checks across web and mobile | [Use the shared fixture](#one-spec-three-targets) with matching controls in each app. |
 
 Local runs need no account. Both native drivers are experimental. The demo uses an
@@ -48,6 +49,15 @@ and `9l update` are in the [install guide](docs/install.md). See the
 [quickstart](https://docs.9lives.run/docs/quickstart) for prerequisites and troubleshooting.
 When changing versions, [upgrade the CLI, SDK, native drivers and agent
 instructions together](docs/install.md#upgrade-a-project).
+
+### Try a checkout failure
+
+A buyer sees a $20 confirmation. The shop saves $25. [Run three Playwright
+tests](examples/ticket-shop/README.md) against a local ticket shop, then use
+`npm run test:faults` in that project to catch the wrong total, a duplicate
+booking after a lost response and two buyers getting the last seat.
+
+[Browse web and mobile examples](https://9lives.run/examples) · [Set up CI reports](docs/ci.md)
 
 ### Run a native test
 

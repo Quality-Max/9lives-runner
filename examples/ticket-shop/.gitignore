@@ -1,0 +1,6 @@
+.9lives/
+node_modules/
+tickets.html
+tickets.xml
+test-results/
+playwright-report/

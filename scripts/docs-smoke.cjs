@@ -25,6 +25,8 @@ module.exports = async function checkDocs(browser, base) {
     }
     await page.keyboard.press('Control+k');
     const input = page.getByRole('searchbox');
+    await input.fill('ticket shop');
+    await page.locator('.docs-hits a[href="/docs/ticket-shop"]').first().waitFor();
     await input.fill('device reuse');
     await input.press('Escape');
     await page.getByRole('dialog', { name: 'Search documentation' }).waitFor({ state: 'hidden' });

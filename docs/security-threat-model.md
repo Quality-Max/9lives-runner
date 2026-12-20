@@ -273,6 +273,24 @@ commit SHA. The build sends no credentials, rejects redirects and fails when
 a source is unavailable. It trusts GitHub for those bytes. The renderer
 disables raw HTML. Reader searches stay in the browser.
 
+## Ticket shop example
+
+The example serves a fixed page and synthetic orders on an ephemeral IPv4
+loopback port for each test. Other local processes could read or change those
+orders. Use an isolated runner and keep real customer data out of the shop.
+The browser calls only the local server. The retry key identifies a synthetic
+order and grants no access. The test process receives the selected fault
+through the explicit `SHOP_FAULT` allowlist.
+
+The Linux job downloads a pinned CLI from GitHub Releases and checks its SHA-256
+before extraction. Review digest changes alongside the version and run untrusted
+changes on disposable hosts without secrets. GitHub Actions uses read-only
+checkout permissions and leaves reports on the runner. The optional GitLab
+example sends JUnit results to the project's artifact store, with a one-day
+expiry subject to GitLab retention settings. Reports can include assertion
+details. Review project visibility, retention and output before adapting the
+job to other applications.
+
 ## Review trigger
 
 Update this model in the same PR that adds persistence, an MCP tool, an

@@ -1,0 +1,19 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "9lives: Run ticket shop",
+      "type": "npm",
+      "script": "test",
+      "group": { "kind": "test", "isDefault": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "9lives: Check three faults",
+      "type": "npm",
+      "script": "test:faults",
+      "group": "test",
+      "problemMatcher": []
+    }
+  ]
+}

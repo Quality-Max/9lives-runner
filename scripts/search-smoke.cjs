@@ -81,6 +81,21 @@ module.exports = async function checkSearchPages(browser, base) {
           linked.add(route(target));
         }
       }
+      if (path === '/examples') {
+        const article = page.getByRole('article');
+        const setup = await article.getByRole('link', { name: 'Set up the ticket shop' }).getAttribute('href');
+        assert.equal(setup, docsOrigin + '/docs/ticket-shop');
+        assert.ok(urls.includes(setup));
+        assert.match(await article.innerText(), /npm run test:faults/);
+        for (const [label, file] of [
+          ['GitHub Actions', '.github/workflows/ticket-shop.yml'],
+          ['GitLab CI job', 'examples/ticket-shop/.gitlab-ci.yml'],
+          ['VS Code tasks', 'examples/ticket-shop/.vscode/tasks.json'],
+        ]) {
+          const link = article.getByRole('link', { name: label, exact: true });
+          assert.equal(await link.getAttribute('href'), 'https://github.com/Quality-Max/9lives-runner/blob/main/' + file);
+        }
+      }
       if (path === '/docs') {
         for (const link of await page.locator('#docs-menu details a').all()) {
           const target = new URL(await link.getAttribute('href'), docsOrigin).href;
@@ -108,6 +123,7 @@ module.exports = async function checkSearchPages(browser, base) {
     }
     assert.ok(navigation.has('/docs/native-ios') && navigation.has('/docs/native-android'));
     assert.deepEqual(articles, navigation, 'Every documentation page must appear in navigation and the sitemap');
+    assert.ok(guides.has('/examples'));
     assert.ok(guides.has('/docs/quickstart') && guides.has('/playwright-mobile-testing'));
     assert.deepEqual(guides, linked, 'Footer guides and sitemap must agree');
     console.log('PASS:', urls.length, 'canonical pages with HTML metadata, JSON-LD and social images');

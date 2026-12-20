@@ -12,6 +12,7 @@ platform to distinguish an assertion failure from a missing report.
 | --- | --- |
 | [Quickstart](run-existing-project.md) | You want to run one existing Playwright spec without adding the SDK |
 | [One TypeScript spec, three targets](../demo/transfer/README.md) | You want to use the Playwright Test `app` fixture to run a transfer on Chromium, Android and iOS Simulator and inspect each result |
+| [Ticket shop](../examples/ticket-shop/README.md) | Test discounts, retry safety and last-seat inventory with Playwright, GitHub Actions, GitLab CI, VS Code or MCP |
 | [Runnable first example](../demo/first-run/README.md) | You want a passing local checkout, a missed fault, and the assertion that catches it |
 | [Interactive demo](https://9lives.run/demo.html#proof) | You want to inspect recorded agent runs, before/after receipts, and caught faults |
 | [Release lab](../demo/release-lab/README.md) | You want to execute the eight-chapter local walkthrough |
