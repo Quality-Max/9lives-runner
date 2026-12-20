@@ -31,6 +31,7 @@ export function Guide({ topic, children }: { topic: Topic, children: React.React
   const links = [
     [docsUrl('/docs/quickstart'), 'Run a web test'], ['/playwright-mobile-testing', 'Share a test across platforms'],
     ['/playwright-android', 'Android emulator'], ['/playwright-ios', 'iOS Simulator'],
+    ['/examples', 'Examples and integrations'],
     [docsUrl('/docs/mcp'), 'Coding agents and MCP'], ['/compare/appium', 'Compare Appium'],
     ['/compare/maestro', 'Compare Maestro'], ['/press', 'Press kit'],
   ];

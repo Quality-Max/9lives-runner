@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Harbor Sessions · Ticket desk</title>
+<style>
+  body { margin: 10vh auto; padding: 1.5rem; max-width: 24rem; background: #102a32; color: #fff3da; font: 1.1rem/1.5 system-ui }
+  h1 { margin: 0; font-size: 2.4rem; letter-spacing: -.05em }
+  form { border-block: 1px dashed #92bcba; padding-block: 1.5rem }
+  input, button { display: block; box-sizing: border-box; margin-top: .5rem; padding: .8rem; border: 0; border-radius: .4rem; width: 100%; font: inherit }
+  button { background: #a7f3d0; color: #102a32; font-weight: 700 }
+  button:disabled { opacity: .6 }
+</style>
+<main>
+  Live at Pier 9 · Friday 8 PM
+  <h1>Harbor Sessions</h1>
+  <p>One seat left · $25.00</p>
+  <form>
+    <label>Discount code <input name="coupon" autocomplete="off"></label>
+    <button>Book seat</button>
+  </form>
+  <p role="status">Ready to book</p>
+</main>
+<script>
+  const form = document.querySelector('form');
+  const button = form.querySelector('button');
+  const message = document.querySelector('[role=status]');
+  const key = crypto.randomUUID();
+  form.onsubmit = async event => {
+    event.preventDefault();
+    button.disabled = true;
+    form.coupon.disabled = true;
+    const code = form.coupon.value;
+    try {
+      const result = await fetch('/orders?code=' + encodeURIComponent(code), {
+        method: 'POST', headers: {'Idempotency-Key': key},
+      });
+      if (result.status === 409) {
+        message.textContent = 'Sold out';
+        return;
+      }
+      if (!result.ok) throw new Error();
+      const {number} = await result.json();
+      const quote = code === 'SAVE5' ? '$20.00' : '$25.00';
+      message.textContent = 'Booking #' + number + ' confirmed for ' + quote;
+    } catch {
+      message.textContent = 'No confirmation. Try again.';
+      button.textContent = 'Retry booking';
+      button.disabled = false;
+    }
+  };
+</script>
+</html>

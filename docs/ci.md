@@ -2,6 +2,16 @@
 
 Start with a Chromium spec that [passes locally](run-existing-project.md). Use a trusted checkout, locked project dependencies, an installed browser and a test environment with controlled data. The example assumes Playwright starts the app through its existing `webServer` configuration.
 
+## Try a complete project
+
+The [ticket shop](../examples/ticket-shop/README.md) runs three Chromium
+tests against a local server. Run the same suite in [GitHub Actions](../.github/workflows/ticket-shop.yml)
+or copy the shop folder to a GitLab project root with its
+[GitLab CI job](../examples/ticket-shop/.gitlab-ci.yml). Both use the same
+[Linux setup script](../examples/ticket-shop/ci-linux.sh). The GitLab job
+publishes the regular suite as JUnit. The separate fault check requires the
+expected test to catch each deliberately broken checkout.
+
 ## Produce three reports
 
 Run the following command at the project root. Replace the spec path with your own. The CLI writes machine-readable JSON to standard output, JUnit XML for test reporters and an HTML page for people.
@@ -41,7 +51,7 @@ jobs:
       - name: Install CLI
         run: |
           curl -fsSL https://9lives.run/install.sh -o "$RUNNER_TEMP/install.sh"
-          NINELIVES_VERSION=v0.10.3 sh "$RUNNER_TEMP/install.sh"
+          NINELIVES_VERSION=v0.11.0 sh "$RUNNER_TEMP/install.sh"
           echo "$HOME/.local/share/9lives-runner/bin" >> "$GITHUB_PATH"
       - name: Run checkout
         run: |

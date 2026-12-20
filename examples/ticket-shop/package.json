@@ -1,0 +1,12 @@
+{
+  "name": "9lives-ticket-shop",
+  "private": true,
+  "scripts": {
+    "test": "9l run tests/booking.spec.ts --attempts 1 --retries 0 --timeout 1m --junit tickets.xml --view tickets.html",
+    "test:playwright": "playwright test tests/booking.spec.ts",
+    "test:faults": "node check-faults.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0"
+  }
+}

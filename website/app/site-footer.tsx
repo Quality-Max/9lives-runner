@@ -5,6 +5,7 @@ export function SiteFooter() {
   return <footer className="wrap"><div className="footer-top"><Brand /><p>9lives · Open-source testing framework<br /><span>Built by QualityMax. Apache-2.0.</span></p><a href="https://github.com/Quality-Max/9lives-runner/issues">Questions &amp; feedback ↗</a></div><nav aria-label="9lives guides">
     <a href={docsHome}>Documentation</a>
     <a href={docsUrl('/docs/quickstart')}>First Playwright run</a>
+    <a href="/examples">Examples and integrations</a>
     <a href="/playwright-mobile-testing">Mobile testing</a>
     <a href="/playwright-android">Android</a>
     <a href="/playwright-ios">iOS Simulator</a>
