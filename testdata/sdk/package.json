@@ -1,5 +1,5 @@
 {
   "name": "9lives-sdk-fixture",
   "private": true,
-  "devDependencies": {"@9l/playwright": "0.11.0", "@playwright/test": "1.66.0"}
+  "devDependencies": {"@9l/playwright": "0.11.1", "@playwright/test": "1.66.0"}
 }

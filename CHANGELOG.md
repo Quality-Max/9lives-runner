@@ -4,6 +4,36 @@ From 0.2.0 the CLI and `@9l/playwright` share one version and are released
 together by one `v<version>` tag. Earlier entries keep their separate CLI and
 SDK versions.
 
+## 0.11.1 — 2026-12-21
+
+Upgrade the 9lives CLI and `@9l/playwright` to 0.11.1 together. This patch
+fixes a race in SDK control lookups and adds a failure reason to the
+[Android launch diagnostics](docs/device-protocol.md#android-launch-diagnostics).
+
+### Fixed
+
+- When a control lookup finds nothing and the SDK timer expires between
+  reads, the failure now stays `missing_test_id`. A stalled read or action
+  still reports `operation_timeout`. A control found after the deadline
+  can no longer trigger an action.
+- On emulators that 9lives starts, the Android driver waits for the system
+  configuration to settle before opening the app. This prevents a late
+  configuration change from recreating the activity during the first fill.
+  If the driver cannot read the configuration or it fails to settle within
+  60 seconds, setup reports `launch-configuration-unsettled`. This wait
+  does not apply to phones.
+
+### Examples and documentation
+
+- Run the [Playwright ticket shop](examples/ticket-shop/README.md) in
+  GitHub Actions, GitLab CI or VS Code. Its tests catch an incorrect
+  discount, a duplicate order on retry and two buyers getting the last seat.
+- Follow a [coding agent](docs/agent-setup.md) through the same
+  [$5 transfer](demo/transfer/README.md) on Chromium, Android and iOS
+  Simulator. The walkthrough shows each step on both native targets.
+- Compare [9lives and Maestro](https://9lives.run/compare/maestro) on
+  paired mobile runs. The timing tables now fit narrow screens.
+
 ## 0.11.0 — 2026-12-19
 
 Upgrade the CLI and `@9l/playwright` to 0.11.0 together. This release adds

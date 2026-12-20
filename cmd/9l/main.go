@@ -33,7 +33,7 @@ import (
 )
 
 // Release builds set this with -ldflags "-X main.version=<version>".
-var version = "0.11.0"
+var version = "0.11.1"
 
 func main() {
 	out, errOut, record := meterInvocation(os.Args[1:], os.Stdout, os.Stderr)

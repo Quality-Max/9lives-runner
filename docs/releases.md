@@ -23,12 +23,12 @@ documentation that names the release names another version. Merge it to
 
 ```sh
 git fetch origin
-git tag -s v0.11.0 -m "9lives 0.11.0" origin/main
-git tag -v v0.11.0
-git push origin v0.11.0
+git tag -s v0.11.1 -m "9lives 0.11.1" origin/main
+git tag -v v0.11.1
+git push origin v0.11.1
 ```
 
-The commands above release CLI and SDK 0.11.0; choose the matching version for
+The commands above release CLI and SDK 0.11.1; choose the matching version for
 a later release. Never move a published tag to different source. The tag
 starts one workflow, `release.yml`, which runs in this order:
 
