@@ -464,9 +464,9 @@ export class TargetApp {
       const expire = () => {
         this.stop(deadlineMs < this.options.deadlineMs ? deadlineReason() : 'deadline', false);
         if (this.driver.kind === 'android' || this.driver.kind === 'ios') {
-          // A completed mismatch followed by a stalled read reaches the
-          // same timer with assertion_failed. Probe it before teardown too.
-          held = (this.reason === 'operation_timeout' || this.reason === 'assertion_failed') &&
+          // A completed mismatch or missing control can reach this timer
+          // too. Keep the same probe as on a normal polling exit.
+          held = probedReasons.includes(this.reason) &&
             !this.closing && !this.probed && typeof this.driver.probe === 'function';
           if (!held) this.release();
         } else setTimeout(() => { if (!settled) this.release(); }, settleMs);
@@ -575,10 +575,10 @@ export class TargetApp {
       observations = maxObservations, falseSeen = () => {}, mode: 'assertion' | 'lookup' | 'visibility' = 'assertion'): Promise<{held: boolean; last?: unknown}> {
     const interval = Math.max(25, Math.ceil(timeoutMs / maxObservations));
     // Even an instant negative read can leave the next timer racing the
-    // operation timeout. Leave up to 25 ms for a visibility query to return.
+    // operation timeout. Leave up to 25 ms for a lookup or query to return.
     // Native assertions need more room since an abort closes the stream.
     const native = this.driver.kind === 'android' || this.driver.kind === 'ios';
-    const margin = mode === 'visibility' ? 25 : mode === 'assertion' && native ? 250 : 0;
+    const margin = mode !== 'assertion' ? 25 : native ? 250 : 0;
     let last: unknown, slowest = 0, observedFalse = false;
     for (let poll = 0; poll < observations; poll++) {
       context.signal.throwIfAborted();
@@ -827,18 +827,34 @@ export class TargetApp {
     // lookups end the wait at once; a control still absent before the bound
     // is missing_test_id, unless Go's worker deadline cut the wait short:
     // that is `deadline`, as for a query, since the wait never ran its course.
-    const required = async (context: TargetContext) => {
-      let found: TargetHandle | undefined;
-      const result = await this.poll(context, async context => {
-        found = await observe(context);
-        return found !== undefined;
-      }, Math.max(1, context.deadlineMs - Date.now()), maxObservations, () => {}, 'lookup');
-      if (!result.held || !found) throw stopped(context.deadlineMs >= this.options.deadlineMs ? 'deadline' : 'missing_test_id');
-      return found;
+    const step = <T>(operation: string,
+        body: (context: TargetContext, required: (state?: 'visible') => Promise<TargetHandle>) => Promise<T>, timeoutMs?: number) => {
+      // Only a completed negative lookup can explain a timeout between
+      // reads. A pending read or the action itself still has its own timeout.
+      let waitingForControl = false;
+      return this.perform(operation, async context => {
+        const checkBound = () => {
+          context.signal.throwIfAborted();
+          if (Date.now() >= context.deadlineMs) throw stopped(this.boundReason(context.deadlineMs));
+        };
+        const required = async (state?: 'visible') => {
+          let found: TargetHandle | undefined;
+          const result = await this.poll(context, async () => {
+            waitingForControl = false;
+            found = await observe(context);
+            checkBound();
+            if (!found || state !== 'visible') return found !== undefined;
+            const shown = await visibility(found, context);
+            checkBound();
+            return shown;
+          }, Math.max(1, context.deadlineMs - Date.now()), maxObservations, () => { waitingForControl = true; }, 'lookup');
+          if (!result.held || !found) throw stopped(context.deadlineMs >= this.options.deadlineMs ? 'deadline' : 'missing_test_id');
+          checkBound();
+          return found;
+        };
+        return body(context, required);
+      }, timeoutMs, undefined, () => waitingForControl ? 'missing_test_id' : 'operation_timeout', undefined, id);
     };
-    // Every operation on this control names it.
-    const step = <T>(operation: string, body: (context: TargetContext) => Promise<T>, timeoutMs?: number) =>
-      this.perform(operation, body, timeoutMs, undefined, undefined, undefined, id);
     const assertion = (operation: string, check: (handle: TargetHandle, context: TargetContext) => Promise<boolean>,
         timeoutMs?: number, {poll = true}: {poll?: boolean} = {}) =>
       this.assertLoop(operation, async context => {
@@ -848,8 +864,8 @@ export class TargetApp {
     return {
       tap: (options: TargetOperationOptions & {when?: ControlState} = {}) => {
         const when = options.when === undefined ? undefined : stateGuard(options.when);
-        return step('tap', async context => {
-          const handle = await required(context);
+        return step('tap', async (context, required) => {
+          const handle = await required();
           if (!when) return handle.tap(context);
           if (when.enabled === false || !handle.tapWhen) throw stopped('unsupported_operation');
           await handle.tapWhen(when, context);
@@ -877,25 +893,25 @@ export class TargetApp {
       /** Focus the field, replace its text and, with `submit`, press the
        * keyboard's action key in it, as a user would: checks an app runs
        * when the field gains or loses focus, or on its done action, run. */
-      fill: (value: string, options: TargetOperationOptions & {submit?: boolean} = {}) => step('fill', async context => {
+      fill: (value: string, options: TargetOperationOptions & {submit?: boolean} = {}) => step('fill', async (context, required) => {
         if (!boundedText(value, 4096) || (options.submit !== undefined && typeof options.submit !== 'boolean')) throw stopped('invalid_value');
-        const handle = await required(context);
+        const handle = await required();
         if (options.submit && typeof handle.fillAndSubmit === 'function') return handle.fillAndSubmit(value, context);
         if (options.submit && typeof handle.submit !== 'function') throw stopped('unsupported_operation');
         await handle.fill(value, context);
         if (options.submit) await handle.submit!(context);
       }, options.timeoutMs),
       /** One bounded scroll gesture inside this control, by a fraction of its size. */
-      scroll: (direction: ScrollDirection, options: TargetOperationOptions & {percent?: number} = {}) => step('scroll', async context => {
+      scroll: (direction: ScrollDirection, options: TargetOperationOptions & {percent?: number} = {}) => step('scroll', async (context, required) => {
         const percent = options.percent ?? 0.5;
         if (!['up', 'down', 'left', 'right'].includes(direction) || typeof percent !== 'number' || !(percent > 0 && percent <= 1)) throw stopped('invalid_value');
-        const handle = await required(context);
+        const handle = await required();
         if (typeof handle.scroll !== 'function') throw stopped('unsupported_operation');
         await handle.scroll(direction, percent, context);
       }, options.timeoutMs),
       /** The control's rectangle in device coordinates. */
-      bounds: (options: TargetOperationOptions = {}) => step('bounds', async context => {
-        const handle = await required(context);
+      bounds: (options: TargetOperationOptions = {}) => step('bounds', async (context, required) => {
+        const handle = await required();
         if (typeof handle.bounds !== 'function') throw stopped('unsupported_operation');
         const rect = await handle.bounds(context);
         if (!validRect(rect)) throw stopped('invalid_property');
@@ -923,16 +939,11 @@ export class TargetApp {
        * ambiguity fails. Recorded as an executed action, never an assertion;
        * the text is returned to the spec and never recorded, so a value a
        * spec puts in its own error message is the spec's to keep private. */
-      text: (options: TargetOperationOptions = {}) => step('query-text', async context => {
+      text: (options: TargetOperationOptions = {}) => step('query-text', async (context, required) => {
         // Waits like an action, but for a control that is shown: a hidden
         // control is not one a user can read, and native drivers report
         // off-screen nodes as absent, so every driver answers alike.
-        let found: TargetHandle | undefined;
-        const result = await this.poll(context, async context => {
-          found = await observe(context);
-          return found !== undefined && await visibility(found, context);
-        }, Math.max(1, context.deadlineMs - Date.now()), maxObservations, () => {}, 'lookup');
-        if (!result.held || !found) throw stopped(context.deadlineMs >= this.options.deadlineMs ? 'deadline' : 'missing_test_id');
+        const found = await required('visible');
         const value: unknown = found.readText ? await found.readText(context) : await found.text(context);
         if (!boundedText(value, 4096)) throw stopped('invalid_property');
         return value;
