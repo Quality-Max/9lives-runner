@@ -4,7 +4,7 @@ import evidence from './runs.json';
 const platforms = {
   'web:finance': 'Chromium',
   'android:finance': 'Android API 35 emulator',
-  'ios:finance': 'iOS 18.6 Simulator',
+  'ios:finance': 'iOS 27.0 Simulator',
 };
 
 function recorded(target: string, build: 'healthy' | 'defect') {

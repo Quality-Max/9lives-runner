@@ -1,10 +1,12 @@
 # 9lives documentation
 
-[Browse the searchable documentation](https://docs.9lives.run/), try the native [XCTest](native-ios.md) and [instrumentation](native-android.md) quickstarts, or [learn to read a receipt](read-results.md).
+[Run an existing Playwright test](run-existing-project.md) · [Connect a coding agent](agent-setup.md) · [Try the $5 demo](https://9lives.run/transfer-demo)
 
-Start with the [mobile testing guide](https://9lives.run/playwright-mobile-testing)
-or go straight to [Android](https://9lives.run/playwright-android),
-[iOS Simulator](https://9lives.run/playwright-ios) or [agent results](https://docs.9lives.run/docs/mcp).
+Use one TypeScript test across Chromium, an Android emulator and iOS Simulator.
+Both native drivers are experimental. [Read the result](read-results.md) for each
+platform to distinguish an assertion failure from a missing report.
+
+[Search the docs](https://docs.9lives.run/) · [Mobile testing guide](https://9lives.run/playwright-mobile-testing) · [XCTest](native-ios.md) · [Android instrumentation](native-android.md)
 
 | Guide | Start here when |
 | --- | --- |

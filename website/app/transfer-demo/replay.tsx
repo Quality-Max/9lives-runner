@@ -91,6 +91,6 @@ export function Replay() {
           </button>)}
       </div>
     </figure>
-    <p className={styles.caption}>Android also checks the recipient with <code>{"receipt.toHaveText('Sent $5 to Ada')"}</code>. The full test checks the text once. <a href="/transfer/native.mp4">Watch the earlier recording ↗</a></p>
+    <p className={styles.caption}>Android also checks the recipient with <code>{"receipt.toHaveText('Sent $5 to Ada')"}</code>. The full test checks the text once. <a href="/transfer/native.mp4">Watch both runs ↗</a></p>
   </section>;
 }

@@ -44,10 +44,10 @@ export default function TransferPage() {
       <Replay />
       <section id="evidence" className={styles.evidence} aria-labelledby="results-heading">
         <div>
-          <p className="eyebrow">16 December 2026 · Local builds</p>
+          <p className="eyebrow">20 December 2026 · Local builds</p>
           <h2 id="results-heading">Line 53 caught the bug.</h2>
           <p>Line 50 checked whether each receipt appeared. Line 53 compared its text with the expected message. All three broken builds failed there.</p>
-          <p>One attempt per build and target with 9lives CLI and SDK 0.10.2. The transfers are simulated. Both native drivers are experimental.</p>
+          <p>We show one completed run per build and target with 9lives CLI and SDK 0.11.0. The transfers are simulated. Both native drivers are experimental.</p>
           <a href={example}>Run the example locally ↗</a>
           <a href="/research/transfer-defect">When a failed run misses the bug →</a>
         </div>
@@ -63,7 +63,7 @@ export default function TransferPage() {
           </table>
           <details>
             <summary>Inspect all six results as JSON</summary>
-            <p>Selected fields from the saved runs. Validation checks the execution record. The runner did not independently verify assertion coverage.</p>
+            <p>These fields come from the original test. We used a separate copy to capture the video. A report with <code>validated: true</code> can contain a failed assertion. A missing required report makes a run incomplete. The runner did not independently verify assertion coverage.</p>
             <pre tabIndex={0}><code>{JSON.stringify(evidence, null, 2)}</code></pre>
             <a download="9lives-transfer.json" href={'data:application/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(evidence, null, 2))}>Download results ↓</a>
           </details>

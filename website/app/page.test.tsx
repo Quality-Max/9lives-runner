@@ -14,6 +14,14 @@ it('uses locally served official branding in both header and footer', () => {
 it('introduces the framework and keeps recorded evidence and limits accessible', () => {
   render(<Home />);
   expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('One TypeScript test for web, Android and iOS.');
+  const hero = document.querySelector('.hero')!;
+  expect(hero.textContent).toContain('coding agent');
+  expect(hero.textContent).toContain('Experimental native drivers');
+  expect([...hero.querySelectorAll('.actions a')].map(link => link.getAttribute('href')))
+    .toEqual(['/transfer-demo', 'https://docs.9lives.run/docs/agent-setup', '#start']);
+  const outcomes = screen.getByLabelText('How an agent reads the transfer result');
+  expect([...outcomes.querySelectorAll('dt')].map(label => label.textContent)).toEqual(['passed', 'failed', 'incomplete']);
+  expect(outcomes.textContent).toContain('A required report is missing');
   for (const name of ['Docs', 'Read the docs', 'Documentation']) {
     expect(screen.getByRole('link', { name }).getAttribute('href')).toBe('https://docs.9lives.run/');
   }
@@ -30,7 +38,7 @@ it('introduces the framework and keeps recorded evidence and limits accessible',
 });
 it('starts with ordinary Playwright execution and keeps optional paths clear', () => {
   render(<Home />);
-  for (const command of ['curl -fsSL https://9lives.run/install.sh | sh', 'export PATH="$HOME/.local/share/9lives-runner/bin:$PATH"', '9l run tests/checkout.spec.ts --timeout 2m --attempts 1 --format json', 'claude mcp add 9lives -- 9l mcp', 'uv tool install 9lives']) {
+  for (const command of ['curl -fsSL https://9lives.run/install.sh | sh', 'export PATH="$HOME/.local/share/9lives-runner/bin:$PATH"', '9l run tests/checkout.spec.ts --timeout 2m --attempts 1 --format json', 'codex mcp add 9lives -- 9l mcp', 'claude mcp add 9lives -- 9l mcp', 'uv tool install 9lives']) {
     expect(screen.getByText(command)).toBeTruthy();
   }
   expect(screen.getByText(/The SDK is optional/)).toBeTruthy();
@@ -60,7 +68,7 @@ it('pairs each transfer run with playback options, a text summary and agent inst
     expect([...video.querySelectorAll('source')].map(source => source.getAttribute('src')))
       .toEqual([`/transfer/${name}.webm`, `/transfer/${name}.mp4`]);
     const caption = document.getElementById(video.getAttribute('aria-describedby')!);
-    expect(caption?.textContent).toContain(name === 'native' ? 'simulated $5 transfer' : 'All three assertions fail');
+    expect(caption?.textContent).toContain(name === 'native' ? 'simulated $5 transfer' : 'All three text checks fail');
   }
   const demo = document.querySelector('.hero video') as HTMLVideoElement;
   expect(demo.muted).toBe(false);

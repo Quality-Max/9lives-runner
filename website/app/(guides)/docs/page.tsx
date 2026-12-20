@@ -27,7 +27,7 @@ const install = 'curl -fsSL https://9lives.run/install.sh | sh\nexport PATH="$HO
 
 export default function Docs() {
   return <Frame path="/docs" title={title} sections={sections}>
-    <p className="docs-lead">Run Playwright tests locally or in <Link href="/docs/ci">CI</Link>. Share TypeScript checks across the web, Android and iOS Simulator, and inspect a validated receipt for each run.</p>
+    <p className="docs-lead">Run Playwright tests locally or in <Link href="/docs/ci">CI</Link>. Share a TypeScript test across web, Android and iOS Simulator. <Link href="/docs/agent-setup">Connect your coding agent</Link> to inspect results for each platform.</p>
     <h2 id="start">Choose a platform</h2>
     <div className="docs-platforms">{platforms.map(({ slug, label, detail, icon: Icon }) =>
       <a key={slug} href={'/docs/' + slug}>

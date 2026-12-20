@@ -7,9 +7,9 @@ export function TransferDemo() {
       <track kind="captions" src="/transfer/native.en.vtt" srcLang="en" label="English" />
     </video>
     <figcaption id="transfer-caption">
-      <strong>28 seconds</strong> · Watch 9lives check a simulated $5 transfer before and after we break the receipts.
-      {' '}We synced the recordings by test step.{' '}
-      <a href="https://youtu.be/w33YLAvL3wc" rel="noreferrer">Watch on YouTube ↗</a>
+      <strong>28 seconds</strong> · Watch one test catch the wrong amount in a simulated $5 transfer.
+      {' '}Screenshots synced by test step.{' '}
+      <a href="https://youtu.be/w33YLAvL3wc" rel="noreferrer">Watch on YouTube (earlier version) ↗</a>
     </figcaption>
   </figure>;
 }
