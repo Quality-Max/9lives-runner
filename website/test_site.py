@@ -33,6 +33,7 @@ def test_landing_page_presents_the_page_checks_built_into_the_runner():
     assert "https://qmax.run" not in page
     assert "9l scan https://your-app.dev --format markdown" in page
     assert "claude mcp add 9lives -- 9l mcp" in page
+    assert "codex mcp add 9lives -- 9l mcp" in page
     for tool in ("scan_url", "inspect_page", "generate_playwright_repro", "confirm_finding"):
         assert tool in page
 
@@ -88,6 +89,9 @@ def test_llms_txt_follows_the_convention_and_states_what_a_result_means():
 
     assert content.startswith("# 9lives\n\n> ")
     preamble = content.split("\n## ", 1)[0]
+    assert "coding agents" in preamble.splitlines()[2]
+    assert "missing required report makes the run incomplete" in preamble
+    assert "https://docs.9lives.run/docs/agent-setup" in _llms_sections()["Start here"]
     assert "does not prove that the assertions cover the requirements" in preamble
     assert "Native Android and iOS Simulator drivers are experimental" in preamble
     assert "verified replay are planned" in preamble

@@ -1,19 +1,54 @@
 # Coding agent setup
 
-Install the CLI and SDK using the [installation guide](install.md). The
-optional [9lives QA skill](../skills/9lives-qa/SKILL.md) adds a requirements,
-provenance, assessment and execution workflow. To give an agent tools
-instead, run the [MCP server](mcp.md): `claude mcp add 9lives -- 9l mcp`.
+Run a trusted Playwright spec locally and give your coding agent a result
+for each target. No platform account or model provider is required for
+ordinary tests.
+
+## Connect Codex or Claude Code
+
+[Install the CLI](install.md) and run `9l doctor` in your project. For shared
+web and native tests, install the matching `@9l/playwright` SDK and run
+`9l doctor --sdk`. Check [execution approval](mcp.md#execution-approval)
+before connecting an agent. The default server can execute project code
+without a separate prompt.
+
+Choose the command for your client in a trusted workspace.
+
+```sh
+# Codex
+codex mcp add 9lives -- 9l mcp
+
+# Claude Code
+claude mcp add 9lives -- 9l mcp
+```
+
+Check that the client lists `assess_test` and `run_test` from the local
+[MCP server](mcp.md). Diagnostics do not verify which executable the MCP
+host launches. See [setup diagnostics](setup-diagnostics.md) for details.
+
+## Try a first request
+
+Replace the path with one of your Chromium specs.
+
+> Assess tests/checkout.spec.ts, then run that spec once. Tell me what
+> actually ran, which check failed, and what remains untested. Keep the
+> assertions intact. If a required report is missing, report the run as
+> incomplete.
+
+For the [shared transfer demo](../demo/transfer/README.md), follow the
+[native setup](#native-android-and-ios-simulator) below. Run one project
+per call. Inspect `status`, `validated`, `executedTests` and `targetAssertions`.
+A valid report can describe a failed test. Check `failureSummary.tests` to
+distinguish a wrong receipt (`assert-text`) from a device startup failure
+that left the amount unchecked.
+
+## Add the optional QA skill
 
 Copy the repository's `skills/9lives-qa/` directory into your project's
 `.agents/skills/9lives-qa/` for Codex or `.claude/skills/9lives-qa/` for Claude
 Code, following your client's project-skill conventions. The skill includes
 its supporting files; copy the directory rather than only `SKILL.md`.
 Keep your existing agent instructions and Playwright configuration.
-Run `9l doctor` from the application project before connecting the agent;
-use `--sdk` when tests import `@9l/playwright`. Diagnostics do not verify
-which executable the MCP host launches or whether a provider is logged in.
-See [setup diagnostics](setup-diagnostics.md) for the remaining explicit checks.
 
 Ask the agent to map the requested behavior to explicit assertions, record
 source provenance before creation or repair, review assessment findings, and

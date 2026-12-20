@@ -1,6 +1,10 @@
 # 9lives
 
-> 9lives by QualityMax is an open-source (Apache-2.0) framework for Playwright Test. Keep existing web specs or use createTargetTest from @9l/playwright to share one TypeScript scenario across Chromium, Android emulators and iOS Simulator. The app fixture exposes a common set of actions and assertions. Browser-only page APIs stay on the web. Both experimental native drivers work without an Appium server. Use the CLI for every target, tools over MCP and validated JSON receipts for each job. Local and CI runs need no account.
+> 9lives by QualityMax is an open-source Playwright E2E testing framework for coding agents and developers. Run one TypeScript test across web, Android and iOS using the CLI or MCP. Read the result for each target to distinguish a failed assertion from a missing report. Native drivers are experimental. Local runs need no account.
+
+Keep existing Chromium specs. For shared tests, use createTargetTest from @9l/playwright with matching controls on each platform. Browser-only page APIs stay on the web. Both native drivers work without an Appium server.
+
+Check tools/list for target on run_test. If present, use one call per project. Otherwise use 9l run --sdk --target. Inspect status, validated, executedTests and targetAssertions. A validated report can describe a failed assertion. A missing required report makes the run incomplete.
 
 This file follows the proposed llms.txt convention and does not guarantee how any crawler or agent will use it.
 
@@ -12,18 +16,19 @@ Fetching the site root without `Accept: text/html` returns the installer script 
 
 ## Start here
 
+- [Connect your coding agent](https://docs.9lives.run/docs/agent-setup) — Set up Codex or Claude Code, check MCP tools and run a trusted spec.
+- [First Playwright run](https://docs.9lives.run/docs/quickstart): Run an existing Chromium spec locally and interpret a complete result.
+- [Interactive transfer demo](https://9lives.run/transfer-demo) — Step through a simulated $5 transfer and compare six recorded results in Chromium, Android emulator and iOS Simulator.
 - [Documentation](https://docs.9lives.run/) — Search the guides, inspect recorded transfers and choose a testing path.
 - [XCTest quickstart](https://docs.9lives.run/docs/native-ios) — Run a UIKit transfer on iOS Simulator.
 - [Instrumentation quickstart](https://docs.9lives.run/docs/native-android) — Run the Android Views example on an emulator.
 - [Device reuse](https://docs.9lives.run/docs/native-batch) — Share a device across tests with verified resets.
-- [First Playwright run](https://docs.9lives.run/docs/quickstart): Run an existing Chromium spec locally and interpret a complete result.
 - [Mobile testing](https://9lives.run/playwright-mobile-testing): Adapt checks across Chromium, an Android emulator and iOS Simulator.
 - [Android instrumentation](https://9lives.run/playwright-android): Prepare an emulator and distinguish setup failure from a wrong receipt.
 - [iOS Simulator](https://9lives.run/playwright-ios): Prepare Xcode and run the experimental XCTest fixture.
 - [Coding agents and MCP](https://docs.9lives.run/docs/mcp): Interpret passed, failed and incomplete results and check target availability.
 - [Appium comparison](https://9lives.run/compare/appium): Device limits and Android timings from one app.
 - [Maestro comparison](https://9lives.run/compare/maestro): Compare a scoped YAML check with a TypeScript assertion.
-- [Interactive transfer demo](https://9lives.run/transfer-demo) — Step through a simulated $5 transfer and compare six recorded results in Chromium, Android emulator and iOS Simulator.
 - [Mosaicast replay](https://9lives.run/mosaicast): Check the displayed track title, not just the Pause control.
 
 - [Repository README](https://raw.githubusercontent.com/Quality-Max/9lives-runner/main/README.md): What 9lives is, what is available, and what each result establishes.
@@ -298,8 +303,16 @@ Healing runs the failing spec, verifies a selector-only candidate in an isolated
 
 ### Connect a coding agent through MCP
 
+Choose one command in a trusted project. The default server can execute project code without a separate approval prompt.
+
 ```sh
+# Codex
+codex mcp add 9lives -- 9l mcp
+
+# Claude Code
 claude mcp add 9lives -- 9l mcp
+
+# Claude Code with explicit application settings
 claude mcp add 9lives -- 9l mcp --pass-env BASE_URL,TEST_USER
 ```
 

@@ -1,11 +1,11 @@
 {
-  "commit": "e9de43dc76f8bc0b06640c4f4232a9b7a9871066",
+  "commit": "803967ee64a0b3d7695f6b380112d9443784e64e",
   "specSHA256": "63f45c5102fa123cb64da43bcd5ea476006ada9fa89d24ddf13f6be64173a3a9",
   "runs": [
     {
       "build": "healthy",
       "target": "web:finance",
-      "startedAt": "2026-12-16T15:00:46.443303Z",
+      "startedAt": "2026-12-20T20:31:58.71819Z",
       "status": "passed",
       "validated": true,
       "attempt": 1,
@@ -19,7 +19,7 @@
     {
       "build": "defect",
       "target": "web:finance",
-      "startedAt": "2026-12-16T15:00:47.369799Z",
+      "startedAt": "2026-12-20T20:32:04.498674Z",
       "status": "failed",
       "validated": true,
       "attempt": 1,
@@ -39,7 +39,7 @@
     {
       "build": "healthy",
       "target": "android:finance",
-      "startedAt": "2026-12-16T15:00:47.947885Z",
+      "startedAt": "2026-12-20T20:39:36.877282Z",
       "status": "passed",
       "validated": true,
       "attempt": 1,
@@ -54,7 +54,7 @@
     {
       "build": "defect",
       "target": "android:finance",
-      "startedAt": "2026-12-16T15:01:10.904797Z",
+      "startedAt": "2026-12-20T20:41:38.753535Z",
       "status": "failed",
       "validated": true,
       "attempt": 1,
@@ -76,7 +76,7 @@
     {
       "build": "healthy",
       "target": "ios:finance",
-      "startedAt": "2026-12-16T15:01:32.829047Z",
+      "startedAt": "2026-12-20T20:36:36.298313Z",
       "status": "passed",
       "validated": true,
       "attempt": 1,
@@ -91,7 +91,7 @@
     {
       "build": "defect",
       "target": "ios:finance",
-      "startedAt": "2026-12-16T15:02:07.345563Z",
+      "startedAt": "2026-12-20T20:38:56.655277Z",
       "status": "failed",
       "validated": true,
       "attempt": 1,

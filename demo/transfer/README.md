@@ -14,7 +14,7 @@ and sets a confirmation checkbox before the receipt is checked.
 
 Use a checkout containing this demo, Node 24 and the [9l CLI](../../docs/install.md)
 matching the workspace SDK. Run from the repository root. The recordings
-used the 0.9.0 CLI and SDK. The commands below build the workspace SDK.
+used the 0.11.0 CLI and SDK. The commands below build the workspace SDK.
 
 ```sh
 npm ci
@@ -122,6 +122,7 @@ The clips combine screenshots taken after opening each fixture, filling
 the fields and tapping Send. Capture used a separate instrumented copy of
 the test, a narrow Chromium viewport, an Android API 35 emulator and iPhone
 16 Simulator on iOS 27.0. The frames are cropped, aligned by step and paced
-for reading. The captions summarize the test results. Timing and device
+for reading. The [six saved results](../../website/app/transfer-demo/runs.json) come from
+separate executions of the original spec. The captions summarize those results. Timing and device
 startup are omitted. See the [qualification limits](../../docs/compatibility.md)
 before using the experimental drivers on other apps or devices.

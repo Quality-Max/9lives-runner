@@ -1,32 +1,158 @@
-# 9lives by QualityMax
+# 9lives
+
+**One TypeScript test for web, Android and iOS.**
+
+9lives is an open-source Playwright E2E testing framework for developers and coding agents.
+Run tests locally and get a result for each platform through the CLI or MCP.
+A missing required report makes the run `incomplete`. It can’t pass.
+
+[Run your first test](#install-and-run) · [Connect your agent](docs/agent-setup.md) · [Try the $5 demo](https://9lives.run/transfer-demo)
+
+## Every tap worked. The amount was wrong.
+
+[![We sent $5 in three simulated transfers. Chromium and Android showed $6 and iOS showed $999. The same test caught each wrong amount.](docs/assets/wrong-amount.gif)](https://9lives.run/transfer/defect.mp4)
+
+The receipt appeared in all three apps. The final `toHaveText` check caught the bug.
+On each target, the agent gets `status: failed` and `validated: true`. The report is
+valid even when the assertion fails. If the device never starts, the amount stays unchecked.
+
+[Compare the passing run](https://9lives.run/transfer/healthy.mp4) · [Read the test](demo/transfer/transfer.spec.ts) · [Reproduce locally](demo/transfer/README.md)
+
+| I want to… | Start here |
+| --- | --- |
+| Run a Chromium spec I already have | [Install the CLI](#install-and-run) and use your existing Playwright project. |
+| Let Codex or Claude Code check a change | [Connect the MCP server](#give-it-to-your-coding-agent) and inspect the result for each target. |
+| Share checks across web and mobile | [Use the shared fixture](#one-spec-three-targets) with matching controls in each app. |
+
+Local runs need no account. Both native drivers are experimental. The demo uses an
+Android emulator and iOS Simulator without an Appium server.
 
 [![npm version](https://img.shields.io/npm/v/@9l/playwright?cacheSeconds=3600)](https://www.npmjs.com/package/@9l/playwright)
 [![CI](https://github.com/Quality-Max/9lives-runner/actions/workflows/ci.yml/badge.svg)](https://github.com/Quality-Max/9lives-runner/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-**9lives is an open-source end-to-end testing framework built on Playwright Test
-for developers and AI agents.**
+## Install and run
 
-Run existing Chromium specs locally without an account. With `@9l/playwright`,
-share TypeScript assertions across web and native apps that expose matching
-controls. The experimental Android instrumentation and iOS Simulator XCTest
-drivers work **without Appium**.
+```sh
+curl -fsSL https://9lives.run/install.sh | sh
+export PATH="$HOME/.local/share/9lives-runner/bin:$PATH"
+9l doctor
+9l assess 'tests/**/*.spec.ts'
+9l run tests/checkout.spec.ts --timeout 2m --attempts 1
+```
 
-[Documentation](https://docs.9lives.run/) ·
-[Run your first spec](https://docs.9lives.run/docs/quickstart) ·
-[Mobile testing guide](https://9lives.run/playwright-mobile-testing) ·
-[MCP results](https://docs.9lives.run/docs/mcp) ·
-[Research](https://9lives.run/research) · [Press kit](https://9lives.run/press)
+Run from your project root with your own specs. Your project supplies
+Playwright, browsers and configuration. The optional SDK is
+[`@9l/playwright`](packages/playwright/README.md). Windows ZIPs, `go install`
+and `9l update` are in the [install guide](docs/install.md). See the
+[quickstart](https://docs.9lives.run/docs/quickstart) for prerequisites and troubleshooting.
+When changing versions, [upgrade the CLI, SDK, native drivers and agent
+instructions together](docs/install.md#upgrade-a-project).
 
-The CLI includes a [built-in MCP server](#give-it-to-your-coding-agent).
-An agent can inspect a screen, run a test on a specific target and read
-the result as JSON. 9lives validates the execution evidence for each
-target. A missing report cannot produce a passing result.
+### Run a native test
 
-[Mosaicast replay](https://9lives.run/mosaicast) · [Why 9lives?](#why-9lives) · [Run the example](demo/transfer/README.md) · [Install the CLI](#install-and-run) ·
-[Native drivers](docs/device-protocol.md#install-and-check-drivers) ·
-[Agent setup](docs/agent-setup.md) · [Token cost](#what-does-a-test-run-cost-an-agent-in-tokens) ·
-[Compatibility](#compatibility) · [9lives.run](https://9lives.run/)
+Install matching CLI and SDK versions. Follow the [driver guide](docs/device-protocol.md)
+for the Android SDK and AVD or Xcode and Simulator prerequisites. Build only
+the drivers you need and check each installation.
+
+```sh
+9l driver install android
+9l driver doctor android
+9l driver install ios
+9l driver doctor ios
+9l driver list --format json
+```
+
+After upgrading the CLI and SDK, reinstall the native agents you use. For
+repeat runs, Android can [resume a prepared clean snapshot](docs/device-protocol.md#android-clean-snapshots)
+and iOS can [clone a prepared Simulator template](docs/device-protocol.md#ios-simulator-templates).
+Use [`app.open({clean: true})`](docs/device-protocol.md#clean-first-launch)
+when the test needs fresh app data.
+
+Run all three projects with `9l run --sdk` and one `--target` per project.
+If the MCP server lists `target` on [`run_test`](docs/mcp.md#run-one-sdk-target),
+agents can also run one project per call. The [shared example](demo/transfer/README.md)
+includes the build steps and project configuration, and shows how to verify
+each receipt.
+
+## Give it to your coding agent
+
+The `9l mcp` command starts a local Model Context Protocol server over
+stdio. It ships with the CLI. Use it in a trusted workspace. By default,
+the server can execute project code without a separate approval prompt.
+Choose the command for your client.
+
+```sh
+# Codex
+codex mcp add 9lives -- 9l mcp
+
+# Claude Code
+claude mcp add 9lives -- 9l mcp
+```
+
+See [agent setup](docs/agent-setup.md) for Codex, Claude and the optional
+[QA skill](skills/9lives-qa/SKILL.md). The [MCP tools](docs/mcp.md#tools)
+give an agent a way to check its work at each step.
+
+1. **Find a control.** Use `inspect_screen` on Android or iOS Simulator,
+   or `inspect_page` on the web, to look up a locator in the running UI.
+2. **Check the test.** Use `assess_test` to flag problems such as a
+   missing assertion before spending time on an emulator run.
+3. **Run one target.** If the server advertises `target`, call [`run_test`](docs/mcp.md#run-one-sdk-target)
+   with the spec, config and project name, such as `android:finance`.
+   Otherwise use `9l run --sdk --target`. Repeat for each target. Each targeted call runs once without retries.
+4. **Read the receipt.** Check `status`, `validated` and `executedTests`.
+   On failure, inspect `failureSummary.tests` for the operation and class.
+   A failed text assertion calls for checking the app’s output. A device
+   startup failure leaves the amount unchecked.
+
+In the [Chromium transfer test](cmd/9l/mcp_target_test.go), the agent
+gets these fields back from `run_test` with the same assertion in both runs.
+
+| Build | Target | `status` | `validated` | `executedTests` | `targetAssertions` |
+| --- | --- | --- | --- | ---: | ---: |
+| Healthy | `web:finance` | `passed` | `true` | 1 | 3 |
+| Wrong amount | `web:finance` | `failed` | `true` | 1 | 2 |
+
+`validated` means the execution report passed validation.
+`targetAssertions` counts successful instrumented checks. In the second
+run the final amount check failed. The agent can report that failure
+without changing the expected amount.
+
+For clients that support MCP form elicitation, start the server with
+`9l mcp --execution-approval=elicit` to require approval before `run_test`,
+`heal_test`, or `confirm_finding` launches a worker. See
+[MCP execution approval](docs/mcp.md#execution-approval).
+
+Try this prompt for the [shared example](demo/transfer/README.md).
+
+```text
+Run the transfer spec once per configured target. Use run_test if its
+schema lists target, otherwise use the CLI. Check each receipt. Compare
+the healthy and defect fixtures. Report the failed operation and class,
+and flag missing or unvalidated evidence. Keep the expected amount and
+assertions unchanged.
+```
+
+For browser testing, try these prompts.
+
+```text
+Use the 9lives MCP tools to write a Playwright test for {behavior} from
+{acceptance criteria}. Build locators from inspect_page {url}, map every
+criterion to an expect() assertion, resolve every assess_test concern, then
+run_test it. Report the status, run ID and any criterion left unchecked.
+It is not done unless run_test returned passed.
+```
+
+```text
+{spec} is failing. run_test it and show me the failure class. If an assertion
+failed, stop and show me expected versus actual; do not change the assertion.
+If a locator broke, run heal_test without apply and show me the diff. Do not
+add retries, waits or skips.
+```
+
+More for reviews, bug-fix confirmation and finding triage are in
+[agent prompts](docs/agent-prompts.md).
 
 ## One spec, three targets
 
@@ -65,20 +191,9 @@ Already using WebdriverIO helpers? The experimental
 to test IDs and reuse calls like `setValue()` and `click()` inside a target
 test. It supports a documented subset of commands.
 
-[![9lives 0.9.0 sends $5 in Chromium, Android and iOS Simulator. All three applications show the correct amount and the shared assertion passes.](docs/assets/transfer.gif)](https://9lives.run/transfer/healthy.mp4)
+[![The same test sends $5 in Chromium, on an Android emulator and in iOS Simulator. The final text check passes on all three.](docs/assets/transfer.gif)](https://9lives.run/transfer/healthy.mp4)
 
-The healthy builds show the intended amount. Now change the app to display
-the wrong amount and run the very same spec.
-
-[![The same test sends $5 to the broken builds. Chromium and Android show $6 and iOS shows $999. The final text check fails on each platform.](docs/assets/wrong-amount.gif)](https://9lives.run/transfer/defect.mp4)
-
-All three taps worked on the broken builds. The text checks caught the wrong
-amounts. An agent can distinguish a failed assertion from a device that
-never started by checking the failed operation and failure class.
-
-[Run the example](demo/transfer/README.md) ·
-[Watch the passing run](https://9lives.run/transfer/healthy.mp4) ·
-[Watch the failure](https://9lives.run/transfer/defect.mp4)
+[Mobile testing guide](https://9lives.run/playwright-mobile-testing) · [Native drivers](docs/device-protocol.md#install-and-check-drivers) · [Compatibility](#compatibility)
 
 ## Catch a wrong track in Mosaicast
 
@@ -168,50 +283,6 @@ This separate recording shows four passing runs with 42 text checks and 71 HTTP 
 starts after setup and uses a development build of the experimental driver,
 an Android 15 emulator with host GPU rendering and a local HTTP service.
 
-## Install and run
-
-```sh
-curl -fsSL https://9lives.run/install.sh | sh
-export PATH="$HOME/.local/share/9lives-runner/bin:$PATH"
-9l doctor
-9l assess 'tests/**/*.spec.ts'
-9l run tests/checkout.spec.ts --timeout 2m --attempts 1
-```
-
-Run from your project root with your own specs. Your project supplies
-Playwright, browsers and configuration; the optional SDK is
-[`@9l/playwright`](packages/playwright/README.md). Windows ZIPs, `go install`
-and `9l update` are in the [install guide](docs/install.md); prerequisites and
-troubleshooting are in the [quickstart](docs/run-existing-project.md).
-When changing versions, [upgrade the CLI, SDK, native drivers and agent
-instructions together](docs/install.md#upgrade-a-project).
-
-### Run a native test
-
-Install matching CLI and SDK versions. Follow the [driver guide](docs/device-protocol.md)
-for the Android SDK and AVD or Xcode and Simulator prerequisites. Build only
-the drivers you need and check each installation.
-
-```sh
-9l driver install android
-9l driver doctor android
-9l driver install ios
-9l driver doctor ios
-9l driver list --format json
-```
-
-After upgrading the CLI and SDK, reinstall the native agents you use. For
-repeat runs, Android can [resume a prepared clean snapshot](docs/device-protocol.md#android-clean-snapshots)
-and iOS can [clone a prepared Simulator template](docs/device-protocol.md#ios-simulator-templates).
-Use [`app.open({clean: true})`](docs/device-protocol.md#clean-first-launch)
-when the test needs fresh app data.
-
-Run all three projects with `9l run --sdk` and one `--target` per project.
-If the MCP server lists `target` on [`run_test`](docs/mcp.md#run-one-sdk-target),
-agents can also run one project per call. The [shared example](demo/transfer/README.md)
-includes the build steps and project configuration, and shows how to verify
-each receipt.
-
 ## Watch runs in the local dashboard
 
 Run `9l dashboard` from your project and open the URL it prints. Start
@@ -246,79 +317,6 @@ uncommitted fix.
 two explicit environment variants. It reports `confirmed`, `not-reproduced`, `fix-ineffective`, `regressed` or
 `inconclusive`. It is qualified on one synthetic repository in Chromium. See
 [confirm](docs/confirm.md), and [prove](docs/prove.md) for fault injection.
-
-## Give it to your coding agent
-
-The `9l mcp` command starts a local Model Context Protocol server over
-stdio. It ships with the CLI. Run this command to connect Claude Code.
-
-```sh
-claude mcp add 9lives -- 9l mcp
-```
-
-See [agent setup](docs/agent-setup.md) for Codex, Claude and the optional
-[QA skill](skills/9lives-qa/SKILL.md). The [MCP tools](docs/mcp.md#tools)
-give an agent a way to check its work at each step.
-
-1. **Find a control.** Use `inspect_screen` on Android or iOS Simulator,
-   or `inspect_page` on the web, to look up a locator in the running UI.
-2. **Check the test.** Use `assess_test` to flag problems such as a
-   missing assertion before spending time on an emulator run.
-3. **Run one target.** Call [`run_test`](docs/mcp.md#run-one-sdk-target)
-   with the spec, config and project name, such as `android:finance`.
-   Repeat for each target. Each targeted call runs once without retries.
-4. **Read the receipt.** Check `status`, `validated` and `executedTests`.
-   On failure, inspect `failureSummary.tests` for the operation and class.
-   A failed text assertion calls for checking the app’s output. A device
-   startup failure leaves the amount unchecked.
-
-In the [Chromium transfer test](cmd/9l/mcp_target_test.go), the agent
-gets these fields back from `run_test` with the same assertion in both runs.
-
-| Build | Target | `status` | `validated` | `executedTests` | `targetAssertions` |
-| --- | --- | --- | --- | ---: | ---: |
-| Healthy | `web:finance` | `passed` | `true` | 1 | 3 |
-| Wrong amount | `web:finance` | `failed` | `true` | 1 | 2 |
-
-`validated` means the execution report passed validation.
-`targetAssertions` counts successful instrumented checks. In the second
-run the final amount check failed. The agent can report that failure
-without changing the expected amount.
-
-For clients that support MCP form elicitation, start the server with
-`9l mcp --execution-approval=elicit` to require approval before `run_test`,
-`heal_test`, or `confirm_finding` launches a worker. See
-[MCP execution approval](docs/mcp.md#execution-approval).
-
-Try this prompt for the [shared example](demo/transfer/README.md).
-
-```text
-Run the transfer spec once per configured target. Use run_test if its
-schema lists target, otherwise use the CLI. Check each receipt. Compare
-the healthy and defect fixtures. Report the failed operation and class,
-and flag missing or unvalidated evidence. Keep the expected amount and
-assertions unchanged.
-```
-
-For browser testing, try these prompts.
-
-```text
-Use the 9lives MCP tools to write a Playwright test for {behavior} from
-{acceptance criteria}. Build locators from inspect_page {url}, map every
-criterion to an expect() assertion, resolve every assess_test concern, then
-run_test it. Report the status, run ID and any criterion left unchecked.
-It is not done unless run_test returned passed.
-```
-
-```text
-{spec} is failing. run_test it and show me the failure class. If an assertion
-failed, stop and show me expected versus actual; do not change the assertion.
-If a locator broke, run heal_test without apply and show me the diff. Do not
-add retries, waits or skips.
-```
-
-More for reviews, bug-fix confirmation and finding triage are in
-[agent prompts](docs/agent-prompts.md).
 
 ## What an agent can learn beyond the Playwright exit code
 
@@ -465,6 +463,10 @@ See the [full compatibility matrix](docs/compatibility.md) for exact versions,
 device limits and the SDK handshake.
 
 ## More
+
+[9lives by QualityMax](https://9lives.run/) · [Documentation](https://docs.9lives.run/) ·
+[Research](https://9lives.run/research) · [Press kit](https://9lives.run/press) ·
+[MCP results](https://docs.9lives.run/docs/mcp) · [Token cost](#what-does-a-test-run-cost-an-agent-in-tokens)
 
 [Docs in this repository](docs/README.md) · [CLI reference](docs/cli.md) ·
 [JSON contract](docs/contracts.md) · [Architecture](docs/architecture.md) ·

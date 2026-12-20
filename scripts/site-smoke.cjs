@@ -90,7 +90,8 @@ function policy(path) {
         await page.waitForFunction(video => video.currentTime > 0 && video.videoWidth > 0, await recording.elementHandle());
         await recording.evaluate(video => video.pause());
       }
-      await page.getByRole('link', { name: /run it yourself/i }).click();
+      assert.equal(await page.getByRole('link', { name: 'Connect your agent' }).getAttribute('href'), 'https://docs.9lives.run/docs/agent-setup');
+      await page.getByRole('link', { name: /Run your first test/i }).click();
       assert.equal(new URL(page.url()).hash, '#start');
       const command = 'curl -fsSL https://9lives.run/install.sh | sh';
       await page.getByRole('button', { name: `Copy ${command}`, exact: true }).click();

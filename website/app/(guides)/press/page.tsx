@@ -11,7 +11,7 @@ export const metadata = metadataFor(topic);
 
 export default function Press() {
   return <Guide topic={topic}>
-    <p>9lives by QualityMax is an open-source testing framework built on Playwright Test. Developers and coding agents can run existing Chromium tests locally and inspect the results without a platform account.</p>
+    <p>9lives by QualityMax is an open-source Playwright E2E testing framework for developers and coding agents. Run one TypeScript test on web, Android and iOS. The CLI and MCP server give agents a result for each target. A missing required report makes the run incomplete. Native drivers are experimental. Local runs need no account.</p>
     <h2>What can I show?</h2>
     <p>One TypeScript scenario checks a simulated $5 transfer in Chromium, on an Android emulator and in iOS Simulator. The native drivers are experimental. The demo uses matching test IDs and deliberately altered receipts.</p>
     <p><a href="/transfer/native.mp4">Watch the 28-second recording</a> · <a href="/transfer/native.en.vtt">English captions</a> · <a href={demo}>Reproduce the test</a></p>

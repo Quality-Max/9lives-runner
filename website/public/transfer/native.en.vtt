@@ -1,26 +1,30 @@
 WEBVTT
 
-00:02.195 --> 00:05.898
-One TypeScript test.
-Two native drivers. One browser.
+00:00:00.000 --> 00:00:03.000
+One test opens three simulated transfer forms
+in Chromium, Android and iOS.
 
-00:06.315 --> 00:09.145
-Send five dollars.
-Check all three receipts.
+00:00:03.000 --> 00:00:06.000
+Enter $5 in each app.
+On Android, set the recipient to Ada.
 
-00:10.675 --> 00:12.178
-Now, let’s break the build.
+00:00:06.000 --> 00:00:09.000
+Tap Send. All three receipts appear.
 
-00:12.925 --> 00:14.929
-Same test. Watch the amounts.
+00:00:09.000 --> 00:00:14.000
+The test reads the receipt text.
+All three show $5 and pass.
 
-00:15.585 --> 00:17.025
-Would your test catch this?
+00:00:14.000 --> 00:00:17.000
+Run the same test with a bug in each app.
 
-00:17.875 --> 00:21.821
-On iOS, five dollars became
-nine hundred and ninety-nine.
+00:00:17.000 --> 00:00:20.000
+Enter $5 again and tap Send.
 
-00:21.985 --> 00:24.500
-9lives caught all three
-at the receipt check.
+00:00:20.000 --> 00:00:23.000
+The receipts still appear.
+The visibility check passes.
+
+00:00:23.000 --> 00:00:28.000
+Chromium and Android show $6. iOS shows $999.
+The text check fails on all three.

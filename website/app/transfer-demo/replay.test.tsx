@@ -94,8 +94,11 @@ it('ties each replay to one executed test and the receipt assertion on the broke
     for (const run of runs) {
       expect(run).toMatchObject({attempt: 1, validated: true, executedTests: 1, skippedTests: 0});
     }
-    expect(runs.find(r => r.build === 'healthy')).toMatchObject({status: 'passed', exitCode: 0});
-    expect(runs.find(r => r.build === 'defect')).toMatchObject({status: 'failed', exitCode: 1,
+    const checks = target === 'android:finance' ? 4 : 3;
+    expect(runs.find(r => r.build === 'healthy')).toMatchObject({
+      status: 'passed', exitCode: 0, targetAssertions: checks,
+    });
+    expect(runs.find(r => r.build === 'defect')).toMatchObject({status: 'failed', exitCode: 1, targetAssertions: checks - 1,
       failure: {operation: 'assert-text', control: 'receipt', class: 'assertion', reason: 'assertion_failed'}});
   }
   expect(screen.getAllByText('assert-text')).toHaveLength(3);
