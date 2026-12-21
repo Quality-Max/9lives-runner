@@ -42,8 +42,8 @@ valid even when the assertion fails. If the device never starts, the amount stay
 
 ```sh
 site=https://9lives.run
-curl -fsSL "$site/install.sh" \
-  | sh
+curl -fsSL \
+  "$site/install.sh" | sh
 prefix="$HOME/.local/share"
 bin="$prefix/9lives-runner"
 export PATH="$bin/bin:$PATH"
