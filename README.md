@@ -9,11 +9,18 @@ A missing required report makes the run `incomplete`. It can’t pass.
 
 [Run your first test](#install-and-run) · [Connect your agent](docs/agent-setup.md) · [Try the $5 demo](https://9lives.run/transfer-demo)
 
+In our Android tests, median cold-run time was **23.94 s** with 9lives and
+**42.56 s** with [Maestro](#how-did-9lives-compare-with-maestro) over 19 complete pairs.
+In a separate [Appium study](#how-did-the-typescript-sdk-compare-with-appium),
+both tools verified 100 journeys. Median in-app time was **6.53 s** with
+9lives and **11.99 s** with Appium and WebdriverIO.
+
 ## Every tap worked. The amount was wrong.
 
 [![We sent $5 in three simulated transfers. Chromium and Android showed $6 and iOS showed $999. The same test caught each wrong amount.](docs/assets/wrong-amount.gif)](https://9lives.run/transfer/defect.mp4)
 
-The receipt appeared in all three apps. The final `toHaveText` check caught the bug.
+We sent **$5**. Chromium and Android showed **$6**, and iOS showed **$999**.
+The final `toHaveText` check caught the bug on all three platforms.
 On each target, the agent gets `status: failed` and `validated: true`. The report is
 valid even when the assertion fails. If the device never starts, the amount stays unchecked.
 
@@ -34,11 +41,16 @@ valid even when the assertion fails. If the device never starts, the amount stay
 ## Install and run
 
 ```sh
-curl -fsSL https://9lives.run/install.sh | sh
-export PATH="$HOME/.local/share/9lives-runner/bin:$PATH"
+site=https://9lives.run
+curl -fsSL "$site/install.sh" \
+  | sh
+prefix="$HOME/.local/share"
+bin="$prefix/9lives-runner"
+export PATH="$bin/bin:$PATH"
 9l doctor
 9l assess 'tests/**/*.spec.ts'
-9l run tests/checkout.spec.ts --timeout 2m --attempts 1
+9l run tests/checkout.spec.ts \
+  --timeout 2m --attempts 1
 ```
 
 Run from your project root with your own specs. Your project supplies
@@ -96,7 +108,8 @@ Choose the command for your client.
 codex mcp add 9lives -- 9l mcp
 
 # Claude Code
-claude mcp add 9lives -- 9l mcp
+claude mcp add 9lives -- \
+  9l mcp
 ```
 
 See [agent setup](docs/agent-setup.md) for Codex, Claude and the optional
@@ -118,10 +131,13 @@ give an agent a way to check its work at each step.
 In the [Chromium transfer test](cmd/9l/mcp_target_test.go), the agent
 gets these fields back from `run_test` with the same assertion in both runs.
 
-| Build | Target | `status` | `validated` | `executedTests` | `targetAssertions` |
-| --- | --- | --- | --- | ---: | ---: |
-| Healthy | `web:finance` | `passed` | `true` | 1 | 3 |
-| Wrong amount | `web:finance` | `failed` | `true` | 1 | 2 |
+Both runs used `web:finance` and returned `validated: true` with
+`executedTests: 1`.
+
+| Build | Status | Checks passed |
+| --- | --- | ---: |
+| Healthy | `passed` | 3 |
+| Wrong amount | `failed` | 2 |
 
 `validated` means the execution report passed validation.
 `targetAssertions` counts successful instrumented checks. In the second
@@ -135,30 +151,24 @@ For clients that support MCP form elicitation, start the server with
 
 Try this prompt for the [shared example](demo/transfer/README.md).
 
-```text
-Run the transfer spec once per configured target. Use run_test if its
-schema lists target, otherwise use the CLI. Check each receipt. Compare
-the healthy and defect fixtures. Report the failed operation and class,
-and flag missing or unvalidated evidence. Keep the expected amount and
-assertions unchanged.
-```
+> Run the transfer spec once per configured target. Use run_test if its
+> schema lists target, otherwise use the CLI. Check each receipt. Compare
+> the healthy and defect fixtures. Report the failed operation and class,
+> and flag missing or unvalidated evidence. Keep the expected amount and
+> assertions unchanged.
 
 For browser testing, try these prompts.
 
-```text
-Use the 9lives MCP tools to write a Playwright test for {behavior} from
-{acceptance criteria}. Build locators from inspect_page {url}, map every
-criterion to an expect() assertion, resolve every assess_test concern, then
-run_test it. Report the status, run ID and any criterion left unchecked.
-It is not done unless run_test returned passed.
-```
+> **Write a test.** Use the 9lives MCP tools to write a Playwright test for {behavior} from
+> {acceptance criteria}. Build locators from inspect_page {url}, map every
+> criterion to an expect() assertion, resolve every assess_test concern,
+> then run_test it. Report the status, run ID and any criterion left
+> unchecked. It is not done unless run_test returned passed.
 
-```text
-{spec} is failing. run_test it and show me the failure class. If an assertion
-failed, stop and show me expected versus actual; do not change the assertion.
-If a locator broke, run heal_test without apply and show me the diff. Do not
-add retries, waits or skips.
-```
+> **Debug a failure.** {spec} is failing. run_test it and show me the failure class. If an
+> assertion failed, stop and show me expected versus actual; do not change
+> the assertion. If a locator broke, run heal_test without apply and show
+> me the diff. Do not add retries, waits or skips.
 
 More for reviews, bug-fix confirmation and finding triage are in
 [agent prompts](docs/agent-prompts.md).
@@ -170,22 +180,19 @@ after a payment in Chromium, on an Android emulator and in iOS Simulator.
 It uses `createTargetTest` from [`@9l/playwright`](packages/playwright/README.md)
 to provide the same `app` fixture on all three targets. Each app exposes
 matching test IDs. Android also asks who should receive the transfer.
-Here is the shortened test body.
+The spec sets `android` from the project name and checks the receipt text.
 
 ```ts
-test('the receipt shows the amount sent', async ({ app }, info) => {
-  const android = info.project.name === 'android:finance';
-  const expected = android ? 'Sent $5 to Ada' : 'Sent $5';
+const expected = android
+  ? 'Sent $5 to Ada'
+  : 'Sent $5';
 
-  await app.open();
-  await app.getByTestId('amount').toBeVisible(60_000);
-  if (android) await app.getByTestId('recipient').fill('Ada');
-  await app.getByTestId('amount').fill('5');
-  await app.getByTestId('send').tap();
-  await app.getByTestId('receipt').toBeVisible(10_000);
-  if (android) await app.getByTestId('confirmed').toHaveState('checked', true);
-  await app.getByTestId('receipt').toHaveText(expected, 15_000, { poll: false });
-});
+await app
+  .getByTestId('receipt')
+  .toHaveText(
+    expected, 15_000,
+    { poll: false }
+  );
 ```
 
 Use the full spec on a cold emulator or Simulator. It allows more time for
@@ -207,7 +214,11 @@ button appears even when we deliberately break the displayed title. One
 extra assertion catches the mistake.
 
 ```ts
-await app.getByTestId('now-playing-title').toHaveText('Last light');
+await app
+  .getByTestId(
+    'now-playing-title'
+  )
+  .toHaveText('Last light');
 ```
 
 [![Mosaicast replay showing a passing Pause check and a failing title check on the deliberately altered build](website/public/mosaicast/preview.png)](https://9lives.run/mosaicast)
@@ -243,10 +254,14 @@ emulator and an iOS 18.6 iPhone 16 Simulator. Times are medians in seconds for
 pairs where both tools verified the transfer. Cold runs include device startup,
 app installation and teardown.
 
-| Platform | Complete pairs | Cold run (9lives / Maestro) | In-app (9lives / Maestro) |
-| --- | ---: | ---: | ---: |
-| Android | 19/20 | 23.94 s / 42.56 s | 1.37 s / 14.16 s |
-| iOS Simulator | 20/20 | 34.37 s / 41.60 s | 4.34 s / 4.16 s |
+| Median | 9lives | Maestro |
+| --- | ---: | ---: |
+| Android cold | 23.94 s | 42.56 s |
+| Android in-app | 1.37 s | 14.16 s |
+| iOS cold | 34.37 s | 41.60 s |
+| iOS in-app | 4.34 s | 4.16 s |
+
+We verified 19 of 20 Android pairs and all 20 iOS pairs.
 
 One 9lives Android run was interrupted and remains in the scheduled total.
 See the [per-run data](docs/benchmarks/2026-12-19/maestro-timing.json).
@@ -260,7 +275,10 @@ APK. A [local 9lives SDK build](https://github.com/Quality-Max/9lives-runner/com
 finished sooner in all 100 pairs. Its median in-app time was **45.5% lower**.
 We maintain 9lives.
 
-| Android 15 · SwiftShader | @9l/playwright | Appium 3.8.0 + WebdriverIO 10.2.0 |
+On Android 15 with SwiftShader, we compared `@9l/playwright` with
+Appium 3.8.0 and WebdriverIO 10.2.0.
+
+| Journey | 9lives | Appium |
 | --- | ---: | ---: |
 | Verified journeys | 100/100 | 100/100 |
 | Median journey | 6.53 s | 11.99 s |
@@ -327,7 +345,9 @@ example, `HEAD` still has the bug and the working tree contains the
 uncommitted fix.
 
 ```sh
-9l confirm tests/repro/order-count.spec.ts --unfixed HEAD
+9l confirm \
+  tests/repro/order-count.spec.ts \
+  --unfixed HEAD
 ```
 
 `confirm` compares Git revisions or runs the working-tree reproduction against
@@ -375,9 +395,13 @@ MCP server and any other command or stdio MCP server. Give two tools the
 same task and compare. The ledger is local and holds counts only.
 
 ```sh
-export NINELIVES_METER=.9lives/meter.jsonl
-9l run tests/transfer.spec.ts --sdk --target android:finance
-9l meter run --label maestro -- maestro test flow.yaml
+meter=.9lives/meter.jsonl
+export NINELIVES_METER=$meter
+9l run tests/transfer.spec.ts \
+  --sdk \
+  --target android:finance
+9l meter run --label maestro \
+  -- maestro test flow.yaml
 9l meter report
 ```
 
@@ -389,13 +413,25 @@ We gave 9lives, Maestro 2.11.0 and Appium 3.8.0 the same tasks on the
 run each. Numbers are estimated tokens, written + read, and not a
 provider's billed usage. We maintain 9lives.
 
-| Task for the agent | 9lives | Maestro | Appium |
-| --- | ---: | ---: | ---: |
-| Run the flow from the command line | 30 + 71 | 16 + 89 | 8 + 261 |
-| The same on a build that shows the wrong amount | 34 + 161 | 16 + 217 | 8 + 528 |
-| Run the flow over MCP | 25 + 46 in 1 call | 28 + 419 in 2 calls | 385 + 511 in 12 calls |
-| Instructions and tool definitions the MCP server adds to context | 2,635 | 2,883 | 9,961 |
-| Read one screen over MCP | 28 + 370 | 14 + 1,883 | 4 + 1,508 |
+**Command line** · Estimated tokens written + read
+
+| Tool | Healthy | Wrong amount |
+| --- | ---: | ---: |
+| 9lives | 30 + 71 | 34 + 161 |
+| Maestro | 16 + 89 | 16 + 217 |
+| Appium | 8 + 261 | 8 + 528 |
+
+**MCP** · Estimated tokens written + read
+
+| Tool | Run flow | Read screen |
+| --- | ---: | ---: |
+| 9lives | 25 + 46 | 28 + 370 |
+| Maestro | 28 + 419 | 14 + 1,883 |
+| Appium | 385 + 511 | 4 + 1,508 |
+
+The flow took 1 call with 9lives, 2 with Maestro and 12 with Appium.
+Server instructions and tool definitions added an estimated 2,635,
+2,883 and 9,961 tokens to context, respectively.
 
 - **The passing command-line runs of 9lives and Maestro are level.** Their
   totals are within the estimate's margin of each other, and so are the two
