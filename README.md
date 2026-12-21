@@ -1,9 +1,10 @@
 # 9lives
 
-**One TypeScript test for web, Android and iOS.**
+**One Playwright Test spec for Chromium, native Android and iOS Simulator.**
 
 9lives is an open-source Playwright E2E testing framework for developers and coding agents.
-Run tests locally and get a result for each platform through the CLI or MCP.
+Run tests locally without an account or an Appium server. Both native drivers are experimental.
+Get a result for each platform through the CLI or MCP.
 A missing required report makes the run `incomplete`. It can’t pass.
 
 [Run your first test](#install-and-run) · [Connect your agent](docs/agent-setup.md) · [Try the $5 demo](https://9lives.run/transfer-demo)
@@ -24,9 +25,7 @@ valid even when the assertion fails. If the device never starts, the amount stay
 | Let Codex or Claude Code check a change | [Connect the MCP server](#give-it-to-your-coding-agent) and inspect the result for each target. |
 | Catch a duplicate order after a retry | [Run the ticket shop](examples/ticket-shop/README.md) with [GitHub Actions](.github/workflows/ticket-shop.yml), [GitLab CI](examples/ticket-shop/.gitlab-ci.yml) or [VS Code](examples/ticket-shop/.vscode/tasks.json). |
 | Share checks across web and mobile | [Use the shared fixture](#one-spec-three-targets) with matching controls in each app. |
-
-Local runs need no account. Both native drivers are experimental. The demo uses an
-Android emulator and iOS Simulator without an Appium server.
+| Port an Appium flow written in WebdriverIO | [Try the experimental NativeSteps adapter](docs/native-steps.md) to reuse supported calls such as `setValue()` and `click()` with mapped test IDs. |
 
 [![npm version](https://img.shields.io/npm/v/@9l/playwright?cacheSeconds=3600)](https://www.npmjs.com/package/@9l/playwright)
 [![CI](https://github.com/Quality-Max/9lives-runner/actions/workflows/ci.yml/badge.svg)](https://github.com/Quality-Max/9lives-runner/actions/workflows/ci.yml)
@@ -196,11 +195,6 @@ The [shared API](docs/targets.md) covers actions and checks on controls.
 Browser APIs such as `page.route()` stay in web tests. Local execution
 needs no platform account.
 
-Already using WebdriverIO helpers? The experimental
-[NativeSteps adapter](docs/native-steps.md) lets you map existing selectors
-to test IDs and reuse calls like `setValue()` and `click()` inside a target
-test. It supports a documented subset of commands.
-
 [![The same test sends $5 in Chromium, on an Android emulator and in iOS Simulator. The final text check passes on all three.](docs/assets/transfer.gif)](https://9lives.run/transfer/healthy.mp4)
 
 [Mobile testing guide](https://9lives.run/playwright-mobile-testing) · [Native drivers](docs/device-protocol.md#install-and-check-drivers) · [Compatibility](#compatibility)
@@ -239,12 +233,25 @@ before moving any existing tests.
 | [Maestro](https://docs.maestro.dev/) | Your team prefers to read and edit user journeys as YAML flows. | You want typed helpers, fixtures and assertions in the same TypeScript project as your web tests. |
 | [Patrol](https://patrol.leancode.co/) | You write Flutter tests in Dart and need to interact with native UI such as permission dialogs. | You can expose [Flutter semantics](docs/device-protocol.md#flutter-semantics) and want to check the built app from your TypeScript suite. |
 
-Compare [9lives and Appium](https://9lives.run/compare/appium) for device support
-or [9lives and Maestro](https://9lives.run/compare/maestro) for example assertions.
+Compare [9lives and Appium](https://9lives.run/compare/appium) for device support.
+Check the [device and platform limits](#compatibility) before choosing a runner.
 
-Check the [device and platform limits](#compatibility) first. The timing
-comparison below covers Appium with WebdriverIO on one Android app.
-We did not time the other four tools in this study.
+## How did 9lives compare with Maestro?
+
+We ran matching synthetic transfer checks on one Mac with an Android 15 Pixel 6
+emulator and an iOS 18.6 iPhone 16 Simulator. Times are medians in seconds for
+pairs where both tools verified the transfer. Cold runs include device startup,
+app installation and teardown.
+
+| Platform | Complete pairs | Cold run (9lives / Maestro) | In-app (9lives / Maestro) |
+| --- | ---: | ---: | ---: |
+| Android | 19/20 | 23.94 s / 42.56 s | 1.37 s / 14.16 s |
+| iOS Simulator | 20/20 | 34.37 s / 41.60 s | 4.34 s / 4.16 s |
+
+One 9lives Android run was interrupted and remains in the scheduled total.
+See the [per-run data](docs/benchmarks/2026-12-19/maestro-timing.json).
+The [full Maestro comparison](https://9lives.run/compare/maestro) includes
+per-tool completion, p90, example assertions and the study data.
 
 ## How did the TypeScript SDK compare with Appium?
 
