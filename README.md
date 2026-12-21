@@ -49,7 +49,8 @@ bin="$prefix/9lives-runner"
 export PATH="$bin/bin:$PATH"
 9l doctor
 9l assess 'tests/**/*.spec.ts'
-9l run tests/checkout.spec.ts \
+9l run \
+  tests/checkout.spec.ts \
   --timeout 2m --attempts 1
 ```
 
@@ -345,8 +346,9 @@ example, `HEAD` still has the bug and the working tree contains the
 uncommitted fix.
 
 ```sh
+spec=order-count.spec.ts
 9l confirm \
-  tests/repro/order-count.spec.ts \
+  "tests/repro/$spec" \
   --unfixed HEAD
 ```
 
@@ -397,7 +399,8 @@ same task and compare. The ledger is local and holds counts only.
 ```sh
 meter=.9lives/meter.jsonl
 export NINELIVES_METER=$meter
-9l run tests/transfer.spec.ts \
+9l run \
+  tests/transfer.spec.ts \
   --sdk \
   --target android:finance
 9l meter run --label maestro \
