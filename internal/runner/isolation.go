@@ -456,6 +456,9 @@ func nativeIsolationTarget(target string) bool {
 func nativeSoloBlocker(receipt Receipt) string {
 	switch {
 	case strings.HasPrefix(receipt.Target, "android:"):
+		if slices.ContainsFunc(receipt.AndroidRuntimes, func(runtime AndroidRuntime) bool { return runtime.Device == "apksim" }) {
+			return "Android comparison skipped: the apksim simulator is not qualified for solo runs"
+		}
 		if slices.ContainsFunc(receipt.AndroidRuntimes, func(runtime AndroidRuntime) bool { return runtime.Emulator == "" }) {
 			return "physical Android comparison skipped: compatible initial app state cannot be established"
 		}

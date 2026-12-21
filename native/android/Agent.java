@@ -3,6 +3,7 @@ package dev.ninelives.agent;
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.Instrumentation;
 import android.app.UiAutomation;
+import android.content.Intent;
 import android.graphics.Rect;
 import android.net.LocalSocket;
 import android.net.LocalSocketAddress;
@@ -34,7 +35,7 @@ public final class Agent extends Instrumentation {
         Failure(String code) { super(code); }
     }
 
-    private String session, target, socketName;
+    private String session, target, socketName, activity;
     private UiAutomation ui;
     private final StructPollfd peer = new StructPollfd();
     private long deadline;
@@ -44,21 +45,28 @@ public final class Agent extends Instrumentation {
         session = args.getString("session");
         target = args.getString("target");
         socketName = args.getString("socket");
+        activity = args.getString("activity");
         start();
     }
 
     @Override public void onStart() {
         int status = 0;
         try (LocalSocket socket = new LocalSocket()) {
-            if (!session.matches("[a-f0-9-]{36}") || !socketName.matches("9l-[a-f0-9-]{36}") ||
+            // Only a copy repackaged for a host-process simulator instruments
+            // the app itself. It names a host socket and starts the activity.
+            boolean inApp = activity != null;
+            if (!session.matches("[a-f0-9-]{36}") || !socketName.matches(inApp ? "/[A-Za-z0-9_./-]{1,101}" : "9l-[a-f0-9-]{36}") ||
                     !target.matches("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+") || target.length() > 200) return;
+            if (inApp && (!activity.matches("[A-Za-z0-9_.]{1,200}") || !target.equals(getTargetContext().getPackageName()))) return;
             ui = getUiAutomation();
             AccessibilityServiceInfo info = ui.getServiceInfo();
             info.flags |= AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS | AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
             ui.setServiceInfo(info);
-            socket.connect(new LocalSocketAddress(socketName, LocalSocketAddress.Namespace.ABSTRACT));
+            socket.connect(new LocalSocketAddress(socketName, inApp ? LocalSocketAddress.Namespace.FILESYSTEM : LocalSocketAddress.Namespace.ABSTRACT));
             peer.fd = socket.getFileDescriptor();
             peer.events = (short) OsConstants.POLLIN;
+            if (inApp) getTargetContext().startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                    .setClassName(target, activity.startsWith(".") ? target + activity : activity).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             serve(socket);
             status = -1;
         } catch (Exception ignored) {

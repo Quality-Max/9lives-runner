@@ -164,3 +164,47 @@ func TestAndroidAgentAttribution(t *testing.T) {
 		})
 	}
 }
+
+func TestApksimRuntimeIsNeverAnEmulatorOrPhone(t *testing.T) {
+	identity := owner
+	identity.Target = "android:finance"
+	simulated := func() []map[string]any {
+		f := androidFrames()
+		rt := f[4]["runtime"].(map[string]any)
+		for _, key := range []string{"appium", "uiautomator2", "emulator"} {
+			delete(rt, key)
+		}
+		rt["deviceProtocol"], rt["agentSHA256"] = "9l.device/1", strings.Repeat("c", 64)
+		rt["device"], rt["simulator"] = "apksim", "1.1.17205650"
+		return f
+	}
+	v, err := New().ValidateAttempt(stream(simulated()), identity)
+	if err != nil || len(v.AndroidRuntimes) != 1 {
+		t.Fatalf("apksim runtime rejected: %v", err)
+	}
+	if got := v.AndroidRuntimes[0]; got.Device != "apksim" || got.Simulator != "1.1.17205650" || got.Emulator != "" || got.TestID != testKey {
+		t.Fatalf("apksim runtime not attributed: %+v", got)
+	}
+	for name, change := range map[string]func(map[string]any){
+		"also emulator":     func(r map[string]any) { r["emulator"] = "36.4.9" },
+		"also phone":        func(r map[string]any) { r["deviceHash"] = strings.Repeat("d", 64) },
+		"phone kind":        func(r map[string]any) { r["device"] = "physical" },
+		"unnamed kind":      func(r map[string]any) { delete(r, "device") },
+		"missing simulator": func(r map[string]any) { delete(r, "simulator") },
+		"free text":         func(r map[string]any) { r["simulator"] = "/Users/private" },
+		"emulator claim":    func(r map[string]any) { delete(r, "device"); r["emulator"] = "36.4.9" },
+		"through appium": func(r map[string]any) {
+			delete(r, "deviceProtocol")
+			delete(r, "agentSHA256")
+			r["appium"], r["uiautomator2"] = "3.8.0", "8.7.0"
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := simulated()
+			change(f[4]["runtime"].(map[string]any))
+			if _, err := New().ValidateAttempt(stream(f), identity); err == nil {
+				t.Fatal("ambiguous apksim runtime accepted")
+			}
+		})
+	}
+}

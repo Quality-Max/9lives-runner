@@ -51,7 +51,7 @@ try {
   const modules = [
     'index', 'goal', 'protocol', 'prove', 'reporter', 'targets', 'target-setup', 'open-timings',
     'device-protocol', 'device-agent', 'device-batch', 'native-steps', 'installed-driver', 'android-agent', 'ios-agent',
-    'android', 'android-runtime', 'android-device', 'android-env', 'android-forward', 'prepare-biometric-avd',
+    'android', 'android-runtime', 'android-device', 'android-env', 'android-forward', 'android-process', 'apksim', 'prepare-biometric-avd',
     'ios', 'ios-runtime', 'stable-switch', 'flutter-semantics', 'origin-evidence', 'origin-proxy', 'origins',
   ];
   const expectedFiles = [

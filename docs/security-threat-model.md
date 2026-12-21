@@ -103,6 +103,19 @@ receipts. Startup diagnostics persist only phase names from the SDK and Go
 allowlists. Local exceptions, install error codes and device identifiers
 cannot become phase names. System logs and diagnostics can still contain app data.
 
+The [apksim target](apksim.md) has no virtual machine. The app under test
+runs as a process of the operator's own account and can read that account's
+files and use its network. Run trusted APKs only. The simulator and app get
+a minimal environment without the worker's variables. A private home
+directory holds app data and logs and is removed with the attempt. It
+limits leftovers and does not confine the app. The simulator's adb port
+listens on loopback without authentication, so other local processes can
+reach it during a run. The worker reads the installed files from its own
+directory and checks both digests before it starts the app. The agent copy
+is signed with a key generated for the attempt and deleted after signing.
+It runs in the app's process, so a hostile app can forge its answers. The
+driver uses an installed Android CLI and never downloads the simulator.
+
 `emulatorRoot: true` gives every adb client with access to the disposable
 emulator a root shell until teardown. Use an isolated adb server and a
 trusted, debuggable AVD. The worker verifies that the guest boot ID remains

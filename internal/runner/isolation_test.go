@@ -94,6 +94,10 @@ func TestIsolationSkipsIncompatibleProjectSetupAndDeviceState(t *testing.T) {
 	if reason := nativeSoloBlocker(android); !strings.Contains(reason, "cannot guarantee an owned emulator") {
 		t.Fatalf("unbound emulator was eligible for a solo run: %q", reason)
 	}
+	simulated := Receipt{Target: "android:example", AndroidRuntimes: []AndroidRuntime{{Device: "apksim", Simulator: "1.1.17205650"}}}
+	if reason := nativeSoloBlocker(simulated); !strings.Contains(reason, "apksim") || strings.Contains(reason, "physical") {
+		t.Fatalf("apksim was described as another device: %q", reason)
+	}
 	group := Receipt{Target: "ios:example", IOSRuntimes: []IOSRuntime{{TestID: "test", Build: "1", Worker: "worker-1"}}}
 	solo := Receipt{Target: group.Target, IOSRuntimes: []IOSRuntime{{TestID: "test", Build: "1", Worker: "worker-0"}}}
 	if !compatibleIsolationState(group, solo, "test") {

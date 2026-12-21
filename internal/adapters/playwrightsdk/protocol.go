@@ -789,6 +789,8 @@ func decodeEvent(raw []byte) (event, error) {
 		}
 		if string(runtime["device"]) == `"physical"` {
 			keys = append(keys, "device", "deviceHash", "appium", "uiautomator2")
+		} else if string(runtime["device"]) == `"apksim"` {
+			keys = append(keys, "device", "simulator", "deviceProtocol", "agentSHA256")
 		} else if runtime["deviceProtocol"] != nil {
 			keys = append(keys, "emulator", "deviceProtocol", "agentSHA256")
 		} else {
@@ -954,11 +956,12 @@ var iosAppVersion = regexp.MustCompile(`^[0-9]{1,10}(\.[0-9]{1,10}){0,3}$`)
 
 func validAndroidRuntime(r runner.AndroidRuntime) bool {
 	appium := r.Appium == "3.8.0" && r.UIAutomator2 == "8.7.0" && r.DeviceProtocol == "" && r.AgentSHA256 == ""
-	native := r.Device == "" && r.Appium == "" && r.UIAutomator2 == "" && r.DeviceProtocol == "9l.device/1" && testID.MatchString(r.AgentSHA256)
+	native := (r.Device == "" || r.Device == "apksim") && r.Appium == "" && r.UIAutomator2 == "" && r.DeviceProtocol == "9l.device/1" && testID.MatchString(r.AgentSHA256)
 	return len(r.AppPackage) <= 200 && androidPackage.MatchString(r.AppPackage) && testID.MatchString(r.APKSHA256) && testID.MatchString(r.Worker) && r.TestID == "" &&
 		regexp.MustCompile(`^[0-9]{1,3}$`).MatchString(r.API) && androidVersion.MatchString(r.Release) &&
-		((r.Device == "" && r.DeviceHash == "" && androidVersion.MatchString(r.Emulator)) ||
-			(r.Device == "physical" && r.Emulator == "" && testID.MatchString(r.DeviceHash))) &&
+		((r.Device == "" && r.DeviceHash == "" && r.Simulator == "" && androidVersion.MatchString(r.Emulator)) ||
+			(r.Device == "physical" && r.Emulator == "" && r.Simulator == "" && testID.MatchString(r.DeviceHash)) ||
+			(native && r.Device == "apksim" && r.Emulator == "" && r.DeviceHash == "" && androidCLIVersion.MatchString(r.Simulator))) &&
 		(appium || native) && oneOf(r.ABI, "arm64-v8a", "x86_64") &&
 		(r.Display == "unknown" || displayID.MatchString(r.Display)) && pixels.MatchString(r.DisplayWidth) && pixels.MatchString(r.DisplayHeight) && regexp.MustCompile(`^[0-9]{1,4}$`).MatchString(r.Density) &&
 		oneOf(r.Posture, "opened", "half-opened", "closed", "flat", "unknown") &&
@@ -966,6 +969,9 @@ func validAndroidRuntime(r runner.AndroidRuntime) bool {
 		(r.VersionName == "unknown" || regexp.MustCompile(`^[A-Za-z0-9._+-]{1,64}$`).MatchString(r.VersionName)) &&
 		(r.Signer == "unknown" || testID.MatchString(r.Signer))
 }
+
+// androidCLIVersion is a release such as 1.1.17205650.
+var androidCLIVersion = regexp.MustCompile(`^[0-9]{1,5}(\.[0-9]{1,12}){1,3}$`)
 
 var displayID = regexp.MustCompile(`^[0-9]{1,24}$`)
 var pixels = regexp.MustCompile(`^[0-9]{1,5}$`)

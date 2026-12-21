@@ -25,9 +25,10 @@ const (
 	// connects to on macOS: it fails at 103 bytes although sockaddr_un holds
 	// 103 and Node binds it (#389). The driver refuses longer paths.
 	MaxNativeSocketBytes = 102
-	// nativeSocketName is the longest name the Android driver creates in a
-	// NativeSocket directory: a private directory and the socket in it.
-	nativeSocketName = "android-000000/c"
+	// nativeSocketName is the longest socket name a driver needs in a
+	// NativeSocket directory: the apksim simulator's control socket, whose
+	// path below its private home is fixed by the simulator.
+	nativeSocketName = "sim-000000/.apksim/run/9l/control.sock"
 )
 
 var (
