@@ -245,3 +245,85 @@ footer details { color: var(--text-secondary); font-size: 11px; margin-bottom: 1
 @media (max-width: 780px) {
   .sdk-results { grid-template-columns: minmax(0, 1fr); gap: 24px; }
 }
+
+/* The standard layout and video stay in place outside December. */
+.christmas-greeting { display: none; }
+[data-christmas] .hero {
+  --gold: #ffd58a;
+  --violet: #b6a3ff;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 48px 0;
+  padding-top: 0;
+}
+[data-christmas][data-theme='light'] .hero { --gold: #964014; --violet: #5740bd; }
+[data-christmas] .hero-content { padding-top: 48px; }
+[data-christmas] .christmas-greeting {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--gold);
+  font: 600 16px var(--font-heading);
+  margin-bottom: 24px;
+}
+.christmas-greeting span { font-size: 24px; }
+[data-christmas] .hero h1 span { color: var(--violet); }
+[data-christmas] .hero::before {
+  content: '';
+  grid-area: 1 / 2;
+  align-self: stretch;
+  margin-inline: -12% -32px;
+  background: url('/brand/christmas.webp') 56% center / cover no-repeat;
+  mask-image: linear-gradient(to right, transparent, black 27%),
+              linear-gradient(to top, transparent, black 14%);
+  mask-composite: intersect;
+  pointer-events: none;
+}
+[data-christmas] .hero .recording {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 1.4fr 1fr;
+  align-items: center;
+  gap: 6%;
+  padding-top: 40px;
+  border-top: 1px solid var(--border-default);
+}
+[data-christmas] .hero figcaption { margin: 0; font-size: 18px; text-wrap: pretty; }
+[data-christmas] .hero figcaption strong { color: var(--gold); }
+[data-christmas] .hero figcaption a { display: block; margin-top: 16px; font-size: 14px; white-space: normal; }
+@media (max-width: 860px) {
+  [data-christmas] .hero { grid-template-columns: 1fr; gap: 24px; }
+  [data-christmas] .hero::before {
+    grid-area: 1 / 1;
+    aspect-ratio: 3 / 2;
+    margin-inline: -32px;
+    mask-image: linear-gradient(to top, transparent, black 18%);
+  }
+  [data-christmas] .hero-content { padding-top: 0; }
+  [data-christmas] .christmas-greeting { margin-bottom: 12px; }
+  [data-christmas] .hero .recording { grid-template-columns: 1fr; gap: 12px; padding-top: 24px; }
+  [data-christmas] .hero figcaption { font-size: 14px; }
+}
+@media (max-width: 700px) {
+  [data-christmas] .hero::before { margin-inline: -20px; }
+}
+[data-christmas] .closing::before {
+  content: '';
+  display: block;
+  aspect-ratio: 3 / 2;
+  background: url('/brand/sleigh.webp') center / cover;
+  border-radius: 20px;
+}
+@media (min-width: 861px) {
+  [data-christmas] .closing {
+    display: grid;
+    grid-template-columns: 46% 1fr;
+    column-gap: 5%;
+    grid-template-rows: 1fr auto 1fr;
+  }
+  [data-christmas] .closing::before { grid-row: 1 / 4; align-self: center; }
+  [data-christmas] .closing .eyebrow { align-self: end; }
+  [data-christmas] .closing .actions { align-self: start; }
+}
+@media (max-width: 860px) {
+  [data-christmas] .closing::before { margin-bottom: 28px; }
+}
