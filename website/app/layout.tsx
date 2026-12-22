@@ -1,9 +1,10 @@
 import type { Metadata } from 'next';
 import Script from 'next/script';
+import { project } from './discovery';
 import { christmasBootstrap, themeBootstrap } from './theme-bootstrap';
 import './globals.css';
 const title = '9lives | Playwright E2E testing for coding agents';
-const description = 'Playwright E2E testing for coding agents. Run one TypeScript test on web, Android and iOS via CLI or MCP. Mobile is experimental.';
+const description = project.description;
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://9lives.run'),

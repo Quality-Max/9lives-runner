@@ -10,7 +10,7 @@ export const publisher = {
 export const project = {
   '@type': 'SoftwareSourceCode', '@id': origin + '/#project',
   name: '9lives', author: publisher,
-  description: 'Open-source Playwright E2E testing for coding agents. Run one TypeScript test on web, Android and iOS through the CLI or MCP. Mobile is experimental.',
+  description: 'Run one TypeScript test on web, Android and iOS. Get structured results for AI agents via CLI or MCP. Native mobile is experimental.',
   codeRepository: repository,
   programmingLanguage: ['Go', 'TypeScript'], license: repository + '/blob/main/LICENSE',
   url: origin + '/',

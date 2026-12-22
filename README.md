@@ -1,11 +1,19 @@
 # 9lives
 
-**One Playwright Test spec for Chromium, native Android and iOS Simulator.**
+**One TypeScript test for web, Android and iOS.**
 
-9lives is an open-source Playwright E2E testing framework for developers and coding agents.
-Run tests locally without an account or an Appium server. Both native drivers are experimental.
-Get a result for each platform through the CLI or MCP.
-A missing required report makes the run `incomplete`. It can’t pass.
+Write a test once. Run it in Chromium and native mobile apps.
+Get structured results your AI agents can act on.
+
+**Native mobile — Experimental** · [Android emulators and iOS Simulator](docs/compatibility.md#mobile-drivers)
+
+9lives is an open-source Playwright E2E testing framework. Use the
+[shared `app` fixture](#one-spec-three-targets) and matching test IDs to
+run the same scenario locally without an account or an Appium server.
+
+The CLI and MCP server return a result for each platform. Your agent can
+tell a failed assertion from a device that never started. A missing
+required report makes the run `incomplete`.
 
 [Run your first test](#install-and-run) · [Connect your agent](docs/agent-setup.md) · [Try the $5 demo](https://9lives.run/transfer-demo)
 

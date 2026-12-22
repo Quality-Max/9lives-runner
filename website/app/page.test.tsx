@@ -16,7 +16,10 @@ it('introduces the framework and keeps recorded evidence and limits accessible',
   expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('One TypeScript test for web, Android and iOS.');
   const hero = document.querySelector('.hero')!;
   expect(hero.textContent).toContain('coding agent');
-  expect(hero.textContent).toContain('Experimental native drivers');
+  expect(hero.textContent).toContain('Get structured results your AI agents can act on.');
+  expect(hero.textContent).toContain('Native mobile — Experimental');
+  expect(screen.getByRole('link', { name: 'Android emulators and iOS Simulator' }).getAttribute('href'))
+    .toBe('https://docs.9lives.run/docs/compatibility');
   expect([...hero.querySelectorAll('.actions a')].map(link => link.getAttribute('href')))
     .toEqual(['/transfer-demo', 'https://docs.9lives.run/docs/agent-setup', '#start']);
   const outcomes = screen.getByLabelText('How an agent reads the transfer result');
