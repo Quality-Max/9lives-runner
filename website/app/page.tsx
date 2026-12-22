@@ -81,6 +81,7 @@ export default function Home() {
     <main id="main">
       <section className="hero wrap" aria-labelledby="hero-title">
         <div className="hero-content">
+          <p className="christmas-greeting"><span aria-hidden="true">✦</span> Merry Christmas from 9lives</p>
           <p className="eyebrow">Open-source Playwright testing for coding agents</p>
           <h1 id="hero-title">One TypeScript test for <span>web, Android and iOS.</span></h1>
           <p className="hero-copy">Run Playwright tests locally. Give your coding agent a result for each platform. Was the amount wrong, or did the device fail to start?</p>

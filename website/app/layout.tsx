@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Script from 'next/script';
-import { themeBootstrap } from './theme-bootstrap';
+import { christmasBootstrap, themeBootstrap } from './theme-bootstrap';
 import './globals.css';
 const title = '9lives | Playwright E2E testing for coding agents';
 const description = 'Playwright E2E testing for coding agents. Run one TypeScript test on web, Android and iOS via CLI or MCP. Mobile is experimental.';
@@ -36,7 +36,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <head><script dangerouslySetInnerHTML={{ __html: themeBootstrap }} /></head>
+      <head><script dangerouslySetInnerHTML={{ __html: christmasBootstrap + themeBootstrap }} /></head>
       <body>
         {children}
         <Script src="/qualitymax-analytics.js" strategy="afterInteractive" />
