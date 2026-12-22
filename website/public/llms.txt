@@ -1,6 +1,6 @@
 # 9lives
 
-> 9lives by QualityMax is an open-source Playwright E2E testing framework for coding agents and developers. Run one TypeScript test across web, Android and iOS using the CLI or MCP. Read the result for each target to distinguish a failed assertion from a missing report. Native drivers are experimental. Local runs need no account.
+> 9lives by QualityMax is an open-source Playwright E2E testing framework for coding agents and developers. Write one TypeScript test for web, Android and iOS. The CLI and MCP server return structured results for each platform so agents can distinguish a failed assertion from a missing report. Native mobile is experimental. Local runs need no account.
 
 Keep existing Chromium specs. For shared tests, use createTargetTest from @9l/playwright with matching controls on each platform. Browser-only page APIs stay on the web. Both native drivers work without an Appium server.
 

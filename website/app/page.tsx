@@ -84,14 +84,17 @@ export default function Home() {
           <p className="christmas-greeting"><span aria-hidden="true">✦</span> Merry Christmas from 9lives</p>
           <p className="eyebrow">Open-source Playwright testing for coding agents</p>
           <h1 id="hero-title">One TypeScript test for <span>web, Android and iOS.</span></h1>
-          <p className="hero-copy">Run Playwright tests locally. Give your coding agent a result for each platform. Was the amount wrong, or did the device fail to start?</p>
+          <p className="hero-copy">Write a test once. Run it in Chromium and native mobile apps. Get structured results your AI agents can act on.</p>
+          <p className="small-note hero-platforms">
+            <span className="badge">Native mobile — Experimental</span>
+            <a href={docsUrl('/docs/compatibility')}>Android emulators and iOS Simulator</a>
+          </p>
           <div className="actions">
             <a className="button primary" href="/transfer-demo">Try the $5 demo <span aria-hidden="true">→</span></a>
             <a className="button secondary" href={docsUrl('/docs/agent-setup')}>Connect your agent</a>
             <a className="text-link" href="#start">Run your first test <span aria-hidden="true">↓</span></a>
           </div>
           <p className="small-note">CLI and MCP · No account required · Apache-2.0</p>
-          <p className="small-note">Experimental native drivers for Android emulators and iOS Simulator.</p>
         </div>
         <TransferDemo />
       </section>
