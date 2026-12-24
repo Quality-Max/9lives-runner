@@ -5,7 +5,7 @@ import { TransferDemo } from './transfer-demo';
 import { SiteFooter } from './site-footer';
 import Image from 'next/image';
 import { Brand } from './brand';
-import { CopyButton } from './copy-button';
+import { Command } from './command';
 import { ThemeToggle } from './theme-toggle';
 
 const installCommand = 'curl -fsSL https://9lives.run/install.sh | sh';
@@ -48,10 +48,6 @@ const ecosystem = [
   { title: 'QualityMax Grader', copy: 'An offline A–F quality grade for Playwright specs.', href: 'https://github.com/Quality-Max/qualitymax-grader' },
   { title: 'Free QA Skills', copy: 'Open skills for test quality, accessibility, security, and more.', href: 'https://github.com/Quality-Max/free-qa-skills' },
 ];
-
-function Command({ label, value }: { label: string; value: string }) {
-  return <div className="command-card"><span className="command-label">{label}</span><div><code>{value}</code><CopyButton value={value} /></div></div>;
-}
 
 const transferGuide = `${repository}/blob/main/demo/transfer/README.md`;
 
@@ -132,7 +128,7 @@ export default function Home() {
       <section className="section wrap start-section" id="start" aria-labelledby="start-heading">
         <div className="section-heading"><p className="eyebrow">Start locally</p><h2 id="start-heading">Start with a Playwright spec.</h2><p>The CLI uses your local Playwright installation. The SDK is optional for browser tests. For a shared test, install the matching <code>@9l/playwright</code> version and configure each native target. Ordinary specs run without an AI model.</p><p><a className="text-link" href="/examples">Try checkout, retries and mobile examples →</a></p><p><a className="text-link" href={transferGuide}>Set up the shared TypeScript test →</a></p><p className="small-note">Native CLI · x64 &amp; ARM64 · Chromium qualified · Experimental Android &amp; iOS Simulator</p></div>
         <div className="command-stack"><Command label="01 / Install the CLI on macOS or Linux" value={installCommand} /><Command label="02 / Add the binary to PATH" value={pathCommand} /><Command label="03 / Run one existing Playwright spec" value={runCommand} /><p className="small-note">Replace the spec path with your own. Your project needs Playwright dependencies and browsers. <a href={docsUrl('/docs/install#windows')}>Windows ZIP installation</a> · <a href={docsUrl('/docs/quickstart')}>Quickstart</a> · <a href={`${repository}/blob/main/demo/first-run/README.md`}>Runnable example</a></p></div>
-        <div className="agent-card"><div><p className="eyebrow">Inside your coding agent</p><h3>Connect the tools through MCP.</h3><p>Ask Codex or Claude Code to assess a trusted spec and run it. On a shared test, check <code>status</code> for each target. A report with <code>validated: true</code> can still describe a failed assertion.</p><a className="text-link" href={docsUrl('/docs/agent-setup')}>Set up your agent →</a> · <a className="text-link" href={docsUrl('/docs/mcp')}>Read MCP results →</a></div><div><Command label="Codex" value="codex mcp add 9lives -- 9l mcp" /><Command label="Claude Code" value={mcpCommand} /><p className="small-note">The SDK adds named steps and bounded goals. Keep explicit assertions because goal completion is unverified.</p><a className="text-link" href={docsUrl('/docs/goals')}>Read goal contracts →</a></div></div>
+        <div className="agent-card"><div><p className="eyebrow">Inside your coding agent</p><h3>Connect the tools through MCP.</h3><p>Ask Codex or Claude Code to assess a trusted spec and run it. On a shared test, check <code>status</code> for each target. A report with <code>validated: true</code> can still describe a failed assertion.</p><a className="text-link" href={docsUrl('/docs/agent-setup')}>Set up your agent →</a> · <a className="text-link" href={docsUrl('/docs/mcp')}>Read MCP results →</a><p><a className="text-link" href="/research/cedar-v2">9lives vs e2e.com · Which of 100 hidden bugs did the tests catch? →</a></p></div><div><Command label="Codex" value="codex mcp add 9lives -- 9l mcp" /><Command label="Claude Code" value={mcpCommand} /><p className="small-note">The SDK adds named steps and bounded goals. Keep explicit assertions because goal completion is unverified.</p><a className="text-link" href={docsUrl('/docs/goals')}>Read goal contracts →</a></div></div>
       </section>
 
       <section className="section wrap sdk-results" aria-labelledby="sdk-heading">

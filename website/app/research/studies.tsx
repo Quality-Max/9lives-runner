@@ -47,8 +47,8 @@ export const androidGpu = {
 export const cedar = {
   path: '/research/cedar-v2',
   label: '07 / Cedar v2 · Local web tests',
-  title: '9lives and e2e.com on 100 hidden bugs',
-  description: 'One bug separated two Codex-written suites in our local benchmark. The 9lives suite caught 97 bugs and the e2e.com suite caught 96. Both missed the same three.',
+  title: '9lives vs e2e.com on 100 hidden bugs',
+  description: 'In QualityMax’s Cedar v2 benchmark, two Codex sessions wrote browser tests for five apps. The 9lives suite caught 97/100 bugs and the e2e.com suite caught 96/100. Both missed the same three.',
   image: '/research/index.png',
   date: '2026-12-24',
 };

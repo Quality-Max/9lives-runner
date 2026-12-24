@@ -46,6 +46,33 @@ it('reports totals that match the five apps and states the model limitation', ()
   expect(screen.getByText(/did not record exact Codex builds/)).toBeTruthy();
 });
 
+it('connects agent discovery to visible setup instructions and the published evidence', () => {
+  const { container } = render(<Cedar />);
+  const url = 'https://9lives.run' + cedar.path;
+  const index = readFileSync('public/llms.txt', 'utf8');
+  expect(index).toContain('(' + url + ')');
+  expect(index).toContain('(' + url + '#agent-setup)');
+  for (const link of within(screen.getByRole('navigation', { name: 'Cedar v2' })).getAllByRole('link')) {
+    expect(container.querySelector(link.getAttribute('href')!)?.querySelector('h2')).toBeTruthy();
+  }
+  const guide = within(container.querySelector<HTMLElement>('#agent-setup')!);
+  const docs = readFileSync('../docs/agent-setup.md', 'utf8');
+  for (const agent of ['codex', 'claude']) {
+    const command = agent + ' mcp add 9lives -- 9l mcp';
+    expect(docs).toContain(command);
+    expect(guide.getByText(command)).toBeTruthy();
+    expect(guide.getByRole('button', { name: 'Copy ' + command })).toBeTruthy();
+  }
+  expect(guide.getByText(/without a separate prompt/)).toBeTruthy();
+  expect(guide.getByText(/didn’t benchmark Claude Code/)).toBeTruthy();
+  const schemas = Array.from(container.querySelectorAll('script[type="application/ld+json"]'), node => JSON.parse(node.textContent!));
+  const dataset = schemas.find(item => item['@type'] === 'Dataset');
+  expect(dataset.creator.name).toBe('QualityMax');
+  expect(dataset.url).toBe(url + '#data');
+  const csv = screen.getByRole('link', { name: /Download the paired results/ });
+  expect(dataset.distribution.contentUrl).toBe('https://9lives.run' + csv.getAttribute('href'));
+});
+
 it('reconstructs the paired Cedar outcomes from both layouts and the controls', () => {
   const rows = data('cedar-v2-pairs');
   expect(rows).toHaveLength(220);

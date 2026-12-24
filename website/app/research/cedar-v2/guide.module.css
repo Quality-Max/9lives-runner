@@ -1,0 +1,40 @@
+.lead { margin-top: 16px; }
+.links {
+  margin-top: 22px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  align-items: center;
+  font-size: 14px;
+  font-weight: 600;
+}
+.links a { display: inline-flex; align-items: center; min-height: 44px; }
+.links a:first-child { color: var(--btn-primary-text); text-align: center; }
+.guide {
+  padding: clamp(16px, 3vw, 30px);
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  background: linear-gradient(140deg, var(--accent-primary-light), transparent 38%), var(--bg-secondary);
+  font-size: 16px;
+}
+.guide h3 { padding-top: 8px; font-size: 20px; }
+.guide a { text-decoration: underline; text-underline-offset: 3px; }
+.guide [class~='command-card'] code { font-size: 14px; }
+.guide [class~='command-label'] { font-size: 14px; color: var(--copy); }
+.guide button {
+  min-height: 40px;
+  font-size: 13px;
+  padding: 6px 12px;
+  border-radius: 6px;
+  color: var(--ink);
+  background: var(--bg-page);
+  border: 1px solid var(--border-strong);
+}
+.guide button:hover { border-color: var(--ink); }
+.prompt {
+  padding: 16px 18px;
+  border-left: 3px solid var(--sea);
+  background: var(--bg-page);
+  border-radius: 0 8px 8px 0;
+}
+.prompt > div { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; }
