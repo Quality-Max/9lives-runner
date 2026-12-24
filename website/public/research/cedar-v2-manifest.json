@@ -1,0 +1,18 @@
+{
+  "study": "Cedar v2",
+  "date": "2026-12-24",
+  "run": "blind-01",
+  "publisher": "QualityMax",
+  "scope": "One pair of local suites. SHA-256 digests identify files, not proof of data provenance.",
+  "sha256": {
+    "cedar-v2-pairs.csv": "428046b31c2c878887824d11cb889ad250d5c77d3960c11589f510fc3dba91eb",
+    "schedule": "2c25950823caeee74f5efe535f1986d513f0141cd8bbd3d093378623d8e79483",
+    "brief": "c47c870c7550a2c36e543755ffb1b94feb902211536e0b11c9101bfa4f31978d",
+    "instructions": "e003f77b285f7e419f5b2f725bb59ea7b79bbd607e28f53797a4de0c48549341",
+    "adapter": "08c59bf9e83803bba41ee49c53c93d603090109b4383e2b6696d87231b97c4e6",
+    "grader": "db094cb8f53ab06f1eb5f35b59ae1acf9380da45433ebb25cd411d34302506b2",
+    "protocol": "9304b0984c13460f8b189342cda53f938d666eed70f1fb07982076aa69ec77ba",
+    "suite_9lives": "5a5e6ce5bdb1e6214e3bcd5c8677ab28cd6f0925522537c4a6432813edf101b4",
+    "suite_e2e": "2cededac0e10012b3725f985468e478fb17ebb5a78c699297297eb04508d3830"
+  }
+}

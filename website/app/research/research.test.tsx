@@ -35,7 +35,7 @@ it('links to all case studies from the index and sitemap', () => {
   }
 });
 
-it('reports totals that match the five local suites and states the model limitation', () => {
+it('reports totals that match the five apps and states the model limitation', () => {
   render(<Cedar />);
   const rows = within(screen.getByRole('table')).getAllByRole('row');
   expect(rows).toHaveLength(7);
@@ -44,6 +44,26 @@ it('reports totals that match the five local suites and states the model limitat
     expect(cells.at(-1)).toBe(cells.slice(0, 5).reduce((sum, n) => sum + Number(n), 0) + '/100');
   }
   expect(screen.getByText(/did not record exact Codex builds/)).toBeTruthy();
+});
+
+it('reconstructs the paired Cedar outcomes from both layouts and the controls', () => {
+  const rows = data('cedar-v2-pairs');
+  expect(rows).toHaveLength(220);
+  const controls = rows.filter(row => row[1] === 'control');
+  expect(controls).toHaveLength(20);
+  expect(controls.every(row => row[4] === '0' && row[8] === '0')).toBe(true);
+  const cases = new Set(rows.map(row => row[1]));
+  cases.delete('control');
+  expect(cases.size).toBe(100);
+  const outcomes = [0, 0, 0, 0];
+  for (const id of cases) {
+    const pair = rows.filter(row => row[1] === id);
+    expect(pair.map(row => row[2]).sort()).toEqual(['changed', 'original']);
+    expect(pair[0][0]).toBe(pair[1][0]);
+    const hit = (index: number) => Number(pair.every(row => Number(row[index]) > 0));
+    outcomes[hit(5) + 2 * hit(9)]++;
+  }
+  expect(outcomes).toEqual([3, 1, 0, 96]);
 });
 
 it('publishes the full GPU benchmark schedule and counts only matched sessions for timing', () => {
