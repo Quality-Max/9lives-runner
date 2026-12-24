@@ -44,6 +44,15 @@ export const androidGpu = {
   date: '2026-12-18',
 };
 
+export const cedar = {
+  path: '/research/cedar-v2',
+  label: '07 / Cedar v2 · Local web tests',
+  title: '9lives and e2e.com on 100 hidden bugs',
+  description: 'One bug separated two Codex-written suites in our local benchmark. The 9lives suite caught 97 bugs and the e2e.com suite caught 96. Both missed the same three.',
+  image: '/research/index.png',
+  date: '2026-12-24',
+};
+
 type StudyMetadata = Pick<typeof timings, 'path' | 'title' | 'description'> & {image?: string};
 
 export function researchMetadata({ path, title, description, image }: StudyMetadata): Metadata {
@@ -61,7 +70,7 @@ export function researchMetadata({ path, title, description, image }: StudyMetad
 }
 
 export function Study({ study, children }: { study: typeof timings & { image?: string; date?: string }, children: React.ReactNode }) {
-  const studies = [timings, transfer, nativeTS, stability, visibility, androidGpu];
+  const studies = [timings, transfer, nativeTS, stability, visibility, androidGpu, cedar];
   const next = studies[(studies.findIndex(item => item.path === study.path) + 1) % studies.length];
   const date = study.date ?? ([nativeTS.path, stability.path, visibility.path].includes(study.path) ? '2026-12-15' : '2026-12-14');
   return <article className="study">

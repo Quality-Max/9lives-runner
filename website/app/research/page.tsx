@@ -2,9 +2,9 @@ import { JsonLd, origin, publisher } from '../discovery';
 import { results } from './react-native-typescript/results';
 import { results as paired } from './android-stability/results';
 import { results as latest, matched } from './android-visibility/results';
-import { researchMetadata, timings, transfer, nativeTS, stability, visibility, androidGpu } from './studies';
+import { researchMetadata, timings, transfer, nativeTS, stability, visibility, androidGpu, cedar } from './studies';
 
-const description = 'How long does a mobile test take, and what did it prove? Explore our native driver experiments, inspect individual runs and try the public demo.';
+const description = 'Which bugs do web tests catch? How long do mobile tests take? Explore our benchmarks, inspect individual runs and try the public demo.';
 export const metadata = researchMetadata({ path: '/research', title: '9lives Research', description });
 
 function Orbits() {
@@ -22,7 +22,7 @@ function Orbits() {
 export default function Research() {
   return <>
     <JsonLd data={{ '@type': 'CollectionPage', name: '9lives Research', description, publisher,
-      url: origin + '/research', hasPart: [androidGpu, visibility, stability, nativeTS, transfer, timings].map(
+      url: origin + '/research', hasPart: [cedar, androidGpu, visibility, stability, nativeTS, transfer, timings].map(
         study => ({ '@type': 'TechArticle', headline: study.title, url: origin + study.path })) }} />
     <header className="research-intro">
       <div>
@@ -33,8 +33,21 @@ export default function Research() {
       <Orbits />
     </header>
     <section aria-labelledby="cases">
-      <div className="case-heading"><h2 id="cases">Case studies</h2><time dateTime={androidGpu.date}>18 Dec 2026</time></div>
+      <div className="case-heading"><h2 id="cases">Case studies</h2><time dateTime={cedar.date}>24 Dec 2026</time></div>
       <div className="cases">
+        <a className="latest-case" href={cedar.path}>
+          <div className="preview" aria-hidden="true">
+            <span>Hidden bugs caught · 5 web apps</span>
+            <div className="preview-line"><span>9lives</span><i style={{width: '97%'}} /><strong>97/100</strong></div>
+            <div className="preview-line"><span>e2e.com</span><i style={{width: '96%'}} /><strong>96/100</strong></div>
+          </div>
+          <div className="case-copy">
+            <p className="eyebrow">{cedar.label}</p>
+            <h3>{cedar.title}</h3>
+            <p>{cedar.description}</p>
+            <strong>See all five scores and the method →</strong>
+          </div>
+        </a>
         <a className="latest-case" href={androidGpu.path}>
           <div className="preview" aria-hidden="true">
             <span>Full session totals · 98 pairs</span>

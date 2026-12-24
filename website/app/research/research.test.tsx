@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import AndroidStability from './android-stability/page';
+import Cedar from './cedar-v2/page';
 import AndroidGpu from './android-gpu/page';
 import AndroidVisibility from './android-visibility/page';
 import { blocks as visibilityBlocks } from './android-visibility/blocks';
@@ -14,7 +15,7 @@ import { results as paired, confirmation, scheduled as planned, matched, wins as
 import Research from './page';
 import AndroidComparison from './react-native-typescript/page';
 import { results, scheduled, pairs, wins } from './react-native-typescript/results';
-import { timings, transfer, nativeTS, stability, visibility, androidGpu } from './studies';
+import { timings, transfer, nativeTS, stability, visibility, androidGpu, cedar } from './studies';
 import FlutterTimings from './flutter-driver-timings/page';
 import { comparisons } from './flutter-driver-timings/timings';
 import TransferDefect from './transfer-defect/page';
@@ -28,10 +29,21 @@ function data(file: string) {
 
 it('links to all case studies from the index and sitemap', () => {
   render(<Research />);
-  for (const study of [timings, transfer, nativeTS, stability, visibility, androidGpu]) {
+  for (const study of [timings, transfer, nativeTS, stability, visibility, androidGpu, cedar]) {
     expect(screen.getByText(study.title).closest('a')?.getAttribute('href')).toBe(study.path);
     expect(readFileSync('public/sitemap.xml', 'utf8')).toContain('https://9lives.run' + study.path + '</loc>');
   }
+});
+
+it('reports totals that match the five local suites and states the model limitation', () => {
+  render(<Cedar />);
+  const rows = within(screen.getByRole('table')).getAllByRole('row');
+  expect(rows).toHaveLength(7);
+  for (const column of [0, 1]) {
+    const cells = rows.slice(1).map(row => within(row).getAllByRole('cell')[column].textContent);
+    expect(cells.at(-1)).toBe(cells.slice(0, 5).reduce((sum, n) => sum + Number(n), 0) + '/100');
+  }
+  expect(screen.getByText(/did not record exact Codex builds/)).toBeTruthy();
 });
 
 it('publishes the full GPU benchmark schedule and counts only matched sessions for timing', () => {
