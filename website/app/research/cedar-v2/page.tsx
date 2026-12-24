@@ -1,27 +1,22 @@
 import { cedar, researchMetadata, Study } from '../studies';
+import { BugMap, Sensitivity, Workload } from './explorer';
+import { defects, groups, score } from './results';
 
 export const metadata = researchMetadata(cedar);
-
-const apps = [
-  ['Shop', 20, 19],
-  ['Rooms', 19, 19],
-  ['Stock', 20, 20],
-  ['Plans', 20, 20],
-  ['Claims', 18, 18],
-] as const;
 
 export default function Cedar() {
   return <Study study={cedar}>
     <section>
       <h2>What would have shipped?</h2>
       <p>Both suites caught the same 96 bugs. The 9lives suite caught one more at checkout. Even with both suites in CI, one booking error and two claims errors would have slipped through.</p>
+      <BugMap />
       <table>
         <caption>Defects detected in both layouts, out of 20 per app</caption>
         <thead><tr><th scope="col">App</th><th scope="col">9lives</th><th scope="col">e2e.com</th></tr></thead>
-        <tbody>{apps.map(([app, lives, e2e]) =>
-          <tr key={app}><th scope="row">{app}</th><td>{lives}</td><td>{e2e}</td></tr>
+        <tbody>{groups.map(({ app, cases }) =>
+          <tr key={app}><th scope="row">{app}</th><td>{score(cases, 'lives')}</td><td>{score(cases, 'e2e')}</td></tr>
         )}</tbody>
-        <tfoot><tr><th scope="row">Total</th><td>97/100</td><td>96/100</td></tr></tfoot>
+        <tfoot><tr><th scope="row">Total</th><td>{score(defects, 'lives')}/100</td><td>{score(defects, 'e2e')}/100</td></tr></tfoot>
       </table>
       <p>Each suite passed all 20 clean controls. We recorded zero false alarms, execution errors or inconsistent verdicts in either suite.</p>
     </section>
@@ -46,9 +41,15 @@ export default function Cedar() {
     <section>
       <h2>How much does one point tell us?</h2>
       <p>The suites agreed on 99 of 100 defects. Both caught 96, only 9lives caught 1, only e2e.com caught 0 and both missed 3. The paired difference is (1 − 0) / 100, or one percentage point. Running both together would still have caught 97.</p>
+      <Sensitivity />
       <p>As a sensitivity check, leave Shop out and the scores tie at 77/80. Leave out any other app and the difference is 1/80, or 1.25 percentage points. All of the observed gap comes from one app.</p>
       <p>We have one independently written suite per tool. The 440 runs reuse those suites, and defects within an app can share a workflow. Treating every run as an independent experiment would exaggerate precision. We cannot estimate how often a new author would reproduce the gap. Zero false alarms in 20 controls per suite gives no guarantee on other apps.</p>
       <p>To test whether the difference persists, a follow-up would need repeated fresh authors, pinned models and reasoning settings, independently chosen apps and a scoring plan fixed before authoring.</p>
+    </section>
+    <section>
+      <h2>Did more checks catch more bugs?</h2>
+      <p>In Claims, e2e.com made 587 checks per run and 9lives made 100. Both caught the same 18 bugs. In Rooms, 9lives made more than five times as many checks as e2e.com. Both caught the same 19.</p>
+      <Workload />
     </section>
     <section>
       <h2>Recalculate the scores</h2>

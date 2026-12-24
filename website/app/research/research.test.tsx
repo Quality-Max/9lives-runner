@@ -37,7 +37,7 @@ it('links to all case studies from the index and sitemap', () => {
 
 it('reports totals that match the five apps and states the model limitation', () => {
   render(<Cedar />);
-  const rows = within(screen.getByRole('table')).getAllByRole('row');
+  const rows = within(screen.getByRole('table', { name: /Defects detected/ })).getAllByRole('row');
   expect(rows).toHaveLength(7);
   for (const column of [0, 1]) {
     const cells = rows.slice(1).map(row => within(row).getAllByRole('cell')[column].textContent);
@@ -434,4 +434,42 @@ it('reports no timing rather than NaN when every block is excluded', () => {
   const totals = summarize([synthetic[1], { ...synthetic[0], sdk: [1, 'incomplete', 'not_run', 'not_run'] }]);
   expect(totals).toMatchObject({ matched: 0, timedBlocks: 0, blockWins: 0, pairGap: null, blockGap: null });
   expect(totals.counts).toEqual({ sdk: 0, wdio: 0, tie: 0, excluded: 8 });
+});
+
+it('shows both layouts and clean controls in the Cedar map', () => {
+  render(<Cedar />);
+  const map = within(screen.getByRole('group', {name: 'Bug map'}));
+  expect(map.getAllByRole('radio')).toHaveLength(100);
+  const csv = data('cedar-v2-pairs');
+  function compare(app: string, id: string) {
+    const rows = csv.filter(r => r[0] === app && r[1] === id);
+    if (id !== 'control') rows.sort((a, b) => b[2].localeCompare(a[2]));
+    const cells = map.getAllByRole('cell').map(cell => cell.textContent);
+    expect(cells).toEqual([3, 7].flatMap(offset => rows.flatMap(r => r.slice(offset, offset + 4))));
+  }
+  compare('shop', 'D058');
+  fireEvent.click(map.getByRole('radio', { name: 'Claims, D023, Both missed' }));
+  compare('claims', 'D023');
+  fireEvent.change(map.getByLabelText('Inspect'), { target: { value: 'Rooms' } });
+  compare('rooms', 'control');
+  fireEvent.change(map.getByLabelText('Inspect'), { target: { value: 'D001' } });
+  compare('claims', 'D001');
+});
+
+it('recounts every app exclusion and switches workload measures', () => {
+  render(<Cedar />);
+  const select = screen.getByLabelText('Leave out');
+  for (const app of ['Rooms', 'Stock', 'Plans', 'Claims']) {
+    fireEvent.change(select, { target: { value: app } });
+    expect(screen.getByText('+1.25 percentage points')).toBeTruthy();
+  }
+  fireEvent.change(select, { target: { value: 'Shop' } });
+  expect(screen.getAllByText('77/80 · 96.25%')).toHaveLength(2);
+  fireEvent.change(select, { target: { value: '' } });
+  expect(screen.getByText('97/100 · 97%')).toBeTruthy();
+  expect(screen.getByText('96/100 · 96%')).toBeTruthy();
+  expect(screen.getByText('1340')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Median time' }));
+  expect(screen.getByText('12.26 s')).toBeTruthy();
+  expect(screen.queryByText('1340')).toBeNull();
 });
