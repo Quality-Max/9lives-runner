@@ -42,6 +42,46 @@ A valid report can describe a failed test. Check `failureSummary.tests` to
 distinguish a wrong receipt (`assert-text`) from a device startup failure
 that left the amount unchecked.
 
+## Compare Playwright JSON and 9lives
+
+Playwright’s JSON reporter already gives you individual test results. If you
+want Codex or Claude Code to run an existing Chromium spec over local MCP,
+9lives also checks whether the run produced the required evidence. You can
+try the same spec with both tools before connecting your agent.
+
+Follow the [ticket shop setup](../examples/ticket-shop/README.md#run-the-ticket-shop)
+through `9l doctor`. From `examples/ticket-shop`, run these commands individually
+in a POSIX shell. The last three deliberately return nonzero exit codes.
+
+```sh
+npm exec -- playwright test tests/booking.spec.ts --reporter=json
+9l run tests/booking.spec.ts --format json
+SHOP_FAULT=discount npm exec -- playwright test tests/booking.spec.ts --reporter=json
+SHOP_FAULT=discount 9l run tests/booking.spec.ts --pass-env SHOP_FAULT --format json
+9l run tests/booking.spec.ts --timeout 1ms --format json
+```
+
+The healthy shop passes all three tests. In the 9lives CLI output, read
+`outcome` for the whole run and `receipts[0].executedTests` for the test
+count in this single job. Here is what we observed with 9lives 0.11.1.
+
+| Shop run | Outcome | Tests executed | Exit |
+| --- | --- | ---: | ---: |
+| Healthy | `passed` | 3 | 0 |
+| Wrong saved total | `failed` | 3 | 1 |
+| Forced timeout before the report | `incomplete` | 0 | 3 |
+
+The broken shop confirms $20 but saves $25. Both runners catch it because
+[the spec](../examples/ticket-shop/tests/booking.spec.ts) checks the stored
+`totalCents` against `2000`. Checking only the confirmation would miss the bug.
+The timeout leaves the price unchecked.
+
+With [MCP](mcp.md#the-run_test-result), ask the agent to read `status` and
+`executedTests` from `run_test` and show the assertion behind its conclusion.
+For a separate study of test authoring, see [Cedar v2](https://9lives.run/research/cedar-v2).
+It used two Codex sessions and evaluated one suite per tool. Claude Code was
+outside that study.
+
 ## Add the optional QA skill
 
 Copy the repository's `skills/9lives-qa/` directory into your project's
