@@ -4,6 +4,21 @@ From 0.2.0 the CLI and `@9l/playwright` share one version and are released
 together by one `v<version>` tag. Earlier entries keep their separate CLI and
 SDK versions.
 
+## 0.12.0 — 2026-12-25
+
+Update the CLI and `@9l/playwright` to 0.12.0 together. The standalone
+[Playwright reporter](docs/agent-results.md) also works without the CLI.
+It writes version 1 JSON with outcome counts and up to 100 test records.
+
+- [MCP](docs/mcp.md) adds `summary_only` to `run_test` and two read-only
+  tools, `list_failures` and `get_failure`. Existing callers keep the
+  default version 2 run result. The lookup tools return version 1.
+- Added a CI example and a packed-package check for passing and failing
+  Playwright specs using the standalone reporter.
+- Updated the mobile quickstart, native timing setup and shared transfer
+  examples. Added coding agent guides, checkout setup, a seasonal homepage
+  and the interactive Cedar V2 local comparison.
+
 ## 0.11.1 — 2026-12-21
 
 Upgrade the 9lives CLI and `@9l/playwright` to 0.11.1 together. This patch

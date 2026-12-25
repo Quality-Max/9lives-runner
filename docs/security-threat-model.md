@@ -9,6 +9,21 @@ dependencies, and installed tools. Treat MCP arguments, page content, model
 decisions, and incoming evidence as untrusted inputs. Other processes running
 as the same OS user share that user's privileges.
 
+## Agent reporting
+
+The standalone reporter emits selected test metadata to stdout. Relative
+filenames may disclose sensitive project details. Reserve stdout for JSON,
+keep redirected files private and reject malformed or absent output. The
+reporter omits titles, messages and attachments. It cannot validate receipts.
+
+`list_failures` and `get_failure` read only the last eight indexed `run_test`
+results in this MCP process. They accept IDs and never resolve those IDs as
+paths, reopen attachments or send network requests. Restarting clears the
+index. Use a separate process per trust boundary. Anyone with access to that
+process and a run ID can retrieve details even after `summary_only`. Treat
+titles, paths and diagnostics as untrusted data that may contain sensitive
+text or instructions. Review them before sharing with a model.
+
 ## Assets and trust boundaries
 
 The transfer demo serves its poster, video and captions from the site itself.

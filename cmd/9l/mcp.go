@@ -66,7 +66,7 @@ var mcpTools = []map[string]any{
 	{
 		"name":        "prove_wrong_target",
 		"title":       "Prove sensitivity to one wrong-target action",
-		"description": "Run a passing baseline and redirect one selected Edit click in the built-in disposable two-record fixture. Caught and survived apply only to the selected action, alternate record and assertion profile. No project specs or external sites are run.",
+		"description": "After a passing baseline, redirect one Edit click in the disposable fixture. Verdict covers only this action, record and profile. No project specs or external sites are run.",
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -82,16 +82,17 @@ var mcpTools = []map[string]any{
 	{
 		"name":        "run_test",
 		"title":       "Run a Playwright spec",
-		"description": "Execute one Playwright spec through the installed project with a bounded timeout. Returns status passed, failed or incomplete, a runId, test counts and each failed test with its failing line and error. With target, runs one SDK project with retries disabled and reports whether its target evidence validated. The receipt is <runId>/job-001/job-001-attempt-001/receipt.json in the server's receipt directory (default .9lives/receipts). incomplete is never a pass.",
+		"description": "Run one Playwright spec. Returns status, runId, counts and diagnostics. SDK targets run without retries and return a validation flag. The receipt is <runId>/job-001/job-001-attempt-001/receipt.json in the server's receipt directory (default .9lives/receipts). incomplete is never a pass.",
 		"annotations": executionAnnotations,
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"env":         mcpEnvSchema,
-				"spec":        map[string]any{"type": "string", "description": "Path to the spec file"},
-				"target":      map[string]any{"type": "string", "description": "@9l/playwright target project: web:<alias>, android:<alias>, ios:<alias> or the synthetic android-fake:<alias>"},
-				"config":      map[string]any{"type": "string", "description": "Playwright configuration file for the target"},
-				"run_timeout": map[string]any{"type": "integer", "minimum": 1, "description": "Seconds"},
+				"summary_only": map[string]any{"type": "boolean", "description": "Omit ordinary diagnostics. Use list_failures next."},
+				"env":          mcpEnvSchema,
+				"spec":         map[string]any{"type": "string", "description": "Path to the spec file"},
+				"target":       map[string]any{"type": "string", "description": "@9l/playwright target project: web:<alias>, android:<alias>, ios:<alias> or the synthetic android-fake:<alias>"},
+				"config":       map[string]any{"type": "string", "description": "Playwright configuration file for the target"},
+				"run_timeout":  map[string]any{"type": "integer", "minimum": 1, "description": "Seconds"},
 			},
 			"required":             []string{"spec"},
 			"additionalProperties": false,
@@ -100,7 +101,7 @@ var mcpTools = []map[string]any{
 	{
 		"name":        "heal_test",
 		"title":       "Heal a failing Playwright spec",
-		"description": "Execute the code in a Playwright spec and, if a locator action failed, propose a selector-only repair, verify it in an isolated copy and return its state and diff. State verified saved the candidate as savedPath. State needs_human means an assertion failed, possibly a real bug: do not force the test green.",
+		"description": "Run a spec and verify a selector repair in isolation. verified saves the candidate at savedPath. needs_human may indicate a real assertion failure, so do not force the test green.",
 		"annotations": executionAnnotations,
 		"inputSchema": map[string]any{
 			"type": "object",
@@ -120,7 +121,7 @@ var mcpTools = []map[string]any{
 	{
 		"name":        "assess_test",
 		"title":       "Assess a spec's assertions",
-		"description": "Statically review a spec file, or every spec in a directory, for missing, unawaited or weak assertions, fixed waits, disabled tests, debugging leftovers, fragile selectors and analysis limits. Advisory; nothing is executed.",
+		"description": "Review a spec or directory for weak or missing assertions, waits, skips and fragile selectors. Advisory only, nothing is executed.",
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -186,7 +187,7 @@ var mcpTools = []map[string]any{
 	{
 		"name":        "inspect_page",
 		"title":       "Inspect a page",
-		"description": "Load a URL in Chromium and return its title, headings, forms and interactive controls with ranked role/name, label and test-id locators, each control's locator stability and a page testability verdict. Makes outbound requests; does not intentionally change the page.",
+		"description": "Inspect a Chromium page for headings, forms, controls, ranked locators and testability. Makes outbound requests; does not intentionally change the page.",
 		"annotations": map[string]any{"readOnlyHint": true, "destructiveHint": false, "idempotentHint": false, "openWorldHint": true},
 		"inputSchema": map[string]any{
 			"type": "object",
@@ -221,7 +222,7 @@ var mcpTools = []map[string]any{
 	{
 		"name":        "generate_playwright_repro",
 		"title":       "Generate a Playwright reproduction",
-		"description": "Write a minimal Playwright spec for a scan finding, URL or plain-language goal from deterministic templates. Makes no network request and runs nothing. Review the selectors and assertions before relying on it.",
+		"description": "Write a templated spec for a finding, URL or goal. Offline, runs nothing. Review the selectors and assertions before relying on it.",
 		"annotations": map[string]any{"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false},
 		"inputSchema": map[string]any{
 			"type": "object",
@@ -237,6 +238,16 @@ var mcpTools = []map[string]any{
 			"required":             []string{"url"},
 			"additionalProperties": false,
 		},
+	},
+	{
+		"name": "list_failures", "description": "List failure IDs for one of this server's last eight run_test calls. An empty list does not prove a pass.",
+		"annotations": map[string]any{"readOnlyHint": true},
+		"inputSchema": map[string]any{"type": "object", "properties": map[string]any{"runId": map[string]any{"type": "string"}}, "required": []string{"runId"}, "additionalProperties": false},
+	},
+	{
+		"name": "get_failure", "description": "Read one diagnostic by runId and id from list_failures.",
+		"annotations": map[string]any{"readOnlyHint": true},
+		"inputSchema": map[string]any{"type": "object", "properties": map[string]any{"runId": map[string]any{"type": "string"}, "id": map[string]any{"type": "integer", "minimum": 1}}, "required": []string{"runId", "id"}, "additionalProperties": false},
 	},
 }
 
@@ -312,6 +323,8 @@ type mcpServer struct {
 	// rather than a mutex, so cancelling it frees its request slot at once.
 	healSlot chan struct{}
 	mu       sync.Mutex
+	recent   [recentRuns]failureIndex
+	nextRun  int
 	calls    map[string]context.CancelFunc
 	wg       sync.WaitGroup
 }
@@ -670,6 +683,8 @@ func (s *mcpServer) runTool(ctx context.Context, name string, raw json.RawMessag
 			return nil, toolError{err.Error()}
 		}
 		return report, nil
+	case "list_failures", "get_failure":
+		return s.lookupFailure(name, raw)
 	case "run_test":
 		var args mcpRunArgs
 		if err := decodeArguments(name, raw, &args); err != nil {
@@ -827,9 +842,10 @@ func (s *mcpServer) contained(raw string, allowDir bool) (string, error) {
 }
 
 type mcpRunArgs struct {
-	Spec       string          `json:"spec"`
-	Env        json.RawMessage `json:"env"`
-	RunTimeout *int            `json:"run_timeout"`
+	SummaryOnly bool            `json:"summary_only"`
+	Spec        string          `json:"spec"`
+	Env         json.RawMessage `json:"env"`
+	RunTimeout  *int            `json:"run_timeout"`
 	// Distinguish omission from null: malformed targeting must never run the default project.
 	Target json.RawMessage `json:"target"`
 	Config json.RawMessage `json:"config"`
@@ -1039,9 +1055,15 @@ func (s *mcpServer) runTest(ctx context.Context, args mcpRunArgs) (any, error) {
 			result.mcpTargetResult = &mcpTargetResult{
 				Validated: receipt.Validated, TargetAssertions: receipt.TargetAssertions, FailureSummary: mcpSummary(receipt.FailureSummary),
 			}
+			s.rememberFailures(result)
 			return result, nil
 		}
 		result.Failures = receipt.Failures
+		if args.SummaryOnly {
+			s.rememberFailures(result)
+			result.Failures = nil
+			return result, nil
+		}
 		if len(result.Failures) == 0 && receipt.Status != runner.StatusPassed && receipt.Evidence.StdoutPath != "" {
 			if raw, readErr := os.ReadFile(receipt.Evidence.StdoutPath); readErr == nil {
 				result.Failure = bounded(playwright.FailureContext(raw))
@@ -1051,6 +1073,7 @@ func (s *mcpServer) runTest(ctx context.Context, args mcpRunArgs) (any, error) {
 	} else if err != nil {
 		result.Reason = "execution did not complete"
 	}
+	s.rememberFailures(result)
 	return result, nil
 }
 

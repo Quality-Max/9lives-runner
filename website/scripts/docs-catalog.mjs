@@ -31,6 +31,7 @@ export const catalog = {
   'Coding agents': [
     ['mcp', 'MCP server', 'Connect a coding agent to the 9lives MCP server, inspect a page, run a trusted test and decide which operations require explicit approval.'],
     ['agent-setup', 'Agent setup', 'Set up a trusted workspace for a coding agent, connect the 9lives MCP server and install the QA skill to run and review Playwright tests.'],
+    ['agent-results', 'Agent-ready Playwright results', 'Compare Playwright JSON, CTRF, Smart Reporter, Report MCP and 9lives. Read pass, failure and timeout results in CI or fetch one failure over MCP.'],
     ['run-one-playwright-spec', 'Run one Playwright spec', 'Run one Chromium spec with a coding agent, locate the failed assertion and explain why checkout showed $20 while the shop saved $25.'],
     ['which-playwright-tests-ran', 'Which tests actually ran?', 'Check test titles, statuses and skips against the planned Playwright selection. Reproduce two green runs that cover different amounts of work.'],
     ['playwright-mcp-options', 'Local MCP options', 'Compare 9lives MCP, Microsoft Playwright MCP and Chrome DevTools MCP for running existing TypeScript specs, browsing a page or debugging Chrome.'],

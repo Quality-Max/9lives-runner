@@ -17,6 +17,7 @@ Fetching the site root without `Accept: text/html` returns the installer script 
 ## Start here
 
 - [Connect your coding agent](https://docs.9lives.run/docs/agent-setup) — Set up Codex or Claude Code, check MCP tools and run a trusted spec.
+- [Agent-ready Playwright results](https://docs.9lives.run/docs/agent-results) — Compare Playwright JSON, CTRF, Smart Reporter, Report MCP and 9lives. Read pass, failure and timeout results in CI or fetch one failure over MCP.
 - [Explain a single failing Playwright spec](https://docs.9lives.run/docs/run-one-playwright-spec) — Run one Chromium spec with a coding agent, locate the failed assertion and explain why checkout showed $20 while the shop saved $25.
 - [Verify which tests actually ran](https://docs.9lives.run/docs/which-playwright-tests-ran) — Check test titles, statuses and skips against the planned Playwright selection. Reproduce two green runs that cover different amounts of work.
 - [Choose a local Playwright MCP server](https://docs.9lives.run/docs/playwright-mcp-options) — Compare 9lives MCP, Microsoft Playwright MCP and Chrome DevTools MCP for running existing TypeScript specs, browsing a page or debugging Chrome.
@@ -337,7 +338,7 @@ Other MCP hosts use the same command. If another `9l` may come first on `PATH`, 
 }
 ```
 
-The server exposes these tools: `run_test`, `heal_test`, `assess_test`, `confirm_finding`, `prove_wrong_target`, `scan_url`, `inspect_page`, `inspect_screen` and `generate_playwright_repro`. Only `run_test` status `passed` means the spec passed with complete, validated evidence; `incomplete` is never a pass. `generate_playwright_repro` writes a spec and runs nothing; execute it with `run_test`. Paths must stay inside the directory the server started in.
+The server exposes these tools: `run_test`, `list_failures`, `get_failure`, `heal_test`, `assess_test`, `confirm_finding`, `prove_wrong_target`, `scan_url`, `inspect_page`, `inspect_screen` and `generate_playwright_repro`. Only `run_test` status `passed` means the spec passed with complete, validated evidence; `incomplete` is never a pass. `generate_playwright_repro` writes a spec and runs nothing; execute it with `run_test`. Paths must stay inside the directory the server started in.
 
 ### Estimate what a task costs an agent in tokens
 

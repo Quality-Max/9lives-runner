@@ -144,7 +144,7 @@ func TestMCPProtocolFraming(t *testing.T) {
 			}
 		}
 	}
-	if strings.Join(names, ",") != "prove_wrong_target,run_test,heal_test,assess_test,confirm_finding,scan_url,inspect_page,inspect_screen,generate_playwright_repro" {
+	if strings.Join(names, ",") != "prove_wrong_target,run_test,heal_test,assess_test,confirm_finding,scan_url,inspect_page,inspect_screen,generate_playwright_repro,list_failures,get_failure" {
 		t.Fatalf("tools %v", names)
 	}
 	for line, code := range map[string]float64{
@@ -613,6 +613,29 @@ func TestMCPRunTestReturnsEachFailureAndItsErrorContext(t *testing.T) {
 	if strings.Contains(context, "me@example.com") || !strings.Contains(context, `- textbox "E-mail" [ref=e2]`) {
 		t.Fatalf("typed value survived in failureContext: %q", context)
 	}
+	compact, failed := h.toolCall(t, 2, "run_test", map[string]any{"spec": "login.spec.ts", "summary_only": true})
+	if failed || compact["status"] != "failed" || compact["failures"] != nil || compact["failureContext"] != nil {
+		t.Fatal("unexpected compact result")
+	}
+	run := compact["runId"]
+	index, failed := h.toolCall(t, 3, "list_failures", map[string]any{"runId": run})
+	if failed || index["status"] != "failed" || index["truncated"] != false {
+		t.Fatal("missing failure index")
+	}
+	entries := index["failures"].([]any)
+	if len(entries) != 1 || entries[0].(map[string]any)["message"] != nil {
+		t.Fatal("unexpected summary")
+	}
+	detail, failed := h.toolCall(t, 4, "get_failure", map[string]any{"runId": run, "id": entries[0].(map[string]any)["id"]})
+	if failed || detail["failure"].(map[string]any)["message"] != failure["message"] || detail["failure"].(map[string]any)["attachments"] != nil {
+		t.Fatal("incorrect diagnostic")
+	}
+	for i, bad := range []map[string]any{{"runId": run}, {"runId": run, "id": 0}, {"runId": run, "id": 2}, {"runId": "../x", "id": 1}, {"runId": run, "id": 1, "path": "x"}} {
+		if _, failed := h.toolCall(t, 5+i, "get_failure", bad); !failed {
+			t.Fatal("accepted invalid lookup")
+		}
+	}
+
 }
 
 // runReceipt reads the receipt of a run_test result from where the tool's
@@ -671,5 +694,33 @@ func TestMCPRunResultSaysNothingTwice(t *testing.T) {
 	}
 	if mcpSummary(nil) != nil || mcpSummary(&runner.FailureSummary{Stop: "made up"}) != nil {
 		t.Fatal("a missing or malformed summary was reported")
+	}
+}
+
+func TestMCPFailureIndexIsolation(t *testing.T) {
+	var s, other mcpServer
+	for i := 0; i <= recentRuns; i++ {
+		s.rememberFailures(mcpRunResult{RunID: strconv.Itoa(i), Status: "incomplete"})
+	}
+	for _, server := range []*mcpServer{&s, &other} {
+		if _, err := server.lookupFailure("list_failures", json.RawMessage(`{"runId":"0"}`)); err == nil {
+			t.Fatal("evicted entry")
+		}
+	}
+	if _, err := other.lookupFailure("list_failures", json.RawMessage(`{"runId":"1"}`)); err == nil {
+		t.Fatal("session crossed")
+	}
+	result, err := s.lookupFailure("list_failures", json.RawMessage(`{"runId":"1"}`))
+	if err != nil || result.(failureIndex).Status != "incomplete" || len(result.(failureIndex).Failures) != 0 {
+		t.Fatal("lost incomplete verdict")
+	}
+	s.rememberFailures(mcpRunResult{RunID: "target", Status: "failed", FailureCount: 2, mcpTargetResult: &mcpTargetResult{FailureSummary: &mcpFailureSummary{Tests: []mcpFailedTest{{Class: "assertion", Operation: "assert-text"}}}}})
+	index, err := s.lookupFailure("list_failures", json.RawMessage(`{"runId":"target"}`))
+	if err != nil || !index.(failureIndex).Truncated {
+		t.Fatal("missing truncation")
+	}
+	detail, err := s.lookupFailure("get_failure", json.RawMessage(`{"runId":"target","id":1}`))
+	if err != nil || detail.(map[string]any)["failure"].(mcpFailedTest).Operation != "assert-text" {
+		t.Fatal("missing target operation")
 	}
 }

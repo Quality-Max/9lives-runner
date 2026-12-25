@@ -11,6 +11,7 @@ platform to distinguish an assertion failure from a missing report.
 | Guide | Start here when |
 | --- | --- |
 | [Quickstart](run-existing-project.md) | You want to run one existing Playwright spec without adding the SDK |
+| [Agent-ready Playwright results](agent-results.md) | Choose a reporter, read JSON in CI or fetch a failure over MCP |
 | [Run one Playwright spec](run-one-playwright-spec.md) | Explain a single failing Playwright spec |
 | [Which tests actually ran?](which-playwright-tests-ran.md) | Verify which tests actually ran |
 | [Local MCP options](playwright-mcp-options.md) | Choose a local Playwright MCP server |

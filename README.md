@@ -17,6 +17,40 @@ required report makes the run `incomplete`.
 
 [Run your first test](#install-and-run) · [Connect your agent](docs/agent-setup.md) · [Try the $5 demo](https://9lives.run/transfer-demo)
 
+## Agent-ready Playwright results
+
+Can a coding agent tell the difference between three passing tests and zero
+tests run? [Install 9lives](docs/install.md) and try this in the
+[ticket shop](examples/ticket-shop/README.md#run-the-ticket-shop) or substitute your own spec.
+
+```sh
+9l run tests/booking.spec.ts --retries 0 --format json
+```
+
+Here are selected fields from three Chromium runs, in order — a clean shop,
+a broken discount and a timeout. Check `outcome` first. Both the first and
+last runs have zero failures.
+
+```json
+{"outcome":"passed","complete":true,"receipts":[{"validated":true,"executedTests":3,"failureCount":0}]}
+```
+
+```json
+{"outcome":"failed","complete":false,"receipts":[{"validated":true,"executedTests":3,"failureCount":1}]}
+```
+
+```json
+{"outcome":"incomplete","complete":false,"receipts":[{"validated":false,"executedTests":0,"failureCount":0}]}
+```
+
+[Reproduce all three runs and compare reporters](docs/agent-results.md).
+Already using `npx playwright test`? Install `@9l/playwright` and add
+`--reporter=@9l/playwright/agent-reporter` for compact JSON without a CLI.
+With [MCP](docs/mcp.md), use `run_test`, `list_failures` and `get_failure`
+to inspect one failure at a time.
+
+## Mobile performance
+
 In our Android tests, median cold-run time was **23.94 s** with 9lives and
 **42.56 s** with [Maestro](#how-did-9lives-compare-with-maestro) over 19 complete pairs.
 In a separate [Appium study](#how-did-the-typescript-sdk-compare-with-appium),
@@ -519,8 +553,8 @@ shows recorded before/after receipts on one synthetic app.
 
 | Component | Qualified |
 | --- | --- |
-| CLI and `@9l/playwright` | 0.11.1, released together. Install matching versions |
-| `@playwright/test` | 1.61.1 through 1.66.0 with 0.11.1 |
+| CLI and `@9l/playwright` | 0.12.0, released together. Install matching versions |
+| `@playwright/test` | 1.61.1 through 1.66.0 with 0.12.0 |
 | Browser | Chromium only |
 | Node | 24 tested, 22 minimum |
 | CLI platforms | macOS, Linux and Windows on amd64 and arm64 |

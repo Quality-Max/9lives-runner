@@ -51,6 +51,7 @@ npm run test:faults`}</Sample>
 Use run_test on the same file. Require three passes and zero skips. Report any missing evidence. Leave the tests unchanged.`}</Sample>
     <h2 id="agent-guides">What should a coding agent check?</h2>
     <ul>
+      <li><a href={docsUrl('/docs/agent-results')}>Compare reporters and get agent-ready Playwright results</a></li>
       <li><a href={docsUrl('/docs/run-one-playwright-spec')}>Explain a single failing Playwright spec</a></li>
       <li><a href={docsUrl('/docs/which-playwright-tests-ran')}>Verify which tests actually ran</a></li>
       <li><a href={docsUrl('/docs/playwright-mcp-options')}>Choose a local Playwright MCP server</a></li>

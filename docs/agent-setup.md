@@ -6,6 +6,7 @@ ordinary tests.
 
 ## Playwright guides for coding agents
 
+- [Get agent-ready Playwright results](agent-results.md)
 - [Explain a single failing Playwright spec](run-one-playwright-spec.md)
 - [Verify which tests actually ran](which-playwright-tests-ran.md)
 - [Choose a local Playwright MCP server](playwright-mcp-options.md)
