@@ -72,7 +72,8 @@ it('connects agent discovery to visible setup instructions and the published evi
   const schemas = Array.from(container.querySelectorAll('script[type="application/ld+json"]'), node => JSON.parse(node.textContent!));
   const dataset = schemas.find(item => item['@type'] === 'Dataset');
   expect(dataset.creator.name).toBe('QualityMax');
-  expect(dataset.url).toBe(url + '#data');
+  expect(dataset.url).toBe(url);
+  expect(dataset['@id']).toBe(url + '#data');
   const csv = screen.getByRole('link', { name: /Download the paired results/ });
   expect(dataset.distribution.contentUrl).toBe('https://9lives.run' + csv.getAttribute('href'));
 });

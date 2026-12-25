@@ -13,7 +13,7 @@ const request = 'Use 9lives to assess tests/checkout.spec.ts, then run it once i
 export default function Cedar() {
   return <Study study={cedar}>
     <JsonLd data={{
-      '@type': 'Dataset', '@id': origin + cedar.path + '#data', url: origin + cedar.path + '#data',
+      '@type': 'Dataset', '@id': origin + cedar.path + '#data', url: origin + cedar.path,
       name: 'Cedar v2 paired browser test results', creator: publisher, datePublished: cedar.date,
       description: '220 paired local runs of two Codex-written suites on five synthetic apps, with 100 seeded defects in two layouts and 20 clean controls per suite. Case labels are anonymous.',
       about: project, mainEntityOfPage: origin + cedar.path,
