@@ -38,6 +38,7 @@ valid even when the assertion fails. If the device never starts, the amount stay
 | --- | --- |
 | Run a Chromium spec I already have | [Install the CLI](#install-and-run) and use your existing Playwright project. |
 | Let Codex or Claude Code check a change | [Connect the MCP server](#give-it-to-your-coding-agent) and inspect the result for each target. |
+| Give Codex or Claude Code structured results from existing Playwright specs | [Compare Playwright JSON and 9lives on the same checkout](docs/agent-setup.md#compare-playwright-json-and-9lives). |
 | Catch a duplicate order after a retry | [Run the ticket shop](examples/ticket-shop/README.md) with [GitHub Actions](.github/workflows/ticket-shop.yml), [GitLab CI](examples/ticket-shop/.gitlab-ci.yml) or [VS Code](examples/ticket-shop/.vscode/tasks.json). |
 | Share checks across web and mobile | [Use the shared fixture](#one-spec-three-targets) with matching controls in each app. |
 | Port an Appium flow written in WebdriverIO | [Try the experimental NativeSteps adapter](docs/native-steps.md) to reuse supported calls such as `setValue()` and `click()` with mapped test IDs. |
@@ -255,6 +256,17 @@ before moving any existing tests.
 
 Compare [9lives and Appium](https://9lives.run/compare/appium) for device support.
 Check the [device and platform limits](#compatibility) before choosing a runner.
+
+## Which business logic bugs did the browser tests catch?
+
+In [QualityMax’s Cedar v2 benchmark](https://9lives.run/research/cedar-v2),
+two separate Codex sessions each wrote one local test suite for five synthetic
+apps. The 9lives suite caught **97 of 100** hidden bugs and the e2e.com suite
+caught **96**. Both missed the same three. Leave out the shop and both scored
+77/80. One suite per tool gives us no estimate of how often that gap repeats.
+
+[Explore the 100 cases](https://9lives.run/research/cedar-v2#results) ·
+[Read the scoring rules](https://9lives.run/research/cedar-v2#scoring)
 
 ## How did 9lives compare with Maestro?
 

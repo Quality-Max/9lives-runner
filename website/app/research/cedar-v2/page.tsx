@@ -57,7 +57,7 @@ export default function Cedar() {
         <p>{request}</p>
       </div>
       <p>Check the result yourself. A valid report can contain a failed assertion. A missing report leaves the run incomplete. A passing test tells you only about the assertions it executed.</p>
-      <p>For repeat use, see the <a href={docsUrl('/docs/agent-setup')}>agent setup guide</a> and the optional <a href={repository + '/tree/main/skills/9lives-qa'}>9lives QA skill</a>. Cedar used Codex for test authoring. We didn’t benchmark Claude Code or compare MCP clients.</p>
+      <p><a href={docsUrl('/docs/agent-setup#compare-playwright-json-and-9lives')}>Compare Playwright JSON and 9lives on the same checkout</a>. Run a healthy shop, a shop that saves the wrong total and a forced timeout. For repeat use, see the optional <a href={repository + '/tree/main/skills/9lives-qa'}>9lives QA skill</a>. Cedar used Codex for test authoring. We didn’t benchmark Claude Code or compare MCP clients.</p>
     </section>
     <section>
       <h2>What did we compare?</h2>

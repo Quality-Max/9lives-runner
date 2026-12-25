@@ -63,6 +63,10 @@ it('connects agent discovery to visible setup instructions and the published evi
     expect(guide.getByText(command)).toBeTruthy();
     expect(guide.getByRole('button', { name: 'Copy ' + command })).toBeTruthy();
   }
+  const comparison = new URL(guide.getByRole<HTMLAnchorElement>('link', { name: /Compare Playwright JSON/ }).href);
+  expect(comparison.origin).toBe('https://docs.9lives.run');
+  const { pages } = JSON.parse(readFileSync('.docs/content.json', 'utf8'));
+  expect(pages[comparison.pathname].ids).toContain(comparison.hash.slice(1));
   expect(guide.getByText(/without a separate prompt/)).toBeTruthy();
   expect(guide.getByText(/didn’t benchmark Claude Code/)).toBeTruthy();
   const schemas = Array.from(container.querySelectorAll('script[type="application/ld+json"]'), node => JSON.parse(node.textContent!));
