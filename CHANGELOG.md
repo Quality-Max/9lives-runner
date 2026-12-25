@@ -4,6 +4,21 @@ From 0.2.0 the CLI and `@9l/playwright` share one version and are released
 together by one `v<version>` tag. Earlier entries keep their separate CLI and
 SDK versions.
 
+## Unreleased
+
+### Added
+
+- Experimental: run an Android spec without an emulator.
+  `nativeApksimTargetDriver` uses Google's `android apksim`, which runs a
+  trusted APK as a process on an Apple silicon Mac. Receipts record
+  `device: "apksim"` and never an emulator. See the
+  [guide](docs/apksim.md) for its limits.
+
+### Changed
+
+- The Android agent source changed. Run `9l driver install android` after
+  upgrading.
+
 ## 0.11.1 — 2026-12-21
 
 Upgrade the 9lives CLI and `@9l/playwright` to 0.11.1 together. This patch

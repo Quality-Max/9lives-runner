@@ -97,6 +97,9 @@
         "signer": {
           "type": "string"
         },
+        "simulator": {
+          "type": "string"
+        },
         "testId": {
           "type": "string"
         },

@@ -24,6 +24,11 @@ for name in ("receipt","run-result","run-status"):
     del physical["emulator"]
     physical.update(device="physical",deviceHash="d"*64)
     assert validator.is_valid(physical), name+": physical runtime rejected"
+    simulated=dict(runtime)
+    del simulated["emulator"]
+    simulated.update(device="apksim",simulator="1.1.17205650",deviceProtocol="9l.device/1",agentSHA256="d"*64,appium="",uiautomator2="")
+    assert validator.is_valid(simulated), name+": apksim runtime rejected"
+    assert not validator.is_valid(dict(simulated,simulator=1)), name+": untyped simulator accepted"
     unbound=dict(physical)
     del unbound["testId"]
     assert not validator.is_valid(unbound), name+": unbound runtime accepted"

@@ -19,6 +19,7 @@ platform to distinguish an assertion failure from a missing report.
 | [Install](install.md) | You need the npm SDK and Go CLI |
 | [Explainer](https://quality-max.github.io/9lives-runner/) ([source](explainer/README.md)) | You want the framework overview, local setup, cloud workflow, and capability boundaries |
 | [Android driver](android-driver.md) | You want the Appium setup or the opt-in [9lives instrumentation agent](device-protocol.md#android-instrumentation) |
+| [Android without an emulator](apksim.md) | You want quick local feedback from Google's experimental host-process simulator |
 | [iOS Simulator](ios-driver.md) | You want the Appium setup or the opt-in [9lives XCTest agent and device protocol](device-protocol.md) |
 | [Local checkout demo](../demo/README.md) | You want an executed result without an application server |
 | [Login goal example](login-goal-example.md) | You want an optional isolated SDK harness for bounded login-modal actions |

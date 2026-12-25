@@ -217,14 +217,18 @@ type Receipt struct {
 // AndroidRuntime is sanitized, worker-reported app/build/runtime attribution.
 // It does not establish independent behavioral verification.
 type AndroidRuntime struct {
-	TestID         string `json:"testId"`
-	AppPackage     string `json:"appPackage"`
-	APKSHA256      string `json:"apkSHA256"`
-	API            string `json:"api"`
-	Release        string `json:"release"`
-	ABI            string `json:"abi"`
-	Emulator       string `json:"emulator,omitempty"`
+	TestID     string `json:"testId"`
+	AppPackage string `json:"appPackage"`
+	APKSHA256  string `json:"apkSHA256"`
+	API        string `json:"api"`
+	Release    string `json:"release"`
+	ABI        string `json:"abi"`
+	Emulator   string `json:"emulator,omitempty"`
+	// Device is empty for an emulator, "physical" for an attached phone or
+	// "apksim" for Google's host-process simulator, whose Android CLI
+	// version is Simulator. The three are never interchangeable evidence.
 	Device         string `json:"device,omitempty"`
+	Simulator      string `json:"simulator,omitempty"`
 	DeviceHash     string `json:"deviceHash,omitempty"`
 	Appium         string `json:"appium"`
 	UIAutomator2   string `json:"uiautomator2"`

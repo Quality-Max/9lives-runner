@@ -19,8 +19,10 @@ import {installedDriver} from './installed-driver';
 import {deviceAgentActions, type TextLabels} from './device-agent';
 import {allocatedPort, releaseForward, type AndroidForward} from './android-forward';
 import {agentPackage, androidAgentSocket, androidFailure as failure, connectAndroidAgent, hostGatewayProbe, waitForHostGateway} from './android-agent';
+import {command, freePort, stop, timeout} from './android-process';
 import {androidVersions, validAndroidRuntime, type AndroidRuntime} from './android-runtime';
 import {androidDefaults, androidToolPaths, androidToolingPaths} from './android-env';
+export {nativeApksimTargetDriver, type NativeApksimTargetOptions} from './apksim';
 export {androidVersions, androidRuntimeType, validAndroidRuntime, type AndroidRuntime} from './android-runtime';
 export {androidDefaults, androidSdkCandidates, androidSdkVariables, androidToolPaths, androidToolingPaths, androidToolsInstall, androidBuildTools, type AndroidDefaults, type AndroidSource} from './android-env';
 /** Explicit aliases for apps without resource IDs. Each names exactly one
@@ -148,26 +150,6 @@ export function androidLeasePath(serial: string) {
   return join(homedir(), '.9lives', 'android-leases', `9l-android-${createHash('sha256').update(serial).digest('hex')}.lock`);
 }
 const elementKey = 'element-6066-11e4-a52e-4f735466cecf';
-const timeout = (c: TargetContext) => {
-  c.signal.throwIfAborted();
-  const remaining = c.deadlineMs - Date.now();
-  if (remaining <= 0) throw failure('deadline');
-  return remaining;
-};
-// Native command output stays in memory and never becomes an error message,
-// diagnostic artifact or receipt. These commands have explicit, fixed arguments.
-function command(file: string, args: string[], c: TargetContext, env: NodeJS.ProcessEnv, streams: 'stdout' | 'both' = 'stdout'): Promise<string> {
-  return new Promise((yes, no) => execFile(file, args, {
-    signal: c.signal, timeout: timeout(c), maxBuffer: 64 * 1024, env,
-  }, (error, stdout, stderr) => error ? no(failure('device_command_failed')) : yes((streams === 'both' ? `${stdout}\n${stderr}` : stdout).trim())));
-}
-async function freePort() {
-  const server = createServer();
-  await new Promise<void>((yes, no) => { server.once('error', no); server.listen(0, '127.0.0.1', yes); });
-  const port = (server.address() as {port: number}).port;
-  await new Promise<void>((yes, no) => server.close(error => error ? no(error) : yes()));
-  return port;
-}
 // The emulator reports its allocated console port to a private local socket
 // before boot. This ties adb's serial to our child without relying on custom
 // Android properties (which modern images may silently omit).
@@ -213,14 +195,6 @@ async function reportedConsole(path: string, c: TargetContext, start: () => Chil
     if (server.listening) await new Promise<void>(yes => server.close(() => yes()));
   }
 }
-async function stop(child?: ChildProcess) {
-  if (!child || !child.pid || child.exitCode !== null || child.signalCode !== null) return;
-  const exited = new Promise<void>(yes => child.once('exit', () => yes()));
-  child.kill('SIGTERM');
-  const timer = setTimeout(() => child.kill('SIGKILL'), 1500);
-  try { await exited; } finally { clearTimeout(timer); }
-}
-
 /** Optional local Android adapter. Appium/UiAutomator2 owns native automation;
  * Go still owns scheduling/deadlines/receipts and this worker owns all handles.
  * No emulator, server, action or assertion is retried. */
