@@ -1,7 +1,7 @@
 {
   "name": "@9l/playwright",
-  "version": "0.11.1",
-  "description": "Playwright fixtures and the versioned 9lives Go engine bridge",
+  "version": "0.12.0",
+  "description": "Playwright JSON reporter for coding agents, cross-platform fixtures and the 9lives engine bridge",
   "license": "Apache-2.0",
   "homepage": "https://github.com/Quality-Max/9lives-runner/blob/main/packages/playwright/README.md",
   "repository": {
@@ -16,6 +16,7 @@
   "types": "dist/index.d.ts",
   "exports": {
     ".": {"types": "./dist/index.d.ts", "default": "./dist/index.js"},
+    "./agent-reporter": {"types": "./dist/agent-reporter.d.ts", "default": "./dist/agent-reporter.js"},
     "./reporter": {"types": "./dist/reporter.d.ts", "default": "./dist/reporter.js"},
     "./native-steps": {"types": "./dist/native-steps.d.ts", "default": "./dist/native-steps.js"},
     "./android": {"types": "./dist/android.d.ts", "default": "./dist/android.js"},

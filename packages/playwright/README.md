@@ -4,6 +4,24 @@ Use Playwright Test to check a shared workflow in Chromium, an Android
 emulator and iOS Simulator. The [9lives runner](https://github.com/Quality-Max/9lives-runner)
 selects the target and validates one execution receipt per job.
 
+## Agent-ready Playwright results
+
+Run ordinary Playwright specs with a standalone reporter. Replace the spec
+path with yours. No 9lives CLI, account or fixture change is required.
+
+```sh
+npm install --save-dev @9l/playwright
+npx playwright test tests/booking.spec.ts --reporter=@9l/playwright/agent-reporter > agent.json
+```
+
+The reporter writes a single JSON object to stdout with Playwright's final
+status, counts for every selected test and up to 100 test records, unexpected
+outcomes first. Keep the command's exit code. Missing JSON means you have no
+report. For validated receipts and the `incomplete` verdict, use the CLI.
+
+[See the schema, GitHub Actions example and comparison](https://docs.9lives.run/docs/agent-results)
+or [inspect failures via MCP](https://docs.9lives.run/docs/mcp).
+
 ## Share a TypeScript test
 
 Use `createTargetTest` to configure the web page and the native driver for
@@ -52,11 +70,11 @@ completing does not verify that behavior.
 Published on [npm](https://www.npmjs.com/package/@9l/playwright):
 
 ```sh
-npm install --save-dev @9l/playwright@0.11.1 @playwright/test@1.66.0
+npm install --save-dev @9l/playwright@0.12.0 @playwright/test@1.66.0
 npm exec playwright install chromium
 ```
 
-Use Node 24 (Node 22 minimum) and Chromium. With the 0.11.1 CLI, use
+Use Node 24 (Node 22 minimum) and Chromium. With the 0.12.0 CLI, use
 Playwright 1.61.1 through 1.66.0.
 The SDK accepts `@playwright/test` `>=1.61.1 <2`. Qualified runner targets are
 macOS, Linux and Windows on amd64 and arm64.
@@ -126,7 +144,7 @@ Appium 3.8.0 and UiAutomator2 8.7.0, with the same `app` fixture a web
 target uses. It is qualified on API 35 emulators and one Android 17 phone;
 see [Android setup and qualification limits](https://github.com/Quality-Max/9lives-runner/blob/main/docs/android-driver.md).
 
-1. Install the matching 0.11.1 CLI and `@9l/playwright` together (see
+1. Install the matching 0.12.0 CLI and `@9l/playwright` together (see
    [installation](https://github.com/Quality-Max/9lives-runner/blob/main/docs/install.md)),
    and the pinned automation tooling once, outside your project:
 

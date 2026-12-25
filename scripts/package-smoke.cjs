@@ -49,7 +49,7 @@ try {
   assert.equal(packed[0].name, manifest.name);
   assert.equal(packed[0].version, manifest.version);
   const modules = [
-    'index', 'goal', 'protocol', 'prove', 'reporter', 'targets', 'target-setup', 'open-timings',
+    'index', 'goal', 'protocol', 'prove', 'reporter', 'agent-reporter', 'targets', 'target-setup', 'open-timings',
     'device-protocol', 'device-agent', 'device-batch', 'native-steps', 'installed-driver', 'android-agent', 'ios-agent',
     'android', 'android-runtime', 'android-device', 'android-env', 'android-forward', 'prepare-biometric-avd',
     'ios', 'ios-runtime', 'stable-switch', 'flutter-semantics', 'origin-evidence', 'origin-proxy', 'origins',
@@ -124,6 +124,17 @@ try {
     const ordinaryName = 'ordinary[1]& copy';
     fs.copyFileSync(path.join(consumer, 'tests/ordinary.spec.ts'), path.join(consumer, `tests/${ordinaryName}.spec.ts`));
     run(binary, consumer, ordinaryName, false, 'passed');
+  }
+  stage = 'standalone agent reporter';
+  const ordinary = path.join(consumer, 'tests/ordinary.spec.ts');
+  for (const [status, code] of [['passed', 0], ['failed', 1]]) {
+    if (code) fs.writeFileSync(ordinary, fs.readFileSync(ordinary, 'utf8').replace("toHaveText('Order confirmed: 1 item')", "toHaveText('Order missing', {timeout: 500})"));
+    const report = JSON.parse(call(process.execPath, [require.resolve('@playwright/test/cli', {paths: [consumer]}), 'test', 'tests/ordinary.spec.ts', '--reporter=@9l/playwright/agent-reporter'], consumer, [code]));
+    assert.equal(report.status, status);
+    assert.equal(report.tests[0].status, status);
+    assert.equal(report.counts.unexpected, code);
+    assert.equal(report.tests[0].file, 'ordinary.spec.ts');
+    assert.equal(JSON.stringify(report).includes('Order missing'), false);
   }
   stage = 'artifact admission';
   fs.mkdirSync(destination, {recursive: true});
