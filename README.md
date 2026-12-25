@@ -39,6 +39,7 @@ valid even when the assertion fails. If the device never starts, the amount stay
 | Run a Chromium spec I already have | [Install the CLI](#install-and-run) and use your existing Playwright project. |
 | Let Codex or Claude Code check a change | [Connect the MCP server](#give-it-to-your-coding-agent) and inspect the result for each target. |
 | Give Codex or Claude Code structured results from existing Playwright specs | [Compare Playwright JSON and 9lives on the same checkout](docs/agent-setup.md#compare-playwright-json-and-9lives). |
+| Find out what a green run covered | [Check the executed tests](docs/which-playwright-tests-ran.md), [review the checkout total](docs/checkout-total-assertion.md) or [browse all seven agent guides](docs/agent-setup.md#playwright-guides-for-coding-agents). |
 | Catch a duplicate order after a retry | [Run the ticket shop](examples/ticket-shop/README.md) with [GitHub Actions](.github/workflows/ticket-shop.yml), [GitLab CI](examples/ticket-shop/.gitlab-ci.yml) or [VS Code](examples/ticket-shop/.vscode/tasks.json). |
 | Share checks across web and mobile | [Use the shared fixture](#one-spec-three-targets) with matching controls in each app. |
 | Port an Appium flow written in WebdriverIO | [Try the experimental NativeSteps adapter](docs/native-steps.md) to reuse supported calls such as `setValue()` and `click()` with mapped test IDs. |

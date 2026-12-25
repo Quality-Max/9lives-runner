@@ -31,6 +31,13 @@ export const catalog = {
   'Coding agents': [
     ['mcp', 'MCP server', 'Connect a coding agent to the 9lives MCP server, inspect a page, run a trusted test and decide which operations require explicit approval.'],
     ['agent-setup', 'Agent setup', 'Set up a trusted workspace for a coding agent, connect the 9lives MCP server and install the QA skill to run and review Playwright tests.'],
+    ['run-one-playwright-spec', 'Run one Playwright spec', 'Run one Chromium spec with a coding agent, locate the failed assertion and explain why checkout showed $20 while the shop saved $25.'],
+    ['which-playwright-tests-ran', 'Which tests actually ran?', 'Check test titles, statuses and skips against the planned Playwright selection. Reproduce two green runs that cover different amounts of work.'],
+    ['playwright-mcp-options', 'Local MCP options', 'Compare 9lives MCP, Microsoft Playwright MCP and Chrome DevTools MCP for running existing TypeScript specs, browsing a page or debugging Chrome.'],
+    ['missing-playwright-report', 'Missing CI reports', 'Reproduce a failed assertion and a timeout in a local Playwright job. Read 9lives exit codes and receipt fields before deciding what CI should report.'],
+    ['checkout-total-assertion', 'Checkout total assertion', 'Review a Playwright checkout test for a missing final amount check. Prove what the existing assertion catches with a controlled discount defect.'],
+    ['local-browser-regression', 'Local browser regression', 'Run the same Chromium regression tests from Codex and Claude Code with Playwright or 9lives. Compare local CLI and MCP workflows without a testing account.'],
+    ['ai-browser-test-benchmarks', 'AI test benchmarks', 'Compare Cedar v2, WebTestBench and SWEeper-Bench. See how seeded business defects, real bug fixes and browser exploration change what each score means.'],
     ['agent-prompts', 'Example prompts', 'Give your coding agent a scoped task for a browser or mobile test. Use example prompts to request a reproduction and review execution evidence.'],
     ['meter', 'Token meter', 'Estimate the tokens a coding agent writes and reads through 9l, its MCP server or another tool. Compare one task across tools and check the limits.'],
     ['goals', 'Bounded goals', 'Use bounded natural-language goals in a Playwright test. Learn how the agent chooses observed controls and where to add explicit assertions.'],

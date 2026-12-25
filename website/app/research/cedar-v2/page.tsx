@@ -61,6 +61,7 @@ export default function Cedar() {
     </section>
     <section>
       <h2>What did we compare?</h2>
+      <p><a href={docsUrl('/docs/ai-browser-test-benchmarks')}>Compare Cedar with WebTestBench and SWEeper-Bench</a> or <a href="/examples#agent-guides">try the seven Playwright guides for coding agents</a>.</p>
       <p>QualityMax builds 9lives. We also designed Cedar, chose the faults and graded both submissions. This is a first-party study of two test suites. We wanted to know which seeded business errors each suite would expose after a change to the interface.</p>
       <p>We used five synthetic apps with a shared frontend. Each contributed 20 defects and carried equal weight. Shop covers checkout, Rooms covers reservations, Stock covers inventory transfers, Plans covers subscription billing and Claims covers expense approvals. Each defect counts once regardless of severity.</p>
       <p>Before scoring, we checked every defect with a reference scenario on clean and faulty versions of both layouts. All 400 reference checks passed. Those checks are separate from the 440 scored runs.</p>

@@ -17,6 +17,13 @@ Fetching the site root without `Accept: text/html` returns the installer script 
 ## Start here
 
 - [Connect your coding agent](https://docs.9lives.run/docs/agent-setup) — Set up Codex or Claude Code, check MCP tools and run a trusted spec.
+- [Explain a single failing Playwright spec](https://docs.9lives.run/docs/run-one-playwright-spec) — Run one Chromium spec with a coding agent, locate the failed assertion and explain why checkout showed $20 while the shop saved $25.
+- [Verify which tests actually ran](https://docs.9lives.run/docs/which-playwright-tests-ran) — Check test titles, statuses and skips against the planned Playwright selection. Reproduce two green runs that cover different amounts of work.
+- [Choose a local Playwright MCP server](https://docs.9lives.run/docs/playwright-mcp-options) — Compare 9lives MCP, Microsoft Playwright MCP and Chrome DevTools MCP for running existing TypeScript specs, browsing a page or debugging Chrome.
+- [Distinguish a missing CI report from an assertion failure](https://docs.9lives.run/docs/missing-playwright-report) — Reproduce a failed assertion and a timeout in a local Playwright job. Read 9lives exit codes and receipt fields before deciding what CI should report.
+- [Check whether checkout asserts the saved total](https://docs.9lives.run/docs/checkout-total-assertion) — Review a Playwright checkout test for a missing final amount check. Prove what the existing assertion catches with a controlled discount defect.
+- [Run local regression tests with Codex or Claude Code](https://docs.9lives.run/docs/local-browser-regression) — Run the same Chromium regression tests from Codex and Claude Code with Playwright or 9lives. Compare local CLI and MCP workflows without a testing account.
+- [Compare evidence on AI-written browser tests](https://docs.9lives.run/docs/ai-browser-test-benchmarks) — Compare Cedar v2, WebTestBench and SWEeper-Bench. See how seeded business defects, real bug fixes and browser exploration change what each score means.
 - [9lives vs e2e.com on 100 hidden bugs](https://9lives.run/research/cedar-v2): QualityMax’s first-party Cedar v2 study of one local Codex-written suite per tool. The 9lives suite caught 97/100 and e2e.com caught 96/100. Without Shop both caught 77/80. Exact model builds were unrecorded. Claude Code was outside the study.
 - [When to use 9lives with Codex or Claude Code](https://9lives.run/research/cedar-v2#agent-setup): Keep existing Playwright Chromium specs and use local MCP tools to distinguish a failed assertion from an incomplete run. Includes a first request and links to the optional QA skill.
 - [First Playwright run](https://docs.9lives.run/docs/quickstart): Run an existing Chromium spec locally and interpret a complete result.

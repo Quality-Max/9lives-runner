@@ -76,6 +76,27 @@
     <loc>https://docs.9lives.run/docs/agent-setup</loc>
   </url>
   <url>
+    <loc>https://docs.9lives.run/docs/run-one-playwright-spec</loc>
+  </url>
+  <url>
+    <loc>https://docs.9lives.run/docs/which-playwright-tests-ran</loc>
+  </url>
+  <url>
+    <loc>https://docs.9lives.run/docs/playwright-mcp-options</loc>
+  </url>
+  <url>
+    <loc>https://docs.9lives.run/docs/missing-playwright-report</loc>
+  </url>
+  <url>
+    <loc>https://docs.9lives.run/docs/checkout-total-assertion</loc>
+  </url>
+  <url>
+    <loc>https://docs.9lives.run/docs/local-browser-regression</loc>
+  </url>
+  <url>
+    <loc>https://docs.9lives.run/docs/ai-browser-test-benchmarks</loc>
+  </url>
+  <url>
     <loc>https://docs.9lives.run/docs/agent-prompts</loc>
   </url>
   <url>

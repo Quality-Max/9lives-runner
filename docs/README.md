@@ -11,6 +11,13 @@ platform to distinguish an assertion failure from a missing report.
 | Guide | Start here when |
 | --- | --- |
 | [Quickstart](run-existing-project.md) | You want to run one existing Playwright spec without adding the SDK |
+| [Run one Playwright spec](run-one-playwright-spec.md) | Explain a single failing Playwright spec |
+| [Which tests actually ran?](which-playwright-tests-ran.md) | Verify which tests actually ran |
+| [Local MCP options](playwright-mcp-options.md) | Choose a local Playwright MCP server |
+| [Missing CI reports](missing-playwright-report.md) | Distinguish a missing CI report from an assertion failure |
+| [Checkout total assertion](checkout-total-assertion.md) | Check whether checkout asserts the saved total |
+| [Local browser regression](local-browser-regression.md) | Run local regression tests with Codex or Claude Code |
+| [AI test benchmarks](ai-browser-test-benchmarks.md) | Compare evidence on AI-written browser tests |
 | [One TypeScript spec, three targets](../demo/transfer/README.md) | You want to use the Playwright Test `app` fixture to run a transfer on Chromium, Android and iOS Simulator and inspect each result |
 | [Ticket shop](../examples/ticket-shop/README.md) | Test discounts, retry safety and last-seat inventory with Playwright, GitHub Actions, GitLab CI, VS Code or MCP |
 | [Runnable first example](../demo/first-run/README.md) | You want a passing local checkout, a missed fault, and the assertion that catches it |
