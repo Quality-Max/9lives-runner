@@ -4,6 +4,16 @@ Run a trusted Playwright spec locally and give your coding agent a result
 for each target. No platform account or model provider is required for
 ordinary tests.
 
+## Playwright guides for coding agents
+
+- [Explain a single failing Playwright spec](run-one-playwright-spec.md)
+- [Verify which tests actually ran](which-playwright-tests-ran.md)
+- [Choose a local Playwright MCP server](playwright-mcp-options.md)
+- [Distinguish a missing CI report from an assertion failure](missing-playwright-report.md)
+- [Check whether checkout asserts the saved total](checkout-total-assertion.md)
+- [Run local regression tests with Codex or Claude Code](local-browser-regression.md)
+- [Compare evidence on AI-written browser tests](ai-browser-test-benchmarks.md)
+
 ## Connect Codex or Claude Code
 
 [Install the CLI](install.md) and run `9l doctor` in your project. For shared

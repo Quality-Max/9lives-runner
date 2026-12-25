@@ -49,5 +49,15 @@ npm run test:faults`}</Sample>
     <p>For a coding agent, start the <a href={docsUrl('/docs/mcp')}>MCP server</a> in the trusted ticket shop directory. Ask the agent to check the actual run as well as read the spec.</p>
     <Sample label="Prompt for an agent with 9lives MCP">{`Use assess_test on tests/booking.spec.ts. How does the test detect a duplicate booking?
 Use run_test on the same file. Require three passes and zero skips. Report any missing evidence. Leave the tests unchanged.`}</Sample>
+    <h2 id="agent-guides">What should a coding agent check?</h2>
+    <ul>
+      <li><a href={docsUrl('/docs/run-one-playwright-spec')}>Explain a single failing Playwright spec</a></li>
+      <li><a href={docsUrl('/docs/which-playwright-tests-ran')}>Verify which tests actually ran</a></li>
+      <li><a href={docsUrl('/docs/playwright-mcp-options')}>Choose a local Playwright MCP server</a></li>
+      <li><a href={docsUrl('/docs/missing-playwright-report')}>Distinguish a missing CI report from an assertion failure</a></li>
+      <li><a href={docsUrl('/docs/checkout-total-assertion')}>Check whether checkout asserts the saved total</a></li>
+      <li><a href={docsUrl('/docs/local-browser-regression')}>Run local regression tests with Codex or Claude Code</a></li>
+      <li><a href={docsUrl('/docs/ai-browser-test-benchmarks')}>Compare evidence on AI-written browser tests</a></li>
+    </ul>
   </Guide>;
 }
