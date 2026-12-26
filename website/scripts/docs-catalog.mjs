@@ -3,6 +3,7 @@ export const catalog = {
   'Start here': [
     ['testing-workflows', 'Core features', 'Choose a 9lives workflow for an existing Playwright project, a native mobile app or a coding agent. See what each result can establish.'],
     ['quickstart', 'First Playwright run', 'Run an existing Playwright spec in Chromium with the 9lives CLI. Read the result and find evidence files without adding an SDK or account.', 'docs/run-existing-project.md'],
+    ['qualitymax-cloud', 'Local or hosted Playwright?', 'Choose between 9lives, QualityMax Cloud and a connected local agent. Investigate a checkout failure from Codex or Claude Code and keep each run’s evidence separate.'],
     ['install', 'Installation', 'Install the 9lives CLI on macOS, Linux or Windows, add it to your PATH and check that your Playwright SDK and CLI versions match.'],
     ['read-results', 'Reading results', 'Read a 9lives test receipt, locate failed assertions and distinguish a failed test from an incomplete run or an invalid report.'],
     ['setup-diagnostics', 'Troubleshooting', 'Use 9l doctor to diagnose a missing browser, project configuration errors and missing Android or iOS driver prerequisites before running tests.'],

@@ -49,6 +49,14 @@ Already using `npx playwright test`? Install `@9l/playwright` and add
 With [MCP](docs/mcp.md), use `run_test`, `list_failures` and `get_failure`
 to inspect one failure at a time.
 
+### Need shared runs?
+
+[QualityMax Cloud](https://docs.qualitymax.io/qualitymax-cloud/) can generate
+a Playwright test from a staging URL, run it in a managed sandbox and keep
+results in a team project. Connect [Codex or Claude Code](https://docs.qualitymax.io/quickstart-mcp/)
+to investigate a specific execution. Local 9lives works without an account.
+[Compare the workflows](docs/qualitymax-cloud.md).
+
 ## Mobile performance
 
 In our Android tests, median cold-run time was **23.94 s** with 9lives and
