@@ -55,7 +55,7 @@ to inspect one failure at a time.
 a Playwright test from a staging URL, run it in a managed sandbox and keep
 results in a team project. Connect [Codex or Claude Code](https://docs.qualitymax.io/quickstart-mcp/)
 to investigate a specific execution. Local 9lives works without an account.
-[Compare the workflows](docs/qualitymax-cloud.md).
+[Compare the workflows](docs/qualitymax-cloud.md). Or [try the three checkout controls](https://github.com/Quality-Max/qualitymax/tree/main/examples/checkout) with Playwright and inspect the assertion that catches a lost discount.
 
 ## Mobile performance
 

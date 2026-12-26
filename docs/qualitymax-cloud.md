@@ -17,6 +17,11 @@ browser execution and a shared record of what ran.
 
 ## Follow one failure across environments
 
+Choose the evidence you need. The [standalone Playwright example](https://github.com/Quality-Max/qualitymax/tree/main/examples/checkout)
+changes the current cart and reopens Order 41 in the same tab. It catches
+a wrong value in the history view. The [9lives ticket shop](checkout-total-assertion.md)
+also reads a separate orders endpoint. Use that approach to check the stored record.
+
 Suppose checkout displays the discounted price but a reopened order shows
 the original price. Start with the [local ticket shop](../examples/ticket-shop/README.md#run-the-ticket-shop).
 In the example directory, run the broken version. Expect a nonzero exit.
@@ -34,6 +39,10 @@ project and use a staging address the runner can reach. A sandbox cannot
 reach your laptop's localhost through its own loopback address. Review
 the generated test, run it and open **Runs → Test results**. Use dedicated
 test data and test payments. Check plan allowances before starting.
+
+[Review a discovery proposal](https://docs.qualitymax.io/discovery-generation/) against the offer terms.
+For a completed execution, [inspect the existing result](https://docs.qualitymax.io/execution/#inspect-a-saved-run-with-mcp)
+before you let an agent retry checkout.
 
 Give an agent connected to the hosted project this question.
 

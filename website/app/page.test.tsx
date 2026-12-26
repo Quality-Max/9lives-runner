@@ -132,5 +132,7 @@ it('links the hosted workflow to setup and an execution comparison', () => {
   render(<Home />);
   expect(screen.getByRole('link', { name: /Need shared runs/ }).getAttribute('href')).toBe('#cloud');
   expect(screen.getByRole('link', { name: /Start with QualityMax Cloud/ }).getAttribute('href')).toBe('https://docs.qualitymax.io/qualitymax-cloud/');
+  expect(screen.getByRole('link', { name: /runnable checkout example/ }).getAttribute('href')).toBe('https://github.com/Quality-Max/qualitymax/tree/main/examples/checkout');
+  expect(screen.getByRole('link', { name: /Inspect a saved Cloud run/ }).getAttribute('href')).toBe('https://docs.qualitymax.io/execution/#inspect-a-saved-run-with-mcp');
   expect(screen.getByRole('link', { name: /Compare local and hosted runs/ }).getAttribute('href')).toBe('https://docs.9lives.run/docs/qualitymax-cloud');
 });
