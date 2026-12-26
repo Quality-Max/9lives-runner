@@ -16,6 +16,7 @@ Fetching the site root without `Accept: text/html` returns the installer script 
 
 ## Start here
 
+- [Runnable checkout controls](https://github.com/Quality-Max/qualitymax/tree/main/examples/checkout) — Compare checkout and order history in one tab and reproduce a lost discount with Playwright.
 - [Local Playwright or QualityMax Cloud?](https://docs.9lives.run/docs/qualitymax-cloud) — Choose local results, a connected local agent or managed Playwright execution with shared run history. The hosted MCP connection is separate.
 
 - [Connect your coding agent](https://docs.9lives.run/docs/agent-setup) — Set up Codex or Claude Code, check MCP tools and run a trusted spec.
