@@ -182,6 +182,7 @@ Copy `skills/qualitymax-connected-qa/` into
 `.agents/skills/qualitymax-connected-qa/` using the same convention as above.
 The connected skill is self-contained; the local QA skill is optional.
 
+[Compare 9lives and QualityMax Cloud](qualitymax-cloud.md) to choose where to run and store the evidence.
 Connect the customer's QualityMax MCP server separately using the
 [QualityMax MCP setup guide](https://docs.qualitymax.io/quickstart-mcp/).
 Native `9l mcp` provides local tools; it does not proxy the hosted account.

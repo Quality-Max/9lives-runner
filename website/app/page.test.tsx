@@ -127,3 +127,10 @@ it('links the experimental QTML example to the contract and the runnable experim
     'https://github.com/Quality-Max/9lives-runner/blob/main/docs/prove.md#wrong-target-fixture-experiment',
   ]);
 });
+
+it('links the hosted workflow to setup and an execution comparison', () => {
+  render(<Home />);
+  expect(screen.getByRole('link', { name: /Need shared runs/ }).getAttribute('href')).toBe('#cloud');
+  expect(screen.getByRole('link', { name: /Start with QualityMax Cloud/ }).getAttribute('href')).toBe('https://docs.qualitymax.io/qualitymax-cloud/');
+  expect(screen.getByRole('link', { name: /Compare local and hosted runs/ }).getAttribute('href')).toBe('https://docs.9lives.run/docs/qualitymax-cloud');
+});

@@ -16,6 +16,8 @@ Fetching the site root without `Accept: text/html` returns the installer script 
 
 ## Start here
 
+- [Local Playwright or QualityMax Cloud?](https://docs.9lives.run/docs/qualitymax-cloud) — Choose local results, a connected local agent or managed Playwright execution with shared run history. The hosted MCP connection is separate.
+
 - [Connect your coding agent](https://docs.9lives.run/docs/agent-setup) — Set up Codex or Claude Code, check MCP tools and run a trusted spec.
 - [Agent-ready Playwright results](https://docs.9lives.run/docs/agent-results) — Compare Playwright JSON, CTRF, Smart Reporter, Report MCP and 9lives. Read pass, failure and timeout results in CI or fetch one failure over MCP.
 - [Explain a single failing Playwright spec](https://docs.9lives.run/docs/run-one-playwright-spec) — Run one Chromium spec with a coding agent, locate the failed assertion and explain why checkout showed $20 while the shop saved $25.

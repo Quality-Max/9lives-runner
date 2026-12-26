@@ -15,6 +15,9 @@ run verdict and the number of tests that ran before asking it for a fix.
 | [9lives standalone reporter](#use-plain-playwright) | You want a small stdout summary in an existing suite | Playwright status, outcome counts and up to 100 test records |
 | [9lives CLI and MCP](#check-the-run-verdict) | You need to distinguish failed assertions from missing execution evidence | Run verdict, receipt validation and on-demand failure details via MCP |
 
+For a team that needs managed browser execution and shared run history, see
+[Local Playwright or QualityMax Cloud?](qualitymax-cloud.md).
+
 ## Check the run verdict
 
 Follow the [ticket shop setup](../examples/ticket-shop/README.md#run-the-ticket-shop)
