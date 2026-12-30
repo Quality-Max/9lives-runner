@@ -49,6 +49,13 @@ type Job struct {
 	TestFiltered bool `json:"testFiltered,omitempty"`
 	// Changed marks a job selected by --changed-since.
 	Changed bool `json:"changed,omitempty"`
+	// Group is "config" for a job that runs all of Specs in one Playwright
+	// invocation (`--group config`). Spec then names the configuration file,
+	// or the project directory without one. TimeoutMS is the bound of the
+	// whole invocation: the job timeout, or the run deadline when shorter.
+	Group     string        `json:"group,omitempty"`
+	Specs     []PlannedSpec `json:"specs,omitempty"`
+	TimeoutMS int64         `json:"timeoutMs,omitempty"`
 }
 
 type Skipped struct {
@@ -195,7 +202,11 @@ type Receipt struct {
 	// listed than the executed and skipped counts add up to. Reports such as
 	// `--junit` are built from it. An attempt that did not validate lists
 	// none: its tests have no outcome to report.
-	Tests          []TestOutcome `json:"tests,omitempty"`
+	Tests []TestOutcome `json:"tests,omitempty"`
+	// Specs lists what each spec file of a grouped job (`--group config`)
+	// established, every requested spec included. Spec then names the
+	// configuration, and the counts above cover the whole group.
+	Specs          []SpecOutcome `json:"specs,omitempty"`
 	TestsTruncated bool          `json:"testsTruncated,omitempty"`
 	// IncompleteFlows names required tests only. No validated outcome survived.
 	IncompleteFlows []string `json:"incompleteFlows,omitempty"`
@@ -446,6 +457,10 @@ const (
 type TestFailure struct {
 	// TestID joins an unambiguous diagnostic to engine evidence in memory.
 	TestID string `json:"-"`
+	// SourceFile is the reported spec file, before a grouped attempt names it
+	// in Spec, the spec the test belongs to.
+	SourceFile string `json:"-"`
+	Spec       string `json:"spec,omitempty"`
 	// Title is the test's describe path and name, prefixed by its project in
 	// brackets when the report names one.
 	Title string `json:"title"`
@@ -560,6 +575,8 @@ type TestOutcome struct {
 	// --failure-details and only when Playwright's report identifies the
 	// test by the same digest. It is bounded, redacted and on one line.
 	Title string `json:"title,omitempty"`
+	// Spec is the spec file the test belongs to, in a grouped job only.
+	Spec string `json:"spec,omitempty"`
 	// Status is passed, failed, skipped or flaky. A flaky test failed and
 	// then passed on a Playwright retry inside the attempt; it counts as
 	// passed. A test that failed as test.fail() expects is passed.

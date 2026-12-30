@@ -105,6 +105,11 @@ Missing tests, interrupted workers, or invalid evidence cannot establish a pass.
 Review skipped tests and annotations too: a passing test may not exercise every
 required behavior. See the [JSON and exit-code contract](contracts.md).
 
+By default each spec file is its own Playwright invocation. For a whole suite
+with an expensive `globalSetup`, `9l run tests/ --group config --timeout 30m`
+uses one invocation per config and still reports every spec; see the
+[CLI reference](cli.md).
+
 ## 6. Check that a failure is detectable
 
 Run a known business failure in a disposable local fixture and check that the

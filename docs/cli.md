@@ -138,6 +138,37 @@
   outcome is `passed` only when every requested member ran and passed,
   `failed` when any member failed, otherwise `incomplete`; the exit code
   follows it (0, 1, 3).
+- Whole suites: `9l run tests/ --group config --timeout 30m` plans one job
+  per Playwright config instead of one per spec. All selected specs of a
+  config run in one invocation, so its `globalSetup`, `globalTeardown` and
+  `webServer` run once and its own `workers` and `fullyParallel` apply.
+  `--workers` still limits how many jobs run at once. Specs share a job when
+  their default jobs would use the same project directory and config.
+  `--project` narrows the invocation; several projects stay in one job.
+  - `--timeout` bounds the whole group, not each spec, so raise it from its
+    5m default for a long suite. `9l plan` prints the effective bound: the
+    timeout, or `--deadline` when that is shorter. A group that runs out of
+    time has no report, so all its specs end `timed_out`. `--attempts` runs
+    the whole group again.
+  - The job is named by its config file. Its receipt lists every requested
+    spec in `specs` with a status, test counts and a reason, and each entry
+    of `tests` and `failures` names its `spec`. The text result, `--junit`
+    (one suite per spec) and `--view` show the same. Files that ran without
+    being requested, such as a project dependency's setup file, are listed
+    as such.
+  - A spec gets the status its own job would have had. One without a complete
+    outcome (no test matched, every test skipped, a requested line without a
+    test, or tests that never started after `maxFailures`) is an `error` and
+    leaves the run incomplete (exit 3), also when another spec failed. A
+    failed `globalTeardown` takes back every pass in the group.
+  - Specs in a group affect each other more than separate jobs do. One spec
+    that fails to load stops the invocation, and no spec in it gets a test
+    outcome. The receipt still lists at most 20 failures with details and
+    2000 tests per job. A very large report can exceed `--max-output-bytes`
+    (4 MiB by default); the error says so.
+  - It runs ordinary Playwright only. `--sdk`, `--target`,
+    `--isolation-check`, `--verify` and `--agent-provenance` are refused with
+    it (exit 2). MCP runs are not grouped.
 - Isolation checks: `9l run tests/ --isolation-check --deadline 2m` runs
   selected specs together under each shared Playwright configuration, then
   runs each eligible spec in a fresh Playwright invocation with one worker.

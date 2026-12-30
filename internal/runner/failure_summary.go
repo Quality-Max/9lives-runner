@@ -165,6 +165,8 @@ func failureStop(receipt Receipt) string {
 		return StopInvalidEvidence
 	case receipt.Validated && receipt.ExitCode != 0 && receipt.FailureCount == 0:
 		return StopExitWithoutFailure
+	case receipt.Validated && receipt.UnaccountedSpecs() > 0:
+		return StopInvalidEvidence // for at least one requested spec
 	}
 	// An attempt whose own evidence passed and whose independent checks did
 	// not all hold: the checks, not the infrastructure, stopped the pass.

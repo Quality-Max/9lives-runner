@@ -128,8 +128,7 @@ func (report *junitReport) write(summary runner.RunSummary) error {
 	// dashboard sees the same name on every machine and no home directory.
 	receipts := make([]runner.Receipt, len(summary.Receipts))
 	for index, receipt := range summary.Receipts {
-		receipt.Spec = filepath.ToSlash(displayPath(receipt.Spec))
-		receipts[index] = receipt
+		receipts[index] = receipt.WithSpecNames(func(spec string) string { return filepath.ToSlash(displayPath(spec)) })
 	}
 	summary.Receipts = receipts
 	// Not-selected inputs name the same specs, so they use the same form;

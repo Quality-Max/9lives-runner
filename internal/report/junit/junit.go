@@ -88,13 +88,15 @@ func Incomplete(summary runner.RunSummary) bool {
 }
 
 // Render builds the JUnit XML document of a run result: one testsuite per
-// job, from the final attempt's receipt, one for the inputs the plan
+// job, or per spec file of a grouped job, from the final attempt's receipt, one for the inputs the plan
 // skipped, and one for a run that is incomplete for a reason no receipt
 // shows.
 func Render(summary runner.RunSummary) ([]byte, error) {
 	doc := document{Name: "9l " + oneLine(summary.RunID, maxNameBytes), Time: seconds(summary.DurationMS)}
 	for _, receipt := range finalAttempts(summary.Receipts) {
-		doc.Suites = append(doc.Suites, receiptSuite(receipt))
+		for _, part := range receipt.PerSpec() {
+			doc.Suites = append(doc.Suites, receiptSuite(part))
+		}
 	}
 	if len(summary.Skipped) > 0 || summary.SkippedInputs > 0 {
 		doc.Suites = append(doc.Suites, skippedInputs(summary))
@@ -557,7 +559,9 @@ func notSelectedInputs(summary runner.RunSummary) suite {
 	result := suite{Name: "9l not selected", Time: seconds(0)}
 	ran := map[string]bool{}
 	for _, receipt := range summary.Receipts {
-		ran[receipt.Spec] = true
+		for _, part := range receipt.PerSpec() {
+			ran[part.Spec] = true
+		}
 	}
 	for _, input := range summary.NotSelected {
 		if ran[input.Input] {

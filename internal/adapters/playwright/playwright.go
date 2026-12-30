@@ -285,12 +285,16 @@ type report struct {
 	// Missing-browser errors produce sanitized guidance. A load error is named
 	// by its first line only, redacted and bounded.
 	Errors []struct {
-		Message string `json:"message"`
+		Message  string `json:"message"`
+		Location *struct {
+			File string `json:"file"`
+		} `json:"location"`
 	} `json:"errors"`
 	// Config names the configuration Playwright used, so a spec it found no
 	// tests in can be explained.
 	Config *struct {
 		ConfigFile string `json:"configFile"`
+		RootDir    string `json:"rootDir"`
 		Projects   []struct {
 			Name    string `json:"name"`
 			TestDir string `json:"testDir"`
@@ -299,10 +303,14 @@ type report struct {
 }
 type suite struct {
 	Title  string  `json:"title"`
+	File   string  `json:"file"`
+	Line   int     `json:"line"`
 	Suites []suite `json:"suites"`
 	Specs  []struct {
 		ID    string `json:"id"`
 		Title string `json:"title"`
+		File  string `json:"file"`
+		Line  int    `json:"line"`
 		Tests []struct {
 			// Status is Playwright's per-test outcome after retries and
 			// test.fail() expectations: expected, unexpected, flaky, skipped.
@@ -372,6 +380,16 @@ func (Adapter) Validate(raw []byte) (runner.Validation, error) {
 	if err := json.Unmarshal(raw, &parsed); err != nil {
 		return runner.Validation{}, fmt.Errorf("invalid Playwright JSON report: %w", err)
 	}
+	validation, err := validateReport(parsed)
+	if err != nil {
+		return runner.Validation{}, err
+	}
+	return validation, nil
+}
+
+// validateReport validates a parsed report or one file's part of it. The
+// validation that accompanies an error counts only when no test ran.
+func validateReport(parsed report) (runner.Validation, error) {
 	if parsed.Stats == nil || parsed.Suites == nil {
 		return runner.Validation{}, fmt.Errorf("invalid Playwright JSON report: required stats or suites field is missing")
 	}
@@ -508,11 +526,11 @@ func (Adapter) Validate(raw []byte) (runner.Validation, error) {
 		}
 		return runner.Validation{}, runner.NoTestsInSpecError{Reason: fmt.Sprintf("Playwright report contains no completed tests: Playwright found no tests in this spec%s; check that the config includes it (testDir, testMatch, testIgnore), or choose another config or project with --config or --project", configSummary(parsed))}
 	}
-	if validation.ExecutedTests == 0 {
-		return runner.Validation{}, fmt.Errorf("Playwright report contains no completed tests")
-	}
-	if unsupported != "" {
+	if unsupported != "" && validation.ExecutedTests > 0 {
 		return runner.Validation{}, fmt.Errorf("%s", unsupported)
+	}
+	if validation.ExecutedTests == 0 {
+		return validation, fmt.Errorf("Playwright report contains no completed tests")
 	}
 	if flaky > 0 {
 		validation.FlakyTests = flaky
@@ -685,11 +703,15 @@ func TestFileFilter(project, relative string) string {
 }
 
 type failureReport struct {
+	Config *struct {
+		RootDir string `json:"rootDir"`
+	} `json:"config"`
 	Suites []failureSuite `json:"suites"`
 }
 
 type failureSuite struct {
 	Title  string         `json:"title"`
+	File   string         `json:"file"`
 	Suites []failureSuite `json:"suites"`
 	Specs  []struct {
 		ID    string `json:"id"`
@@ -889,6 +911,7 @@ func (Adapter) FailuresWithin(raw []byte, workDir string, roots []string) []runn
 		return nil
 	}
 	failures := []runner.TestFailure{}
+	source := ""
 	var walk func(failureSuite, []string)
 	walk = func(current failureSuite, titles []string) {
 		for _, spec := range current.Specs {
@@ -896,7 +919,7 @@ func (Adapter) FailuresWithin(raw []byte, workDir string, roots []string) []runn
 				if test.Status != "unexpected" || len(failures) == runner.MaxReportedFailures {
 					continue
 				}
-				failure := runner.TestFailure{Title: strings.Join(append(append([]string{}, titles...), spec.Title), " › ")}
+				failure := runner.TestFailure{SourceFile: source, Title: strings.Join(append(append([]string{}, titles...), spec.Title), " › ")}
 				if spec.ID != "" && len(spec.Tests) == 1 {
 					failure.TestID = testDigest(spec.ID)
 				}
@@ -971,6 +994,10 @@ func (Adapter) FailuresWithin(raw []byte, workDir string, roots []string) []runn
 	}
 	// The top-level suite is the file; its title repeats the location.
 	for _, file := range parsed.Suites {
+		source = filepath.FromSlash(file.File)
+		if parsed.Config != nil && !filepath.IsAbs(source) {
+			source = filepath.Join(parsed.Config.RootDir, source)
+		}
 		walk(file, nil)
 	}
 	return failures

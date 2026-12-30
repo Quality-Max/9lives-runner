@@ -189,6 +189,20 @@ The cancel hint goes to stderr.
   `skippedTests` and `flakyTests`, not from the length of the list. See
   [cli.md](cli.md).
 
+- `9l run --group config` plans jobs with `group: "config"`, the requested
+  files in `specs` (`spec`, `input`, `lines`) and `timeoutMs`, the bound of
+  the whole invocation. For these jobs and their receipts, `spec` names the
+  config file, or the project directory when it has none, not a test file.
+  The receipt's `specs` holds one entry per requested spec whatever happened
+  to the attempt (`status`, `executedTests`, `skippedTests`, `failureCount`,
+  and where they apply `partialTests`, `flakyTests` and `reason`), and
+  entries marked `unrequested` for other files Playwright ran. `tests` and
+  `failures` entries carry `spec`. The counters of the run result count
+  jobs, so read `specs` for the number of files. A `failed` receipt with a
+  requested spec in `error` makes the run `incomplete`. All of these fields
+  are additive in plan version 1 and receipt version 2 and absent without
+  `--group config`.
+
 - A validated receipt lists its tests' annotations in `annotations` (`test`,
   `type`, `description`), at most 100, the tests' own before Playwright's
   built-in ones (`skip`, `fixme`, `fail`, `slow`, `serial`).

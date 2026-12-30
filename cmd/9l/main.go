@@ -112,6 +112,7 @@ Usage:
           [--keep-attachments]  # copy failed tests' error context, screenshots, traces into receipts
           [--events ndjson]  # stream progress on stdout; read the final result with 9l result
           [--paths]  # with text output, also print each job's receipt path
+          [--group config]  # one Playwright invocation per config; --timeout bounds the whole group
           [--isolation-check]  # advisory grouped versus solo Playwright runs under the same deadline
           [--show-output]  # stream test stdout/stderr to stderr while it runs; never saved, redaction best effort;
           # with --sdk add --reporter list to see a spec's console.log
@@ -793,6 +794,7 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 	keepAttachments := fs.Bool("keep-attachments", false, "copy each failed test's attachments (error context, screenshot, trace) into its receipt directory; they can hold page content")
 	var originFlags browserOriginFlags
 	fs.Var(&originFlags, "allow-origin", "with --sdk, allow this browser origin (repeatable)")
+	group := fs.String("group", "spec", "spec: one Playwright invocation per spec; config: one per Playwright config for all its selected specs, with the config's own workers and one globalSetup. --timeout then bounds the whole group. Ordinary Playwright runs only")
 	sdk := fs.Bool("sdk", false, "use the installed @9l/playwright engine bridge")
 	var targets projectNames
 	fs.Var(&targets, "target", "run with the SDK engine, one job per target project: web:<app-alias>, android:<app-alias>, ios:<app-alias> or android-fake:<app-alias> (repeatable; no automatic retries; implies --sdk)")
@@ -841,7 +843,7 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 		"-pin-skip": true, "--pin-skip": true,
 		"-reporter": true, "--reporter": true,
 		"-config": true, "--config": true, "-project": true, "--project": true,
-		"-target": true, "--target": true,
+		"-target": true, "--target": true, "-group": true, "--group": true,
 		"-grep": true, "--grep": true, "-grep-invert": true, "--grep-invert": true,
 		"-format": true, "--format": true,
 		"-changed-since": true, "--changed-since": true, "-events": true, "--events": true,
@@ -885,6 +887,31 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 	}
 	if projectSettings.Timeout > 0 && !given["timeout"] {
 		*timeout = projectSettings.Timeout
+	}
+	grouping := ""
+	switch *group {
+	case "spec":
+	case runner.GroupConfig:
+		grouping = runner.GroupConfig
+	default:
+		fmt.Fprintln(errOut, "9l: --group must be spec or config")
+		return exitUsage
+	}
+	// Each of these binds its evidence to one spec per Playwright invocation.
+	switch {
+	case grouping == "":
+	case len(targets) > 0 && !given["target"]:
+		fmt.Fprintf(errOut, "9l: --group config runs ordinary Playwright only, and %s sets run.targets; name the projects to run with --project instead\n", projectSettingsPath)
+		return exitUsage
+	case *sdk:
+		fmt.Fprintln(errOut, "9l: --group config runs ordinary Playwright only; it cannot be combined with --sdk or --target")
+		return exitUsage
+	case *isolationCheck:
+		fmt.Fprintln(errOut, "9l: --group config cannot be combined with --isolation-check, which already runs the specs of each config together")
+		return exitUsage
+	case given["verify"] || *agentRecord != "":
+		fmt.Fprintln(errOut, "9l: --group config cannot be combined with --verify or --agent-provenance, which need one exact spec")
+		return exitUsage
 	}
 	if err := originFlags.validate(); err != nil {
 		fmt.Fprintln(errOut, "9l:", err)
@@ -1155,7 +1182,7 @@ func runCommand(command string, args []string, out, errOut io.Writer) int {
 		playwrightRetries = &zero
 	}
 	build := func(runDeadline time.Duration) (runner.Plan, error) {
-		plan, err := runner.BuildPlan(fs.Args(), runner.PlanOptions{ChangedSince: *changedSince, AllowEmpty: *allowEmpty, MaxJobs: *maxJobs, MaxParallel: *workers, MaxAttempts: *maxAttempts, MaxOutputBytes: *maxOutputBytes, Deadline: runDeadline, Adapters: availableAdapters, ExtraArgs: extraArgs, Selection: strings.Join(selection, " "), Reporters: extraReporters, Config: config, Projects: projects, Targets: targets, DeviceReuse: *deviceReuse, Retries: playwrightRetries})
+		plan, err := runner.BuildPlan(fs.Args(), runner.PlanOptions{ChangedSince: *changedSince, AllowEmpty: *allowEmpty, MaxJobs: *maxJobs, MaxParallel: *workers, MaxAttempts: *maxAttempts, MaxOutputBytes: *maxOutputBytes, Deadline: runDeadline, Adapters: availableAdapters, ExtraArgs: extraArgs, Selection: strings.Join(selection, " "), Reporters: extraReporters, Config: config, Projects: projects, Targets: targets, DeviceReuse: *deviceReuse, Retries: playwrightRetries, Group: grouping, Timeout: *timeout})
 		if err == nil {
 			visual.apply(&plan)
 		}
@@ -1527,6 +1554,16 @@ func printPlan(w io.Writer, plan runner.Plan, format string) int {
 		} else {
 			fmt.Fprintf(w, "  RUN  %s [%s]\n", job.Spec, job.Adapter)
 		}
+		if job.Group != "" {
+			fmt.Fprintf(w, "       one invocation for %d spec(s), at most %s for all of them (--timeout, --deadline)\n", len(job.Specs), job.GroupTimeout())
+			for _, spec := range job.Specs {
+				fmt.Fprintf(w, "         %s", spec.Spec)
+				for _, line := range spec.Lines {
+					fmt.Fprintf(w, ":%d", line)
+				}
+				fmt.Fprintln(w)
+			}
+		}
 	}
 	for _, skip := range plan.Skipped {
 		fmt.Fprintf(w, "  SKIP %s — %s\n", skip.Input, skip.Reason)
@@ -1579,6 +1616,7 @@ func writeResult(w io.Writer, result runner.RunSummary, paths bool) {
 		if receipt.Error != "" {
 			fmt.Fprintf(w, "           %s\n", receiptReason(receipt.Error))
 		}
+		printSpecs(w, receipt)
 		for _, failure := range receipt.Failures {
 			printFailure(w, failure)
 			for _, attachment := range failure.Attachments {
@@ -1593,7 +1631,9 @@ func writeResult(w io.Writer, result runner.RunSummary, paths bool) {
 	// A job that ran and was not selected is listed above with its receipt.
 	ran := map[string]bool{}
 	for _, receipt := range result.Receipts {
-		ran[receipt.Spec] = ran[receipt.Spec] || receipt.Status == runner.StatusNotSelected
+		for _, part := range receipt.PerSpec() {
+			ran[part.Spec] = ran[part.Spec] || part.Status == runner.StatusNotSelected
+		}
 	}
 	for _, input := range result.NotSelected {
 		if !ran[input.Input] {
@@ -1610,6 +1650,36 @@ func writeResult(w io.Writer, result runner.RunSummary, paths bool) {
 	if sentence := outcomeSentence(result); sentence != "" {
 		fmt.Fprintln(w, "  "+sentence)
 	}
+}
+
+// printSpecs names what each spec of a grouped job established.
+func printSpecs(w io.Writer, receipt runner.Receipt) {
+	for _, spec := range receipt.Specs {
+		fmt.Fprintf(w, "    %-12s %s (%s)", strings.ToUpper(strings.ReplaceAll(string(spec.Status), "_", " ")), shownSpec(spec.Spec), specCounts(spec))
+		if spec.Reason != "" && spec.Reason != receipt.Error {
+			fmt.Fprintf(w, " — %s", receiptReason(spec.Reason))
+		}
+		fmt.Fprintln(w)
+	}
+}
+
+func specCounts(spec runner.SpecOutcome) string {
+	counts := []string{}
+	if spec.Unrequested {
+		counts = append(counts, "not requested; run by the config")
+	}
+	for _, count := range []struct {
+		n    int
+		noun string
+	}{{spec.ExecutedTests - spec.FailureCount, "passed"}, {spec.FailureCount, "failed"}, {spec.SkippedTests, "skipped"}, {spec.FlakyTests, "flaky"}} {
+		if count.n > 0 {
+			counts = append(counts, fmt.Sprintf("%d %s", count.n, count.noun))
+		}
+	}
+	if spec.ExecutedTests+spec.SkippedTests == 0 {
+		counts = append(counts, "no test reported")
+	}
+	return strings.Join(counts, ", ")
 }
 
 // resultCounts lists the job and input counts that are not zero, and

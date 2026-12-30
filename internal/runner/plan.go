@@ -41,6 +41,10 @@ type PlanOptions struct {
 	// Retries, when set, replaces the project's Playwright retries for every
 	// job, so a caller can give Go the whole retry policy with 0.
 	Retries *int
+	// Group is GroupConfig to plan one job per configuration, or empty for
+	// one job per spec. Timeout is the job timeout a grouped plan reports.
+	Group   string
+	Timeout time.Duration
 }
 
 // lineInput matches `<spec>:<line>`.
@@ -60,6 +64,12 @@ func BuildPlan(inputs []string, opts PlanOptions) (Plan, error) {
 	}
 	if opts.DeviceReuse != "" && (len(opts.Targets) == 0 || (opts.DeviceReuse != "batch" && opts.DeviceReuse != "fresh")) {
 		return Plan{}, fmt.Errorf("--device-reuse requires fresh or batch with an android: or ios: target")
+	}
+	if opts.Group != "" && opts.Group != GroupConfig {
+		return Plan{}, fmt.Errorf("specs can be grouped only by config")
+	}
+	if opts.Group != "" && len(opts.Targets) > 0 {
+		return Plan{}, fmt.Errorf("explicit targets run one job per spec and cannot be grouped by config")
 	}
 	targetSet := map[string]bool{}
 	for _, target := range opts.Targets {
@@ -89,6 +99,7 @@ func BuildPlan(inputs []string, opts PlanOptions) (Plan, error) {
 			return Plan{}, err
 		}
 	}
+	var lines []int // the requested line of each job
 	seen := map[string]bool{}
 	for _, input := range inputs {
 		pattern, line := input, 0
@@ -163,7 +174,7 @@ func BuildPlan(inputs []string, opts PlanOptions) (Plan, error) {
 				if target != "" {
 					forTarget = " for target " + target
 				}
-				if opts.MaxJobs > 0 && len(plan.Jobs) >= opts.MaxJobs {
+				if opts.Group == "" && opts.MaxJobs > 0 && len(plan.Jobs) >= opts.MaxJobs {
 					plan.Skipped = append(plan.Skipped, Skipped{Input: path, Reason: "run-wide job budget exhausted" + forTarget})
 					continue
 				}
@@ -193,7 +204,9 @@ func BuildPlan(inputs []string, opts PlanOptions) (Plan, error) {
 						plan.Skipped = append(plan.Skipped, Skipped{Input: input, Reason: err.Error()})
 						continue
 					}
-					selections = append(selections, fmt.Sprintf("line %d", line))
+					if opts.Group == "" {
+						selections = append(selections, fmt.Sprintf("line %d", line))
+					}
 				}
 				if len(opts.Reporters) > 0 {
 					added := false
@@ -245,7 +258,13 @@ func BuildPlan(inputs []string, opts PlanOptions) (Plan, error) {
 				job.TestFiltered = line > 0 || len(opts.ExtraArgs) > 0
 				job.Changed = opts.ChangedSince != ""
 				plan.Jobs = append(plan.Jobs, job)
+				lines = append(lines, line)
 			}
+		}
+	}
+	if opts.Group == GroupConfig {
+		if err := groupByConfig(&plan, lines, opts); err != nil {
+			return Plan{}, err
 		}
 	}
 	// One job keeps the project's own output directory. Several jobs would
