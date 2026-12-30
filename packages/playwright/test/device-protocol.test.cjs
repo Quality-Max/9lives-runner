@@ -845,18 +845,45 @@ test('the real process search finds the exact runner executable and not its look
     assert.ok('runner-exited' in startup.snapshot());
   });
 
-test('a stuck observation is bounded, not repeated and never reported as complete', unixOnly, async t => {
+test('a stuck observation is bounded, not repeated and never reported as complete', {...unixOnly, timeout: 30000}, async t => {
+  const fs = require('node:fs');
+  const files = require('node:fs/promises');
   const host = startupHost(t);
   host.add('BBBB', 'NineLives-Runner.app');
+  // The limit passes only when ticked, once the look that is not stuck has
+  // finished. However slow the disk is, it cannot use up the limit.
+  t.mock.timers.enable({apis: ['setTimeout']});
+  const expire = async (startup, ready) => {
+    const looking = startup.check({});
+    while (!ready(startup.snapshot())) {
+      t.signal.throwIfAborted();
+      await new Promise(setImmediate);
+    }
+    const before = startup.snapshot();
+    t.mock.timers.tick(29);
+    await new Promise(setImmediate);
+    assert.deepEqual(startup.snapshot(), before, 'still within the limit');
+    t.mock.timers.tick(1);
+    await looking;
+  };
   let reads = 0, searches = 0, finish;
-  const opendir = t.mock.method(require('node:fs/promises'), 'opendir', () => { reads++; return new Promise(() => {}); });
+  // The first directory read is stuck. Its late answer lists the runner.
+  const entries = fs.readdirSync(host.bundles, {withFileTypes: true}), {opendir} = files;
+  t.mock.method(files, 'opendir', path => ++reads > 1 ? opendir(path) : new Promise(done => { finish = () => done(entries); }));
   host.search = () => '77\n';
   const startup = host.start({checkMs: 30});
-  await startup.check({});
+  await expire(startup, at => reads === 1 && 'runner-checked' in at);
+  assert.deepEqual(Object.keys(startup.snapshot()).sort(), ['install-incomplete', 'runner', 'runner-checked']);
   await startup.check({});
   assert.equal(reads, 1, 'one outstanding read');
-  assert.deepEqual(Object.keys(startup.snapshot()).sort(), ['install-incomplete', 'runner', 'runner-checked']);
-  opendir.mock.restore();
+  const unread = startup.snapshot();
+  assert.deepEqual(Object.keys(unread).sort(), ['install-incomplete', 'runner', 'runner-checked']);
+  finish();
+  await new Promise(setImmediate);
+  assert.deepEqual(startup.snapshot(), unread, 'a late listing is not an observation');
+  await startup.check({});
+  assert.equal(reads, 2, 'read again once the first had ended');
+  assert.ok('installed' in startup.snapshot());
   // The same for a process search that outlives its own limit.
   t.mock.method(require('node:child_process'), 'execFile', (file, args, options, done) => {
     searches++;
@@ -864,7 +891,8 @@ test('a stuck observation is bounded, not repeated and never reported as complet
     finish = () => done(null, '78\n');
   });
   const other = host.start({checkMs: 30});
-  await other.check({});
+  await expire(other, at => searches === 1 && 'install-checked' in at);
+  assert.deepEqual(Object.keys(other.snapshot()).sort(), ['install-checked', 'installed', 'runner-incomplete']);
   await other.check({});
   assert.equal(searches, 1, 'one outstanding search');
   const before = other.snapshot();
@@ -875,6 +903,7 @@ test('a stuck observation is bounded, not repeated and never reported as complet
   await Promise.all([other.check({}), Promise.resolve().then(() => finish())]);
   assert.equal(searches, 2, 'searched again once the first had ended');
   assert.ok('runner' in other.snapshot());
+  assert.equal(reads, 3, 'an installed runner is not looked for again');
 });
 
 // Each case stops at a different step, keeps the original deadline and

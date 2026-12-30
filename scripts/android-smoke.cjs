@@ -3,8 +3,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {spawnSync} = require('node:child_process');
-const {assertIsolationEvidence} = require('./android-isolation-evidence.cjs');
-const {stepFacts} = require('./android-step-facts.cjs');
+const {assertIsolationEvidence, assertIsolationState} = require('./android-isolation-evidence.cjs');
+const {stepFacts, tapFacts, inputSignature} = require('./android-step-facts.cjs');
 const root = path.resolve(__dirname, '..');
 const {requireBranch, provenanceFailure} = require('./smoke-branch.cjs');
 const allModes = ['healthy','defect','state-defect','missing','ambiguous','cancel','blocked','disconnect','agent-lost','install-fail','unavailable','digest','version',
@@ -110,8 +110,8 @@ for (const mode of modes) {
   const run = JSON.parse(r.stdout), receipt=run.receipts[0];
   assert.equal(run.receipts.length,1,mode);assert.equal(receipt.attempt,1,`${mode}: mutations must never retry`);
   assert.equal(receipt.agentProvenance.status,'matched',mode);
-  // The isolation spec's hooks write per-test facts only when they could
-  // read the device; the other cases always write theirs.
+  // The isolation spec's hooks write per-test facts only once a session was
+  // requested; the isolation checks below refuse a run without them.
   const facts=isolation ? (fs.existsSync(probe) ? JSON.parse(fs.readFileSync(probe,'utf8')) : {}) : JSON.parse(fs.readFileSync(probe,'utf8'));
   // Both isolation tests share the attempt, each within the config's test budget.
   facts.durationMs=run.durationMs;measured=facts;
@@ -121,6 +121,11 @@ for (const mode of modes) {
   const frames=raw.trim().split('\n').filter(Boolean).map(JSON.parse);
   // Which step each test stopped at, before any case check can fail.
   facts.steps=stepFacts(frames);
+  // Whether the app handled every tap the driver reported done, and the #276
+  // signature of a failure, so a recurrence is named and not inferred.
+  const taps=tapFacts(frames,isolation?[facts.tests?.first?.app,facts.tests?.second?.app]:[facts.app]);
+  if (taps.some(Boolean)) facts.taps=taps.map(tap=>tap??null);
+  const signature=inputSignature(facts);if (signature) facts.signature=signature;
   // A case whose open never completed, in any of its tests, did not run: name
   // that stop before any case check reads its outcome or sequence, and before
   // the survivor check, since its probe had no session to check the emulator
@@ -136,6 +141,7 @@ for (const mode of modes) {
     assert.equal(receipt.androidRuntimes.length,2,'isolation: both tests must open an emulator');
     assert.equal(new Set(receipt.androidRuntimes.map(rt=>rt.worker)).size,2,'isolation: separate owned runtimes');
     const terminals=assertIsolationEvidence(frames,mode);
+    assertIsolationState(facts.tests,receipt.targetLayers,terminals,mode);
     assert.equal(receipt.failureCount,mode==='isolation'?1:2);
     const result={mode,qualified:true,outcome:run.outcome,validated:true,executedTests:2,terminalStatuses:terminals.map(f=>f.status),distinctWorkers:true,...facts};
     results.push(result);fs.writeFileSync(path.join(work,'results.json'),JSON.stringify({version:1,cases:results},null,2));

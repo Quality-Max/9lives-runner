@@ -227,12 +227,13 @@ disagreed with the window manager) or `unknown`, and the reason is one of a
 closed list the engine checks. An `open` record can include the last observed
 [startup phase](device-protocol.md#native-startup-diagnostics).
 
-A `native(target)` factory that throws rejected its own options, or found no
-installed agent, before any device or app was reached. On an Android or iOS
-target the SDK records that as `mismatch` with the reason
-`driver-configuration`. The test fails with class `setup` in the step
-`fixture`, with no operation and no layer. The factory's error keeps its text
-in the local test output; the receipt holds only these tokens.
+When the synchronous `native(target)` factory throws on an Android or iOS
+target, the SDK records a setup `mismatch` with reason `driver-configuration`.
+This identifies where driver construction stopped. Possible causes include
+invalid options, a missing installed agent or an error in a custom factory.
+The test fails with class `setup` in the `fixture` step, with no operation
+or layer. The error text stays in local test output. The receipt contains
+only the classification tokens.
 
 The optional `setup()` hook can report the active phase when an Android or
 iOS open times out or a native Android open fails. The SDK only accepts

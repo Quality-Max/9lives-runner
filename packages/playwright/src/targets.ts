@@ -9,6 +9,7 @@ import {join} from 'node:path';
 import {engineIdentity, selectedTarget, targetStepFile, targetVersion} from './protocol';
 import {validIOSRuntime, iosRuntimeType, type IOSRuntime} from './ios-runtime';
 import type {AgentMilestone} from './ios-agent';
+import type {LaunchPart} from './open-timings';
 import {validAndroidRuntime, androidRuntimeType, type AndroidRuntime} from './android-runtime';
 import {TargetSetupError, targetSetupType, validTargetSetup, targetDiagnosticType, validTargetDiagnostic, failureCaptureLimits, failureCaptureAttachments,
   targetLayerType, validTargetLayer, validTargetLayerEvidence, classifyLayer, layerProbeMs, type TargetSetupRecord, type SetupPhase, type TargetDiagnostic, type TargetLayer, type TargetLayerEvidence} from './target-setup';
@@ -169,6 +170,10 @@ export interface TargetDriver extends TargetIdentity {
   setup?(): TargetSetupRecord | undefined;
   /** Local elapsed milliseconds per phase after native open settles. Excludes teardown. */
   openTimings?(): Readonly<Partial<Record<SetupPhase, number>>>;
+  /** Native Android: how the `launch` phase in `openTimings()` was spent:
+   * waiting for the emulator's configuration, starting the activity, and
+   * confirming a frame drawn after Android's own wait expired. */
+  launchTimings?(): Readonly<Partial<Record<LaunchPart, number>>>;
   /** Native iOS: local elapsed milliseconds of each observation inside the
    * `server` phase, from entering that phase. Readable while open runs. A
    * missing one was not observed, which alone does not mean it did not happen. */

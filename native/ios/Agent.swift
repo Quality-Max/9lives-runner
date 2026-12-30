@@ -342,6 +342,11 @@ final class Agent: XCTestCase {
     @MainActor private func perform(_ op: String, _ args: [String], _ app: XCUIApplication,
                                     _ device: String, _ bundle: String, _ check: () throws -> Void,
                                     _ left: () -> TimeInterval) throws -> [String] {
+        // XCTest delivers app state changes through this thread's run loop,
+        // which does not run while the session waits for a request. Without
+        // this, an app relaunched outside XCTest stays "not in front" and one
+        // that exited stays in front, for as long as the caller polls.
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.005))
         switch (op, args.count) {
         case ("hello", 0): return [device, bundle]
         case ("supports", 1): return [String(args[0] == "screen-digest")]

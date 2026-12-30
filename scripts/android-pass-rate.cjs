@@ -22,8 +22,8 @@ function resultFiles(directory) {
   }).sort();
 }
 
-// Only the case name, the qualification and the smoke's own one-line reason
-// are read; probe facts stay in the artifacts.
+// Only the case name, the qualification, the smoke's own one-line reason and
+// its fixed-word input signature (#276) are read; probe facts stay in the artifacts.
 function passRates(files, expected = []) {
   const cases = new Map(expected.map(mode => [mode, {runs: 0, qualified: 0, reasons: new Map()}]));
   let unreadable = 0;
@@ -36,7 +36,8 @@ function passRates(files, expected = []) {
       const entry = cases.get(record.mode) ?? {runs: 0, qualified: 0, reasons: new Map()};
       entry.runs++;
       if (record.qualified === false) {
-        const reason = typeof record.reason === 'string' ? record.reason.split('\n')[0].slice(0, 120) : 'unknown';
+        const signature = typeof record.signature === 'string' && /^[a-z-]{1,40}$/.test(record.signature) ? ` (${record.signature})` : '';
+        const reason = (typeof record.reason === 'string' ? record.reason.split('\n')[0].slice(0, 120) : 'unknown') + signature;
         entry.reasons.set(reason, (entry.reasons.get(reason) ?? 0) + 1);
       } else {
         entry.qualified++;

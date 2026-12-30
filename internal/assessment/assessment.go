@@ -29,10 +29,10 @@ import (
 //go:embed analyzer.cjs
 var analyzer string
 
-const Policy = "assessment-source-v23"
+const Policy = "assessment-source-v24"
 
 // helperVersion is the version of the analyzer's facts.
-const helperVersion = 20
+const helperVersion = 21
 
 // unmapped-outcome codes: a test that maps none of its requirement's
 // outcomes is its own defect; an outcome mapped nowhere in the scope is one
@@ -89,7 +89,8 @@ type Assertion struct {
 	// Absence marks an assertion that something is absent or did not happen.
 	Absence bool `json:"absence"`
 	// AfterWait marks the first recognized assertion after a fixed wait, in
-	// execution order through resolved helpers.
+	// execution order through resolved helpers. A polling loop counts as a wait
+	// when its deadline alone can end it without a throw.
 	AfterWait bool `json:"afterWait"`
 	// Caught marks a matcher whose rejection is handled, by .catch, a .then
 	// rejection handler, Promise.allSettled or a try/catch that does not
@@ -111,11 +112,16 @@ type AnalysisLimit struct {
 	Code string    `json:"code"`
 }
 
+// CodePollStep marks a fixed wait that only advances a bounded polling loop.
+const CodePollStep = "poll-step"
+
 // Sleep is a fixed wait; Site is the test's call site when it is inside an
-// inlined helper.
+// inlined helper. Poll marks the step of a loop that provably ends at a
+// deadline and can end earlier for another reason.
 type Sleep struct {
 	Location
 	Site *Location `json:"site,omitempty"`
+	Poll bool      `json:"poll"`
 }
 
 // Hazard is a debugging leftover or a locator tied to document structure or
@@ -384,7 +390,7 @@ func assessWithHelper(parent context.Context, source, contract []byte, c Contrac
 	if opts.Path != "" {
 		request.Path, _ = filepath.Abs(opts.Path)
 	}
-	raw, err := runHelper(ctx, request, parser, timeout)
+	raw, err := analyze(ctx, request, parser, timeout)
 	if err != nil {
 		return empty, nil, err
 	}
@@ -404,7 +410,7 @@ func assessWithHelper(parent context.Context, source, contract []byte, c Contrac
 		if len(modules) > 0 {
 			read = fixtures
 			request.TargetModules = modules
-			if raw, err = runHelper(ctx, request, parser, timeout); err != nil {
+			if raw, err = analyze(ctx, request, parser, timeout); err != nil {
 				return empty, nil, err
 			}
 			facts = Facts{}
@@ -491,7 +497,7 @@ func targetModules(ctx context.Context, specPath, sourceRoot string, specifiers 
 		if source == nil {
 			continue
 		}
-		raw, err := runHelper(ctx, helperRequest{Source: string(source), JavaScript: JavaScript(path), Exports: true}, parser, timeout)
+		raw, err := analyze(ctx, helperRequest{Source: string(source), JavaScript: JavaScript(path), Exports: true}, parser, timeout)
 		var failure *Error
 		if errors.As(err, &failure) && (failure.Code == "cancelled" || failure.Code == "timeout") {
 			return nil, nil, err
@@ -573,6 +579,9 @@ func sourceWithinRoot(root, file string) bool {
 	relative, err := filepath.Rel(root, file)
 	return err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))
 }
+
+// analyze is runHelper, a variable so a test can decide what each run meets.
+var analyze = runHelper
 
 // runHelper runs the analyzer once on a request and returns its output, or
 // the diagnostic for why it produced none.
@@ -964,6 +973,12 @@ func build(source, contract []byte, c Contract, facts Facts) (Report, outcomeMap
 			}
 		}
 		for _, p := range fact.Sleeps {
+			if p.Poll {
+				add("fixed-wait", "informational", "engineeringQuality", "", "", "This waitForTimeout is the step of a polling loop bounded by a deadline, not a sleep before a check.", "Prefer expect.poll or expect(...).toPass where the loop only reads the page.", p.Location)
+				t.Findings[len(t.Findings)-1].Code = CodePollStep
+				t.Findings[len(t.Findings)-1].Site = p.Site
+				continue
+			}
 			add("fixed-wait", "demonstrated", "engineeringQuality", "", "", "A waitForTimeout call is present; timing alone does not prove readiness.", "Prefer an observable readiness condition where applicable.", p.Location)
 			t.Findings[len(t.Findings)-1].Site = p.Site
 		}
