@@ -5,7 +5,7 @@
   "workspaces": ["packages/playwright", "packages/browser-checks", "testdata/sdk"],
   "scripts": {
     "build": "npm run build --workspace @9l/playwright && npm run build --workspace @9l/browser-checks",
-    "test": "npm run build && node --test packages/playwright/test/*.test.cjs packages/browser-checks/test/*.test.cjs internal/assessment/analyzer.test.cjs scripts/bundle-assessment-parser.test.cjs scripts/sdk-registry.test.cjs scripts/release-version.test.cjs scripts/check-blocked-terms.test.cjs scripts/smoke-marker.test.cjs scripts/android-isolation-evidence.test.cjs scripts/android-step-facts.test.cjs scripts/android-device-facts.test.cjs scripts/android-pass-rate.test.cjs scripts/smoke-branch.test.cjs scripts/native-agent-smoke.test.cjs scripts/sync-hunt.test.cjs scripts/jev-qualify.test.cjs",
+    "test": "npm run build && node --test packages/playwright/test/*.test.cjs packages/browser-checks/test/*.test.cjs internal/assessment/analyzer.test.cjs scripts/bundle-assessment-parser.test.cjs scripts/sdk-registry.test.cjs scripts/release-version.test.cjs scripts/check-blocked-terms.test.cjs scripts/smoke-marker.test.cjs scripts/android-isolation-evidence.test.cjs scripts/android-step-facts.test.cjs scripts/android-device-facts.test.cjs scripts/android-pass-rate.test.cjs scripts/smoke-branch.test.cjs scripts/native-agent-smoke.test.cjs scripts/native-startup.test.cjs scripts/sync-hunt.test.cjs scripts/jev-qualify.test.cjs",
     "smoke": "npm run build && node scripts/sdk-smoke.cjs",
     "smoke:targets": "npm run build && node scripts/target-smoke.cjs",
     "smoke:contracts": "npm run build && node scripts/contracts-smoke.cjs",
@@ -29,6 +29,7 @@
     "demo:shop": "node demo/release-lab/app/server.cjs",
     "smoke:android": "npm run build && node scripts/android-smoke.cjs",
     "smoke:android-agent": "npm run build && node scripts/android-agent-smoke.cjs",
+    "measure:startup": "npm run build && node scripts/native-startup.cjs",
     "smoke:apksim": "npm run build && node scripts/apksim-smoke.cjs",
     "smoke:ios-agent": "npm run build && node scripts/ios-agent-smoke.cjs",
     "smoke:ios-restart": "npm run build && node scripts/ios-restart-smoke.cjs",

@@ -1,6 +1,6 @@
 import {managed} from './device-batch';
 import {crc32, inflateSync} from 'node:zlib';
-import {OpenTimings} from './open-timings';
+import {OpenTimings, type LaunchPart} from './open-timings';
 import {spawn, type ChildProcess, execFile} from 'node:child_process';
 import {createHash, randomUUID} from 'node:crypto';
 import {mkdir, mkdtemp, readFile, rm, symlink, writeFile, stat} from 'node:fs/promises';
@@ -874,6 +874,7 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
     if (report !== 'ok') {
       launchFailure = report;
       if (!clean || report !== 'launch-am-timeout') throw failure('launch_failed');
+      launchTimings.enter('late-frame');
       await waitForLateFrame(c);
       launchFailure = undefined;
     } else {
@@ -959,11 +960,13 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
     check(c);
   };
   const timings = new OpenTimings();
+  const launchTimings = new OpenTimings<LaunchPart>();
   let stage = 'configuration';
   let phase: SetupPhase | undefined;
   const enter = (next: string, part = nativePhases[next]) => {
     stage = next;
     if (native && part) {
+      if (phase === 'launch' && part !== 'launch') launchTimings.finish();
       phase = part;
       timings.enter(part);
     }
@@ -1207,7 +1210,11 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
               await clearAppData(c, 'clear', () => enter('clear_app_data', 'broadcast-barrier'));
             }
             enter('app_launch');
-            if (!physical) await untilConfigurationSettles(c);
+            if (!physical) {
+              launchTimings.enter('settle');
+              await untilConfigurationSettles(c);
+            }
+            launchTimings.enter('start');
             await openActivity(c, clean);
           } else {
             const appiumPort = await freePort();
@@ -1312,8 +1319,10 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
             check(c);
             evidence = runtime;
           } else evidence = {...metadata, ...identity, ...androidVersions};
+          launchTimings.finish();
           timings.finish();
         } catch (error) {
+          launchTimings.finish();
           timings.finish();
           closed = true; await cleanup();
           if (error instanceof TargetSetupError) {
@@ -1617,6 +1626,7 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
   };
   const owned: TargetDriver = {kind, appId, version, capabilities, open, openClean: c => open(c, true), reset, runtime, close,
     openTimings: () => timings.snapshot(),
+    ...(native ? {launchTimings: () => launchTimings.snapshot()} : {}),
     setup: () => opening && !evidence && phase
       ? {stage: 'open', phase, classification: 'unknown', reason: launchFailure ?? 'device-state-unknown'} : undefined,
     deviceSerial: () => agent && !closed ? serial : undefined,

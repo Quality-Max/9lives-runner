@@ -8,6 +8,13 @@ SDK versions.
 
 ### Added
 
+- Native Android drivers expose `launchTimings()`. It separates the wait for
+  the emulator's configuration from the activity start and a late first frame,
+  which `openTimings()` reports as one `launch` phase. A new source-checkout
+  script, `npm run measure:startup`, repeats clean Android and iOS opens and
+  summarizes them by phase and boot mode. See
+  [measuring native startup](docs/native-startup.md) (#430). Startup behavior,
+  receipts and defaults are unchanged.
 - Native iOS drivers expose `agentTimings()` for the start of `xcodebuild`,
   runner installation and launch observations, connection and identification.
   The iOS smoke prints these milestones to show how far startup progressed
