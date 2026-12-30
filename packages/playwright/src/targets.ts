@@ -363,6 +363,9 @@ export class TargetApp {
     // its own arguments, or an operation the driver does not have, is the
     // spec's and needs no probe.
     if (!probedReasons.includes(reason)) return;
+    // A state answer that is not a boolean is the driver's own fault. The
+    // screen cannot explain it, and a healthy one would blame the app.
+    if (operation === 'assert-state' && reason === 'invalid_property') return;
     if (this.probed || this.closing || this.driver.kind === 'web' || typeof this.driver.probe !== 'function') return;
     this.probed = true;
     const started = Date.now(), bound = Math.min(this.options.deadlineMs, started + layerProbeMs);
@@ -634,13 +637,18 @@ export class TargetApp {
   /** Poll a check to its bound. A completed false observation is an assertion
    * failure even if a later read stalls; a bound reached before any completed
    * check is a deadline; failed reads alone keep their own operation error.
+   * `refusal` gives the agent's refusal when the last read ended in one and
+   * nothing was compared: the state is unsupported, not different.
    * After a completed failure, the driver may reclassify the device state. */
-  private async assertLoop(operation: string, attempt: (context: TargetContext) => Promise<boolean>, timeoutMs = defaultAssertionMs, control?: string, observations = maxObservations) {
+  private async assertLoop(operation: string, attempt: (context: TargetContext) => Promise<boolean>, timeoutMs = defaultAssertionMs, control?: string, observations = maxObservations, refusal: () => unknown = () => undefined) {
     let observedFalse = false;
     try {
       return await this.perform(operation, async context => {
-        const result = await this.poll(context, attempt, timeoutMs, observations, () => { observedFalse = true; });
-        if (!result.held) throw stopped('assertion_failed', result.last);
+        const unsupported = () => refusal() === undefined ? undefined : stopped('unsupported_state', refusal());
+        let result;
+        try { result = await this.poll(context, attempt, timeoutMs, observations, () => { observedFalse = true; }); }
+        catch (error) { throw (error === refusal() ? unsupported() : undefined) ?? error; }
+        if (!result.held) throw unsupported() ?? stopped('assertion_failed', result.last);
       }, timeoutMs, this.maxMs, () => observedFalse ? 'assertion_failed' : 'operation_timeout', undefined, control);
     } catch (error) {
       // A completed mismatch on a device the driver can still read: ask it
@@ -994,13 +1002,25 @@ export class TargetApp {
       },
       toHaveState: (name: TargetState, value: boolean, timeoutMs?: number) => {
         if (!['enabled', 'checked', 'invalid'].includes(name) || typeof value !== 'boolean') return assertion('assert-state', async () => { throw stopped('unsupported_state'); }, timeoutMs);
-        return assertion('assert-state', async (handle, context) => {
-          if (name !== 'invalid') return await handle.state(name, context) === value;
-          if (typeof handle.invalid !== 'function') throw stopped('unsupported_state');
-          const invalid: unknown = await handle.invalid(context);
-          if (typeof invalid !== 'boolean') throw stopped('invalid_property');
-          return invalid === value;
-        }, timeoutMs);
+        // A refusal can belong to a screen that is still changing, so polling
+        // goes on and only the last read counts. A value that was compared
+        // once is a mismatch, whatever a later read answers.
+        let compared = false, refusal: unknown;
+        return this.assertLoop('assert-state', async context => {
+          refusal = undefined;
+          const handle = await observe(context);
+          if (!handle) return false;
+          if (name === 'invalid' && typeof handle.invalid !== 'function') throw stopped('unsupported_state');
+          let actual: unknown;
+          try { actual = name === 'invalid' ? await handle.invalid!(context) : await handle.state(name, context); }
+          catch (error) {
+            if (!compared && error instanceof DeviceReplyError && error.code === 'unsupported') refusal = error;
+            throw error;
+          }
+          if (typeof actual !== 'boolean') throw stopped('invalid_property');
+          compared = true;
+          return actual === value;
+        }, timeoutMs, id, maxObservations, () => refusal);
       },
     };
   }

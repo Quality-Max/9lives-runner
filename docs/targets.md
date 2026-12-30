@@ -434,6 +434,13 @@ labeled button), `unsupported_state` (the checked state of a label) or
 `invalid_value` (a line break in a native `fill`). That is the spec's to
 change, and a probe of the healthy screen would point at the app instead.
 
+`toHaveState` also stops as `unsupported_state`, unprobed, when the native
+agent itself answers `unsupported`, for example for the checked state of a
+control that has none. The screen may still be changing, so the assertion
+polls to its bound first. It keeps `assertion_failed` once any read returned
+the other value, and a lost agent stays `operation_failed`. A driver answer
+that is not a boolean stops as `invalid_property`, also unprobed.
+
 | Evidence | Tokens | What was asked |
 | --- | --- | --- |
 | `server` | `alive`, `unreachable`, `unread` | The tool's own server (Appium): its status call. |
