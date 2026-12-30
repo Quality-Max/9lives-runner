@@ -43,6 +43,32 @@ file and `--acknowledge-private-content`. Loopback targets need
 `--allow-private-network`; other private addresses stay blocked. Scans are
 observations from one cold page load, not test results.
 
+## Failed requests
+
+Chromium can report one failed request several times: a failed-request event,
+one or two console entries, and a CORS or content security policy message.
+The `console` check joins them while it still has the full URL, so one failed
+request is one finding, one score penalty and one block in `--format issue`.
+
+- `evidence.observations` keeps what each source said, with `method`,
+  `resourceType` and the HTTP `status` when there was one.
+- A request the console also reported is `high`; one seen only as a
+  failed-request event is `medium`. Telemetry SDK requests stay `medium` in
+  the `telemetry` category, one finding per endpoint and credential.
+- `occurrences` counts requests in the reported page load, not observations.
+- Requests to different URLs or with different methods stay separate, also
+  when they differ only in the query string. Findings show URLs without the
+  query, so the reproduction steps then say `request 1 of 2`. Each has its own
+  `id`, which is made without the query value. When one of several such
+  requests is fixed, the baseline comparison reports the right number, but
+  not which one.
+- At most 20 distinct failed requests are listed. One more finding counts the
+  rest.
+
+A message the page's own code logs about a failure is a separate finding.
+
+## Screenshots
+
 `9l scan --screenshot` saves a PNG in a private temporary directory and
 reports its path. On macOS and Linux, `9l gc` can reclaim that temporary
 copy seven days after capture. Copy the PNG to your own evidence directory

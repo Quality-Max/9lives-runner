@@ -351,6 +351,10 @@ exports.MAX_GROUPED_URLS = 5;
  * for every link it prefetches, and eleven findings that differ only in URL
  * say the same thing eleven times. Those merge on message alone and list
  * their URLs instead of carrying one each.
+ *
+ * A finding that already has an `id` was told apart from its lookalikes by its
+ * own check and only merges with the same `id`: two failed requests whose
+ * display URLs match because the query was removed are two problems.
  */
 function dedupeFindings(findings, options = {}) {
     const byKey = new Map();
@@ -364,6 +368,7 @@ function dedupeFindings(findings, options = {}) {
             grouped ? null : finding.url,
             finding.selector,
             grouped,
+            finding.id,
         ]);
         const existing = byKey.get(key);
         if (existing) {

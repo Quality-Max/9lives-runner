@@ -1,0 +1,251 @@
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.OMITTED_REQUESTS_MESSAGE = exports.MAX_FAILED_REQUEST_FINDINGS = void 0;
+exports.normalizeRequestUrl = normalizeRequestUrl;
+exports.stripUrlQueries = stripUrlQueries;
+exports.consoleText = consoleText;
+exports.correlateFailedRequests = correlateFailedRequests;
+exports.failedRequestFindings = failedRequestFindings;
+const common_1 = require("../common");
+const network_policy_1 = require("../network-policy");
+const telemetry_1 = require("./telemetry");
+/** Distinct failed requests reported one by one; the rest are counted in one finding. */
+exports.MAX_FAILED_REQUEST_FINDINGS = 20;
+/** Distinct console texts kept per finding. */
+const MAX_CONSOLE_TEXTS = 4;
+exports.OMITTED_REQUESTS_MESSAGE = 'More requests failed on this page than are listed individually.';
+/** The URL as a comparison key: parsed form, without the fragment and userinfo no request line carries. */
+function normalizeRequestUrl(raw) {
+    try {
+        const url = new URL(raw);
+        url.hash = '';
+        url.username = '';
+        url.password = '';
+        return url.toString();
+    }
+    catch {
+        return raw;
+    }
+}
+/** Reduce every URL inside a browser-written message to scheme, host and path. */
+function stripUrlQueries(text) {
+    return text
+        .replace(/\b((?:https?|wss?):\/\/)[^\s/@'"<>?#]+@/gi, '$1')
+        .replace(/\b((?:https?|wss?):\/\/[^\s'"<>?#]*)[?#][^\s'"<>]*/gi, '$1');
+}
+/** Console text as a finding may carry it. */
+function consoleText(message) {
+    return (message.fromBrowser ? stripUrlQueries(message.text) : message.text).slice(0, 1000);
+}
+const SERVED_ERROR = /^Failed to load resource: the server responded with a status of (\d{3})\b/;
+const TRANSPORT_ERROR = /^Failed to load resource: (net::\S+)$/;
+/** Which request a console message is about, or null when it does not name one. */
+function referencedRequest(message) {
+    if (!message.fromBrowser)
+        return null;
+    const status = SERVED_ERROR.exec(message.text)?.[1];
+    const failure = TRANSPORT_ERROR.exec(message.text)?.[1];
+    if (status || failure) {
+        if (!message.location?.url)
+            return null;
+        const url = normalizeRequestUrl(message.location.url);
+        return status ? { kind: 'status', url, status: Number(status) } : { kind: 'failure', url, failure: failure };
+    }
+    // These are located at the document, so the request is only named in the text.
+    const refused = /^Access to .{1,60}? at '([^']+)' .*blocked by CORS policy/.exec(message.text) ??
+        /^(?:Loading|Connecting to|Framing|Refused to \w+)\b[^']{0,60}'([^']+)'.* violates the following Content Security Policy directive/.exec(message.text);
+    return refused && !/report-only/i.test(message.text) ? { kind: 'policy', url: normalizeRequestUrl(refused[1]) } : null;
+}
+/**
+ * Attach each browser-written console message to the request it is about.
+ *
+ * Identity is the request object: a message is matched to one request with the
+ * same full URL and the same status or error, and a request takes at most one
+ * message of each kind. Two identical requests that both fail therefore stay
+ * two failed requests. Resource entries follow the event they describe and
+ * policy messages precede it; the other direction is only a fallback, so an
+ * entry left over from before the capture cannot displace a real pair. Stale
+ * requests take part so that they claim their own late messages, then drop out.
+ */
+function correlateFailedRequests(messages, requests) {
+    const paired = new Map();
+    const urls = new Map(requests.map((request) => [request, normalizeRequestUrl(request.url)]));
+    const taken = { status: new Set(), failure: new Set() };
+    const matched = new Set();
+    const referring = messages.flatMap((message) => {
+        const reference = referencedRequest(message);
+        return reference ? [{ message, reference }] : [];
+    });
+    for (const pass of ['expected', 'fallback']) {
+        for (const { message, reference } of referring) {
+            if (matched.has(message))
+                continue;
+            const wantsEarlier = (reference.kind !== 'policy') === (pass === 'expected');
+            const request = requests.find((candidate) => {
+                if (urls.get(candidate) !== reference.url)
+                    return false;
+                const order = reference.kind === 'status' ? candidate.statusOrder : candidate.failureOrder;
+                if (order === undefined || order < message.order !== wantsEarlier)
+                    return false;
+                // One request can break several policies, so policy messages may share it.
+                if (reference.kind === 'policy')
+                    return candidate.failure === 'csp' || /^net::ERR_(?:FAILED|BLOCKED)/.test(candidate.failure ?? '');
+                if (taken[reference.kind].has(candidate))
+                    return false;
+                return reference.kind === 'status' ? candidate.status === reference.status : candidate.failure === reference.failure;
+            });
+            if (!request)
+                continue;
+            matched.add(message);
+            if (reference.kind !== 'policy')
+                taken[reference.kind].add(request);
+            paired.set(request, [...(paired.get(request) ?? []), consoleText(message)]);
+        }
+    }
+    const failed = [];
+    for (const request of requests) {
+        if (request.stale)
+            continue;
+        const texts = paired.get(request) ?? [];
+        // An HTTP error nobody reported is left to the checks that ask about it.
+        if (request.failureOrder === undefined && texts.length === 0)
+            continue;
+        failed.push({
+            url: request.url,
+            method: request.method,
+            resourceType: request.resourceType,
+            status: request.status,
+            failure: request.failureOrder === undefined ? undefined : (request.failure ?? 'unknown error'),
+            benign: request.benign,
+            console: texts,
+        });
+    }
+    // The console can name a request whose own events were missed, for example
+    // one that failed just before the capture began. It is still a failed request.
+    const unrelated = [];
+    const reference = new Map(referring.map((item) => [item.message, item.reference]));
+    for (const message of messages) {
+        if (matched.has(message) || message.stale)
+            continue;
+        const about = reference.get(message);
+        if (!about || about.kind === 'policy') {
+            unrelated.push(message);
+            continue;
+        }
+        failed.push({
+            url: about.url,
+            method: requests.find((request) => urls.get(request) === about.url)?.method,
+            ...(about.kind === 'status' ? { status: about.status } : { failure: about.failure }),
+            console: [consoleText(message)],
+        });
+    }
+    return { failed, unrelated };
+}
+/** Describe one failed request. `key` separates problems and must not be persisted. */
+function describe(request, pageUrl) {
+    const url = (0, network_policy_1.safeUrlForDisplay)(request.url);
+    const texts = Array.from(new Set(request.console)).slice(0, MAX_CONSOLE_TEXTS);
+    const observations = [
+        ...(request.failure === undefined ? [] : [{ source: 'network', text: request.failure }]),
+        ...texts.map((text) => ({ source: 'console', text })),
+    ];
+    const evidence = { method: request.method, resourceType: request.resourceType, status: request.status, observations };
+    const steps = (first) => [`1. Open ${pageUrl}`, '2. Open DevTools → Network', `3. ${first}`]
+        .concat(texts.length > 0 ? [`4. Open DevTools → Console and observe: ${texts.join(' · ')}`] : [])
+        .join('\n');
+    const signature = (0, telemetry_1.identifyTelemetryRequest)(request.url);
+    if (signature) {
+        const failure = request.failure ?? texts[0] ?? 'unknown error';
+        const described = (0, telemetry_1.describeTelemetryFailure)(signature, url, failure);
+        return {
+            // An SDK puts a timestamp or a sequence number in the query of every
+            // event. Its problem is the endpoint and the credential, not the event.
+            key: ['telemetry', described.message, url, signature.credential?.value],
+            finding: {
+                ...described,
+                evidence: { ...described.evidence, ...evidence },
+                repro: steps(`Observe the request to ${url}: ${failure}`),
+            },
+        };
+    }
+    // An abort after an HTTP error only says when the page moved on. The error is
+    // the problem, and naming it keeps the finding's identity independent of timing.
+    const answer = texts.find((text) => SERVED_ERROR.test(text));
+    const served = answer !== undefined && (request.failure === undefined || request.failure === 'net::ERR_ABORTED');
+    const message = served
+        ? `error: ${answer}`
+        : `Request failed: ${request.failure ?? 'unknown error'}`;
+    return {
+        key: [served ? 'console' : 'network', message, normalizeRequestUrl(request.url), request.method],
+        finding: {
+            severity: texts.length > 0 ? 'high' : 'medium',
+            category: served ? 'console' : 'network',
+            message,
+            url,
+            evidence,
+            repro: steps(`Observe request to ${url} fails: ${served ? `HTTP ${request.status}` : (request.failure ?? 'unknown error')}`),
+            suggestion: served
+                ? 'Fix runtime errors and warnings before relying on generated tests.'
+                : 'Verify the asset or API route is reachable in the tested environment.',
+        },
+    };
+}
+/**
+ * One finding per distinct failed request, repeats counted in `occurrences`.
+ *
+ * Requests that differ only in what the display URL hides get separate
+ * findings. Their ids are the ordinary fingerprint for the first and one
+ * derived from it and the ordinal for the next, so an id is stable across runs
+ * and never depends on, or gives a way to guess, a query value.
+ */
+function failedRequestFindings(failed, pageUrl) {
+    const groups = new Map();
+    for (const request of failed) {
+        const { key, finding } = describe(request, pageUrl);
+        const mapKey = JSON.stringify(key);
+        const observations = (request.failure === undefined ? 0 : 1) + request.console.length;
+        const group = groups.get(mapKey) ?? { finding, observations, requests: 0 };
+        // The most completely observed request is the example. It is also the most
+        // severe one: the console entry is what raises a failed request to high.
+        if (observations > group.observations)
+            Object.assign(group, { finding, observations });
+        group.requests += 1;
+        groups.set(mapKey, group);
+    }
+    const bySibling = new Map();
+    for (const { finding, requests } of groups.values()) {
+        if (requests > 1)
+            finding.occurrences = requests;
+        const base = (0, common_1.findingFingerprint)(finding);
+        const siblings = bySibling.get(base) ?? [];
+        siblings.push(finding);
+        bySibling.set(base, siblings);
+    }
+    const findings = [];
+    for (const [base, siblings] of bySibling) {
+        siblings.forEach((finding, index) => {
+            finding.id = index === 0 ? base : (0, common_1.findingFingerprint)({ category: finding.category, message: `${base} request ${index + 1}` });
+            if (siblings.length > 1) {
+                const step = (finding.repro ?? '').split('\n').length + 1;
+                finding.repro = `${finding.repro}\n${step}. This is request ${index + 1} of ${siblings.length} different ones shown with this URL. They differ in the method, the credential or the query string, which is not shown.`;
+            }
+            findings.push(finding);
+        });
+    }
+    if (findings.length <= exports.MAX_FAILED_REQUEST_FINDINGS)
+        return findings;
+    // Choose by severity and id, not arrival, so two runs list the same requests.
+    findings.sort((a, b) => common_1.SEVERITY_RANK[a.severity] - common_1.SEVERITY_RANK[b.severity] || a.id.localeCompare(b.id));
+    const omitted = findings.slice(exports.MAX_FAILED_REQUEST_FINDINGS);
+    return [
+        ...findings.slice(0, exports.MAX_FAILED_REQUEST_FINDINGS),
+        {
+            severity: omitted[0].severity,
+            category: 'network',
+            message: exports.OMITTED_REQUESTS_MESSAGE,
+            occurrences: omitted.reduce((sum, finding) => sum + (finding.occurrences ?? 1), 0),
+            repro: `1. Open ${pageUrl}\n2. Open DevTools → Network\n3. Filter for failed requests`,
+            suggestion: 'Fix the listed requests first, then rescan to see the remaining ones.',
+        },
+    ];
+}

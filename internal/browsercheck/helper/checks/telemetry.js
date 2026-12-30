@@ -165,7 +165,11 @@ function identifyTelemetryRequest(rawUrl) {
  */
 function describeTelemetryFailure(signature, displayUrl, failure) {
     const credential = signature.credential;
-    const quoted = credential ? `${credential.param}=${credential.value}` : undefined;
+    // Only a placeholder is quoted. A real key is taken from the part of the URL
+    // that findings never show, so its name is enough.
+    const quoted = credential
+        ? `${credential.param}=${signature.placeholderCredential ? credential.value : '[REDACTED]'}`
+        : undefined;
     return {
         severity: 'medium',
         category: 'telemetry',
