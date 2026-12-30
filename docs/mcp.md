@@ -15,6 +15,9 @@ Other hosts use the same command and arguments, for example
 Python `9lives` package is also installed, its `9l` command may come first on
 PATH; use the Go binary's absolute path in the host configuration.
 
+Replacing the earlier `@qualitymax/qmax-mcp` server? Tool arguments and the
+default execution approval differ; see [Move from qmax-mcp](migrate-from-qmax-mcp.md).
+
 ## Use an exact npm launcher version
 
 These examples use the proposed `@9l/cli@0.12.1` package. They require a

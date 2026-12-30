@@ -37,6 +37,11 @@ SDK versions.
   the whole group, and `9l plan` prints that bound. The default stays one
   invocation per spec. See the [CLI reference](docs/cli.md) (#384).
 
+- A [guide for moving from qmax-mcp](docs/migrate-from-qmax-mcp.md) maps the
+  standalone server's configuration, tool arguments, commands and exit codes
+  to `9l`. It covers the different default for execution approval. Tests check
+  it against the tools and a scan recorded from qmax-mcp 0.9.2 (#100).
+
 ### Changed
 
 - The `@9l/cli` launcher source and its MCP client examples now pin 0.12.1
