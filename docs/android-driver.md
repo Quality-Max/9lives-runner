@@ -444,7 +444,8 @@ Appium reports the app started. This phase lasts up to 60 seconds, within the
 operation's own bound, and each read gets only what is left of it. If no
 window has focus when it ends they fail as `relaunch_focus_none`, and if a
 read outlasts it as `relaunch_focus_unknown`; focus first reported after it
-does not count. An adb failure keeps its own reason. A failed open is named
+does not count. If the operation's own bound ends the read first, that is the
+operation's deadline. An adb failure keeps its own reason. A failed open is named
 `open_failed_input_focus` with that reason as its cause. Another window that
 holds focus for two seconds, such as a permission dialog the test will answer,
 or a dump that is answered but cannot be understood, does not fail them. The

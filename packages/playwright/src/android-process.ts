@@ -4,10 +4,15 @@ import {createServer} from 'node:net';
 import {androidFailure} from './android-agent';
 import type {TargetContext} from './targets';
 
+// Failures of commands that ran out of their context's time. The clock cannot
+// say so afterwards: a timer may fire before Date.now() reaches the deadline.
+const outOfTime = new WeakSet<Error>();
+export const ranOutOfTime = (error: unknown) => error instanceof Error && outOfTime.has(error);
+const expired = (reason: string) => { const error = androidFailure(reason); outOfTime.add(error); return error; };
 export const timeout = (c: TargetContext) => {
   c.signal.throwIfAborted();
   const remaining = c.deadlineMs - Date.now();
-  if (remaining <= 0) throw androidFailure('deadline');
+  if (remaining <= 0) throw expired('deadline');
   return remaining;
 };
 // Native command output stays in memory and never becomes an error message,
@@ -15,7 +20,9 @@ export const timeout = (c: TargetContext) => {
 export function command(file: string, args: string[], c: TargetContext, env: NodeJS.ProcessEnv, streams: 'stdout' | 'both' = 'stdout'): Promise<string> {
   return new Promise((yes, no) => execFile(file, args, {
     signal: c.signal, timeout: timeout(c), maxBuffer: 64 * 1024, env,
-  }, (error, stdout, stderr) => error ? no(androidFailure('device_command_failed')) : yes((streams === 'both' ? `${stdout}\n${stderr}` : stdout).trim())));
+    // execFile sets `killed` when it ended the command at its timeout; an abort,
+    // an overlong output or the command's own failure leaves it unset.
+  }, (error, stdout, stderr) => error ? no((error.killed ? expired : androidFailure)('device_command_failed')) : yes((streams === 'both' ? `${stdout}\n${stderr}` : stdout).trim())));
 }
 export async function freePort() {
   const server = createServer();

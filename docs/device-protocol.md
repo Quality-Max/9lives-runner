@@ -859,6 +859,10 @@ Run `npm run smoke:ios-agent -- login` on an English Simulator to exercise
 Return, a password sheet, an unrelated sheet with identical buttons,
 a notification request, rejection of an underlying button and
 the app's own confirmation. This case is also in the local `--all` set.
+Its password sheet is an imitation drawn by the fixture. To decline the sheet
+that iOS itself presents, run `npm run smoke:ios-agent -- save-password` with
+`NINELIVES_IOS_OS=27.2`; see
+[which runtimes were checked](ios-driver.md#the-save-password-sheet).
 
 ## Wire contract
 
