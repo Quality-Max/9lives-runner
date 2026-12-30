@@ -339,3 +339,85 @@ func TestGroupConfigRefusesSingleSpecEvidence(t *testing.T) {
 		t.Fatalf("code=%d stderr=%s", code, stderr.String())
 	}
 }
+
+func TestGroupConfigIsIncompleteWhenTestsOfAFailedSpecNeverRan(t *testing.T) {
+	groupedSuite(t)
+	writeTestFile(t, "tests/login.spec.cjs", `const {test, expect} = require('@playwright/test');
+test('fails', () => expect(1).toBe(2));
+test('pending', () => expect(1).toBe(1));
+test.skip('explicit', () => {});`)
+	stopping := `module.exports = {testDir: './tests', workers: 1, maxFailures: 1};`
+	serial := `const {test, expect} = require('@playwright/test');
+test.describe.serial('order', () => {
+  test('fails', () => expect(1).toBe(2));
+  test('pending', () => {});
+  test.skip('explicit', () => {});
+});`
+	for _, mode := range []string{"maxFailures", "serial"} {
+		t.Run(mode, func(t *testing.T) {
+			if mode == "maxFailures" {
+				writeTestFile(t, "playwright.config.cjs", stopping)
+			} else {
+				writeTestFile(t, "playwright.config.cjs", groupedConfig)
+				writeTestFile(t, "tests/login.spec.cjs", serial)
+			}
+			junitPath, viewPath := filepath.Join(t.TempDir(), "run.xml"), filepath.Join(t.TempDir(), "run.html")
+			result, code, _ := groupRun(t, "tests/cart.spec.cjs", "tests/login.spec.cjs", "--group", "config", "--junit", junitPath, "--view", viewPath)
+			if code != exitIncomplete || result.Outcome != runner.OutcomeIncomplete || result.Failed != 1 {
+				t.Fatalf("code=%d outcome=%s failed=%d", code, result.Outcome, result.Failed)
+			}
+			wantSpecs(t, result, map[string]runner.ReceiptStatus{"cart.spec.cjs": "passed", "login.spec.cjs": "failed"})
+			receipt := result.Receipts[0]
+			login := receipt.Specs[1]
+			if receipt.FailureCount != 1 || len(receipt.Failures) != 1 || receipt.Failures[0].Spec != login.Spec ||
+				login.FailureCount != 1 || login.SkippedTests != 2 || login.NotRunTests != 1 || !login.Incomplete || receipt.Specs[0].Incomplete {
+				t.Fatalf("failures=%+v specs=%+v", receipt.Failures, receipt.Specs)
+			}
+			for _, test := range receipt.Tests {
+				if test.NotRun != strings.HasSuffix(test.Title, "pending") {
+					t.Fatalf("%s: notRun=%t", test.Title, test.NotRun)
+				}
+			}
+			// The failure, the test without an outcome and the author's two
+			// skips stay three different things.
+			raw, err := os.ReadFile(junitPath)
+			xml := string(raw)
+			if err != nil || strings.Count(xml, "<failure ") != 1 || strings.Count(xml, "<error ") != 1 || strings.Count(xml, `<error type="not_run"`) != 1 || strings.Count(xml, "<skipped>") != 2 {
+				t.Fatalf("junit err=%v\n%s", err, xml)
+			}
+			if html, err := os.ReadFile(viewPath); err != nil || strings.Count(string(html), ">did not run<") != 1 {
+				t.Fatalf("the run page does not mark the test that did not run (err=%v)", err)
+			}
+			var text bytes.Buffer
+			printResult(&text, result)
+			if !strings.Contains(text.String(), "tests/login.spec.cjs (1 failed, 1 skipped, 1 did not run)") || !strings.Contains(text.String(), "INCOMPLETE:") {
+				t.Fatalf("text:\n%s", text.String())
+			}
+		})
+	}
+
+	// A requested line without a test, beside a proven failure.
+	junitPath := filepath.Join(t.TempDir(), "run.xml")
+	result, code, _ := groupRun(t, "tests/discount.spec.cjs:2", "tests/discount.spec.cjs:99", "--group", "config", "--junit", junitPath)
+	if code != exitIncomplete || result.Receipts[0].Specs[0].Status != runner.StatusFailed || !result.Receipts[0].Specs[0].Incomplete {
+		t.Fatalf("code=%d specs=%+v", code, result.Receipts[0].Specs)
+	}
+	if xml, err := os.ReadFile(junitPath); err != nil || strings.Count(string(xml), "<failure ") != 1 || !strings.Contains(string(xml), "requested line 99") {
+		t.Fatalf("junit err=%v\n%s", err, xml)
+	}
+}
+
+func TestGroupConfigAcceptsRepeatedTests(t *testing.T) {
+	groupedSuite(t)
+	writeTestFile(t, "playwright.config.cjs", `module.exports = {testDir: './tests', projects: [
+  {name: 'auth', testMatch: /sign-in\.setup\.cjs/},
+  {name: 'one', dependencies: ['auth'], repeatEach: 2}, {name: 'two'},
+]};`)
+	writeTestFile(t, "tests/sign-in.setup.cjs", `require('@playwright/test').test('sign in', () => {});`)
+	writeTestFile(t, "tests/login.spec.cjs", `const {test} = require('@playwright/test');
+test.describe('all', () => { for (const n of [1, 2]) test.describe('row', () => { test('row ' + n, () => {}); }); });`)
+	result, code, _ := groupRun(t, "tests/login.spec.cjs", "--group", "config")
+	if code != exitPassed || result.Receipts[0].ExecutedTests != 7 || result.Receipts[0].Specs[0].ExecutedTests != 6 {
+		t.Fatalf("code=%d receipts=%+v", code, result.Receipts)
+	}
+}

@@ -2,6 +2,7 @@ package playwright
 
 import (
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -55,10 +56,12 @@ func TestValidateGroupNeedsEvidenceForEverySpec(t *testing.T) {
 
 	// A report that lost a spec's suite still counts its tests.
 	for name, raw := range map[string][]byte{
-		"lost suite": groupReport(root, stats("2"), "", "a.spec.ts"),
-		"duplicate":  groupReport(root, stats("2"), "", "a.spec.ts", "a.spec.ts", "b.spec.ts"),
-		"no totals":  groupReport(root, `"duration":1`, "", "a.spec.ts", "b.spec.ts"),
-		"truncated":  groupReport(root, stats("2"), "", "a.spec.ts", "b.spec.ts")[:200],
+		"lost suite":        groupReport(root, stats("2"), "", "a.spec.ts"),
+		"duplicate":         groupReport(root, stats("2"), "", "a.spec.ts", "a.spec.ts", "b.spec.ts"),
+		"counted duplicate": groupReport(root, stats("3"), "", "a.spec.ts", "a.spec.ts", "b.spec.ts"),
+		"same file twice":   groupReport(root, stats("3"), "", "a.spec.ts", "sub/../a.spec.ts", "b.spec.ts"),
+		"no totals":         groupReport(root, `"duration":1`, "", "a.spec.ts", "b.spec.ts"),
+		"truncated":         groupReport(root, stats("2"), "", "a.spec.ts", "b.spec.ts")[:200],
 	} {
 		validation, err = New().ValidateGroup(raw, changed)
 		if err == nil || len(validation.Specs) != 2 || validation.Specs[0].Status != "" || len(validation.Tests) != 0 {
@@ -70,5 +73,58 @@ func TestValidateGroupNeedsEvidenceForEverySpec(t *testing.T) {
 	validation, err = New().ValidateGroup(groupReport(root, stats("2"), "", "a.spec.ts", "other/b.spec.ts"), job)
 	if err != nil || len(validation.Specs) != 3 || validation.Specs[1].Status != runner.StatusError || !validation.Specs[2].Unrequested {
 		t.Fatalf("foreign: err=%v specs=%+v", err, validation.Specs)
+	}
+}
+
+// Playwright's merged report repeats a title and location for legitimate
+// reasons. Only a repeated test ID, or more tests of a project than it
+// repeats, is a copy.
+func TestValidateGroupTellsRepetitionsFromDuplicates(t *testing.T) {
+	root := t.TempDir()
+	job := runner.Job{Specs: []runner.PlannedSpec{{Spec: filepath.Join(root, "a.spec.ts")}}}
+	test := func(project string) string {
+		return `{"projectId":"` + project + `","projectName":"` + project + `","status":"expected","expectedStatus":"passed","results":[{"status":"passed"}]}`
+	}
+	spec := func(id string, tests ...string) string {
+		return `{"id":"` + id + `","title":"row","file":"a.spec.ts","line":3,"tests":[` + strings.Join(tests, ",") + `]}`
+	}
+	group := func(specs ...string) string {
+		return `{"title":"g","file":"a.spec.ts","line":2,"specs":[` + strings.Join(specs, ",") + `]}`
+	}
+	for _, check := range []struct {
+		name     string
+		suites   []string
+		executed int
+		valid    bool
+	}{
+		{"projects and repetitions", []string{group(spec("1", test("one"), test("one"), test("two")))}, 3, true},
+		{"loop-generated describe blocks", []string{group(spec("1", test("one"), test("two"))), group(spec("2", test("one")))}, 3, true},
+		{"more tests than repetitions", []string{group(spec("1", test("one"), test("two"), test("two")))}, 3, false},
+		{"unknown project twice", []string{group(spec("1", test("three"), test("three")))}, 2, false},
+		{"copied entry", []string{group(spec("1", test("one")), spec("1", test("one")))}, 2, false},
+		{"copied nested suite", []string{group(spec("1", test("one"))), group(spec("1", test("one")))}, 2, false},
+	} {
+		raw := `{"config":{"rootDir":"` + filepath.ToSlash(root) + `","projects":[{"id":"one","name":"one","repeatEach":2},{"id":"two","name":"two","repeatEach":1}]},` +
+			`"stats":{"expected":` + strconv.Itoa(check.executed) + `,"unexpected":0,"skipped":0,"flaky":0},"errors":[],` +
+			`"suites":[{"title":"a.spec.ts","file":"a.spec.ts","line":0,"specs":[],"suites":[` + strings.Join(check.suites, ",") + `]}]}`
+		validation, err := New().ValidateGroup([]byte(raw), job)
+		if (err == nil) != check.valid || (check.valid && (validation.ExecutedTests != check.executed || validation.Specs[0].Status != runner.StatusPassed)) {
+			t.Errorf("%s: err=%v specs=%+v", check.name, err, validation.Specs)
+		}
+	}
+}
+
+func TestOnlyGroupedEvidenceMarksTestsThatDidNotRun(t *testing.T) {
+	root := t.TempDir()
+	raw := groupReport(root, `"expected":1,"unexpected":0,"skipped":1,"flaky":0`, "", "a.spec.ts")
+	raw = []byte(strings.Replace(string(raw), `"suites":[{"title":"a.spec.ts","file":"a.spec.ts","line":0,"specs":[`,
+		`"suites":[{"title":"a.spec.ts","file":"a.spec.ts","line":0,"specs":[{"title":"pending","file":"a.spec.ts","line":4,"tests":[{"status":"skipped","expectedStatus":"passed","results":[]}]},`, 1))
+	single, err := New().Validate(raw)
+	if err != nil || len(single.Tests) != 2 || single.Tests[0].Status != runner.TestSkipped || single.Tests[0].NotRun {
+		t.Fatalf("single: err=%v tests=%+v", err, single.Tests)
+	}
+	grouped, err := New().ValidateGroup(raw, runner.Job{Specs: []runner.PlannedSpec{{Spec: filepath.Join(root, "a.spec.ts")}}})
+	if err != nil || !grouped.Tests[0].NotRun || grouped.Specs[0].NotRunTests != 1 || grouped.Specs[0].Status != runner.StatusError {
+		t.Fatalf("grouped: err=%v specs=%+v", err, grouped.Specs)
 	}
 }

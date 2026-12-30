@@ -195,11 +195,14 @@ The cancel hint goes to stderr.
   config file, or the project directory when it has none, not a test file.
   The receipt's `specs` holds one entry per requested spec whatever happened
   to the attempt (`status`, `executedTests`, `skippedTests`, `failureCount`,
-  and where they apply `partialTests`, `flakyTests` and `reason`), and
+  and where they apply `partialTests`, `flakyTests`, `notRunTests`,
+  `incomplete` and `reason`), and
   entries marked `unrequested` for other files Playwright ran. `tests` and
   `failures` entries carry `spec`. The counters of the run result count
   jobs, so read `specs` for the number of files. A `failed` receipt with a
-  requested spec in `error` makes the run `incomplete`. All of these fields
+  requested spec in `error`, or marked `incomplete`, makes the run
+  `incomplete`. `tests` entries with `status` `skipped` and `notRun` have no
+  outcome: no skip explains them. All of these fields
   are additive in plan version 1 and receipt version 2 and absent without
   `--group config`.
 

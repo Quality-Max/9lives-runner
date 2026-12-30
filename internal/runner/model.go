@@ -581,6 +581,9 @@ type TestOutcome struct {
 	// then passed on a Playwright retry inside the attempt; it counts as
 	// passed. A test that failed as test.fail() expects is passed.
 	Status string `json:"status"`
+	// NotRun marks a skipped test of a grouped job that no skip explains: it
+	// never started, or was interrupted. It has no outcome.
+	NotRun bool `json:"notRun,omitempty"`
 	// Class is the failure class of a failed test, one of the TestFailure
 	// classes, and empty otherwise.
 	Class string `json:"class,omitempty"`

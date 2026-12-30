@@ -33,13 +33,19 @@ type SpecOutcome struct {
 	Status ReceiptStatus `json:"status"`
 	// Unrequested marks a file Playwright ran beside the requested specs,
 	// such as the setup file of a project dependency.
-	Unrequested   bool   `json:"unrequested,omitempty"`
-	ExecutedTests int    `json:"executedTests"`
-	SkippedTests  int    `json:"skippedTests"`
-	FailureCount  int    `json:"failureCount"`
-	PartialTests  int    `json:"partialTests,omitempty"`
-	FlakyTests    int    `json:"flakyTests,omitempty"`
-	Reason        string `json:"reason,omitempty"`
+	Unrequested   bool `json:"unrequested,omitempty"`
+	ExecutedTests int  `json:"executedTests"`
+	SkippedTests  int  `json:"skippedTests"`
+	FailureCount  int  `json:"failureCount"`
+	PartialTests  int  `json:"partialTests,omitempty"`
+	FlakyTests    int  `json:"flakyTests,omitempty"`
+	// NotRunTests counts the skipped tests that no skip explains; see
+	// TestOutcome.NotRun.
+	NotRunTests int `json:"notRunTests,omitempty"`
+	// Incomplete says that a requested test has no outcome. A failed spec can
+	// be incomplete too: its failures are proven and the rest is not.
+	Incomplete bool   `json:"incomplete,omitempty"`
+	Reason     string `json:"reason,omitempty"`
 }
 
 // GroupAdapter adapters can run several specs of one configuration in one
@@ -222,12 +228,17 @@ func withdrawPasses(specs []SpecOutcome, reason string) []SpecOutcome {
 func (receipt Receipt) UnaccountedSpecs() int {
 	count := 0
 	for _, spec := range receipt.Specs {
+		if spec.Unrequested {
+			continue
+		}
+		complete := !spec.Incomplete && spec.NotRunTests == 0
 		switch spec.Status {
 		case StatusPassed, StatusFailed, StatusPartial, StatusNotSelected:
 		default:
-			if !spec.Unrequested {
-				count++
-			}
+			complete = false
+		}
+		if !complete {
+			count++
 		}
 	}
 	return count
@@ -286,7 +297,7 @@ func validateSpecOutcomes(job Job, validation Validation) error {
 	}
 	var total SpecOutcome
 	for _, spec := range validation.Specs {
-		if spec.Status == "" || spec.Unrequested == planned[spec.Spec] {
+		if spec.Status == "" || spec.Unrequested == planned[spec.Spec] || spec.NotRunTests < 0 || spec.NotRunTests > spec.SkippedTests {
 			return malformed
 		}
 		delete(planned, spec.Spec)
@@ -335,7 +346,7 @@ func (receipt Receipt) PerSpec() []Receipt {
 	var parts []Receipt
 	for _, spec := range receipt.Specs {
 		part := receipt
-		part.Spec, part.Status, part.Error, part.Specs = spec.Spec, spec.Status, spec.Reason, nil
+		part.Spec, part.Status, part.Error, part.Specs = spec.Spec, spec.Status, spec.Reason, []SpecOutcome{spec}
 		if part.Error == "" && spec.Status != StatusPassed && spec.Status != StatusFailed {
 			part.Error = receipt.Error
 		}

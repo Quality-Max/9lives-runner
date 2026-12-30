@@ -1671,7 +1671,7 @@ func specCounts(spec runner.SpecOutcome) string {
 	for _, count := range []struct {
 		n    int
 		noun string
-	}{{spec.ExecutedTests - spec.FailureCount, "passed"}, {spec.FailureCount, "failed"}, {spec.SkippedTests, "skipped"}, {spec.FlakyTests, "flaky"}} {
+	}{{spec.ExecutedTests - spec.FailureCount, "passed"}, {spec.FailureCount, "failed"}, {spec.SkippedTests - spec.NotRunTests, "skipped"}, {spec.NotRunTests, "did not run"}, {spec.FlakyTests, "flaky"}} {
 		if count.n > 0 {
 			counts = append(counts, fmt.Sprintf("%d %s", count.n, count.noun))
 		}

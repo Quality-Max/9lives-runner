@@ -577,7 +577,7 @@ func drawAttempt(receipt runner.Receipt, notes []string, files map[string]Attach
 	for _, spec := range receipt.Specs {
 		// Reported like tests: a name, an outcome and why.
 		row := test{Name: clean(spec.Spec, maxTextRunes), Kind: clean(spec.Reason, maxNoteRunes),
-			Count: strconv.Itoa(spec.ExecutedTests-spec.FailureCount) + " passed, " + strconv.Itoa(spec.FailureCount) + " failed, " + strconv.Itoa(spec.SkippedTests) + " skipped"}
+			Count: strconv.Itoa(spec.ExecutedTests-spec.FailureCount) + " passed, " + strconv.Itoa(spec.FailureCount) + " failed, " + strconv.Itoa(spec.SkippedTests-spec.NotRunTests) + " skipped, " + strconv.Itoa(spec.NotRunTests) + " did not run"}
 		row.Anchor = anchors.add("spec", drawn.Anchor, row.Name)
 		row.Status, row.Class = status(string(spec.Status))
 		drawn.Specs = append(drawn.Specs, row)
@@ -598,6 +598,9 @@ func drawAttempt(receipt runner.Receipt, notes []string, files map[string]Attach
 		}
 		row.Anchor = anchors.add("test", drawn.Anchor, identity)
 		row.Status, row.Class = status(outcome.Status)
+		if outcome.NotRun {
+			row.Status, row.Class = "did not run", "s-notrun"
+		}
 		if outcome.DurationMS > 0 {
 			row.Duration = duration(outcome.DurationMS)
 		}

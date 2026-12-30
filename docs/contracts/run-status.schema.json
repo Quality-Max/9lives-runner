@@ -1425,6 +1425,12 @@
         "flakyTests": {
           "type": "integer"
         },
+        "incomplete": {
+          "type": "boolean"
+        },
+        "notRunTests": {
+          "type": "integer"
+        },
         "partialTests": {
           "type": "integer"
         },
@@ -1770,6 +1776,9 @@
         },
         "durationMs": {
           "type": "integer"
+        },
+        "notRun": {
+          "type": "boolean"
         },
         "spec": {
           "type": "string"

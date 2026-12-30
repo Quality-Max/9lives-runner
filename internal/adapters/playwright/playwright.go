@@ -296,8 +296,10 @@ type report struct {
 		ConfigFile string `json:"configFile"`
 		RootDir    string `json:"rootDir"`
 		Projects   []struct {
-			Name    string `json:"name"`
-			TestDir string `json:"testDir"`
+			ID         string `json:"id"`
+			Name       string `json:"name"`
+			TestDir    string `json:"testDir"`
+			RepeatEach int    `json:"repeatEach"`
 		} `json:"projects"`
 	} `json:"config"`
 }
@@ -317,6 +319,7 @@ type suite struct {
 			Status string `json:"status"`
 			// ExpectedStatus is "failed" for a test.fail() test.
 			ExpectedStatus string          `json:"expectedStatus"`
+			ProjectID      string          `json:"projectId"`
 			ProjectName    string          `json:"projectName"`
 			Annotations    json.RawMessage `json:"annotations"`
 			Results        []testResult    `json:"results"`
@@ -383,6 +386,9 @@ func (Adapter) Validate(raw []byte) (runner.Validation, error) {
 	validation, err := validateReport(parsed)
 	if err != nil {
 		return runner.Validation{}, err
+	}
+	for index := range validation.Tests {
+		validation.Tests[index].NotRun = false // told apart in a grouped job only
 	}
 	return validation, nil
 }
@@ -469,6 +475,11 @@ func validateReport(parsed report) (runner.Validation, error) {
 				case "skipped":
 					validation.SkippedTests++
 					listed.Status = runner.TestSkipped
+					// Playwright expects a test to be skipped when its author
+					// skipped it, also while it ran. Any other skipped test was
+					// left out or interrupted, as when it stops at maxFailures
+					// or an earlier test of a serial block failed.
+					listed.NotRun = test.ExpectedStatus != "" && test.ExpectedStatus != "skipped"
 				default:
 					unsupported = "unsupported Playwright test outcome: " + outcome
 					continue

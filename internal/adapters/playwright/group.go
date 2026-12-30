@@ -2,6 +2,7 @@ package playwright
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -45,6 +46,7 @@ func (Adapter) ValidateGroup(raw []byte, job runner.Job) (runner.Validation, err
 	}
 	index := runner.NewSpecIndex(job.Specs)
 	parts := make([][]suite, len(outcomes))
+	duplicate := uniqueTests(parsed)
 	for _, file := range parsed.Suites {
 		path := parsed.sourceFile(file.File)
 		spec, requested := index.Lookup(path)
@@ -58,9 +60,15 @@ func (Adapter) ValidateGroup(raw []byte, job runner.Job) (runner.Validation, err
 			outcomes = append(outcomes, runner.SpecOutcome{Spec: spec, Unrequested: true})
 			parts = append(parts, nil)
 		}
+		if len(parts[at]) > 0 {
+			duplicate = errDuplicateEvidence // Playwright reports a file once
+		}
 		parts[at] = append(parts[at], file)
 	}
 	whole, err := validateReport(parsed)
+	if err == nil {
+		err = duplicate
+	}
 	if err == nil {
 		err = matchesStats(parsed, whole)
 	}
@@ -98,63 +106,97 @@ func (Adapter) ValidateGroup(raw []byte, job runner.Job) (runner.Validation, err
 		outcome.PartialTests, outcome.FlakyTests = own.PartialTests, own.FlakyTests
 		for _, test := range own.Tests {
 			test.Spec = outcome.Spec
+			if test.NotRun {
+				outcome.NotRunTests++
+			}
 			tests = append(tests, test)
 		}
 		var lines []int
 		if !outcome.Unrequested {
 			lines = job.Specs[at].Lines
 		}
-		outcome.Status, outcome.Reason = groupedStatus(*outcome, parts[at], lines, outside)
+		groupedStatus(outcome, parts[at], lines, outside)
 	}
 	whole.Tests, whole.Specs = tests, outcomes
 	return whole, nil
 }
 
-// groupedStatus is the status of a spec with reported tests, and why.
-func groupedStatus(outcome runner.SpecOutcome, files []suite, lines []int, outside string) (runner.ReceiptStatus, string) {
+// groupedStatus settles a spec with reported tests: its status, whether a
+// requested test is left without an outcome, and why. A proven failure stays
+// a failure, but does not stand for the tests that did not run beside it.
+func groupedStatus(outcome *runner.SpecOutcome, files []suite, lines []int, outside string) {
+	var missing []string
 	for _, line := range lines {
 		if !declaredAt(files, line) {
-			return runner.StatusError, fmt.Sprintf("no test was found at the requested line %d", line)
+			missing = append(missing, fmt.Sprintf("no test was found at the requested line %d", line))
+			break
 		}
 	}
-	notRun := ""
-	if count := notStarted(files); count > 0 {
-		notRun = fmt.Sprintf("%d selected test(s) did not run", count)
+	if outcome.NotRunTests > 0 {
+		missing = append(missing, fmt.Sprintf("%d selected test(s) did not run or finish", outcome.NotRunTests))
 	}
+	outcome.Incomplete, outcome.Reason = len(missing) > 0, strings.Join(missing, "; ")
 	switch {
 	case outcome.FailureCount > 0:
-		return runner.StatusFailed, notRun
+		outcome.Status = runner.StatusFailed
 	case outcome.Unrequested && outcome.ExecutedTests == 0:
-		return runner.StatusNotSelected, "no test ran in this file, which was not requested"
-	case notRun != "":
-		return runner.StatusError, notRun
+		outcome.Status, outcome.Reason = runner.StatusNotSelected, "no test ran in this file, which was not requested"
+	case outcome.Incomplete:
+		outcome.Status = runner.StatusError
 	case outcome.ExecutedTests == 0:
-		return runner.StatusError, "no test ran: every selected test was skipped"
+		outcome.Status, outcome.Reason = runner.StatusError, "no test ran: every selected test was skipped"
 	case outside != "":
-		return runner.StatusError, outside
+		outcome.Status, outcome.Reason = runner.StatusError, outside
 	case outcome.PartialTests > 0:
-		return runner.StatusPartial, ""
+		outcome.Status = runner.StatusPartial
+	default:
+		outcome.Status = runner.StatusPassed
 	}
-	return runner.StatusPassed, ""
 }
 
-// notStarted counts tests reported as skipped that no skip explains, such as
-// those left when Playwright stopped at maxFailures. Playwright expects a
-// test to be skipped when its author skipped it, also while it ran.
-func notStarted(suites []suite) int {
-	count := 0
-	for _, current := range suites {
-		for _, spec := range current.Specs {
-			for _, test := range spec.Tests {
-				if test.Status == "skipped" && test.ExpectedStatus != "" && test.ExpectedStatus != "skipped" {
-					count++
+// uniqueTests refuses a report that lists one test twice, which its totals
+// cannot show when they count the copy too. Playwright merges a file's suites
+// over projects and repetitions, so within a report a test ID names one
+// entry, and an entry holds at most repeatEach tests of each project. Title
+// and location are no identity: tests generated in a loop, in describe blocks
+// of one title, can share both between entries.
+func uniqueTests(parsed report) error {
+	repeats := map[string]int{}
+	if parsed.Config != nil {
+		for _, project := range parsed.Config.Projects {
+			repeats[project.ID+"\x00"+project.Name] = project.RepeatEach
+		}
+	}
+	seen := map[string]bool{}
+	var walk func([]suite) bool
+	walk = func(suites []suite) bool {
+		for _, current := range suites {
+			for _, spec := range current.Specs {
+				if spec.ID != "" && seen[spec.ID] {
+					return false
+				}
+				seen[spec.ID] = true
+				counts := map[string]int{}
+				for _, test := range spec.Tests {
+					project := test.ProjectID + "\x00" + test.ProjectName
+					if counts[project]++; counts[project] > max(repeats[project], 1) {
+						return false
+					}
 				}
 			}
+			if !walk(current.Suites) {
+				return false
+			}
 		}
-		count += notStarted(current.Suites)
+		return true
 	}
-	return count
+	if !walk(parsed.Suites) {
+		return errDuplicateEvidence
+	}
+	return nil
 }
+
+var errDuplicateEvidence = errors.New("Playwright report lists the same test more than once")
 
 // declaredAt reports whether a file holds a reported test or describe block
 // at the line, which is what Playwright's file:line filter selects.

@@ -90,6 +90,13 @@ func TestGroupedReceiptIsHeldToEverySpec(t *testing.T) {
 	if outcome := classifyRun(summary, false); outcome != OutcomeFailed {
 		t.Fatalf("outcome=%s", outcome)
 	}
+	// Nor does it stand for tests of its own spec that never ran.
+	for _, partly := range []SpecOutcome{{Spec: "b", Status: StatusFailed, Incomplete: true}, {Spec: "b", Status: StatusFailed, SkippedTests: 1, NotRunTests: 1}} {
+		summary.Receipts[0].Specs = []SpecOutcome{passed, partly}
+		if outcome := classifyRun(summary, false); outcome != OutcomeIncomplete {
+			t.Fatalf("%+v: outcome=%s", partly, outcome)
+		}
+	}
 	// An error no spec explains takes back the passes.
 	receipt = Receipt{Status: StatusError, Error: "exited 1", Validated: true, Specs: []SpecOutcome{passed}}
 	settleSpecs(&receipt)

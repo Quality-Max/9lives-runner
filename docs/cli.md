@@ -156,11 +156,18 @@
     (one suite per spec) and `--view` show the same. Files that ran without
     being requested, such as a project dependency's setup file, are listed
     as such.
-  - A spec gets the status its own job would have had. One without a complete
-    outcome (no test matched, every test skipped, a requested line without a
-    test, or tests that never started after `maxFailures`) is an `error` and
-    leaves the run incomplete (exit 3), also when another spec failed. A
-    failed `globalTeardown` takes back every pass in the group.
+  - A spec without a complete outcome leaves the run incomplete (exit 3),
+    also when a test failed: no test matched, every test was skipped, a
+    requested line has no test, or selected tests never ran or finished,
+    after `maxFailures` or a failure earlier in their serial block. Such a
+    spec is an `error`, or stays `failed` when a test in it failed. The
+    receipt then marks it `incomplete` with `notRunTests`, and each of those
+    tests `notRun`; JUnit reports them as errors. Tests their author skipped
+    stay skipped. Without `--group config`, a failed spec with such tests
+    is `failed` (exit 1).
+  - A failed `globalTeardown` takes back every pass in the group. A report
+    that lists a test twice is refused; projects and `repeatEach` are not
+    duplicates.
   - Specs in a group affect each other more than separate jobs do. One spec
     that fails to load stops the invocation, and no spec in it gets a test
     outcome. The receipt still lists at most 20 failures with details and

@@ -13,6 +13,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -280,6 +281,9 @@ func receiptSuite(receipt runner.Receipt) suite {
 				passed--
 			case runner.TestSkipped:
 				each.Skipped = &skipped{}
+				if test.NotRun {
+					each.Skipped, each.Error = nil, &problem{Type: "not_run", Message: "the selected test did not run or finish, and nothing skipped it"}
+				}
 				skippedTests--
 			case runner.TestFailed:
 				failed--
@@ -356,6 +360,12 @@ func receiptSuite(receipt runner.Receipt) suite {
 	if unexplained {
 		result.Cases = append(result.Cases, testcase{Name: spec, Classname: spec,
 			Error: &problem{Type: stop, Message: "the attempt did not pass (" + stop + ")", Body: text(receipt.Error, maxBodyBytes)}})
+	}
+	// A requested line without a test, or tests beyond the list, have no case
+	// of their own that says the spec is incomplete.
+	if receipt.UnaccountedSpecs() > 0 && !slices.ContainsFunc(result.Cases, func(each testcase) bool { return each.Error != nil && each.Error.Type == "not_run" }) {
+		result.Cases = append(result.Cases, testcase{Name: "incomplete spec", Classname: spec,
+			Error: &problem{Type: "not_run", Message: "a requested test has no outcome: " + oneLine(receipt.Error, maxMessageBytes-32)}})
 	}
 	if receipt.PartialTests > 0 {
 		result.Cases = append(result.Cases, testcase{Name: "authored partial results", Classname: spec,
