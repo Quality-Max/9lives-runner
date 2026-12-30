@@ -944,7 +944,11 @@ empty for native runs. The digest identifies the installed Android agent
 APK or copied `NineLives.xctest` tree. It does not authenticate the test plan. See the
 [trust boundaries](security-threat-model.md#assets-and-trust-boundaries).
 Only executed assertions count. A failed operation can add read-only probe
-results while the session is live. Server status stays `unread`. A transport
+results while the session is live. Server status stays `unread`, and so does
+`appTree`: the native drivers do not read a Flutter app's own tree, so they
+never report `app-accessibility`, and a control that is absent from the OS
+tree leaves the layer `unknown` unless its identifier is on screen as a label
+or the app's process explains it. A transport
 disconnect or agent process exit before a successful ping records
 `unreachable` within the probe budget. If the worker closes the channel
 for cancellation, deadline or protocol validation, or cannot complete a

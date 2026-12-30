@@ -40,9 +40,21 @@ SDK versions.
   (#477).
 - The Android agent source changed. Run `9l driver install android` after
   upgrading.
+- A native driver whose factory rejects its options, such as an invalid
+  button label, is recorded as setup `mismatch` with the new reason
+  `driver-configuration`. Before, the receipt showed only an `other` failure
+  in the `fixture` step. Update the CLI and `@9l/playwright` together: an
+  older CLI rejects the new reason and the run ends incomplete (#392).
 
 ### Fixed
 
+- A call that a native driver refuses without asking the device now stops as
+  `unsupported_operation`, `unsupported_state` or `invalid_value`. Examples
+  are a tap on a substring label and a line break in a `fill`. Before, it
+  stopped as `operation_failed`, and the layer probe of the healthy screen
+  then blamed the app. An unsupported assertion also fails at once instead of
+  after its timeout. See [which layer failed](docs/targets.md#which-layer-failed)
+  (#392).
 - Agent provenance starts Git once per capture instead of three times, so a
   heavily loaded machine is less likely to use up the capture's five seconds
   and report a valid checkout as unavailable (#232).

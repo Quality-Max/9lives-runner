@@ -227,6 +227,13 @@ disagreed with the window manager) or `unknown`, and the reason is one of a
 closed list the engine checks. An `open` record can include the last observed
 [startup phase](device-protocol.md#native-startup-diagnostics).
 
+A `native(target)` factory that throws rejected its own options, or found no
+installed agent, before any device or app was reached. On an Android or iOS
+target the SDK records that as `mismatch` with the reason
+`driver-configuration`. The test fails with class `setup` in the step
+`fixture`, with no operation and no layer. The factory's error keeps its text
+in the local test output; the receipt holds only these tokens.
+
 The optional `setup()` hook can report the active phase when an Android or
 iOS open times out or a native Android open fails. The SDK only accepts
 a validated `unknown` observation from this hook on failure. After a successful
@@ -420,6 +427,12 @@ runs after a passed test, a failed `open`, a cancellation, an operation
 abandoned at Go's deadline (the driver is released then, unprobed), or on a
 web target.
 
+A call the driver refuses without asking the device is not probed either.
+It stops as `unsupported_operation` (a tap on a substring label, a fill of a
+labeled button), `unsupported_state` (the checked state of a label) or
+`invalid_value` (a line break in a native `fill`). That is the spec's to
+change, and a probe of the healthy screen would point at the app instead.
+
 | Evidence | Tokens | What was asked |
 | --- | --- | --- |
 | `server` | `alive`, `unreachable`, `unread` | The tool's own server (Appium): its status call. |
@@ -429,7 +442,7 @@ web target.
 | `control` | `present`, `absent`, `ambiguous`, `failed`, `unread`, `none` | The control by its identifier, looked up again as every operation looks it up. `none`: the operation addressed no control, or one whose test ID is not an identifier (`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$`). |
 | `twin` | `same-type`, `other-type`, `label`, `none`, `unread` | Only with the control absent: an element where the control was last seen in this test, of the same or another type, or an element that carries the identifier as its label. |
 | `snapshot` | `ok`, `failed`, `unread` | One snapshot of the whole tree. Its bytes are dropped unread. |
-| `appTree` | `present`, `absent`, `unavailable`, `unread` | Only with the control absent, for an app that declares its own tree: the same identifier in that tree (Flutter semantics). |
+| `appTree` | `present`, `absent`, `unavailable`, `unread` | Only with the control absent, for an app that declares its own tree: the same identifier in that tree (Flutter semantics). Appium drivers only; the native drivers always leave it `unread`. |
 | `appProcess` | `running`, `blocked`, `busy`, `stopped`, `gone`, `unread` | The app's own process, read beside the automation and not through it. `gone`: it has no process. `stopped`: the process is suspended. Where the driver can watch the main thread for a second: `running` if it waited for events in that time, `blocked` if it stayed in one call, `busy` if it worked throughout and never waited. |
 
 A record can also carry an `agentCode`; see

@@ -9,7 +9,7 @@ import {homedir} from 'node:os';
 import {createServer} from 'node:net';
 import {setTimeout as delay} from 'node:timers/promises';
 import {targetVersion} from './protocol';
-import {targetCapabilities, failureCaptureLimits, TargetSetupError, type TargetContext, type TargetFailureCapture, type TargetDriver, type TargetHandle, type SetupPhase, type TargetSetupRecord, type TargetRect, type TargetSize, type TargetDiagnostic, type WindowObservation, type BiometricOutcome, type TargetLayerEvidence} from './targets';
+import {targetCapabilities, refused, failureCaptureLimits, TargetSetupError, type TargetContext, type TargetFailureCapture, type TargetDriver, type TargetHandle, type SetupPhase, type TargetSetupRecord, type TargetRect, type TargetSize, type TargetDiagnostic, type WindowObservation, type BiometricOutcome, type TargetLayerEvidence} from './targets';
 import {vmServiceAddress, flutterHasIdentifier} from './flutter-semantics';
 import {activeDisplay, configurationScript, deviceStatePattern, emulatorVersion, displayPattern, imePattern, inputFocusPattern, drawPattern, launchDraw, launchReport, launchReported, packagePattern, parseDeviceState, parseDisplays, parseIme, parseAvdDeviceName, parseConfigurationState, parseInputFocus, parseLogicalDisplays, parsePackageVersion, parsePosture, parseSigner, parseWindows, posturePattern, windowPattern, type DisplayInfo, type InputFocus, type Posture} from './android-device';
 export {TargetSetupError, type TargetSetupRecord} from './targets';
@@ -716,7 +716,7 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
     // text itself never comes back.
     hasError: async (text: string, c: TargetContext) => {
       disarm();
-      if (typeof text !== 'string' || !text || Buffer.byteLength(text) > 1024) throw failure('invalid_value');
+      if (typeof text !== 'string' || !text || Buffer.byteLength(text) > 1024) throw refused('invalid_value');
       const before = await resolveOne(id, c);
       const flagged = elements(await endpoint('/elements', c, 'POST', {using: 'xpath', value: `${xpathOf(id)}[@error=${xpathLiteral(text)}]`}));
       const after = await resolveOne(id, c);
@@ -1368,7 +1368,7 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
       const touch = async (finger: number, c: TargetContext) => {
         disarm();
         check(c);
-        if (!Number.isInteger(finger) || finger < 1 || finger > 10) throw failure('invalid_value');
+        if (!Number.isInteger(finger) || finger < 1 || finger > 10) throw refused('invalid_value');
         // A prompt drops a touch that arrives while it is still animating in,
         // though the sensor service already reports the session: wait, within
         // the bound, until two captures 250 ms apart are equal. The touch is

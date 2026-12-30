@@ -226,6 +226,11 @@ class TargetStopped extends Error {
   }
 }
 const stopped = (reason: string, cause?: unknown, detail?: string) => new TargetStopped(reason, cause, detail);
+/** @internal A call the driver refuses before asking the device: it does not
+ * have the operation or cannot take the argument. The reason reaches the
+ * receipt as it is, and no layer is probed: a healthy screen would otherwise
+ * make the spec's own mistake read as the app's. */
+export const refused = (reason: 'unsupported_operation' | 'unsupported_state' | 'invalid_value'): Error => stopped(reason);
 const recheckMs = 5_000;
 const probedReasons = ['operation_failed', 'assertion_failed', 'missing_test_id', 'ambiguous_test_id', 'invalid_property', 'operation_timeout'];
 // A closed metadata record; the reporter forwards it as one target_setup frame.
@@ -1108,6 +1113,17 @@ type TargetOptions = DeviceOptions & {
  * context or browser dependency, including when the default config uses them.
  * Specs load without 9l (listing, editors); using `app` requires 9l run --sdk --target. */
 export function createTargetTest(options: TargetOptions) {
+  // A factory only reads its options and the installed agent, so one that
+  // throws rejected the configuration before any device or app was reached.
+  // Record that apart from their failures. The error stays local, unchanged.
+  const construct = async (create: NonNullable<TargetOptions['native']>, target: TargetIdentity, info: TestInfo) => {
+    try { return create(target, info); } catch (error) {
+      if (target.kind === 'android' || target.kind === 'ios') {
+        await attachSetup({classification: 'mismatch', reason: 'driver-configuration', stage: 'open'});
+      }
+      throw error;
+    }
+  };
   const resolve = () => { engineIdentity(); return selectedTarget(); };
   const useApp = async (target: ReturnType<typeof selectedTarget>, driver: TargetDriver, use: (app: TargetApp) => Promise<void>, info: TestInfo, lease?: ReturnType<DeviceBatch['lease']>) => {
     let app: TargetApp | undefined;
@@ -1155,7 +1171,7 @@ export function createTargetTest(options: TargetOptions) {
           recorded = true;
           await info.attach('9l.device-reuse', {contentType: 'text/plain', body: decision});
         };
-        const lease = deviceBatch.lease(options.native(target, info), owner, mode === 'batch', record);
+        const lease = deviceBatch.lease(await construct(options.native, target, info), owner, mode === 'batch', record);
         try { await useApp(target, lease.driver, use, info, lease); }
         finally { if (!recorded) await record(lease.decision()); }
       },
@@ -1165,6 +1181,6 @@ export function createTargetTest(options: TargetOptions) {
     const target = resolve();
     owned(target, info);
     if ((target.kind !== 'android-fake' && target.kind !== 'android' && target.kind !== 'ios') || !options.native) throw stopped('unsupported_target');
-    await useApp(target, options.native(target, info), use, info);
+    await useApp(target, await construct(options.native, target, info), use, info);
   }});
 }
