@@ -237,24 +237,25 @@ func TestAssessSuiteRetriesAFileWhoseAnalyzerTimedOutOnce(t *testing.T) {
 	}
 	node := requireNode(t)
 	previous := suiteFileTimeout
-	// Half the production budget, but with real headroom for the retrying
-	// analyzer run: on the slowest CI runners under -race, Node startup alone
-	// can exceed a 2s budget and turn a transient timeout into a persistent
-	// one. The fixtures sleep longer than the budget either way.
-	suiteFileTimeout = 5 * time.Second
 	t.Cleanup(func() { suiteFileTimeout = previous })
 	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }
 	source := []byte("import {test,expect} from '@playwright/test';\ntest('a', () => { expect(1).toBe(1); });\n")
 	for _, test := range []struct {
 		name, slow string
+		budget     time.Duration
 		want       string
 	}{
-		// Slow only on the first run: the retry, alone, succeeds.
-		{"transient", "if /bin/mkdir %s 2>/dev/null; then /bin/sleep 8; fi\n", ""},
-		// Always slow: the file stays a timeout; nothing is invented.
-		{"persistent", "/bin/sleep 8\n", "timeout"},
+		// Slow only on the first run: the retry, alone, succeeds. It needs
+		// real headroom: on the slowest CI runners under -race, Node startup
+		// alone can exceed a 2s budget and turn a transient timeout into a
+		// persistent one.
+		{"transient", "if /bin/mkdir %s 2>/dev/null; then /bin/sleep 8; fi\n", 5 * time.Second, ""},
+		// Always slow: the file stays a timeout; nothing is invented. No run
+		// is meant to finish, so the budget needs no headroom.
+		{"persistent", "/bin/sleep 8\n", time.Second, "timeout"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
+			suiteFileTimeout = test.budget
 			dir := t.TempDir()
 			// Trusted test paths, quoted for /bin/sh; no user-provided text.
 			wrapper := "#!/bin/sh\n" + strings.Replace(test.slow, "%s", quote(filepath.Join(dir, "first")), 1) + "exec " + quote(node) + " \"$@\"\n"

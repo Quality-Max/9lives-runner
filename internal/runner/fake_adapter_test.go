@@ -69,7 +69,7 @@ func TestFakeAdapterContractOutcomes(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			job := fakeJob("job-001", test.mode, 0)
 			plan := Plan{Version: 1, RunID: "run-" + test.mode, Jobs: []Job{job}}
-			summary, _ := Execute(context.Background(), plan, ExecuteOptions{Workers: 1, Timeout: 5 * time.Second, MaxAttempts: 1, ReceiptDir: t.TempDir(), Adapters: []Adapter{fakeAdapter{}}})
+			summary, _ := Execute(context.Background(), plan, ExecuteOptions{Workers: 1, Timeout: fakeWorkerLimit, MaxAttempts: 1, ReceiptDir: t.TempDir(), Adapters: []Adapter{fakeAdapter{}}})
 			if len(summary.Receipts) != 1 || summary.Receipts[0].Status != test.want || summary.Receipts[0].Validated != test.validated {
 				t.Fatalf("unexpected result: %#v", summary)
 			}
@@ -224,7 +224,7 @@ func TestBoundedConcurrencyAndRunIdentity(t *testing.T) {
 	}
 	root := t.TempDir()
 	plan := Plan{Version: 1, RunID: "run-concurrency", Jobs: jobs}
-	summary, err := Execute(context.Background(), plan, ExecuteOptions{Workers: 2, Timeout: 5 * time.Second, ReceiptDir: root, Adapters: []Adapter{fakeAdapter{}}})
+	summary, err := Execute(context.Background(), plan, ExecuteOptions{Workers: 2, Timeout: fakeWorkerLimit, ReceiptDir: root, Adapters: []Adapter{fakeAdapter{}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -281,7 +281,7 @@ func TestAttemptAndOutputBudgetsAreEnforced(t *testing.T) {
 	}
 
 	largePlan := Plan{Version: 1, RunID: "run-output-budget", Jobs: []Job{fakeJob("job-001", "large", 0)}}
-	large, _ := Execute(context.Background(), largePlan, ExecuteOptions{Workers: 1, Timeout: 5 * time.Second, MaxAttempts: 1, MaxOutputBytes: 1024, ReceiptDir: t.TempDir(), Adapters: []Adapter{fakeAdapter{}}})
+	large, _ := Execute(context.Background(), largePlan, ExecuteOptions{Workers: 1, Timeout: fakeWorkerLimit, MaxAttempts: 1, MaxOutputBytes: 1024, ReceiptDir: t.TempDir(), Adapters: []Adapter{fakeAdapter{}}})
 	if len(large.Receipts) != 1 || !large.Receipts[0].Evidence.StdoutTruncated || large.Receipts[0].Status != StatusError {
 		t.Fatalf("output budget was not enforced: %#v", large)
 	}
@@ -309,13 +309,13 @@ func (prefixAdapter) Validate(stdout []byte) (Validation, error) {
 
 func TestTruncatedReportIsInvalidEvenWhenItsPrefixValidates(t *testing.T) {
 	plan := Plan{Version: 1, RunID: "run-truncated-prefix", Jobs: []Job{fakeJob("job-001", "large", 0)}}
-	summary, _ := Execute(context.Background(), plan, ExecuteOptions{Workers: 1, Timeout: 5 * time.Second, MaxAttempts: 1, MaxOutputBytes: 1024, ReceiptDir: t.TempDir(), Adapters: []Adapter{prefixAdapter{}}})
+	summary, _ := Execute(context.Background(), plan, ExecuteOptions{Workers: 1, Timeout: fakeWorkerLimit, MaxAttempts: 1, MaxOutputBytes: 1024, ReceiptDir: t.TempDir(), Adapters: []Adapter{prefixAdapter{}}})
 	receipt := summary.Receipts[0]
 	if receipt.Validated || receipt.Status != StatusError || !receipt.Evidence.StdoutTruncated || receipt.Error != "structured report exceeded capture limit" {
 		t.Fatalf("a truncated report validated: %#v", receipt)
 	}
 	// The same report under the limit validates, so the limit alone refused it.
-	summary, _ = Execute(context.Background(), Plan{Version: 1, RunID: "run-untruncated-prefix", Jobs: []Job{fakeJob("job-001", "large", 0)}}, ExecuteOptions{Workers: 1, Timeout: 5 * time.Second, MaxAttempts: 1, MaxOutputBytes: 8192, ReceiptDir: t.TempDir(), Adapters: []Adapter{prefixAdapter{}}})
+	summary, _ = Execute(context.Background(), Plan{Version: 1, RunID: "run-untruncated-prefix", Jobs: []Job{fakeJob("job-001", "large", 0)}}, ExecuteOptions{Workers: 1, Timeout: fakeWorkerLimit, MaxAttempts: 1, MaxOutputBytes: 8192, ReceiptDir: t.TempDir(), Adapters: []Adapter{prefixAdapter{}}})
 	if receipt := summary.Receipts[0]; !receipt.Validated || receipt.Status != StatusPassed {
 		t.Fatalf("an untruncated report was refused: %#v", receipt)
 	}
@@ -323,7 +323,7 @@ func TestTruncatedReportIsInvalidEvenWhenItsPrefixValidates(t *testing.T) {
 
 func TestPersistedOutputSizeDescribesTheRedactedFile(t *testing.T) {
 	plan := Plan{Version: 1, RunID: "run-redacted-size", Jobs: []Job{fakeJob("job-001", "redactable", 0)}}
-	summary, _ := Execute(context.Background(), plan, ExecuteOptions{Workers: 1, Timeout: 5 * time.Second, MaxAttempts: 1, ReceiptDir: t.TempDir(), Adapters: []Adapter{fakeAdapter{}}})
+	summary, _ := Execute(context.Background(), plan, ExecuteOptions{Workers: 1, Timeout: fakeWorkerLimit, MaxAttempts: 1, ReceiptDir: t.TempDir(), Adapters: []Adapter{fakeAdapter{}}})
 	receipt := summary.Receipts[0]
 	persisted, err := os.ReadFile(receipt.Evidence.StdoutPath)
 	if err != nil {
@@ -386,11 +386,20 @@ func TestPersistedStatusResultAndExternalCancellation(t *testing.T) {
 	}
 }
 
+// fakeWorkerLimit is the attempt timeout for tests that check something other
+// than the timeout. A loaded hosted runner once needed more than five seconds
+// to start a race-built worker and inspect its processes, which turned proven
+// failures into incomplete runs (#232). A worker that hangs still fails.
+const fakeWorkerLimit = time.Minute
+
 func fakeJob(id, mode string, milliseconds int) Job {
 	return Job{
 		ID: id, Spec: id + ".fake", WorkDir: os.TempDir(), Adapter: "fake", DependsOn: []string{},
 		Command: []string{os.Args[0], "-test.run=TestRunnerHelperProcess", "--", mode, fmt.Sprint(milliseconds)},
-		Env:     map[string]string{"NINELIVES_FAKE_HELPER": "1"},
+		// A race-built process sleeps one second at exit by default. The
+		// helper leaves no work running, so that only idles the suite and
+		// uses up the attempt's timeout. Reported races still fail it.
+		Env: map[string]string{"NINELIVES_FAKE_HELPER": "1", "GORACE": "atexit_sleep_ms=0"},
 	}
 }
 
@@ -470,7 +479,7 @@ func TestEvidenceChannelReplacesWorkerStdout(t *testing.T) {
 	}{{"channel", StatusPassed}, {"success", StatusError}} {
 		t.Run(test.mode, func(t *testing.T) {
 			plan := Plan{Version: 1, RunID: "run-channel", Jobs: []Job{fakeJob("job-001", test.mode, 0)}}
-			summary, _ := Execute(context.Background(), plan, ExecuteOptions{Workers: 1, Timeout: 5 * time.Second, ReceiptDir: t.TempDir(), Adapters: []Adapter{channelAdapter{}}})
+			summary, _ := Execute(context.Background(), plan, ExecuteOptions{Workers: 1, Timeout: fakeWorkerLimit, ReceiptDir: t.TempDir(), Adapters: []Adapter{channelAdapter{}}})
 			receipt := summary.Receipts[0]
 			if receipt.Status != test.want {
 				t.Fatalf("status %s, want %s: %s", receipt.Status, test.want, receipt.Error)
@@ -503,7 +512,7 @@ func TestServiceCredentialsAreWithheldCaseInsensitively(t *testing.T) {
 	t.Setenv("FAKE_PROVIDER_KEY", "fixture")
 	t.Setenv("fake_provider_key", "fixture")
 	plan := Plan{Version: 1, RunID: "run-credentials", Jobs: []Job{fakeJob("job-001", "credentials", 0)}}
-	summary, _ := Execute(context.Background(), plan, ExecuteOptions{Workers: 1, Timeout: 5 * time.Second, ReceiptDir: t.TempDir(), Adapters: []Adapter{fakeAdapter{}},
+	summary, _ := Execute(context.Background(), plan, ExecuteOptions{Workers: 1, Timeout: fakeWorkerLimit, ReceiptDir: t.TempDir(), Adapters: []Adapter{fakeAdapter{}},
 		PassEnv: []string{"FAKE_PROVIDER_KEY", "fake_provider_key"}, Services: fakeServices{}})
 	if summary.Receipts[0].Status != StatusPassed {
 		t.Fatalf("service credential reached the worker: %+v", summary.Receipts[0])
@@ -513,7 +522,7 @@ func TestServiceCredentialsAreWithheldCaseInsensitively(t *testing.T) {
 func TestServiceStartFailureIsInfrastructureError(t *testing.T) {
 	root := t.TempDir()
 	plan := Plan{Version: 1, RunID: "run-service", Jobs: []Job{fakeJob("job-001", "success", 0)}}
-	summary, _ := Execute(context.Background(), plan, ExecuteOptions{Workers: 1, Timeout: 5 * time.Second, MaxAttempts: 1, ReceiptDir: root, Adapters: []Adapter{fakeAdapter{}}, Services: fakeServices{err: errors.New("listen failed")}})
+	summary, _ := Execute(context.Background(), plan, ExecuteOptions{Workers: 1, Timeout: fakeWorkerLimit, MaxAttempts: 1, ReceiptDir: root, Adapters: []Adapter{fakeAdapter{}}, Services: fakeServices{err: errors.New("listen failed")}})
 	if receipt := summary.Receipts[0]; receipt.Status != StatusError || receipt.Executed {
 		t.Fatalf("service start failure must be an infrastructure error: %+v", receipt)
 	}

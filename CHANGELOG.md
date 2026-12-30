@@ -19,6 +19,15 @@ SDK versions.
 - The Android agent source changed. Run `9l driver install android` after
   upgrading.
 
+### Fixed
+
+- Agent provenance starts Git once per capture instead of three times, so a
+  heavily loaded machine is less likely to use up the capture's five seconds
+  and report a valid checkout as unavailable (#232).
+- `9l mcp` verifies and unpacks the bundled assessment parser once per process
+  instead of on every assessment. It keeps about 9 MB in memory after the
+  first one.
+
 ## 0.12.1 — 2026-12-30
 
 Update the CLI and `@9l/playwright` to 0.12.1 together, then run
