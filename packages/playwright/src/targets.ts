@@ -8,6 +8,7 @@ import {mkdtemp, rm, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {engineIdentity, selectedTarget, targetStepFile, targetVersion} from './protocol';
 import {validIOSRuntime, iosRuntimeType, type IOSRuntime} from './ios-runtime';
+import type {AgentMilestone} from './ios-agent';
 import {validAndroidRuntime, androidRuntimeType, type AndroidRuntime} from './android-runtime';
 import {TargetSetupError, targetSetupType, validTargetSetup, targetDiagnosticType, validTargetDiagnostic, failureCaptureLimits, failureCaptureAttachments,
   targetLayerType, validTargetLayer, validTargetLayerEvidence, classifyLayer, layerProbeMs, type TargetSetupRecord, type SetupPhase, type TargetDiagnostic, type TargetLayer, type TargetLayerEvidence} from './target-setup';
@@ -168,6 +169,9 @@ export interface TargetDriver extends TargetIdentity {
   setup?(): TargetSetupRecord | undefined;
   /** Local elapsed milliseconds per phase after native open settles. Excludes teardown. */
   openTimings?(): Readonly<Partial<Record<SetupPhase, number>>>;
+  /** Native iOS: local elapsed milliseconds of each step seen inside the
+   * `server` phase, from the start of that phase. Readable while open runs. */
+  agentTimings?(): Readonly<Partial<Record<AgentMilestone, number>>>;
   /** After a completed assertion failure, while the driver is still open:
    * classify the device state (a locked phone, for example) so the failure
    * reads as inconclusive setup, never as an application defect. It must only

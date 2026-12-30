@@ -187,6 +187,22 @@ test('a startup trace names the phase an unsettled open stopped in', () => {
   ['open: server@100ms not settled', 'open: opened after 7ms (session=7)']);
 });
 
+test('a startup trace ends with the last known steps inside the iOS server phase', () => {
+  const lines = entries => entries.map(e => JSON.stringify(e)).join('\n');
+  const open = [{ms: 0, event: 'open'}, {ms: 134235, event: 'phase', phase: 'server'},
+    {ms: 134300, event: 'agent', at: {xcodebuild: 8}},
+    {ms: 140300, event: 'agent', at: {xcodebuild: 8, checked: 6010, installed: 6009}}];
+  // Installed, but no runner process when last checked; then the settled and interrupted forms.
+  assert.deepEqual(startupTrace(lines([...open, {ms: 602513, event: 'failed', phases: {server: 468257}}])),
+    ['open: server@134235ms failed after 602513ms (server=468257) agent: xcodebuild+8ms installed+6009ms checked+6010ms']);
+  assert.deepEqual(startupTrace(lines(open)),
+    ['open: server@134235ms not settled agent: xcodebuild+8ms installed+6009ms checked+6010ms']);
+  // The steps belong to their own open, and unknown names or values are dropped.
+  assert.deepEqual(startupTrace(lines([...open, {ms: 0, event: 'open'},
+    {ms: 5, event: 'agent', at: {xcodebuild: 5, '/Users/someone': 1, runner: 'pid 77', connected: -1}}])).at(-1),
+  'open: not settled agent: xcodebuild+5ms');
+});
+
 test('a startup trace prints only known phases and integer milliseconds', () => {
   const text = ['not json', JSON.stringify({ms: 1, event: 'phase', phase: 'tools'}), JSON.stringify({ms: 0, event: 'open'}),
     JSON.stringify({ms: 2, event: 'phase', phase: '/Users/someone/App.app'}), JSON.stringify({ms: -1, event: 'phase', phase: 'boot'}),

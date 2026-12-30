@@ -348,8 +348,10 @@ in the order they began, with the elapsed time at each. When open settles it
 adds the totals from `openTimings()`. An open the engine stopped at its
 deadline ends with `not settled` after the phase it was in. This tells a slow
 phase apart from one that never finished on a hosted runner (#443). The trace
-holds only phase names and milliseconds. A phase shorter than 100 ms can be
-missing from it, but not from the totals.
+holds only phase and step names and milliseconds. A phase shorter than 100 ms
+can be missing from it, but not from the totals. After `agent:` the line lists
+the steps seen inside the `server` phase, described under
+[native startup](#steps-inside-the-ios-server-phase).
 If a live transfer exits unexpectedly, including a wrong-amount case that stops
 before its text assertion, the smoke reports the runner stop,
 the first failed test's classification and step,
@@ -447,6 +449,39 @@ message is never sufficient to proceed. The final confirmation is required
 before the app starts. Native cold boots skip the emulator boot animation.
 The driver still waits for guest boot completion and uses the configured
 AVD core count. Snapshot restores use the original launch flags.
+
+### Steps inside the iOS server phase
+
+On native iOS, `server` covers several steps in a row. `driver.agentTimings?.()`
+returns when each one was first seen, in milliseconds from the start of that
+phase. It can be read while `open` runs, so an open that never settles still
+shows how far it got.
+
+| Step | Observation |
+| --- | --- |
+| `xcodebuild` | The `xcodebuild test-without-building` process started. |
+| `xcodebuild-exited` | It ended before the agent was identified. The open fails at once. |
+| `installed` | The agent's runner app is in the owned Simulator. |
+| `runner` | The runner's process exists. |
+| `runner-exited`, `runner-restarted` | That process went away, or another one appeared. |
+| `connected` | The agent opened the private socket. |
+| `identified` | It answered with the expected Simulator and app. |
+| `checked` | The last completed check of the installed app and its process. |
+
+Read the last step reached. With a recent `checked`:
+
+- No `installed`: `xcodebuild` had not installed the runner yet.
+- `installed` without `runner`: the runner was not launched.
+- `runner` without `connected`: the process exists, but the XCTest session did
+  not start the agent.
+- `connected` without `identified`: the agent did not answer the first request.
+
+`installed` and the `runner` steps come from a read-only check every two
+seconds, so their times can be late and a short-lived process can be missed.
+A missing or old `checked` means the host did not answer, and then an absent
+step proves nothing. The checks stop when the phase ends. They never extend
+the deadline, restart anything or change the result. Process identifiers and
+paths are not returned, and nothing is added to the receipt.
 
 ## Android instrumentation
 

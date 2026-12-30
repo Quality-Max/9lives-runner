@@ -13,6 +13,10 @@ SDK versions.
   trusted APK as a process on an Apple silicon Mac. Receipts record
   `device: "apksim"` and never an emulator. See the
   [guide](docs/apksim.md) for its limits.
+- Native iOS drivers expose `agentTimings()`: when `xcodebuild` started, and
+  when the agent's runner was installed, launched, connected and identified.
+  The iOS smoke prints these steps, so a startup that stalls in the `server`
+  phase shows where it stopped (#443). Deadlines and results are unchanged.
 
 ### Changed
 

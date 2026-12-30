@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const {createHash} = require('node:crypto');
 const fs = require('node:fs');
 const {setupPhases, setupReasons, validTargetLayer} = require('../packages/playwright/dist/target-setup');
+const {agentMilestones} = require('../packages/playwright/dist/ios-agent');
 
 function smokeCases(args, defaults, failures, successes = []) {
   const all = ['healthy', ...successes, ...Object.keys(failures)];
@@ -130,12 +131,19 @@ function checkedProbe(receipt, mode, operation, expected) {
 // One line per open attempt from the spec's phase trace (#443): the phases
 // in the order they began, with the attempt's elapsed time at each, and the
 // driver's per-phase totals when open settled. A trace that ends without a
-// settled open names the phase it stopped in. Only known phase names and
+// settled open names the phase it stopped in. A native iOS open ends with the
+// steps seen inside its server phase, timed from the start of that phase;
+// `checked` is the last completed host check. Only known names and
 // integer milliseconds are printed; any other line is skipped.
 function startupTrace(text) {
   const lines = [];
-  let current;
-  const finish = () => { if (current) lines.push(current.join(' ')); current = undefined; };
+  let current, agent = [];
+  const finish = () => {
+    if (current && agent.length) current.push('agent:', ...agent);
+    if (current) lines.push(current.join(' '));
+    current = undefined;
+    agent = [];
+  };
   // An open with no opened or failed entry was interrupted, even when another open follows it.
   const interrupted = () => { if (current) { current.push('not settled'); finish(); } };
   for (const raw of String(text).split('\n').slice(0, 1000)) {
@@ -146,7 +154,11 @@ function startupTrace(text) {
     if (entry.event === 'open') { interrupted(); current = ['open:']; continue; }
     if (!current) continue;
     if (entry.event === 'phase' && setupPhases.includes(entry.phase)) current.push(`${entry.phase}@${ms}ms`);
-    else if ((entry.event === 'opened' || entry.event === 'failed') && entry.phases && typeof entry.phases === 'object') {
+    else if (entry.event === 'agent' && entry.at && typeof entry.at === 'object') {
+      // Each entry repeats the steps so far; the last one stands. In time order, `checked` last.
+      agent = Object.entries(entry.at).filter(([step, value]) => agentMilestones.includes(step) && count(value) !== 'unknown')
+        .sort(([a, x], [b, y]) => (a === 'checked') - (b === 'checked') || x - y).map(([step, value]) => `${step}+${value}ms`);
+    } else if ((entry.event === 'opened' || entry.event === 'failed') && entry.phases && typeof entry.phases === 'object') {
       const totals = Object.entries(entry.phases).filter(([phase, value]) => setupPhases.includes(phase) && count(value) !== 'unknown')
         .map(([phase, value]) => `${phase}=${value}`);
       current.push(`${entry.event} after ${ms}ms`, totals.length ? `(${totals.join(', ')})` : '(no totals)');

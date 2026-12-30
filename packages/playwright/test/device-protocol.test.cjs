@@ -650,6 +650,109 @@ test('the first connection must identify the owned Simulator and app before any 
     assert.deepEqual(seen, ['hello', 'hello', 'hello', 'hello']);
   });
 
+// The server phase used to name one long wait. Each case stops at a different
+// step, keeps the original deadline and failure, and starts xcodebuild once.
+test('a stalled XCTest startup shows which step it reached and stops observing at the deadline',
+  {skip: process.platform === 'win32'}, async t => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const cp = require('node:child_process');
+    const {AgentStartup} = require('../dist/ios-agent');
+    const dir = fs.mkdtempSync('/tmp/9l-agent-');
+    t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+    const bundles = path.join(dir, 'Application (1)');
+    fs.mkdirSync(path.join(bundles, 'AAAA', 'Finance.app'), {recursive: true});
+    const socket = path.join(dir, 'agent');
+    let pids, spawned = 0, searches = 0, peer, onStart;
+    t.mock.method(cp, 'execFile', (file, args, options, done) => {
+      searches++;
+      assert.equal(file, '/usr/bin/pgrep');
+      assert.equal(args[0], '-f');
+      assert.ok(new RegExp(args[1]).test(path.join(bundles, 'AAAA', 'NineLives-Runner.app/NineLives-Runner')));
+      assert.ok(!new RegExp(args[1]).test(path.join(bundles, 'AAAA', 'Finance.app/Finance')));
+      assert.ok(options.timeout <= 5000);
+      const found = pids?.shift?.() ?? pids;
+      if (found === 'broken') done(Object.assign(Error('private path'), {code: 2}), '');
+      else if (!found?.length) done(Object.assign(Error('none'), {code: 1}), '');
+      else done(null, found);
+    });
+    t.mock.method(cp, 'spawn', () => {
+      spawned++;
+      const child = Object.assign(new EventEmitter(), {pid: 4242});
+      onStart?.(child);
+      return child;
+    });
+    const run = async (ms = 5000) => {
+      spawned = searches = 0;
+      const startup = new AgentStartup(() => bundles), c = context(ms), began = Date.now();
+      await assert.rejects(connectIOSAgent(socket, 'plan', dir, 'owned', 'app', {}, c, () => {}, startup), {name: 'AbortError'});
+      assert.equal(spawned, 1, 'no retry');
+      assert.equal(fs.existsSync(socket), false);
+      return {at: startup.snapshot(), startup, elapsed: Date.now() - began};
+    };
+    // Installed nothing yet: the completed check separates "absent" from "unread".
+    let {at, elapsed, startup} = await run();
+    assert.deepEqual(Object.keys(at), ['xcodebuild', 'checked']);
+    assert.ok(at.checked >= 1900 && at.checked <= elapsed);
+    assert.ok(elapsed >= 4900 && elapsed < 6500, `original deadline, ${elapsed} ms`);
+    // Observation ends with the connection attempt.
+    const before = searches;
+    await new Promise(resolve => setTimeout(resolve, 2300));
+    startup.mark('runner');
+    assert.equal(searches, before);
+    assert.deepEqual(startup.snapshot(), at);
+    // An unreadable process table never claims the runner is absent.
+    pids = 'broken';
+    assert.deepEqual(Object.keys((await run()).at), ['xcodebuild']);
+    // The runner was installed and started, but never connected.
+    fs.mkdirSync(path.join(bundles, 'BBBB', 'NineLives-Runner.app'), {recursive: true});
+    pids = '77\n';
+    ({at} = await run());
+    assert.deepEqual(Object.keys(at), ['xcodebuild', 'installed', 'runner', 'checked']);
+    // It went away and another one replaced it.
+    pids = ['77\n', '', '78\n'];
+    ({at} = await run(7500));
+    assert.deepEqual(Object.keys(at), ['xcodebuild', 'installed', 'runner', 'checked', 'runner-exited', 'runner-restarted']);
+    assert.ok(at.runner < at['runner-exited'] && at['runner-exited'] < at['runner-restarted']);
+    assert.ok(Object.values(at).every(Number.isInteger), 'milliseconds only');
+    // It connected but never answered the identity check.
+    pids = undefined;
+    onStart = () => { peer = require('node:net').createConnection(socket); peer.on('error', () => {}); };
+    const silent = new AgentStartup(() => bundles);
+    await assert.rejects(connectIOSAgent(socket, 'plan', dir, 'owned', 'app', {}, context(1000), () => {}, silent));
+    peer.destroy();
+    assert.deepEqual(Object.keys(silent.snapshot()), ['xcodebuild', 'connected']);
+    // xcodebuild itself gave up: fail at once, as before.
+    onStart = child => process.nextTick(() => child.emit('exit', 65));
+    const {at: exited, elapsed: soon} = await run();
+    assert.deepEqual(Object.keys(exited), ['xcodebuild', 'xcodebuild-exited']);
+    assert.ok(soon < 1000);
+  });
+
+test('a healthy XCTest startup records its connection and identity check',
+  {skip: process.platform === 'win32'}, async t => {
+    const fs = require('node:fs');
+    const {AgentStartup} = require('../dist/ios-agent');
+    const dir = fs.mkdtempSync('/tmp/9l-agent-');
+    t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+    t.mock.method(require('node:child_process'), 'spawn', () => {
+      const peer = require('node:net').createConnection(dir + '/agent');
+      t.after(() => peer.destroy());
+      peer.on('data', data => {
+        const [version, seq, op] = JSON.parse(data);
+        peer.write(JSON.stringify([version, seq, op, 'ok', 'owned', 'app']) + '\n');
+      });
+      return Object.assign(new EventEmitter(), {pid: 4242});
+    });
+    const startup = new AgentStartup(() => '');
+    assert.deepEqual(startup.snapshot(), {});
+    const channel = await connectIOSAgent(dir + '/agent', 'plan', dir, 'owned', 'app', {}, context(), () => {}, startup);
+    channel.close();
+    const at = startup.snapshot();
+    assert.deepEqual(Object.keys(at), ['xcodebuild', 'connected', 'identified']);
+    assert.ok(Object.values(at).every(ms => Number.isInteger(ms) && ms >= 0));
+  });
+
 test('a handle rejects invalid input locally and propagates lost uniqueness without another tap', async () => {
   const {peer, channel} = await connected();
   const actions = deviceAgentActions(() => channel, async () => 'running', 'ios');
