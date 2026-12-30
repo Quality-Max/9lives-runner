@@ -4,10 +4,14 @@ From 0.2.0 the CLI and `@9l/playwright` share one version and are released
 together by one `v<version>` tag. Earlier entries keep their separate CLI and
 SDK versions.
 
-## Unreleased
+## 0.12.1 — 2026-12-30
 
-Update the CLI and `@9l/playwright` together, then run
-`9l driver install android` again: the Android agent changed.
+Update the CLI and `@9l/playwright` to 0.12.1 together, then run
+`9l driver install android` again: the Android agent changed. This patch
+stops Android runs from failing while the emulator or the screen is still
+settling. It adds four setup reasons to the
+[host-gateway check](docs/device-protocol.md#android-instrumentation) and
+the device failure code `clickRefused`.
 
 ### Fixed
 
@@ -25,6 +29,12 @@ Update the CLI and `@9l/playwright` together, then run
   repeated at all (#501).
 - A click that Android refuses is reported as `clickRefused`. Before, it was
   `changed`, the same as a control that moved before the click (#501).
+
+### Documentation
+
+- [Local Playwright or QualityMax Cloud?](docs/qualitymax-cloud.md) explains
+  when to run a spec with local 9lives and when to use the hosted service,
+  with one checkout failure followed through both (#498, #499).
 
 ## 0.12.0 — 2026-12-25
 
