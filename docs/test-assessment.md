@@ -704,19 +704,30 @@ A `waitForTimeout` gives the informational `fixed-wait/poll-step` instead of
 `fixed-wait` when it only advances a bounded poll. All of this must be
 readable in the function that holds the loop:
 
-- A deadline ends the loop. Either the loop condition cannot hold once it has
-  passed, or a statement in the loop body always throws, returns or breaks
-  then, with no earlier `continue`. The deadline compares `Date.now()`, read
+- A deadline ends the loop. Once it has passed, either the loop condition cannot
+  hold or no path through the loop body reaches another iteration. The deadline compares `Date.now()`, read
   in the loop, with a value set before it: `Date.now() < deadline`, where
-  `deadline` is `Date.now() + ms`, or `Date.now() - start > ms`.
+  `deadline` is `Date.now() + ms`, or `Date.now() - start > ms`. A duration
+  that source shows to be infinite, not a number, zero, negative or 2^31 ms or
+  more, such as `1 / 0` or `1e999`, is not a deadline.
+- The deadline is what ends it. Before it has passed, a path leads from the wait
+  to another iteration: `if (found) return; else throw` after the wait leaves
+  none, whatever deadline the loop also mentions. Complementary checks of the
+  same value or locator count as one check. A wait known to be as long as the
+  deadline, an attempt count, a list the loop runs over, or an exit on something
+  the loop cannot change can also allow a single iteration, so none of these
+  is a poll.
 - Something else can end it too: a call, or state that a call result or an
   event handler changes. `while (Date.now() < deadline)` alone is a sleep.
-- The wait is a directly awaited statement of that loop and the loop can go on
-  after it. Only the last such wait is the step; another one is a sleep.
+- The wait is a directly awaited statement of that loop. Only the last wait
+  that can lead to another iteration is the step; another one is a sleep.
 
-Any other loop keeps `fixed-wait`, including one bounded by an attempt count, a
-deadline passed in as a parameter or moved in the loop, a deadline tested in a
-helper, and a wait inside a helper that the loop calls.
+Any other loop keeps `fixed-wait`, including one with a deadline passed in as a
+parameter, moved in the loop or tested in a helper, one that ends in an
+unconditional `return`, and a wait inside a helper that the loop calls. A
+duration source does not show, such as an option or an environment value, is
+taken to be finite, and conditions on different values or locators are taken to
+be independent.
 
 How the loop ends decides what an absence check after it gets:
 

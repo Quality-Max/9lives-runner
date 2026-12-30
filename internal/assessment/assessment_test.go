@@ -1019,6 +1019,43 @@ test('a list that may be empty', async ({ page }) => {
 	}
 }
 
+// A loop is a poll only when its wait can lead to another iteration and a
+// finite deadline is what stops it. Otherwise it only sleeps, however it is
+// written, and both findings stay.
+func TestAssessKeepsLoopsThatOnlySleepAsSleeps(t *testing.T) {
+	requireNode(t)
+	loops := []string{
+		"for (;;) { await page.waitForTimeout(1000); if (await ok.isVisible()) return; else throw Error(); }",
+		"for (;;) { await page.waitForTimeout(1000); if (await ok.isVisible()) break; else break; }",
+		"const deadline = Date.now() + 5000; for (;;) { if (Date.now() > deadline) throw Error(); await page.waitForTimeout(1000); if (await ok.isVisible()) return; else throw Error(); }",
+		"const max = 1/0; const deadline = Date.now() + max; for (;;) { if (await ok.isVisible()) return; if (Date.now() > deadline) throw Error(); await page.waitForTimeout(1000); }",
+		"const deadline = Date.now() + 1e999; for (;;) { if (await ok.isVisible()) return; if (Date.now() > deadline) throw Error(); await page.waitForTimeout(1000); }",
+	}
+	source := "import { test, expect } from '@playwright/test';\n"
+	for i, loop := range loops {
+		source += fmt.Sprintf("async function helper%d(page) { const ok = page.getByText('Done'); %s }\n"+
+			"test('t%d', async ({ page }) => { await helper%d(page); await expect(page.getByText('Failed')).toHaveCount(0); });\n", i, loop, i, i)
+	}
+	report, err := Assess(context.Background(), []byte(source), nil, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Tests) != len(loops) {
+		t.Fatalf("assessed %d tests", len(report.Tests))
+	}
+	for i, test := range report.Tests {
+		var rules []string
+		for _, f := range test.Findings {
+			if f.Rule != "analysis-limit" || f.Code == "poll-exit" {
+				rules = append(rules, FindingRule(f)+"["+f.Classification+"]")
+			}
+		}
+		if strings.Join(rules, ",") != "fixed-wait[demonstrated],absence-after-wait[suspected]" {
+			t.Errorf("%s: %v", loops[i], rules)
+		}
+	}
+}
+
 func TestAssessResolvesSameFileAndMarkedHelpers(t *testing.T) {
 	requireNode(t)
 	source := []byte("import {test,expect} from '@playwright/test';\n" +

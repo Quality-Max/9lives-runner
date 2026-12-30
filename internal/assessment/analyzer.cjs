@@ -1460,31 +1460,82 @@ function createAnalyzer(ts) {
                 const dateKnown = !(ctx.info?.bindings || bindingsByName).has('Date');
                 const isClock = node => dateKnown && method(node) === 'now' && node.arguments.length === 0
                   && ts.isIdentifier(node.expression.expression) && node.expression.expression.text === 'Date';
-                const endless = node => ts.isIdentifier(node) && ['Infinity', 'NaN', 'POSITIVE_INFINITY', 'MAX_VALUE', 'MAX_SAFE_INTEGER'].includes(node.text);
-                // An argument belongs to the caller, so its names are not followed.
-                const unbounded = node => { tick(); return endless(node) || !!ts.forEachChild(node, child => unbounded(child) || undefined); };
-                const finite = node => {
+                // What a name in a duration stands for: the expression to read
+                // instead and the function that expression is in, null when that is
+                // not known, or undefined when the name is written.
+                const here = { fn, args: ctx.args };
+                const meaning = (use, scope) => {
+                  const own = scope.fn === fn && declared.has(use.text);
+                  if (own && !bindingOf(use)) return undefined;
+                  const declaration = own ? bindingOf(use)
+                    : scope.fn.parameters.find(parameter => boundNames(parameter.name).includes(use.text)) || lookup(use.text, ctx.info);
+                  if (declaration && ts.isParameter(declaration) && scope.fn.parameters.includes(declaration) && scope.args?.has(use.text)) return scope.args.get(use.text);
+                  return declaration && (ts.isParameter(declaration) || ts.isVariableDeclaration(declaration)) && declaration.initializer
+                    ? { node: declaration.initializer, scope } : null;
+                };
+                const endless = new Set(['Infinity', 'NaN', 'POSITIVE_INFINITY', 'NEGATIVE_INFINITY', 'MAX_VALUE', 'MAX_SAFE_INTEGER']);
+                const arithmetic = { [ts.SyntaxKind.PlusToken]: (a, b) => a + b, [ts.SyntaxKind.MinusToken]: (a, b) => a - b, [ts.SyntaxKind.AsteriskToken]: (a, b) => a * b,
+                  [ts.SyntaxKind.SlashToken]: (a, b) => a / b, [ts.SyntaxKind.PercentToken]: (a, b) => a % b, [ts.SyntaxKind.AsteriskAsteriskToken]: (a, b) => a ** b };
+                // The number an expression is, as far as source shows it, or null.
+                const evaluate = (node, scope = here) => {
                   tick();
-                  if (endless(node)) return false;
-                  if (ts.isIdentifier(node) && !(ts.isPropertyAccessExpression(node.parent) && node.parent.name === node)) {
-                    const declaration = declarationOf(node);
-                    if (declaration && ts.isParameter(declaration) && ctx.args?.has(node.text)) return !unbounded(ctx.args.get(node.text));
-                    if (declaration && ts.isParameter(declaration) && declaration.initializer && !contains(declaration, node)) return finite(declaration.initializer);
-                    if (declaration && isConstName(declaration) && !contains(declaration, node)) return finite(declaration.initializer);
+                  node = bare(node);
+                  if (ts.isNumericLiteral(node)) return Number(node.text);
+                  if (ts.isPropertyAccessExpression(node)) return endless.has(node.name.text) ? NaN : null;
+                  if (ts.isIdentifier(node)) {
+                    if (endless.has(node.text)) return NaN;
+                    const stands = meaning(node, scope);
+                    return stands ? evaluate(stands.node, stands.scope) : null;
                   }
-                  return !ts.forEachChild(node, child => !finite(child) || undefined);
+                  if (ts.isPrefixUnaryExpression(node)) {
+                    const value = [ts.SyntaxKind.MinusToken, ts.SyntaxKind.PlusToken].includes(node.operator) ? evaluate(node.operand, scope) : null;
+                    return value !== null && node.operator === ts.SyntaxKind.MinusToken ? -value : value;
+                  }
+                  if (ts.isBinaryExpression(node) && Object.hasOwn(arithmetic, node.operatorToken.kind)) {
+                    const left = evaluate(node.left, scope), right = evaluate(node.right, scope);
+                    if (right === 0 && [ts.SyntaxKind.SlashToken, ts.SyntaxKind.PercentToken].includes(node.operatorToken.kind)) return NaN;
+                    return left === null || right === null ? null : arithmetic[node.operatorToken.kind](left, right);
+                  }
+                  if (method(node) && ts.isIdentifier(node.expression.expression) && node.expression.expression.text === 'Math' && method(node) !== 'random'
+                    && Object.hasOwn(Math, method(node)) && typeof Math[method(node)] === 'function') {
+                    const values = node.arguments.map(argument => evaluate(argument, scope));
+                    return values.includes(null) ? null : Math[method(node)](...values);
+                  }
+                  return null;
+                };
+                // Whether nothing in a duration is known to be infinite, not a
+                // number or longer than a timer can wait, and no name in it is
+                // written. A value source does not show, such as an option, passes.
+                const finite = (node, scope = here, seen = new Set()) => {
+                  tick();
+                  if (ts.isFunctionLike(node)) return true;
+                  const value = evaluate(node, scope);
+                  if (value !== null && !(Math.abs(value) < 2 ** 31)) return false;
+                  if (ts.isStringLiteralLike(node) && Math.abs(Number(node.text)) === Infinity) return false;
+                  if (ts.isIdentifier(node) && !((ts.isPropertyAccessExpression(node.parent) || ts.isPropertyAssignment(node.parent)) && node.parent.name === node)) {
+                    const stands = meaning(node, scope);
+                    if (stands === undefined) return false;
+                    if (stands && !seen.has(stands.node) && !finite(stands.node, stands.scope, seen.add(stands.node))) return false;
+                  }
+                  return !ts.forEachChild(node, child => !finite(child, scope, seen) || undefined);
+                };
+                // The known lengths of the deadlines read in this loop.
+                const lengths = new Set();
+                const duration = node => {
+                  const value = evaluate(node);
+                  if (value !== null) lengths.add(value);
+                  return finite(node) && (value === null || value > 0);
                 };
                 // A duration that no iteration can change.
-                const fixed = node => {
+                const unchanged = node => {
                   tick();
                   node = bare(node);
                   if (ts.isNumericLiteral(node)) return true;
-                  if (ts.isBinaryExpression(node)) return [ts.SyntaxKind.PlusToken, ts.SyntaxKind.MinusToken, ts.SyntaxKind.AsteriskToken, ts.SyntaxKind.SlashToken]
-                    .includes(node.operatorToken.kind) && fixed(node.left) && fixed(node.right);
-                  if (!ts.isIdentifier(node)) return false;
-                  const declaration = declarationOf(node);
-                  return !!declaration && !inLoop(declaration) && finite(node);
+                  if (ts.isBinaryExpression(node)) return Object.hasOwn(arithmetic, node.operatorToken.kind) && unchanged(node.left) && unchanged(node.right);
+                  const declaration = ts.isIdentifier(node) && declarationOf(node);
+                  return !!declaration && !inLoop(declaration);
                 };
+                const fixed = node => unchanged(node) && duration(node);
                 // The clock read again in this iteration, directly or by a const.
                 const isNow = node => {
                   tick();
@@ -1503,12 +1554,12 @@ function createAnalyzer(ts) {
                 const isBound = node => {
                   tick();
                   node = bare(node);
-                  const sum = (value, clock, duration) => ts.isBinaryExpression(value) && value.operatorToken.kind === ts.SyntaxKind.PlusToken
-                    && ((clock(bare(value.left)) && duration(value.right)) || (clock(bare(value.right)) && duration(value.left)));
+                  const sum = (value, clock, length) => ts.isBinaryExpression(value) && value.operatorToken.kind === ts.SyntaxKind.PlusToken
+                    && ((clock(bare(value.left)) && length(value.right)) || (clock(bare(value.right)) && length(value.left)));
                   if (sum(node, isStart, fixed)) return true;
                   const declaration = ts.isIdentifier(node) && declarationOf(node);
                   return !!declaration && ts.isVariableDeclaration(declaration) && !inLoop(declaration) && !!declaration.initializer
-                    && sum(bare(declaration.initializer), value => isClock(value) || isStart(value), finite);
+                    && sum(bare(declaration.initializer), value => isClock(value) || isStart(value), duration);
                 };
                 const isElapsed = node => {
                   node = bare(node);
@@ -1542,15 +1593,30 @@ function createAnalyzer(ts) {
                   if (ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.ExclamationToken) return follows(node.operand, !value, known);
                   return false;
                 };
-                // Whether a passed deadline alone gives the expression this value.
-                const forced = (node, value) => follows(node, value, (part, wanted) => {
+                const logical = node => ts.isBinaryExpression(node) && (node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken ? 'and'
+                  : node.operatorToken.kind === ts.SyntaxKind.BarBarToken ? 'or' : null);
+                // `holds` for enough operands of && or || to decide its value.
+                const decides = (node, value, holds) => (logical(node) === 'or') === value ? holds(node.left) || holds(node.right) : holds(node.left) && holds(node.right);
+                // The truth value of a literal, or of a const that is one.
+                const constant = node => {
+                  node = bare(node);
+                  const declaration = ts.isIdentifier(node) && declarationOf(node);
+                  if (declaration && isConstName(declaration)) node = bare(declaration.initializer);
+                  if (ts.isNumericLiteral(node)) return Number(node.text) !== 0;
+                  if (ts.isStringLiteralLike(node)) return node.text !== '';
+                  return node.kind === ts.SyntaxKind.TrueKeyword ? true
+                    : node.kind === ts.SyntaxKind.FalseKeyword || node.kind === ts.SyntaxKind.NullKeyword ? false : null;
+                };
+                // Whether an expression is known to have this value once the
+                // deadline has passed, or, with a list of facts, before that and
+                // after the branches those facts were taken from.
+                const forced = (node, value, facts = null) => follows(node, value, (part, wanted) => {
                   const kind = deadline(part);
-                  if (kind) return (kind === 'late') === wanted;
-                  if (local(part)) return forced(local(part).initializer, wanted);
-                  const and = ts.isBinaryExpression(part) && part.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken;
-                  const or = ts.isBinaryExpression(part) && part.operatorToken.kind === ts.SyntaxKind.BarBarToken;
-                  if (!and && !or) return false;
-                  return or === wanted ? forced(part.left, wanted) || forced(part.right, wanted) : forced(part.left, wanted) && forced(part.right, wanted);
+                  if (kind) return ((kind === 'late') === !facts) === wanted;
+                  if (constant(part) !== null) return constant(part) === wanted;
+                  if (local(part) && forced(local(part).initializer, wanted, facts)) return true;
+                  if (logical(part) && decides(part, wanted, operand => forced(operand, wanted, facts))) return true;
+                  return !!facts?.length && decided(part, facts) === wanted;
                 });
 
                 // Page reads that show the application has rendered something.
@@ -1605,7 +1671,7 @@ function createAnalyzer(ts) {
                   if (ts.isArrayLiteralExpression(node)) return node.elements.some(element => !ts.isSpreadElement(element) && !ts.isOmittedExpression(element));
                   const declaration = ts.isIdentifier(node) && bindingOf(node);
                   if (!declaration || !ts.isIdentifier(declaration.name)) return false;
-                  const value = isParameterOf(declaration) ? ctx.args?.get(node.text) : isConstName(declaration) ? declaration.initializer : null;
+                  const value = isParameterOf(declaration) ? ctx.args?.get(node.text)?.node : isConstName(declaration) ? declaration.initializer : null;
                   if (!value || !ts.isArrayLiteralExpression(bare(value))) return false;
                   const onlyRead = part => {
                     tick();
@@ -1669,9 +1735,86 @@ function createAnalyzer(ts) {
                   return observed(test.body, wanted, new Map([...bound, [test.parameters[0], results.kind]]));
                 });
 
-                // Every way out of the loop other than its own condition, and the
-                // continues that start its next iteration.
-                const exits = new Set(), repeats = new Set();
+                // A condition as a test of one subject, so that two conditions on
+                // the same subject can be compared: `n > 0` and `n === 0`, or
+                // isVisible() and isHidden(). Consts are replaced by what they hold,
+                // and a subject read twice is taken not to change in between.
+                const opposite = { isHidden: 'isVisible', isDisabled: 'isEnabled' };
+                const spell = node => {
+                  tick();
+                  const declaration = ts.isIdentifier(node) && !(ts.isPropertyAccessExpression(node.parent) && node.parent.name === node) && bindingOf(node);
+                  if (declaration && isConstName(declaration) && declaration.end <= node.pos && (inLoop(declaration) || browserValue(node))) return spell(bare(declaration.initializer));
+                  const parts = node.getChildren();
+                  return parts.length ? parts.map(spell).join(' ') : node.getText();
+                };
+                const compare = { '<': (a, b) => a < b, '<=': (a, b) => a <= b, '>': (a, b) => a > b, '>=': (a, b) => a >= b, '=': (a, b) => a === b, '!': (a, b) => a !== b };
+                const condition = node => {
+                  const valueOf = part => {
+                    part = bare(part);
+                    if (ts.isNumericLiteral(part)) return Number(part.text);
+                    return ts.isStringLiteralLike(part) ? part.text : part.kind === ts.SyntaxKind.TrueKeyword ? true : part.kind === ts.SyntaxKind.FalseKeyword ? false : undefined;
+                  };
+                  let subject = node, test = value => !!value, samples = [0, 1, '', 'x', true, false];
+                  let op = ts.isBinaryExpression(node) && comparisons[node.operatorToken.kind];
+                  if (op) {
+                    let against = valueOf(node.right), side = node.left;
+                    if (against === undefined) { against = valueOf(node.left); side = node.right; op = mirrored[op]; }
+                    if (against !== undefined) {
+                      subject = side;
+                      test = value => compare[op](value, against);
+                      samples = typeof against === 'number' ? [against - 1, against, against + 1] : typeof against === 'string' ? [against, against + 'x', ''] : [true, false];
+                    }
+                  }
+                  subject = bare(subject);
+                  while (local(subject)) subject = bare(local(subject).initializer);
+                  const read = ts.isAwaitExpression(subject) ? bare(subject.expression) : subject, name = method(read), kind = name && readKind(read);
+                  if (name && Object.hasOwn(opposite, name)) {
+                    const inner = test;
+                    test = value => inner(!value);
+                  }
+                  const allowed = ['state', 'hidden'].includes(kind) ? value => typeof value === 'boolean'
+                    : kind === 'count' || (ts.isPropertyAccessExpression(subject) && subject.name.text === 'length') ? value => typeof value === 'number' && value >= 0 : () => true;
+                  return { key: name ? [spell(read.expression.expression), opposite[name] || name, ...read.arguments.map(spell)].join(' ') : spell(subject), test, samples, allowed };
+                };
+                // One spelling for an expression having a value and for its
+                // complement not having it, across !, &&, ||, every and some.
+                const shape = (node, value) => {
+                  tick();
+                  node = bare(node);
+                  if (local(node)) return shape(local(node).initializer, value);
+                  if (ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.ExclamationToken) return shape(node.operand, !value);
+                  if (logical(node)) return `(${(logical(node) === 'and') === value ? 'and' : 'or'} ${shape(node.left, value)} ${shape(node.right, value)})`;
+                  const each = ['every', 'some'].includes(method(node)) && node.arguments.length === 1 && callback(node.arguments[0]);
+                  if (each) {
+                    const body = shape(each.body, value).split(' ').map(word => word === each.parameters[0].name.text ? '$' : word).join(' ');
+                    return `(${(method(node) === 'every') === value ? 'every' : 'some'} ${spell(bare(node.expression.expression))} : ${body})`;
+                  }
+                  const op = ts.isBinaryExpression(node) && comparisons[node.operatorToken.kind];
+                  return op ? `[ ${spell(node.left)} ${value ? op : negated[op]} ${spell(node.right)} ]` : `[ ${value ? '' : 'not '}${spell(node)} ]`;
+                };
+                // The value the facts leave a condition, or null for either.
+                const decided = (node, facts) => {
+                  for (const value of [true, false]) if (facts.some(fact => fact.shape === shape(node, value))) return value;
+                  const asked = condition(node), related = facts.filter(fact => fact.key === asked.key);
+                  if (!related.length) return null;
+                  const left = [asked, ...related].flatMap(fact => fact.samples).filter(value => asked.allowed(value) && related.every(fact => fact.test(value) === fact.value));
+                  const values = new Set(left.map(asked.test));
+                  return values.size === 1 ? [...values][0] : null;
+                };
+                // The facts, and what an expression having this value adds.
+                const assume = (node, value, facts) => {
+                  tick();
+                  node = bare(node);
+                  if (ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.ExclamationToken) return assume(node.operand, !value, facts);
+                  if (logical(node) && (logical(node) === 'and') === value) return assume(node.right, value, assume(node.left, value, facts));
+                  if (local(node) && logical(bare(local(node).initializer))) return assume(local(node).initializer, value, facts);
+                  return deadline(node) || constant(node) !== null ? facts : [...facts, { ...condition(node), value, shape: shape(node, value) }];
+                };
+
+                // Every way out of the loop other than its own condition, the
+                // continues that start its next iteration, and the statements inside
+                // it that another break or continue goes to the end of.
+                const exits = new Set(), repeats = new Set(), landed = new Set();
                 const targetOf = jump => {
                   if (jump.label) {
                     let target = jump.parent;
@@ -1692,29 +1835,98 @@ function createAnalyzer(ts) {
                     const target = targetOf(node);
                     if (target === loop && ts.isContinueStatement(node)) repeats.add(node);
                     else if (!target || contains(target, loop)) exits.add(node);
+                    else landed.add(target);
                   }
                   if (!inner && ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'waitForTimeout'
                     && ts.isAwaitExpression(node.parent) && ts.isExpressionStatement(node.parent.parent)) waits.push(node);
                   ts.forEachChild(node, child => collect(child, inner || ts.isIterationStatement(node, false)));
                 };
-                // Whether the statement always leaves the loop once the deadline
-                // has passed, before any continue can skip that check.
-                const repeatsIn = node => [...repeats].some(repeat => contains(node, repeat));
-                const ends = statement => {
-                  tick();
-                  if (exits.has(statement)) return true;
-                  if (ts.isBlock(statement)) {
-                    for (const part of statement.statements) {
-                      if (ends(part)) return true;
-                      if (repeatsIn(part)) return false;
-                    }
-                    return false;
+                // Where running a statement can lead inside the loop: `next` holds
+                // the facts after it, or null when it cannot complete, and `again`
+                // those at each continue of the loop. With null facts the deadline has
+                // passed and nothing else is known.
+                const nowhere = { next: null, again: [] }, passed = [];
+                const known = (node, value, facts) => facts && assume(node, value, facts);
+                const both = (a, b, facts) => ({ next: a.next && b.next ? facts || passed : a.next || b.next, again: [...a.again, ...b.again] });
+                const sequence = (statements, facts) => {
+                  let next = facts || passed;
+                  const again = [];
+                  for (const statement of statements) {
+                    const result = flow(statement, facts && next);
+                    again.push(...result.again);
+                    next = result.next;
+                    if (!next) break;
                   }
-                  if (!ts.isIfStatement(statement)) return false;
-                  const otherwise = () => !!statement.elseStatement && ends(statement.elseStatement);
-                  if (forced(statement.expression, true)) return ends(statement.thenStatement);
-                  if (forced(statement.expression, false)) return otherwise();
-                  return ends(statement.thenStatement) && otherwise();
+                  return { next, again };
+                };
+                const flow = (statement, facts) => {
+                  tick();
+                  const result = inside(statement, facts);
+                  return landed.has(statement) && !result.next ? { ...result, next: passed } : result;
+                };
+                const inside = (statement, facts) => {
+                  const on = { next: facts || passed, again: [] };
+                  if (repeats.has(statement)) return { next: null, again: [facts || passed] };
+                  if (exits.has(statement) || ts.isBreakStatement(statement) || ts.isContinueStatement(statement)) return nowhere;
+                  if (ts.isBlock(statement)) return sequence(statement.statements, facts);
+                  if (ts.isLabeledStatement(statement)) return flow(statement.statement, facts);
+                  if (ts.isIfStatement(statement)) {
+                    const branch = value => {
+                      if (forced(statement.expression, !value, facts)) return nowhere;
+                      const then = known(statement.expression, value, facts), part = value ? statement.thenStatement : statement.elseStatement;
+                      return part ? flow(part, then) : { next: then || passed, again: [] };
+                    };
+                    return both(branch(true), branch(false), facts);
+                  }
+                  if (ts.isTryStatement(statement)) {
+                    const fails = statement.catchClause && (!facts || mayRun(statement.tryBlock) || rethrows(statement.tryBlock));
+                    const result = both(flow(statement.tryBlock, facts), fails ? flow(statement.catchClause.block, facts) : nowhere, facts);
+                    return statement.finallyBlock ? finish(statement.finallyBlock, result, facts) : result;
+                  }
+                  if (ts.isSwitchStatement(statement)) {
+                    const results = statement.caseBlock.clauses.map(clause => sequence(clause.statements, facts));
+                    const cases = statement.caseBlock.clauses.map(clause => ts.isDefaultClause(clause) ? 'default' : bare(clause.expression).kind);
+                    const every = cases.includes('default') || (cases.includes(ts.SyntaxKind.TrueKeyword) && cases.includes(ts.SyntaxKind.FalseKeyword));
+                    const open = !every || results.at(-1).next;
+                    return { next: open ? facts || passed : null, again: results.flatMap(result => result.again) };
+                  }
+                  if (ts.isIterationStatement(statement, false)) {
+                    const body = flow(statement.statement, facts);
+                    const test = ts.isForStatement(statement) ? statement.condition : ts.isWhileStatement(statement) || ts.isDoStatement(statement) ? statement.expression : null;
+                    const endlessly = !ts.isForOfStatement(statement) && !ts.isForInStatement(statement) && (!test || constant(test) === true);
+                    return { next: endlessly || (ts.isDoStatement(statement) && !body.next && !landed.has(statement)) ? null : facts || passed, again: body.again };
+                  }
+                  return on;
+                };
+                // A finally block that cannot complete replaces how the try ended.
+                const finish = (block, result, facts) => {
+                  const last = flow(block, facts);
+                  return last.next ? { next: result.next, again: [...result.again, ...last.again] } : last;
+                };
+                // The same, for the paths through one wait before the deadline.
+                const through = (statement, goal, facts) => {
+                  tick();
+                  if (statement === goal) return { next: facts, again: [] };
+                  if (ts.isLabeledStatement(statement)) return through(statement.statement, goal, facts);
+                  if (ts.isBlock(statement)) {
+                    const index = statement.statements.findIndex(part => contains(part, goal));
+                    const first = sequence(statement.statements.slice(0, index), facts);
+                    const middle = first.next ? through(statement.statements[index], goal, first.next) : nowhere;
+                    if (!middle.next) return middle;
+                    const last = sequence(statement.statements.slice(index + 1), middle.next);
+                    return { next: last.next, again: [...middle.again, ...last.again] };
+                  }
+                  if (ts.isIfStatement(statement)) {
+                    const value = contains(statement.thenStatement, goal);
+                    return forced(statement.expression, !value, facts) ? nowhere
+                      : through(value ? statement.thenStatement : statement.elseStatement, goal, assume(statement.expression, value, facts));
+                  }
+                  if (ts.isTryStatement(statement)) {
+                    const block = [statement.tryBlock, statement.catchClause?.block, statement.finallyBlock].find(part => part && contains(part, goal));
+                    const result = through(block, goal, facts);
+                    return statement.finallyBlock && block !== statement.finallyBlock ? finish(statement.finallyBlock, result, facts) : result;
+                  }
+                  return nowhere;
                 };
                 // Whether something other than time can change the expression: a
                 // call, or a name a call result or a nested function assigns.
@@ -1762,34 +1974,50 @@ function createAnalyzer(ts) {
                   }
                   return found;
                 };
-                // An exit reached only if an awaited step before it did not fail.
+                // An exit reached only if an awaited step before it did not fail, or
+                // for some values of a switch on something that can change.
                 const attempted = exit => {
                   for (let part = exit; part !== loop.statement; part = part.parent) {
+                    if (ts.isSwitchStatement(part.parent) && changes(part.parent.expression)) return true;
                     if (ts.isTryStatement(part.parent) && part.parent.tryBlock === part && part.parent.catchClause && changes(part)) return true;
                   }
                   return false;
                 };
+                // Whether something other than the deadline that no iteration changes,
+                // such as an attempt count or an option, can alone give this value.
+                const pinned = (node, value) => follows(node, value, (part, wanted) => {
+                  if (deadline(part) || (ts.isPrefixUnaryExpression(part) && part.operator === ts.SyntaxKind.ExclamationToken)) return false;
+                  if (constant(part) !== null) return constant(part) === wanted;
+                  if (local(part)) return pinned(local(part).initializer, wanted);
+                  return logical(part) ? decides(part, wanted, operand => pinned(operand, wanted)) : !changes(part);
+                });
 
                 try {
+                  if (ts.isForOfStatement(loop) || ts.isForInStatement(loop)) return null;
                   collect(loop.statement, false);
-                  // The step is the last wait after which the loop can go on. A
-                  // wait followed by an unconditional exit, or an earlier wait in
-                  // the same iteration, only sleeps.
+                  const guard = ts.isForStatement(loop) ? loop.condition : loop.expression;
+                  // The deadline ends the loop: once it has passed, the condition
+                  // fails or no path through the body reaches another iteration.
+                  const cut = flow(loop.statement, null);
+                  if (!(guard && forced(guard, false)) && (cut.next || cut.again.length)) return null;
+                  // Nothing else is known to: each other way out depends on something
+                  // that can change, and before the deadline a path leads from the
+                  // wait to another iteration. The step is the last such wait.
+                  if (guard && pinned(guard, false)) return null;
+                  if ([...exits].some(exit => !attempted(exit) && guards(exit).every(({ expression, value }) => pinned(expression, value)))) return null;
+                  const start = guard && !ts.isDoStatement(loop) ? assume(guard, true, []) : [];
                   const step = waits.filter(wait => {
-                    for (let part = wait.parent.parent; part !== loop.statement; part = part.parent) {
-                      const block = part.parent;
-                      if (ts.isBlock(block) && block.statements.slice(block.statements.indexOf(part) + 1).some(later => exits.has(later))) return false;
-                    }
-                    return true;
+                    const { next, again } = through(loop.statement, wait.parent.parent, start);
+                    return [next, ...again].some(facts => facts && !(guard && forced(guard, false, facts)));
                   }).pop();
                   if (!step) return null;
-                  const guard = ts.isWhileStatement(loop) || ts.isDoStatement(loop) ? loop.expression : ts.isForStatement(loop) ? loop.condition : null;
-                  if (!(guard && forced(guard, false)) && !ends(loop.statement)) return null;
+                  // A wait as long as the deadline leaves no time for another.
+                  const delay = step.arguments[0] ? evaluate(step.arguments[0]) : null;
+                  if (delay !== null && [...lengths].some(length => !(delay < length))) return null;
                   if (!(guard && changes(guard)) && ![...exits].some(exit => guards(exit).some(({ expression }) => changes(expression)) || attempted(exit))) return null;
 
                   const outcomes = [];
-                  if (ts.isForOfStatement(loop) || ts.isForInStatement(loop)) outcomes.push('unproven');
-                  if (guard && !literal(guard, ts.SyntaxKind.TrueKeyword)) {
+                  if (guard && constant(guard) !== true) {
                     outcomes.push(observed(guard, false) && quiet(guard) ? 'observed' : forced(guard, false) ? 'timeout' : 'unproven');
                   }
                   for (const exit of exits) {
@@ -1962,7 +2190,7 @@ function createAnalyzer(ts) {
                       helper.fn.parameters.forEach((parameter, index) => {
                         const argument = spread >= 0 && index >= spread ? undefined : child.arguments[index];
                         if (ts.isIdentifier(parameter.name) && argument && (helper.info ? browserValue(argument) : roots.has(root(argument)))) helperRoots.add(parameter.name.text);
-                        if (ts.isIdentifier(parameter.name) && argument && !parameter.dotDotDotToken) helperArguments.set(parameter.name.text, argument);
+                        if (ts.isIdentifier(parameter.name) && argument && !parameter.dotDotDotToken) helperArguments.set(parameter.name.text, { node: argument, scope: { fn, args: ctx.args } });
                         const kind = argument && !parameter.dotDotDotToken && targetKind(argument);
                         if (ts.isIdentifier(parameter.name) && kind) helperTargets.set(parameter.name.text, kind);
                       });

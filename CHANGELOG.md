@@ -19,8 +19,8 @@ SDK versions.
 - The Android agent source changed. Run `9l driver install android` after
   upgrading.
 - `9l assess` tells the step of a bounded polling loop from a sleep. A
-  `waitForTimeout` that only advances a loop ended by a `Date.now()` deadline
-  is now the informational `fixed-wait/poll-step`. An absence check after such
+  `waitForTimeout` that leads to another iteration of a loop ended by a finite
+  `Date.now()` deadline is now the informational `fixed-wait/poll-step`. An absence check after such
   a loop gets no `absence-after-wait` when every exit but a throw follows a
   page read that found something, and the new `analysis-limit/poll-exit` when
   that cannot be established. It stays suspected when the deadline alone can

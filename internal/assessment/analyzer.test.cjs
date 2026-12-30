@@ -1588,14 +1588,13 @@ test('a poll exit without a positive page read never clears the absence check', 
     [`for (;;) { if (await ok.isVisible() || await ready(page)) return; ${late} ${wait} }`, 'step limit'],
     [`for (;;) { const seen = await ok.isVisible(); await page.reload(); if (seen) return; ${late} ${wait} }`, 'step limit'],
     [`for (;;) { if (await ok.isVisible()) { await page.goto('/next'); return; } ${late} ${wait} }`, 'step limit'],
-    [`for (const t of titles) { if (await ok.isVisible()) return; ${late} ${wait} }`, 'step limit'],
     [`for (;;) { try { await ok.waitFor({ timeout: 100 }); return; } catch {} ${late} ${wait} }`, 'step limit'],
     ...['[]', '[...names]', 'names'].map(list => [`for (;;) { const seen = await Promise.all(titles.map(t => page.getByText(t).count())); if (seen.every(n => n === 1)) return; ${late} ${wait} }`,
       'step limit', { call: `await poll(page, 5000, ${list})` }]),
     [`titles.pop(); for (;;) { const seen = await Promise.all(titles.map(t => page.getByText(t).count())); if (seen.every(n => n === 1)) return; ${late} ${wait} }`, 'step limit'],
   ]);
   // One exit that is not tied to an observation is enough.
-  tests([[`for (;;) { if (await ok.isVisible()) return; if (titles.length > 3) return; ${late} ${wait} }`, 'step limit']]);
+  tests([[`for (;;) { if (await ok.isVisible()) return; if (await ready(page)) return; ${late} ${wait} }`, 'step limit']]);
 });
 
 test('a swallowed or unawaited poll failure does not count as an observation', () => {
@@ -1617,7 +1616,6 @@ test('a swallowed or unawaited poll failure does not count as an observation', (
 });
 
 test('a wait in a loop that is not provably a bounded poll stays a fixed wait', () => {
-  const seen = 'if (await ok.isVisible()) return;';
   tests([
     // No deadline, or one that does not end the loop.
     [`for (;;) { ${seen} ${wait} }`, 'sleep suspected'],
@@ -1663,6 +1661,77 @@ test('a wait in a loop that is not provably a bounded poll stays a fixed wait', 
       }
     });`).tests[0];
   assert.deepEqual([inside.sleeps.map(s => s.poll), inside.assertions.map(a => a.afterWait)], [[true], [true]]);
+});
+
+const seen = 'if (await ok.isVisible()) return;';
+test('a loop that cannot reach a second iteration is a sleep, whatever deadline it mentions', () => {
+  const throws = "throw new Error('missing');";
+  tests([
+    // No deadline and no second iteration.
+    [`for (;;) { ${wait} if (await ok.isVisible()) return; else ${throws} }`, 'sleep suspected'],
+    [`for (;;) { ${wait} if (await ok.isVisible()) break; else break; }`, 'sleep suspected'],
+    [`for (;;) { ${wait} if (await ok.isVisible()) return; ${throws} }`, 'sleep suspected'],
+    [`for (;;) { ${wait} switch (await ok.isVisible()) { case true: return; default: ${throws} } }`, 'sleep suspected'],
+    [`for (;;) { ${wait} try { if (await ok.isVisible()) return; } finally { ${throws} } }`, 'sleep suspected'],
+    // The same with a deadline that is not what ends the loop: before the wait,
+    // after it, on one branch, in a try, or only logged.
+    [`for (;;) { ${late} ${wait} if (await ok.isVisible()) return; else ${throws} }`, 'sleep suspected'],
+    [`for (;;) { ${late} ${wait} if (await ok.isVisible()) break; else break; }`, 'sleep suspected'],
+    [`for (;;) { if (Date.now() > deadline) console.log('late'); ${wait} if (await ok.isVisible()) return; else ${throws} }`, 'sleep suspected'],
+    [`for (;;) { ${wait} if (await ok.isVisible()) return; else if (Date.now() > deadline) ${throws} else break; }`, 'sleep suspected'],
+    [`for (;;) { ${wait} if (await ok.isVisible()) return; else { ${late} ${throws} } }`, 'sleep suspected'],
+    [`while (Date.now() < deadline) { ${wait} if (await ok.isVisible()) return; else ${throws} }`, 'sleep suspected'],
+    [`do { ${wait} if (await ok.isVisible()) return; ${late} } while (false);`, 'sleep suspected'],
+    [`for (;;) { ${seen} if (Date.now() < deadline) ${throws} ${wait} }`, 'sleep suspected'],
+    [`for (;;) { ${seen} if (Date.now() > deadline) { ${wait} ${throws} } }`, 'sleep suspected'],
+    [`for (;;) { ${wait} ${late} if (true) return; }`, 'sleep suspected'],
+    // Complementary exits written apart, through consts, counts and texts.
+    [`for (;;) { ${late} ${wait} const v = await ok.isVisible(); if (v) return; if (!v) ${throws} }`, 'sleep suspected'],
+    [`for (;;) { ${late} ${wait} if (await ok.isVisible()) return; if (await page.getByText('Done').isHidden()) ${throws} }`, 'sleep suspected'],
+    [`for (;;) { ${late} ${wait} const n = await ok.count(); if (n > 0) return; if (n === 0) ${throws} }`, 'sleep suspected'],
+    [`for (;;) { ${late} ${wait} const s = await ok.textContent(); if (s === 'Done') return; if (s !== 'Done') ${throws} }`, 'sleep suspected'],
+    [`for (;;) { ${late} ${wait} const v = await ok.isVisible(), w = await ready(page); if (v && w) return; if (!(v && w)) ${throws} }`, 'sleep suspected'],
+    [`while (!(await ok.isVisible())) { ${late} ${wait} if (!(await ok.isVisible())) ${throws} }`, 'sleep suspected'],
+    [`for (;;) { ${late} ${wait} const v = await ok.isVisible(), w = await ok.isEnabled(); if (v && w) return; if (!v || !w) ${throws} }`, 'sleep suspected'],
+    [`for (;;) { ${late} ${wait} const s = await Promise.all(titles.map(t => page.getByText(t).count())); if (s.every(n => n === 1)) return; if (s.some(m => m !== 1)) ${throws} }`, 'sleep suspected'],
+    [`for (;;) { ${late} ${wait} switch (await ok.isVisible()) { case true: return; case false: ${throws} } }`, 'sleep suspected'],
+    // Something else fixed may allow only one iteration.
+    [`for (const t of titles) { ${seen} ${late} ${wait} }`, 'sleep suspected'],
+    [`for (let i = 0; i < 1 && Date.now() < deadline; i++) { ${seen} ${wait} }`, 'sleep suspected'],
+    [`for (;;) { ${seen} if (titles.length > 3) return; ${late} ${wait} }`, 'sleep suspected'],
+    [`let first = true; for (;;) { ${seen} if (!first) ${throws} first = false; ${late} ${wait} }`, 'sleep suspected'],
+    // The wait is as long as the deadline.
+    [`const end = Date.now() + 1000; while (!(await ok.isVisible()) && Date.now() < end) await page.waitForTimeout(1000);`, 'sleep suspected'],
+    [`while (!(await ok.isVisible()) && Date.now() < deadline) await page.waitForTimeout(5000);`, 'sleep suspected'],
+  ]);
+  // Exits that do leave a path to another iteration.
+  tests([
+    [`for (;;) { ${late} ${wait} const n = await ok.count(); if (n === 1) return; if (n > 1) ${throws} }`, 'step clear'],
+    [`for (;;) { ${seen} if (await page.getByText('Failed').isVisible()) ${throws} ${late} ${wait} }`, 'step clear'],
+    [`for (;;) { ${wait} if (await ok.isVisible()) return; else if (Date.now() > deadline) ${throws} else continue; }`, 'step clear'],
+    [`for (;;) { ${wait} if (!(await ok.isVisible())) { ${late} continue; } return; }`, 'sleep suspected'],
+    [`for (;;) { try { ${seen} } finally { console.log('checked'); } ${late} ${wait} }`, 'step clear'],
+    [`for (;;) { for (const t of titles) { if (await page.getByText(t).isVisible()) return; } ${late} ${wait} }`, 'step clear'],
+    [`while (1) { ${seen} ${late} ${wait} }`, 'step clear'],
+  ]);
+});
+
+test('a deadline that is not a finite positive time ahead does not bound a loop', () => {
+  const loop = `${seen} if (Date.now() > end) throw new Error(); ${wait}`;
+  const durations = (values, expected) => tests(values.map(([before, value]) => [`${before} const end = Date.now() + ${value}; for (;;) { ${loop} }`, expected]));
+  durations([['const max = 1/0;', 'max'], ['let max = 1/0;', 'max'], ['', '1 / 0'], ['', 'ms / 0'], ['', '1 / (5 - 5)'], ['', '1 % 0'], ['', '1e999'], ['', '10 ** 400'],
+    ['', '1e200 * 1e200'], ['', '-(1 / 0)'], ['const big = 1e999, max = big * 2;', 'max'], ['', 'Number.POSITIVE_INFINITY'], ['', 'Number.MAX_VALUE'],
+    ['', 'Number.MAX_SAFE_INTEGER'], ['', "Number('Infinity')"], ['', 'Math.max(5, 1 / 0)'], ['', 'Math.log(0)'], ['', '(ms ? 1 / 0 : 5)'], ['const o = { max: 1 / 0 };', 'o.max'],
+    ['const { max } = { max: 1 / 0 };', 'max'], ['', '1e15'], ['', '0'], ['', '-5'], ['let max = 5; max = 1 / 0;', 'max'], ['const a = b, b = a;', 'a']], 'sleep suspected');
+  durations([['const max = 60 * 1_000;', 'max'], ['', '1e4 / 2'], ['', 'Math.max(ms, 1000)'], ['', 'options.timeout']], 'step clear');
+  tests([
+    ...['1/0', '1e999', 'max'].map(value => [`for (;;) { ${seen} ${late} ${wait} }`, 'sleep suspected', { call: `const max = 1/0; await poll(page, ${value})` }]),
+    [`for (;;) { ${seen} ${late} ${wait} }`, 'sleep suspected', { call: 'await poll(page, LIMIT)', prefix: 'const LIMIT = 1 / 0;' }],
+    [`for (;;) { ${seen} ${late} ${wait} }`, 'sleep suspected', { call: 'await outer(page, 1 / 0)', prefix: 'const outer = (page, limit) => poll(page, limit);' }],
+    [`for (;;) { ${seen} ${late} ${wait} }`, 'step clear', { call: 'await outer(page, 1000)', prefix: 'const outer = (page, limit) => poll(page, limit);' }],
+    [`const start = Date.now(); for (;;) { ${seen} if (Date.now() - start > 1e999) throw new Error(); ${wait} }`, 'sleep suspected'],
+    [`const start = Date.now(); for (;;) { ${seen} if (Date.now() > start + 1 / 0) throw new Error(); ${wait} }`, 'sleep suspected'],
+  ]);
 });
 
 test('cyclic and very large polling loops are read within bounds', () => {
