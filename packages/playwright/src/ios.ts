@@ -213,14 +213,21 @@ export function iosMainThread(text: string): 'running' | 'blocked' | 'busy' | un
  * the agent's own answer (undefined when it gave none in time) and the host's
  * read of the app's process. A missing process after a reported foreground
  * is an exit; without one it is a launch that failed (or a process that
- * exited before XCTest saw it). Closed tokens; no process ID, bundle ID or
- * screen content.
+ * exited before XCTest saw it). XCTest can take a minute to report a failed
+ * launch, so a wait that ran out counts as one only while the observer's own
+ * process was still working: after `terminate` the app is gone anyway, which
+ * says nothing when the observer never acted on the request. Closed tokens;
+ * no process ID, bundle ID or screen content.
  * @internal */
 export type IOSRestartFailure = 'launch_failed' | 'exited' | 'stopped' | 'background' | 'no_frame' | 'observer_unavailable' | 'unknown';
 /** @internal */
 export function iosRestartFailure(foregroundSeen: boolean, reply: string | undefined,
-    process: TargetLayerEvidence['appProcess']): IOSRestartFailure {
-  if (process === 'gone') return foregroundSeen ? 'exited' : 'launch_failed';
+    process: TargetLayerEvidence['appProcess'], observer: TargetLayerEvidence['appProcess'] = 'gone'): IOSRestartFailure {
+  if (process === 'gone') {
+    if (foregroundSeen) return 'exited';
+    if (reply !== undefined || observer === 'running') return 'launch_failed';
+    return observer === 'unread' ? 'unknown' : 'observer_unavailable';
+  }
   if (process === 'stopped') return 'stopped';
   if (reply === undefined) return 'observer_unavailable';
   if (process === 'unread') return 'unknown';
@@ -234,7 +241,7 @@ export function iosRestartFailure(foregroundSeen: boolean, reply: string | undef
  * share kept for the diagnosis, so a failure is named within the original
  * bound rather than after it. Never retried, never relaunched by simctl.
  * @internal */
-export async function iosRestart(agent: () => DeviceChannel, appProcess: ProcessProbe, c: TargetContext): Promise<void> {
+export async function iosRestart(agent: () => DeviceChannel, appProcess: ProcessProbe, agentProcess: ProcessProbe, c: TargetContext): Promise<void> {
   const reserve = Math.min(5000, Math.max(0, Math.floor((c.deadlineMs - Date.now()) / 4)));
   const share: TargetContext = {signal: c.signal, deadlineMs: c.deadlineMs - reserve};
   let foregroundSeen = false;
@@ -250,8 +257,12 @@ export async function iosRestart(agent: () => DeviceChannel, appProcess: Process
     const reply = error instanceof DeviceReplyError ? error.code : undefined;
     // An early activation failure must not lend the probe unused launch time.
     const deadlineMs = Math.min(c.deadlineMs - 100, Date.now() + reserve);
+    // A channel that closed before the wait ran out has lost its observer.
+    const waited = reply === undefined && Date.now() >= share.deadlineMs - 50;
     const process = await processState(appProcess, {signal: c.signal, deadlineMs});
-    throw new Error(`9lives iOS: restart_${iosRestartFailure(foregroundSeen, reply, process)}`, {cause: error});
+    const observer = waited && process === 'gone' && !foregroundSeen
+      ? await processState(agentProcess, {signal: c.signal, deadlineMs}) : 'gone';
+    throw new Error(`9lives iOS: restart_${iosRestartFailure(foregroundSeen, reply, process, observer)}`, {cause: error});
   }
 }
 function command(file: string, args: string[], c: TargetContext, env: NodeJS.ProcessEnv, input?: string): Promise<string> {
@@ -266,6 +277,7 @@ function command(file: string, args: string[], c: TargetContext, env: NodeJS.Pro
   });
 }
 
+const agentBundleId = 'dev.ninelives.Agent.xctrunner';
 function systemAppsOnly(json: string): boolean {
   let inventory: unknown;
   try { inventory = JSON.parse(json); } catch { return false; }
@@ -496,6 +508,18 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
       } finally { await rm(file, {force: true}); }
     } catch { return 'unread'; }
   };
+  // The XCTest agent's own process: listed and not suspended, or not. It is
+  // never sampled; `running` says only that it could still have answered.
+  const agentProcess = async (c: TargetContext): Promise<TargetLayerEvidence['appProcess']> => {
+    try {
+      const jobs = (await simctl(['spawn', udid, 'launchctl', 'list'], c)).split('\n').map(line => line.split('\t'));
+      if (jobs.length < 2) return 'unread';
+      const job = jobs.find(cells => cells.length === 3 && cells[2].startsWith(`UIKitApplication:${agentBundleId}[`));
+      if (!job || !/^[1-9][0-9]{0,9}$/.test(job[0])) return 'gone';
+      const stat = await command('/bin/ps', ['-o', 'stat=', '-p', job[0]], c, env);
+      return !stat ? 'unread' : stat.startsWith('T') ? 'stopped' : 'running';
+    } catch { return 'unread'; }
+  };
   // The host's first `sample` of a Simulator runtime resolves that runtime's
   // symbols and takes longer than the probe's whole bound (11 s measured,
   // then under 2 s). One sample of the Simulator's own SpringBoard, taken
@@ -638,7 +662,7 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
             const target = 'TestConfigurations.0.TestTargets.0';
             const field = (key: string) => command('/usr/bin/plutil', ['-extract', `${target}.${key}`, 'raw', '-o', '-', plan], c, env);
             const host = 'Debug-iphonesimulator/NineLives-Runner.app', plugin = 'PlugIns/NineLives.xctest';
-            if (await field('TestHostBundleIdentifier') !== 'dev.ninelives.Agent.xctrunner' ||
+            if (await field('TestHostBundleIdentifier') !== agentBundleId ||
                 await field('TestHostPath') !== `__TESTROOT__/${host}` || await field('TestBundlePath') !== `__TESTHOST__/${plugin}`) throw fail('invalid_agent');
             agentSHA256 = iosAppDigest(join(products, host, plugin));
             for (const [key, value] of [['NINELIVES_SOCKET', socket], ['NINELIVES_BUNDLE', options.bundleId]]) {
@@ -1016,7 +1040,7 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
         launch = '';
         await currentAgent().call(c, 'terminate');
       },
-      async activate(c) { await iosRestart(currentAgent, appProcess, c); },
+      async activate(c) { await iosRestart(currentAgent, appProcess, agentProcess, c); },
       tapAt: (point, c) => actions.touch!(point, c)};
     const verify = async (c: TargetContext) => {
       check(c);
