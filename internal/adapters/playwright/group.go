@@ -159,7 +159,8 @@ func groupedStatus(outcome *runner.SpecOutcome, files []suite, lines []int, outs
 // over projects and repetitions, so within a report a test ID names one
 // entry, and an entry holds at most repeatEach tests of each project. Title
 // and location are no identity: tests generated in a loop, in describe blocks
-// of one title, can share both between entries.
+// of one title, can share both between entries. The reporter gives every
+// entry an ID, so one without it cannot be told from a copy and is refused.
 func uniqueTests(parsed report) error {
 	repeats := map[string]int{}
 	if parsed.Config != nil {
@@ -168,32 +169,32 @@ func uniqueTests(parsed report) error {
 		}
 	}
 	seen := map[string]bool{}
-	var walk func([]suite) bool
-	walk = func(suites []suite) bool {
+	var walk func([]suite) error
+	walk = func(suites []suite) error {
 		for _, current := range suites {
 			for _, spec := range current.Specs {
-				if spec.ID != "" && seen[spec.ID] {
-					return false
+				if strings.TrimSpace(spec.ID) == "" {
+					return errors.New("Playwright report lists a test without an ID")
+				}
+				if seen[spec.ID] {
+					return errDuplicateEvidence
 				}
 				seen[spec.ID] = true
 				counts := map[string]int{}
 				for _, test := range spec.Tests {
 					project := test.ProjectID + "\x00" + test.ProjectName
 					if counts[project]++; counts[project] > max(repeats[project], 1) {
-						return false
+						return errDuplicateEvidence
 					}
 				}
 			}
-			if !walk(current.Suites) {
-				return false
+			if err := walk(current.Suites); err != nil {
+				return err
 			}
 		}
-		return true
+		return nil
 	}
-	if !walk(parsed.Suites) {
-		return errDuplicateEvidence
-	}
-	return nil
+	return walk(parsed.Suites)
 }
 
 var errDuplicateEvidence = errors.New("Playwright report lists the same test more than once")

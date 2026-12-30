@@ -201,7 +201,7 @@ func dashboardIdentityMatches(status RunStatus) bool {
 		default:
 			continue
 		}
-		if receipt.Spec != job.Spec || !receipt.coversSpecs(*job) || receipt.StartedAt.Before(result.StartedAt) ||
+		if receipt.Spec != job.Spec || !receipt.specsAllowPass(*job) || receipt.StartedAt.Before(result.StartedAt) ||
 			receipt.FinishedAt.Before(receipt.StartedAt) || receipt.FinishedAt.After(result.FinishedAt) {
 			return false
 		}

@@ -49,10 +49,15 @@ test('name', () => expect('ada').toBe('ada'));`)
 func groupRun(t *testing.T, args ...string) (runner.RunSummary, int, string) {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
-	code := run(append([]string{"run", "--format", "json", "--workers", "2", "--receipt-dir", filepath.Join(t.TempDir(), "receipts")}, args...), &stdout, &stderr)
+	receipts := filepath.Join(t.TempDir(), "receipts")
+	code := run(append([]string{"run", "--format", "json", "--workers", "2", "--receipt-dir", receipts}, args...), &stdout, &stderr)
 	var result runner.RunSummary
 	if err := json.Unmarshal(stdout.Bytes(), &result); err != nil {
 		t.Fatalf("code=%d err=%v stderr=%s", code, err, stderr.String())
+	}
+	// Whatever a run saved, the dashboard shows it with the same outcome.
+	if saved, _, err := runner.LoadDashboardRun(receipts, result.RunID); err != nil || saved.Result == nil || saved.Result.Outcome != result.Outcome {
+		t.Fatalf("the dashboard does not show this run: err=%v outcome=%s", err, result.Outcome)
 	}
 	return result, code, stderr.String()
 }
@@ -404,6 +409,55 @@ test.describe.serial('order', () => {
 	}
 	if xml, err := os.ReadFile(junitPath); err != nil || strings.Count(string(xml), "<failure ") != 1 || !strings.Contains(string(xml), "requested line 99") {
 		t.Fatalf("junit err=%v\n%s", err, xml)
+	}
+}
+
+// Two specs that share a title and an assertion helper fail at one location,
+// so only the spec tells their failures apart.
+func TestGroupedFailureHeadingsNameTheirSpec(t *testing.T) {
+	groupedSuite(t)
+	// Locations are given only for files below the working directory as
+	// Playwright spells it, without the links of a temporary directory.
+	directory, err := os.Getwd()
+	if err == nil {
+		directory, err = filepath.EvalSymlinks(directory)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(directory)
+	writeTestFile(t, "tests/helper.cjs", `const {expect} = require('@playwright/test');
+exports.total = value => {
+  expect(value).toBe(12);
+};`)
+	for _, name := range []string{"cart", "login"} {
+		writeTestFile(t, "tests/"+name+".spec.cjs", `const {test} = require('@playwright/test');
+const {total} = require('./helper.cjs');
+test('total', () => total(10));`)
+	}
+	headings := func(group string) []string {
+		t.Helper()
+		result, code, _ := groupRun(t, "tests/cart.spec.cjs", "tests/login.spec.cjs", "--group", group)
+		if code != exitFailed {
+			t.Fatalf("%s: code=%d", group, code)
+		}
+		var text bytes.Buffer
+		printResult(&text, result)
+		var found []string
+		for _, line := range strings.Split(text.String(), "\n") {
+			if strings.Contains(line, "✗") {
+				found = append(found, strings.TrimSpace(line))
+			}
+		}
+		slices.Sort(found)
+		return found
+	}
+	const failure = "total  tests/helper.cjs:3  [assertion]"
+	if got := headings("config"); !slices.Equal(got, []string{"✗ tests/cart.spec.cjs › " + failure, "✗ tests/login.spec.cjs › " + failure}) {
+		t.Fatalf("grouped: %q", got)
+	}
+	if got := headings("spec"); !slices.Equal(got, []string{"✗ " + failure, "✗ " + failure}) {
+		t.Fatalf("default: %q", got)
 	}
 }
 

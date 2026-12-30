@@ -268,38 +268,101 @@ func settleSpecs(receipt *Receipt) {
 	}
 }
 
-// coversSpecs reports whether a saved receipt lists exactly the specs its job
-// planned, beside files the job did not request.
-func (receipt Receipt) coversSpecs(job Job) bool {
-	planned := map[string]bool{}
-	for _, spec := range job.Specs {
-		planned[spec.Spec] = true
+// consistent reports whether a spec's status is one its own counts allow.
+func (spec SpecOutcome) consistent() bool {
+	if spec.Spec == "" || spec.ExecutedTests < 0 || spec.FailureCount < 0 || spec.PartialTests < 0 || spec.FlakyTests < 0 || spec.NotRunTests < 0 ||
+		spec.NotRunTests > spec.SkippedTests || spec.FailureCount > spec.ExecutedTests ||
+		spec.PartialTests > spec.ExecutedTests-spec.FailureCount || spec.FlakyTests > spec.ExecutedTests-spec.FailureCount {
+		return false
 	}
+	complete := !spec.Incomplete && spec.NotRunTests == 0
+	switch spec.Status {
+	case StatusPassed:
+		return complete && spec.ExecutedTests > 0 && spec.FailureCount == 0 && spec.PartialTests == 0
+	case StatusPartial:
+		return complete && spec.PartialTests > 0 && spec.FailureCount == 0
+	case StatusFailed:
+		return spec.FailureCount > 0
+	case StatusNotSelected:
+		return spec.ExecutedTests == 0 && (spec.Unrequested || (complete && spec.SkippedTests == 0))
+	case StatusError:
+		return spec.FailureCount == 0
+	}
+	return false
+}
+
+// specsAllowPass reports whether the specs of a saved receipt support its
+// passing or not_selected status: exactly the planned ones, each with a
+// status its counts and tests allow, adding up to the attempt. A receipt of
+// any other job has none.
+func (receipt Receipt) specsAllowPass(job Job) bool {
+	if len(job.Specs) == 0 {
+		return len(receipt.Specs) == 0
+	}
+	if validateSpecOutcomes(job, Validation{ExecutedTests: receipt.ExecutedTests, SkippedTests: receipt.SkippedTests, FailureCount: receipt.FailureCount,
+		PartialTests: receipt.PartialTests, FlakyTests: receipt.FlakyTests, Specs: receipt.Specs}) != nil {
+		return false
+	}
+	requestedPass := false
 	for _, spec := range receipt.Specs {
-		if spec.Unrequested {
-			continue
-		}
-		if !planned[spec.Spec] {
+		switch spec.Status {
+		case StatusPassed:
+			requestedPass = requestedPass || !spec.Unrequested
+		case StatusNotSelected:
+			// Only --changed-since leaves a requested spec out.
+			if !spec.Unrequested && (!job.Changed || job.TestFiltered) {
+				return false
+			}
+		case StatusError:
+			// Tests that did not run in a file nobody requested do not
+			// withhold the pass; see UnaccountedSpecs.
+			if !spec.Unrequested || spec.NotRunTests == 0 {
+				return false
+			}
+		default:
 			return false
 		}
-		delete(planned, spec.Spec)
 	}
-	return len(planned) == 0
+	if requestedPass != (receipt.Status == StatusPassed) {
+		return false
+	}
+	if len(receipt.Tests) == 0 {
+		return true
+	}
+	listed := 0
+	for _, part := range receipt.PerSpec() {
+		spec, notRun := part.Specs[0], 0
+		for _, test := range part.Tests {
+			if test.NotRun {
+				notRun++
+			}
+		}
+		listed += len(part.Tests)
+		complete := len(part.Tests) == spec.ExecutedTests+spec.SkippedTests
+		if validateTestList(part.Tests, !complete, spec.ExecutedTests, spec.SkippedTests, spec.FailureCount, spec.FlakyTests) != nil ||
+			notRun > spec.NotRunTests || (complete && notRun != spec.NotRunTests) || (!complete && !receipt.TestsTruncated) {
+			return false
+		}
+	}
+	return listed == len(receipt.Tests) // no test of a file the specs leave out
 }
 
 // validateSpecOutcomes checks that the adapter accounted for every planned
-// spec exactly once and that the specs add up to the whole report.
+// spec exactly once, with a status its counts allow, and that the specs add
+// up to the whole report.
 func validateSpecOutcomes(job Job, validation Validation) error {
 	malformed := errors.New("structured report could not be attributed to the requested specs")
 	planned := map[string]bool{}
 	for _, spec := range job.Specs {
 		planned[spec.Spec] = true
 	}
+	seen := map[string]bool{}
 	var total SpecOutcome
 	for _, spec := range validation.Specs {
-		if spec.Status == "" || spec.Unrequested == planned[spec.Spec] || spec.NotRunTests < 0 || spec.NotRunTests > spec.SkippedTests {
+		if !spec.consistent() || seen[spec.Spec] || spec.Unrequested == planned[spec.Spec] {
 			return malformed
 		}
+		seen[spec.Spec] = true
 		delete(planned, spec.Spec)
 		total.ExecutedTests += spec.ExecutedTests
 		total.SkippedTests += spec.SkippedTests

@@ -1905,7 +1905,13 @@ func printFailure(w io.Writer, failure runner.TestFailure) {
 	if failure.UnexpectedPass() {
 		marker = "⚠"
 	}
-	fmt.Fprintf(w, "           %s %s", marker, receiptReason(failure.Title))
+	fmt.Fprintf(w, "           %s ", marker)
+	// In a grouped job the line above names the config, and the location can
+	// be a helper that several specs share.
+	if failure.Spec != "" {
+		fmt.Fprintf(w, "%s › ", shownSpec(failure.Spec))
+	}
+	fmt.Fprint(w, receiptReason(failure.Title))
 	if failure.Location != "" {
 		fmt.Fprintf(w, "  %s", receiptReason(failure.Location))
 	}

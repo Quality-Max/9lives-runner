@@ -104,3 +104,137 @@ func TestGroupedReceiptIsHeldToEverySpec(t *testing.T) {
 		t.Fatalf("specs=%+v", receipt.Specs)
 	}
 }
+
+// savedGroup is a saved passing run of one grouped job: two requested specs,
+// the setup file of a project dependency, and a spec that --changed-since
+// chose and the config does not select.
+func savedGroup() RunStatus {
+	created := time.Date(2026, 12, 30, 9, 0, 0, 0, time.UTC)
+	job := Job{ID: "job-001", Spec: "playwright.config.ts", Changed: true, Specs: []PlannedSpec{{Spec: "a"}, {Spec: "b"}, {Spec: "extra"}}}
+	receipt := Receipt{RunID: "run-1", JobID: job.ID, AttemptID: "job-001-attempt-001", Spec: job.Spec, Status: StatusPassed, Executed: true, Validated: true,
+		StartedAt: created, FinishedAt: created.Add(time.Second), ExecutedTests: 4, SkippedTests: 1, FlakyTests: 1,
+		Specs: []SpecOutcome{
+			{Spec: "a", Status: StatusPassed, ExecutedTests: 2, FlakyTests: 1},
+			{Spec: "b", Status: StatusPassed, ExecutedTests: 1, SkippedTests: 1},
+			{Spec: "extra", Status: StatusNotSelected},
+			{Spec: "setup", Status: StatusPassed, ExecutedTests: 1, Unrequested: true},
+		},
+		Tests: []TestOutcome{
+			{Spec: "a", Title: "one", Status: TestPassed}, {Spec: "a", Title: "two", Status: TestFlaky},
+			{Spec: "b", Title: "one", Status: TestPassed}, {Spec: "b", Title: "later", Status: TestSkipped},
+			{Spec: "setup", Title: "sign in", Status: TestPassed},
+		}}
+	return RunStatus{RunID: "run-1", Plan: &Plan{Version: PlanVersion, RunID: "run-1", CreatedAt: created, Jobs: []Job{job}},
+		Result: &RunSummary{Version: RunSummaryVersion, RunID: "run-1", Outcome: OutcomePassed, Complete: true, PlannedJobs: 1, Passed: 1,
+			StartedAt: created, FinishedAt: created.Add(2 * time.Second), Receipts: []Receipt{receipt}}}
+}
+
+func TestDashboardAcceptsGenuineGroupedPasses(t *testing.T) {
+	for name, change := range map[string]func(*Job, *Receipt){
+		"as saved":       func(*Job, *Receipt) {},
+		"without a list": func(_ *Job, r *Receipt) { r.Tests = nil },
+		"truncated list": func(_ *Job, r *Receipt) { r.Tests, r.TestsTruncated = r.Tests[:2], true },
+		"no changed spec": func(j *Job, r *Receipt) {
+			j.Changed, j.Specs, r.Specs = false, j.Specs[:2], slices.Delete(r.Specs, 2, 3)
+		},
+		// Not selected describes a setup file whose tests all skipped.
+		"skipped setup": func(_ *Job, r *Receipt) {
+			r.ExecutedTests, r.SkippedTests, r.Tests[4].Status = 3, 2, TestSkipped
+			r.Specs[3] = SpecOutcome{Spec: "setup", Status: StatusNotSelected, SkippedTests: 1, Unrequested: true}
+		},
+		// Only requested specs must be complete; see UnaccountedSpecs.
+		"unfinished setup": func(_ *Job, r *Receipt) {
+			r.SkippedTests, r.Tests = 2, append(r.Tests, TestOutcome{Spec: "setup", Title: "pending", Status: TestSkipped, NotRun: true})
+			r.Specs[3].Status, r.Specs[3].SkippedTests, r.Specs[3].NotRunTests, r.Specs[3].Incomplete = StatusError, 1, 1, true
+		},
+	} {
+		status := savedGroup()
+		change(&status.Plan.Jobs[0], &status.Result.Receipts[0])
+		if !dashboardIdentityMatches(status) {
+			t.Errorf("%s: rejected", name)
+		}
+	}
+}
+
+func TestDashboardRejectsGroupedPassesTheirSpecsContradict(t *testing.T) {
+	for name, change := range map[string]func(*Job, *Receipt){
+		// The aggregate alone still reads as a pass in every case.
+		"failed spec":                  func(_ *Job, r *Receipt) { r.Specs[1].Status, r.Specs[1].FailureCount = StatusFailed, 1 },
+		"failed spec, no count":        func(_ *Job, r *Receipt) { r.Specs[1].Status = StatusFailed },
+		"failure under a pass":         func(_ *Job, r *Receipt) { r.Specs[1].FailureCount = 1 },
+		"partial spec":                 func(_ *Job, r *Receipt) { r.Specs[1].Status, r.Specs[1].PartialTests = StatusPartial, 1 },
+		"partial spec, no count":       func(_ *Job, r *Receipt) { r.Specs[1].Status = StatusPartial },
+		"partial tests under a pass":   func(_ *Job, r *Receipt) { r.Specs[1].PartialTests = 1 },
+		"failed setup":                 func(_ *Job, r *Receipt) { r.Specs[3].Status, r.Specs[3].FailureCount = StatusFailed, 1 },
+		"setup error":                  func(_ *Job, r *Receipt) { r.Specs[3].Status = StatusError },
+		"spec error":                   func(_ *Job, r *Receipt) { r.Specs[1].Status = StatusError },
+		"timed out spec":               func(_ *Job, r *Receipt) { r.Specs[1].Status = StatusTimedOut },
+		"unknown status":               func(_ *Job, r *Receipt) { r.Specs[1].Status = "green" },
+		"incomplete spec":              func(_ *Job, r *Receipt) { r.Specs[1].Incomplete = true },
+		"tests that did not run":       func(_ *Job, r *Receipt) { r.Specs[1].NotRunTests = 1 },
+		"listed test that did not run": func(_ *Job, r *Receipt) { r.Tests[3].NotRun = true },
+		"more executed":                func(_ *Job, r *Receipt) { r.Specs[0].ExecutedTests++ },
+		"fewer executed":               func(_ *Job, r *Receipt) { r.Specs[0].ExecutedTests-- },
+		"more skipped":                 func(_ *Job, r *Receipt) { r.Specs[0].SkippedTests++ },
+		"fewer flaky":                  func(_ *Job, r *Receipt) { r.Specs[0].FlakyTests = 0 },
+		"counts moved between specs":   func(_ *Job, r *Receipt) { r.Specs[0].ExecutedTests, r.Specs[1].ExecutedTests = 1, 2 },
+		"negative and positive count":  func(_ *Job, r *Receipt) { r.Specs[0].SkippedTests, r.Specs[1].SkippedTests = -1, 2 },
+		"pass without a test": func(_ *Job, r *Receipt) {
+			r.Tests, r.Specs[0].ExecutedTests, r.Specs[1].ExecutedTests = nil, 3, 0
+		},
+		"aggregate changed": func(_ *Job, r *Receipt) { r.ExecutedTests, r.Tests = 5, nil },
+		"absent spec":       func(_ *Job, r *Receipt) { r.Specs = slices.Delete(r.Specs, 2, 3) },
+		"no specs":          func(_ *Job, r *Receipt) { r.Specs = nil },
+		"spec listed twice": func(_ *Job, r *Receipt) { r.Specs[2] = r.Specs[0] },
+		"setup listed twice": func(_ *Job, r *Receipt) {
+			r.Specs = append(r.Specs, SpecOutcome{Spec: "setup", Status: StatusNotSelected, Unrequested: true})
+		},
+		"foreign spec":                       func(_ *Job, r *Receipt) { r.Specs[1].Spec, r.Tests = "c", nil },
+		"requested spec disowned":            func(_ *Job, r *Receipt) { r.Specs[1].Unrequested = true },
+		"setup claimed as requested":         func(_ *Job, r *Receipt) { r.Specs[3].Unrequested = false },
+		"test of a foreign spec":             func(_ *Job, r *Receipt) { r.Tests[2].Spec = "c" },
+		"test of another spec":               func(_ *Job, r *Receipt) { r.Tests[2].Spec = "a" },
+		"not selected without a changed job": func(j *Job, _ *Receipt) { j.Changed = false },
+		"not selected under a title filter":  func(j *Job, _ *Receipt) { j.TestFiltered = true },
+		"not selected with skipped tests": func(_ *Job, r *Receipt) {
+			r.Tests, r.Specs[1].SkippedTests, r.Specs[2].SkippedTests = nil, 0, 1
+		},
+		"only the setup passed": func(j *Job, r *Receipt) {
+			j.Specs, r.Specs = j.Specs[2:], r.Specs[2:]
+			r.ExecutedTests, r.SkippedTests, r.FlakyTests, r.Tests = 1, 0, 0, r.Tests[4:]
+		},
+		"specs of an ordinary job": func(j *Job, _ *Receipt) { j.Specs = nil },
+	} {
+		status := savedGroup()
+		change(&status.Plan.Jobs[0], &status.Result.Receipts[0])
+		if dashboardIdentityMatches(status) {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
+func TestDashboardChecksGroupsThatSelectedNothing(t *testing.T) {
+	// A second, passing job keeps the run passed.
+	group := func(specs ...SpecOutcome) RunStatus {
+		status := savedGroup()
+		none := status.Result.Receipts[0]
+		none.JobID, none.AttemptID, none.Spec, none.Status, none.Validated = "job-002", "job-002-attempt-001", "other.config.ts", StatusNotSelected, false
+		none.ExecutedTests, none.SkippedTests, none.FlakyTests, none.Tests, none.Specs = 0, 0, 0, nil, specs
+		status.Plan.Jobs = append(status.Plan.Jobs, Job{ID: "job-002", Spec: none.Spec, Changed: true, Specs: []PlannedSpec{{Spec: "c"}}})
+		status.Result.Receipts, status.Result.PlannedJobs = append(status.Result.Receipts, none), 2
+		return status
+	}
+	if !dashboardIdentityMatches(group(SpecOutcome{Spec: "c", Status: StatusNotSelected})) {
+		t.Error("rejected a group that selected nothing")
+	}
+	for name, spec := range map[string]SpecOutcome{
+		"failed":  {Spec: "c", Status: StatusFailed, ExecutedTests: 1, FailureCount: 1},
+		"passed":  {Spec: "c", Status: StatusPassed, ExecutedTests: 1},
+		"error":   {Spec: "c", Status: StatusError},
+		"foreign": {Spec: "d", Status: StatusNotSelected},
+	} {
+		if dashboardIdentityMatches(group(spec)) {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}

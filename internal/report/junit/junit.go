@@ -248,9 +248,19 @@ func receiptSuite(receipt runner.Receipt) suite {
 	failed := max(receipt.FailureCount, 0)
 	passed := max(receipt.ExecutedTests-failed, 0)
 	skippedTests := max(receipt.SkippedTests, 0)
+	// Of the skipped tests, those no skip explains. Each is an error, listed
+	// or not, and never a <skipped>.
+	notRun := 0
+	for _, each := range receipt.Specs {
+		notRun += max(each.NotRunTests, 0)
+	}
+	notRun = min(notRun, skippedTests)
 	items = append(items,
 		property{"executedTests", strconv.Itoa(receipt.ExecutedTests)}, property{"failedTests", strconv.Itoa(failed)},
 		property{"skippedTests", strconv.Itoa(skippedTests)}, property{"flakyTests", strconv.Itoa(max(receipt.FlakyTests, 0))})
+	if notRun > 0 {
+		items = append(items, property{"notRunTests", strconv.Itoa(notRun)})
+	}
 	// Every failed test of an attempt whose only failures belong to a goal
 	// that did not complete is unproven, not a defect, as in the run outcome.
 	goalOnly := receipt.Status == runner.StatusFailed && receipt.GoalFailed && receipt.NonGoalFailureCount == 0
@@ -283,6 +293,7 @@ func receiptSuite(receipt runner.Receipt) suite {
 				each.Skipped = &skipped{}
 				if test.NotRun {
 					each.Skipped, each.Error = nil, &problem{Type: "not_run", Message: "the selected test did not run or finish, and nothing skipped it"}
+					notRun--
 				}
 				skippedTests--
 			case runner.TestFailed:
@@ -345,6 +356,12 @@ func receiptSuite(receipt runner.Receipt) suite {
 	if passed > 0 {
 		result.Cases = append(result.Cases, testcase{Classname: spec, Name: fmt.Sprintf("%d passed test(s), not listed individually", passed),
 			Properties: cleanProperties([]property{{"tests", strconv.Itoa(passed)}})})
+	}
+	if notRun = max(min(notRun, skippedTests), 0); notRun > 0 {
+		skippedTests -= notRun
+		result.Cases = append(result.Cases, testcase{Classname: spec, Name: fmt.Sprintf("%d more test(s) that did not run, not listed individually", notRun),
+			Error:      &problem{Type: "not_run", Message: fmt.Sprintf("%d selected test(s) did not run or finish, and nothing skipped them", notRun)},
+			Properties: cleanProperties([]property{{"tests", strconv.Itoa(notRun)}})})
 	}
 	if skippedTests > 0 {
 		result.Cases = append(result.Cases, testcase{Classname: spec, Name: fmt.Sprintf("%d skipped test(s), not listed individually", skippedTests),

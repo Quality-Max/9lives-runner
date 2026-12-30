@@ -153,7 +153,9 @@
   - The job is named by its config file. Its receipt lists every requested
     spec in `specs` with a status, test counts and a reason, and each entry
     of `tests` and `failures` names its `spec`. The text result, `--junit`
-    (one suite per spec) and `--view` show the same. Files that ran without
+    (one suite per spec) and `--view` show the same; the text heading of a
+    failure starts with its spec, as in `✗ tests/cart.spec.ts › total`,
+    because specs can fail in one shared helper. Files that ran without
     being requested, such as a project dependency's setup file, are listed
     as such.
   - A spec without a complete outcome leaves the run incomplete (exit 3),
@@ -166,8 +168,8 @@
     stay skipped. Without `--group config`, a failed spec with such tests
     is `failed` (exit 1).
   - A failed `globalTeardown` takes back every pass in the group. A report
-    that lists a test twice is refused; projects and `repeatEach` are not
-    duplicates.
+    that lists a test twice, or one without its reporter ID, is refused;
+    projects and `repeatEach` are not duplicates.
   - Specs in a group affect each other more than separate jobs do. One spec
     that fails to load stops the invocation, and no spec in it gets a test
     outcome. The receipt still lists at most 20 failures with details and
@@ -505,6 +507,7 @@
   | Passed test | `<testcase>` |
   | Flaky test (passed on a Playwright retry) | passing `<testcase>` with the property `flaky=true` |
   | Skipped test | `<testcase>` with `<skipped>` |
+  | Test of a `--group config` run that never ran or finished (`notRun`) | `<error type="not_run">` |
   | Failed test, class `assertion`, `timeout`, `action-timeout`, `unexpected-pass` or `other` | `<failure type="<class>">` |
   | Failed test, class `setup` or `environment` | `<error type="<class>">`: the test could not reach the behavior |
   | Failed test of a job whose only failures belong to a goal that did not complete | `<error type="goal_failed">` |

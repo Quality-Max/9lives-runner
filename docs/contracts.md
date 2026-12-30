@@ -281,8 +281,8 @@ and the exit code. What a consumer can rely on:
 - `<failure>` is a failed test that reached the behavior, `<skipped>` a
   skipped test, and `<error>` anything that left the result unproven: a
   setup- or environment-classed failure, a goal that did not complete, an
-  attempt without validated evidence, a canceled or timed-out attempt, or
-  an input the plan skipped.
+  attempt without validated evidence, a canceled or timed-out attempt, a
+  test of a grouped run that never ran, or an input the plan skipped.
 - An attempt that did not validate contributes no passing testcase.
 - A partial job contributes a job-level `<error>` with type
   `authored_partial`. A failed job with partial passes also includes a
