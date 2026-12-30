@@ -12,8 +12,8 @@ import (
 	"testing"
 )
 
-// The fixtures in testdata/qmax-mcp-0.9.2 were recorded from the published
-// final release of the server docs/migrate-from-qmax-mcp.md replaces:
+// The fixtures in testdata/qmax-mcp-0.9.2 were recorded from the version
+// used in docs/migrate-from-qmax-mcp.md.
 // tools.json from its tools/list, scan.json from its scan of browserFixture.
 const retiredFixtures = "testdata/qmax-mcp-0.9.2"
 

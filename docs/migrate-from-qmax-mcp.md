@@ -2,9 +2,9 @@
 
 `qmax-mcp`, the npm package `@qualitymax/qmax-mcp`, was a separate MCP server
 for page scans, page inspection and Playwright reproductions. The same checks
-are part of `9l`. Version 0.9.2 is the package's final release: an existing
-`npx -y @qualitymax/qmax-mcp` configuration still starts that version, but it
-gets no more fixes and does not switch to `9l` by itself.
+are part of `9l`. An existing `npx -y @qualitymax/qmax-mcp` configuration
+selects the standalone package. To switch to `9l`, update the client entry
+and check the execution approval mode.
 
 The comparisons on this page were made by running qmax-mcp 0.9.2 and `9l`
 against the same local page and spec.
@@ -14,8 +14,8 @@ against the same local page and spec.
 1. [Install the CLI](install.md) and [check which `9l` is selected](install.md#verify-the-selected-cli).
    qmax-mcp suggests the separate Python `9lives` package, whose command is
    also called `9l`. The options below need Go CLI 0.8.5 or later.
-2. Add Playwright to the project. qmax-mcp brought its own copy; `9l` uses the
-   project's. Without it `9l scan` exits 3 and says so.
+2. Add Playwright to the project. `9l` uses the project's copy. Without it
+   `9l scan` exits 3 and says so.
 
    ```sh
    npm install --save-dev @playwright/test
@@ -30,7 +30,7 @@ Remove the `qmax` entry from your MCP client and add `9l mcp`.
 > before every `run_playwright_test` call. Plain `9l mcp` runs tests without
 > asking. Pass `--execution-approval=elicit` to keep the prompt.
 
-This entry replaces `npx -y @qualitymax/qmax-mcp`:
+Use this entry to replace `npx -y @qualitymax/qmax-mcp`.
 
 ```json
 {
@@ -41,7 +41,7 @@ This entry replaces `npx -y @qualitymax/qmax-mcp`:
 ```
 
 This one replaces `npx -y @qualitymax/qmax-mcp --unattended`, for isolated
-automation where nobody can answer a prompt:
+automation where nobody can answer a prompt.
 
 ```json
 {
@@ -114,7 +114,7 @@ include the spec.
 
 The server accepts an `env` name only if you started it with `--allow-env` or
 `--pass-env` for that name. For `BASE_URL` to have an effect, the configuration
-must read it:
+must read it.
 
 ```ts
 export default { use: { baseURL: process.env.BASE_URL } };
@@ -137,7 +137,7 @@ The `scan` and `inspect` options keep their names. A JSON scan saved by
 qmax-mcp 0.9.2 still works as a `--baseline` for the same URL, because the
 finding IDs are the same.
 
-Check any script that tests the exit code:
+Check any script that tests the exit code.
 
 | Outcome | qmax-mcp | `9l scan` |
 | --- | --- | --- |
@@ -149,7 +149,7 @@ Check any script that tests the exit code:
 
 ## Check the move
 
-Start your app and run the checks against it, with its own address:
+Start your app and use its address in both commands.
 
 ```sh
 9l scan http://localhost:3000/ --allow-private-network --format json --out scan.json
