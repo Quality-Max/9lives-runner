@@ -75,6 +75,14 @@ try {
   }
   const validation = command(process.env.NINELIVES_CONTRACT_PYTHON || 'python3', ['scripts/validate-cli-contracts.py'], {input: JSON.stringify(samples)});
   assert.equal(validation.status, 0);
+  // Only the pinned schema name selects the external draft. Even an alias
+  // for the same file must be refused before the validator reads a schema.
+  for (const schema of ['../../testdata/mcp-registry/server', './version']) {
+    const invalid = command(process.env.NINELIVES_CONTRACT_PYTHON || 'python3', ['scripts/validate-cli-contracts.py'], {
+      input: JSON.stringify([{schema, document: entry, valid: schema !== './version'}]),
+    });
+    refused(invalid, /^CLI schema validation failed\r?\n$/);
+  }
 
   active = 'launch';
   const [runtime, yes, pin, ...args] = invocation(entry);

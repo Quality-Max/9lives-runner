@@ -10,6 +10,13 @@ repository = Path(__file__).resolve().parent.parent
 root = repository / "docs" / "contracts"
 # Schemas owned by others, kept as pinned copies.
 external = {"mcp-registry": repository / "testdata" / "mcp-registry" / "server.schema.json"}
+# Resolve logical names only. Input never contributes a filesystem path.
+schemas = {
+    path.name.removesuffix(".schema.json"): path
+    for path in root.glob("*.schema.json")
+    if not path.is_symlink() and path.is_file()
+}
+schemas.update(external)
 validators = {}
 try:
     # The producer bounds its buffer; bound the validator's input too.
@@ -20,7 +27,7 @@ try:
     for sample in samples:
         name = sample["schema"]
         if name not in validators:
-            schema = json.loads(external.get(name, root / (name + ".schema.json")).read_text(encoding="utf-8"))
+            schema = json.loads(schemas[name].read_text(encoding="utf-8"))
             draft = validator_for(schema, default=None) if name in external else Draft202012Validator
             draft.check_schema(schema)
             validators[name] = draft(schema, format_checker=FormatChecker())
