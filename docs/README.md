@@ -37,6 +37,7 @@ platform to distinguish an assertion failure from a missing report.
 | [Shared targets](targets.md) | You want one deterministic scenario dispatched to web and native targets |
 | [iOS driver](ios-driver.md) | You want the experimental iOS Simulator target (since 0.7.0) and its limits |
 | [Native driver setup](device-protocol.md#install-and-check-drivers) | You want to install, list or diagnose the opt-in Android and iOS agents |
+| [Native startup time](native-startup.md) | You want to measure how long clean Android and iOS opens take, by phase and boot mode |
 | [Setup diagnostics](setup-diagnostics.md) | You want `9l doctor` checks before the first run |
 | [Healing targets](healing-targets.md) | You are checking which locator repairs healing supports |
 | [Runner efficiency](runner-efficiency.md) | You want the runner's measured overhead and its limits |
