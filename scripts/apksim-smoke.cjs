@@ -6,6 +6,7 @@ const {execFile, spawnSync} = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const {setTimeout: delay} = require('node:timers/promises');
+const {checkOpen} = require('./apksim-open.cjs');
 
 const operations = {
   healthy: ['open', 'assert-state', 'fill', 'fill', 'tap', 'assert-state', 'assert-text'],
@@ -22,6 +23,7 @@ const root = path.resolve(__dirname, '..');
 fs.mkdirSync(path.join(root, '.context'), {recursive: true});
 const work = fs.mkdtempSync(path.join(root, '.context/apksim-smoke-'));
 const engine = path.join(work, '9l');
+const opened = path.join(work, 'hang-open-passed.json');
 process.env.NINELIVES_DRIVER_DIR = path.join(work, 'drivers');
 
 function prepare(file, args) {
@@ -29,14 +31,19 @@ function prepare(file, args) {
   assert.equal(result.status, 0, `${path.basename(file)} ${args[0]} failed`);
   return result.stdout;
 }
-const simulators = () => prepare('/bin/ps', ['-axo', 'pid=,command=']).split('\n')
-  .filter(line => /apksim_engine|\/apksim\/bin\/apksim|android-cli .*apksim/.test(line)).map(line => line.trim().split(' ')[0]);
+// Match command lines in pgrep so the smoke only collects process IDs.
+function simulators() {
+  const result = spawnSync('pgrep', ['-f', 'apksim_engine|/apksim/bin/apksim|android-cli .*apksim'], {encoding: 'utf8', timeout: 5000});
+  if (result.status === 1) return [];
+  assert.equal(result.status, 0, 'could not check simulator processes');
+  return result.stdout.trim().split('\n');
+}
 
 const run = scenario => new Promise(done => execFile(engine, ['run', 'testdata/sdk/android/apksim.spec.ts', '--sdk',
   '--config', 'testdata/sdk/android.config.ts', '--target', 'android:finance', '--attempts', '3',
   '--timeout', scenario === 'hang' ? '20s' : '90s', '--deadline', '2m', '--receipt-dir', path.join(work, scenario), '--format', 'json',
-  '--pass-env', 'NINELIVES_DRIVER_DIR,NINELIVES_APKSIM_CASE,ANDROID_HOME,JAVA_HOME'],
-{cwd: root, env: {...process.env, NINELIVES_APKSIM_CASE: scenario}, maxBuffer: 4 << 20, timeout: 150000}, (error, stdout) => {
+  '--pass-env', 'NINELIVES_DRIVER_DIR,NINELIVES_APKSIM_CASE,NINELIVES_SMOKE_MARKER,ANDROID_HOME,JAVA_HOME'],
+{cwd: root, env: {...process.env, NINELIVES_APKSIM_CASE: scenario, NINELIVES_SMOKE_MARKER: opened}, maxBuffer: 4 << 20, timeout: 150000}, (error, stdout) => {
   fs.writeFileSync(path.join(work, scenario + '.json'), stdout, {mode: 0o600});
   done({scenario, status: error ? error.code : 0, stdout});
 }));
@@ -47,8 +54,12 @@ function check({scenario, status, stdout}, agent) {
   const [receipt] = data.receipts;
   if (scenario === 'hang') {
     assert.notEqual(status, 0);
-    assert.notEqual(data.outcome, 'passed');
+    assert.equal(data.outcome, 'incomplete');
+    assert.equal(receipt.status, 'timed_out');
+    assert.equal(receipt.validated, false);
     assert.equal(receipt.termination?.kind, 'timeout', 'hang: the engine must stop the attempt');
+    checkOpen(opened, receipt);
+    console.log('hang passed smoke checks: the engine timed out after open');
     return;
   }
   const passes = scenario === 'healthy' || scenario === 'reset';

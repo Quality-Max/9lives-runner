@@ -2,6 +2,7 @@ import {createTargetTest} from '@9l/playwright';
 import {nativeApksimTargetDriver} from '@9l/playwright/android';
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
+import {recordOpen} from '../../../scripts/apksim-open.cjs';
 
 const scenario = process.env.NINELIVES_APKSIM_CASE ?? 'healthy';
 if (!['healthy', 'defect', 'reset', 'missing', 'hang'].includes(scenario)) throw new Error('invalid fixture');
@@ -11,10 +12,13 @@ const test = createTargetTest({native: target => nativeApksimTargetDriver({
   appId: target.appId, apk: fixture.apk, apkSHA256: fixture.apkSHA256, appPackage: fixture.appPackage, activity: fixture.activity,
 })});
 
-test('the simulator transfers the requested amount to the specified recipient', async ({app}) => {
+test('the simulator transfers the requested amount to the specified recipient', async ({app}, testInfo) => {
   await app.open({clean: true, timeoutMs: 60000});
   // Never settles: the engine's timeout must stop the app and the simulator.
-  if (scenario === 'hang') await new Promise(() => setInterval(() => {}, 1000));
+  if (scenario === 'hang') {
+    await recordOpen(process.env.NINELIVES_ENGINE_EVENTS, process.env.NINELIVES_SMOKE_MARKER, testInfo.testId);
+    await new Promise(() => setInterval(() => {}, 1000));
+  }
   const transfer = async () => {
     await app.getByTestId('confirmed').toHaveState('checked', false);
     await app.getByTestId('recipient').fill('Ada');

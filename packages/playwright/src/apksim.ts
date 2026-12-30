@@ -245,7 +245,10 @@ export function nativeApksimTargetDriver(options: NativeApksimTargetOptions): Ta
         if (!supported) throw failure('unsupported_host');
         const root = process.env.NINELIVES_TARGET_SCRATCH_DIR;
         sockets = process.env.NINELIVES_TARGET_SOCKET_DIR ?? '';
-        if (!root || !isAbsolute(sockets)) throw failure('missing_owned_scratch');
+        // adb shell joins its arguments. Refuse an unsafe socket path even
+        // when invoked without the matching engine's short-path fallback.
+        if (!root || !isAbsolute(sockets) || /[^A-Za-z0-9_./-]/.test(sockets) || resolve(sockets) !== sockets)
+          throw failure('missing_owned_scratch');
         scratch = await mkdtemp(join(root, 'apksim-'));
         await chmod(scratch, 0o700);
         env.TMPDIR = scratch;

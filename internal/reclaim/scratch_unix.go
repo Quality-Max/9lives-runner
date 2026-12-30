@@ -34,6 +34,9 @@ const (
 var (
 	entryName = regexp.MustCompile(`^r-[0-9a-f]{16}$`)
 	runID     = regexp.MustCompile(`^run-[A-Za-z0-9][A-Za-z0-9._-]{0,155}$`)
+	// apksim passes its agent socket through adb shell as one unquoted
+	// argument. Keep the path within the Android agent's ASCII allowlist.
+	nativeSocketTemp = regexp.MustCompile(`^/[A-Za-z0-9_./-]*$`)
 )
 
 func namespaceName(prefix string) string { return fmt.Sprintf("%s-%d", prefix, os.Geteuid()) }
@@ -69,7 +72,8 @@ func newScratch(kind Kind, id string) (*Scratch, error) {
 	// AF_UNIX needs an absolute socket path that fits in sockaddr_un. The
 	// ownership envelope adds path components beyond the socket itself.
 	if kind == GoalSocket && len(filepath.Join(temp, scope, "r-0000000000000000", "d", "s")) >= len(unix.RawSockaddrUnix{}.Path) ||
-		kind == NativeSocket && len(filepath.Join(temp, scope, "r-0000000000000000", "d", nativeSocketName)) > MaxNativeSocketBytes {
+		kind == NativeSocket && (!nativeSocketTemp.MatchString(temp) ||
+			len(filepath.Join(temp, scope, "r-0000000000000000", "d", nativeSocketName)) > MaxNativeSocketBytes) {
 		temp, scope = shortSocketTemp, namespaceName("9l-gs")
 	}
 	root, path, err := namespace(temp, scope, true)

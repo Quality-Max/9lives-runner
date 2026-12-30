@@ -259,3 +259,40 @@ func TestNativeSocketScratchFitsTheEmulatorConsole(t *testing.T) {
 		}
 	}
 }
+
+func TestNativeSocketScratchForShortTempPaths(t *testing.T) {
+	for _, tt := range []struct {
+		prefix   string
+		fallback bool
+	}{
+		{"a.b-_", false},
+		{"a+b", true},
+		{"a b", true},
+		{"aé", true},
+		{"a$b", true},
+	} {
+		t.Run(tt.prefix, func(t *testing.T) {
+			temp, err := os.MkdirTemp("/tmp", tt.prefix)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer os.RemoveAll(temp)
+			t.Setenv("TMPDIR", temp)
+			want := filepath.Join(temp, namespaceName("9l-gc"))
+			if len(filepath.Join(want, "r-0000000000000000", "d", nativeSocketName)) > MaxNativeSocketBytes {
+				t.Fatal("test must exercise character handling, not the length limit")
+			}
+			if tt.fallback {
+				want = filepath.Join(shortSocketTemp, namespaceName("9l-gs"))
+			}
+			scratch, err := New(context.Background(), NativeSocket)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer scratch.Close()
+			if got := filepath.Dir(filepath.Dir(scratch.Path)); got != want {
+				t.Errorf("socket namespace = %q, want %q", got, want)
+			}
+		})
+	}
+}

@@ -70,6 +70,11 @@ test('apksim setup stops before starting anything and removes its scratch', {ski
     assert.equal(fs.existsSync(join(root, 'adb-ran')), false, 'no device command before setup is complete');
   };
   const cause = reason => error => { assert.equal(error.cause?.message, `9lives Android: ${reason}`); return true; };
+  for (const unsafe of ['a+b', 'a b', 'aé', 'a$b', '../sockets']) {
+    process.env.NINELIVES_TARGET_SOCKET_DIR = join(root, 'sockets') + '/' + unsafe;
+    await failed({}, cause('missing_owned_scratch'));
+  }
+  process.env.NINELIVES_TARGET_SOCKET_DIR = join(root, 'sockets');
   await failed({apkSHA256: 'c'.repeat(64)}, error => error instanceof TargetSetupError && error.record.reason === 'build-digest');
   await failed({appPackage: 'dev.ninelives.other'}, cause('apk_package_mismatch'));
   await failed({}, cause('android_cli_not_installed'));

@@ -91,6 +91,6 @@ The smoke runs five cases at once, each in its own simulator:
 | `defect` | The wrong-amount build fails on its final text assertion. |
 | `missing` | An absent ID stops the tap as `missing_test_id`. |
 | `reset` | A second transfer passes after `reset`, starting from an unchecked box. |
-| `hang` | The engine stops a test that never ends. |
+| `hang` | The reporter records a passed `open` for this attempt before the engine times out the hanging test. A startup timeout fails the smoke. |
 
 It then requires that no simulator process is left. It is not part of CI.

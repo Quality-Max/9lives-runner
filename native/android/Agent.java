@@ -49,13 +49,20 @@ public final class Agent extends Instrumentation {
         start();
     }
 
+    // The host socket is an agent listener in the engine's private native
+    // socket directory. Never resolve a relative component supplied by adb.
+    static boolean simulatorSocket(String name) {
+        return name.length() <= 102 && !name.contains("/../") && !name.contains("/./") &&
+                name.matches("/(?:[A-Za-z0-9_.-]+/)*9l-g[cs]-[0-9]+/r-[a-f0-9]{16}/d/agent-[a-f0-9]{8}");
+    }
+
     @Override public void onStart() {
         int status = 0;
         try (LocalSocket socket = new LocalSocket()) {
             // Only a copy repackaged for a host-process simulator instruments
             // the app itself. It names a host socket and starts the activity.
             boolean inApp = activity != null;
-            if (!session.matches("[a-f0-9-]{36}") || !socketName.matches(inApp ? "/[A-Za-z0-9_./-]{1,101}" : "9l-[a-f0-9-]{36}") ||
+            if (!session.matches("[a-f0-9-]{36}") || !(inApp ? simulatorSocket(socketName) : socketName.matches("9l-[a-f0-9-]{36}")) ||
                     !target.matches("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+") || target.length() > 200) return;
             if (inApp && (!activity.matches("[A-Za-z0-9_.]{1,200}") || !target.equals(getTargetContext().getPackageName()))) return;
             ui = getUiAutomation();

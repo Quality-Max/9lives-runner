@@ -60,3 +60,28 @@ test('smoke readiness is invisible until the entire PID record is written', {tim
     fs.rmSync(work, {recursive: true, force: true});
   }
 });
+
+test('apksim timeout needs one passed open from the same test and attempt', async t => {
+  const {recordOpen, checkOpen} = require('./apksim-open.cjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), '9l-apksim-marker-'));
+  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  const marker = path.join(dir, 'opened'), events = path.join(dir, 'events');
+  const receipt = {runId: 'run-1', jobId: 'job-1', attemptId: 'attempt-1'};
+  const testId = require('node:crypto').createHash('sha256').update('transfer').digest('hex');
+  const step = {...receipt, type: 'step_end', operation: 'open', status: 'passed', retry: 0, testId};
+  const record = (...frames) => {
+    fs.writeFileSync(events, frames.map(frame => JSON.stringify(frame) + '\n').join(''));
+    return recordOpen(events, marker, 'transfer');
+  };
+  assert.throws(() => checkOpen(marker, receipt), /without a passed open/);
+  for (const change of [{status: 'failed'}, {operation: 'tap'}, {retry: 1}, {testId: 'other'}, {attemptId: undefined}]) {
+    await assert.rejects(record({...step, ...change}), assert.AssertionError);
+  }
+  await assert.rejects(record(step, step), /expected one passed open/);
+  assert(!fs.existsSync(marker));
+  await record({type: 'test_begin'}, {...step, control: 'private'});
+  assert.deepEqual(JSON.parse(fs.readFileSync(marker, 'utf8')), receipt);
+  checkOpen(marker, receipt);
+  for (const key of Object.keys(receipt))
+    assert.throws(() => checkOpen(marker, {...receipt, [key]: 'other'}), /without a passed open/);
+});

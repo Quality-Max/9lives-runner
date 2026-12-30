@@ -51,6 +51,13 @@ public final class ReadinessTest {
     }
 
     public static void main(String[] args) throws Exception {
+        String socket = "/9l-gc-501/r-0123456789abcdef/d/agent-01234567";
+        if (!Agent.simulatorSocket("/tmp/a.b-_" + socket) || !Agent.simulatorSocket("/tmp" + socket.replace("gc", "gs")))
+            throw new AssertionError("rejected an engine socket");
+        for (String invalid : new String[]{"/tmp/agent-01234567", "/tmp/.." + socket, "/tmp/." + socket,
+                "/tmp/a b" + socket, "/tmp" + socket + "/other", "relative" + socket, socket + socket + socket}) {
+            if (Agent.simulatorSocket(invalid)) throw new AssertionError("accepted an invalid simulator socket");
+        }
         for (boolean enabled : new boolean[]{true, false}) {
             for (boolean checked : new boolean[]{true, false}) {
                 if (Agent.matchesFlags("11", enabled, true, checked) != (enabled && checked) ||

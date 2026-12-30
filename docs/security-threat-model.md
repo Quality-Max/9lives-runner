@@ -131,6 +131,13 @@ is signed with a key generated for the attempt and deleted after signing.
 It runs in the app's process, so a hostile app can forge its answers. The
 driver uses an installed Android CLI and never downloads the simulator.
 
+The engine uses a private socket directory under `/tmp` if the normal path
+is too long or contains characters unsafe to pass through `adb shell`.
+The agent accepts only the expected socket path format, without relative
+components. For the `hang` smoke, the fixture records the run, job and
+attempt IDs of a passed `open` in a private file under `.context/`. The
+engine still discards the interrupted stream and reports an incomplete run.
+
 `emulatorRoot: true` gives every adb client with access to the disposable
 emulator a root shell until teardown. Use an isolated adb server and a
 trusted, debuggable AVD. The worker verifies that the guest boot ID remains
