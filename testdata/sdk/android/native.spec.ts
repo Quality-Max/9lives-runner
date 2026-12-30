@@ -6,7 +6,7 @@ import {promisify} from 'node:util';
 import {setTimeout as delay} from 'node:timers/promises';
 import {resolve} from 'node:path';
 // Which window had input focus, and the fixture app's own log (device-facts.cjs).
-import {frontWindow, readAppLog} from './device-facts.cjs';
+import {dispatcherFocus, driverReasons, frontWindow, launchAgain, readAppLog} from './device-facts.cjs';
 
 const mode = process.env.NINELIVES_ANDROID_CASE ?? 'healthy';
 // Attached-device mode (scripts/android-phone-smoke.cjs): the fixture app was
@@ -74,6 +74,18 @@ function observeClick(clickMs: number[], url: string, init: RequestInit | undefi
   void pending.then(() => { if (clickMs.length < 8) clickMs.push(Date.now() - sent); }, () => {});
 }
 
+// #276: after a failure, while the emulator is still up: what the input
+// dispatcher focuses and how it answered the app's focus request. When a
+// relaunch never got focus and still has none, also whether one more launch
+// would have brought it: a measurement after the outcome and the app's log.
+async function inputFacts(serial: string, stopReason: string, driverReason: string) {
+  if (!serial || !stopReason || attachedSerial) return {};
+  const adb = resolve(androidDefaults().sdkRoot ?? '', 'platform-tools/adb');
+  const dispatcher = await dispatcherFocus(adb, serial, fixture.appPackage);
+  return {dispatcher, ...(driverReason === 'relaunch_focus_none' && dispatcher.focus === 'none'
+    ? {secondLaunch: await launchAgain(adb, serial, `${fixture.appPackage}/${fixture.activity}`)} : {})};
+}
+
 // failure-capture: the fixture captures and then closes the driver after the
 // test body, so whether the emulator stopped is read after that teardown.
 // Playwright runs a suite's afterAll after the test's fixtures are torn
@@ -97,7 +109,7 @@ test('native transfer has fresh exact text and state', async ({app}) => {
   // acknowledge dispatch before the app finishes its onClick handler.
   // Cancellation waits for the app's marker, never a timer before dispatch.
   const originalFetch = globalThis.fetch;
-  let stopReason = '', driverReason = '';
+  let driverCause: string | undefined, stopReason = '', driverReason = '';
   let serial = '', started = false, clickDispatches = 0;
   let front: 'app' | 'other' | 'unknown' | '' = '';
   // #280: when the marker is not seen, these tell apart a click the device had
@@ -210,10 +222,9 @@ test('native transfer has fresh exact text and state', async ({app}) => {
   // @9l-outcome completed-native-transfer
   await app.getByTestId('confirmed').toHaveState('checked', true);
   } catch (error) {
-    const e = error as {reason?: unknown; cause?: {message?: unknown}};
+    const e = error as {reason?: unknown};
     if (typeof e.reason === 'string' && /^[a-z_]{1,64}$/.test(e.reason)) stopReason = e.reason;
-    const cause = e.cause?.message;
-    if (typeof cause === 'string' && /^9lives Android: [a-z_]{1,80}$/.test(cause)) driverReason = cause.slice(16);
+    ({driverReason = '', driverCause} = driverReasons(error));
     // Read while the emulator is still up; the marker probe reads its own.
     if (serial && !probe && !attachedSerial) front = await frontWindow(resolve(sdk, 'platform-tools/adb'), serial, fixture.appPackage);
     throw error;
@@ -228,6 +239,7 @@ test('native transfer has fresh exact text and state', async ({app}) => {
     // #276: whether the app's send handler ran, and with which field
     // lengths, read from the app's own log before the emulator stops.
     const appLog = serial && !attachedSerial ? await readAppLog(resolve(sdk, 'platform-tools/adb'), serial, fixture.appPackage) : undefined;
+    const input = probe ? {} : await inputFacts(serial, stopReason, driverReason);
     // A failure capture is taken at fixture teardown, before the fixture
     // closes the driver: a spec that closes it itself gets none.
     if (mode !== 'failure-capture') await app.close();
@@ -241,8 +253,8 @@ test('native transfer has fresh exact text and state', async ({app}) => {
     }
     // Only bounded synthetic probe facts; no serial/handles or device output.
     if (process.env.NINELIVES_ANDROID_PROBE) writeFileSync(process.env.NINELIVES_ANDROID_PROBE,
-      JSON.stringify({started, clickDispatches, deviceStopped, stopReason, driverReason, readTiming, clickMs, ...(probe ? {markerProbe} : {}),
-        ...(front ? {front} : {}), ...(appLog ? {app: appLog} : {})}));
+      JSON.stringify({started, clickDispatches, deviceStopped, stopReason, driverReason, ...(driverCause ? {driverCause} : {}), readTiming, clickMs, ...(probe ? {markerProbe} : {}),
+        ...(front ? {front} : {}), ...(appLog ? {app: appLog} : {}), ...input}));
   }
 });
 
@@ -252,7 +264,7 @@ test('native transfer has fresh exact text and state', async ({app}) => {
 // the open dialog fails and records the real window counts.
 test('native operations: touch, back, scroll, keyboard and lifecycle', async ({app}) => {
   const originalFetch = globalThis.fetch;
-  let stopReason = '', driverReason = '', serial = '';
+  let driverCause: string | undefined, stopReason = '', driverReason = '', serial = '';
   globalThis.fetch = async (input, init) => {
     if (String(input).endsWith('/session') && init?.method === 'POST') serial = JSON.parse(String(init.body)).capabilities.alwaysMatch['appium:udid'];
     return originalFetch(input, init);
@@ -318,13 +330,14 @@ test('native operations: touch, back, scroll, keyboard and lifecycle', async ({a
     // assertions accept up to 180 seconds.
     await app.getByTestId('send').toBeVisible(90000);
   } catch (error) {
-    const e = error as {reason?: unknown; cause?: {message?: unknown}};
+    const e = error as {reason?: unknown};
     if (typeof e.reason === 'string' && /^[a-z_]{1,64}$/.test(e.reason)) stopReason = e.reason;
-    const cause = e.cause?.message;
-    if (typeof cause === 'string' && /^9lives Android: [a-z_]{1,80}$/.test(cause)) driverReason = cause.slice(16);
+    ({driverReason = '', driverCause} = driverReasons(error));
     throw error;
   } finally {
     globalThis.fetch = originalFetch;
+    const appLog = serial && stopReason && !attachedSerial ? await readAppLog(resolve(androidDefaults().sdkRoot ?? '', 'platform-tools/adb'), serial, fixture.appPackage) : undefined;
+    const input = await inputFacts(serial, stopReason, driverReason);
     await app.close();
     let deviceStopped = false;
     if (serial) {
@@ -332,7 +345,7 @@ test('native operations: touch, back, scroll, keyboard and lifecycle', async ({a
       catch { deviceStopped = true; }
     }
     if (process.env.NINELIVES_ANDROID_PROBE) writeFileSync(process.env.NINELIVES_ANDROID_PROBE,
-      JSON.stringify({started: false, clickDispatches: 0, deviceStopped, stopReason, driverReason, readTiming: {}}));
+      JSON.stringify({started: false, clickDispatches: 0, deviceStopped, stopReason, driverReason, ...(driverCause ? {driverCause} : {}), readTiming: {}, ...(appLog ? {app: appLog} : {}), ...input}));
   }
 });
 
@@ -341,7 +354,7 @@ test('native operations: touch, back, scroll, keyboard and lifecycle', async ({a
 // field error reported as content-invalid. semantics-defect never reports
 // the error, so the invalid-state assertion must reject it.
 test('native semantics: bare ids, hints, merged labels and validation state', async ({app}) => {
-  let stopReason = '', driverReason = '', serial = '';
+  let driverCause: string | undefined, stopReason = '', driverReason = '', serial = '';
   // #281: a failed read is told apart by whether lookups matched nothing,
   // reads did not answer, or another window was in front of the app.
   const readTiming: ReadTiming = {};
@@ -382,10 +395,9 @@ test('native semantics: bare ids, hints, merged labels and validation state', as
     // @9l-outcome bare-id-sign-in
     await app.getByTestId('login.status').toHaveText('Signed in as ada@example.test');
   } catch (error) {
-    const e = error as {reason?: unknown; cause?: {message?: unknown}};
+    const e = error as {reason?: unknown};
     if (typeof e.reason === 'string' && /^[a-z_]{1,64}$/.test(e.reason)) stopReason = e.reason;
-    const cause = e.cause?.message;
-    if (typeof cause === 'string' && /^9lives Android: [a-z_]{1,80}$/.test(cause)) driverReason = cause.slice(16);
+    ({driverReason = '', driverCause} = driverReasons(error));
     // Read while the emulator is still up; teardown follows.
     if (serial) front = await frontWindow(adb, serial, fixture.appPackage);
     throw error;
@@ -393,6 +405,7 @@ test('native semantics: bare ids, hints, merged labels and validation state', as
     globalThis.fetch = originalFetch;
     // #276: which validate and sign-in handlers ran, from the app's own log.
     const appLog = serial ? await readAppLog(adb, serial, fixture.appPackage) : undefined;
+    const input = await inputFacts(serial, stopReason, driverReason);
     await app.close();
     let deviceStopped = false;
     if (serial) {
@@ -400,7 +413,7 @@ test('native semantics: bare ids, hints, merged labels and validation state', as
       catch { deviceStopped = true; }
     }
     if (process.env.NINELIVES_ANDROID_PROBE) writeFileSync(process.env.NINELIVES_ANDROID_PROBE,
-      JSON.stringify({started: false, clickDispatches: 0, deviceStopped, stopReason, driverReason, readTiming, clickMs, ...(front ? {front} : {}), ...(appLog ? {app: appLog} : {})}));
+      JSON.stringify({started: false, clickDispatches: 0, deviceStopped, stopReason, driverReason, ...(driverCause ? {driverCause} : {}), readTiming, clickMs, ...(front ? {front} : {}), ...(appLog ? {app: appLog} : {}), ...input}));
   }
 });
 
@@ -409,7 +422,7 @@ test('native semantics: bare ids, hints, merged labels and validation state', as
 // finger authenticates and the app is back in front. biometric-unenrolled
 // touches finger 2, which is not enrolled, and must fail the assertion.
 test('native biometrics: a fingerprint at the system prompt', async ({app}) => {
-  let stopReason = '', driverReason = '', serial = '';
+  let driverCause: string | undefined, stopReason = '', driverReason = '', serial = '';
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input, init) => {
     if (String(input).endsWith('/session') && init?.method === 'POST') serial = JSON.parse(String(init.body)).capabilities.alwaysMatch['appium:udid'];
@@ -427,10 +440,9 @@ test('native biometrics: a fingerprint at the system prompt', async ({app}) => {
     await app.getByTestId('auth.status').toHaveText('Authenticated', mode === 'biometric-unenrolled' ? 3000 : 15000);
     if (await app.foreground() !== 'app') throw new Error('the app is not back in front');
   } catch (error) {
-    const e = error as {reason?: unknown; cause?: {message?: unknown}};
+    const e = error as {reason?: unknown};
     if (typeof e.reason === 'string' && /^[a-z_]{1,64}$/.test(e.reason)) stopReason = e.reason;
-    const cause = e.cause?.message;
-    if (typeof cause === 'string' && /^9lives Android: [a-z_]{1,80}$/.test(cause)) driverReason = cause.slice(16);
+    ({driverReason = '', driverCause} = driverReasons(error));
     throw error;
   } finally {
     globalThis.fetch = originalFetch;
@@ -441,7 +453,7 @@ test('native biometrics: a fingerprint at the system prompt', async ({app}) => {
       catch { deviceStopped = true; }
     }
     if (process.env.NINELIVES_ANDROID_PROBE) writeFileSync(process.env.NINELIVES_ANDROID_PROBE,
-      JSON.stringify({started: false, clickDispatches: 0, deviceStopped, stopReason, driverReason, readTiming: {}}));
+      JSON.stringify({started: false, clickDispatches: 0, deviceStopped, stopReason, driverReason, ...(driverCause ? {driverCause} : {}), readTiming: {}}));
   }
 });
 
@@ -449,7 +461,7 @@ test('native biometrics: a fingerprint at the system prompt', async ({app}) => {
 // focuses the field, so moving to the next field runs the e-mail check, and
 // submit presses the done action in the name field.
 test('native focus: fill focuses the field and submit sends the done action', async ({app}) => {
-  let stopReason = '', driverReason = '', serial = '';
+  let driverCause: string | undefined, stopReason = '', driverReason = '', serial = '';
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input, init) => {
     if (String(input).endsWith('/session') && init?.method === 'POST') serial = JSON.parse(String(init.body)).capabilities.alwaysMatch['appium:udid'];
@@ -465,13 +477,14 @@ test('native focus: fill focuses the field and submit sends the done action', as
     // @9l-outcome done-action-submitted
     await app.getByTestId('focus.submitted').toHaveText('Submitted: Ada', 15000);
   } catch (error) {
-    const e = error as {reason?: unknown; cause?: {message?: unknown}};
+    const e = error as {reason?: unknown};
     if (typeof e.reason === 'string' && /^[a-z_]{1,64}$/.test(e.reason)) stopReason = e.reason;
-    const cause = e.cause?.message;
-    if (typeof cause === 'string' && /^9lives Android: [a-z_]{1,80}$/.test(cause)) driverReason = cause.slice(16);
+    ({driverReason = '', driverCause} = driverReasons(error));
     throw error;
   } finally {
     globalThis.fetch = originalFetch;
+    const appLog = serial && stopReason && !attachedSerial ? await readAppLog(resolve(androidDefaults().sdkRoot ?? '', 'platform-tools/adb'), serial, fixture.appPackage) : undefined;
+    const input = await inputFacts(serial, stopReason, driverReason);
     await app.close();
     let deviceStopped = false;
     if (serial) {
@@ -479,6 +492,6 @@ test('native focus: fill focuses the field and submit sends the done action', as
       catch { deviceStopped = true; }
     }
     if (process.env.NINELIVES_ANDROID_PROBE) writeFileSync(process.env.NINELIVES_ANDROID_PROBE,
-      JSON.stringify({started: false, clickDispatches: 0, deviceStopped, stopReason, driverReason, readTiming: {}}));
+      JSON.stringify({started: false, clickDispatches: 0, deviceStopped, stopReason, driverReason, ...(driverCause ? {driverCause} : {}), readTiming: {}, ...(appLog ? {app: appLog} : {}), ...input}));
   }
 });

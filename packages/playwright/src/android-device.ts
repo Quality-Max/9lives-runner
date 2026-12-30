@@ -37,19 +37,23 @@ export function parseWindows(text: string, appPackage: string): WindowState {
 export const inputFocusPattern = '^ *FocusedWindows:';
 export type InputFocus = 'app' | 'other' | 'none' | 'unknown';
 /** Classifies the dispatcher's focus: the app's window on any display wins,
- * then any other window; a block that names no window is `none`, and output
- * without the block is `unknown`, never a reading. */
+ * then any other window; a block that names no window is `none`. Output
+ * without the block, or with an entry that cannot be read, is `unknown`,
+ * never a reading. */
 export function parseInputFocus(text: string, appPackage: string): InputFocus {
   const lines = text.split('\n');
   const start = lines.findIndex(line => /^ *FocusedWindows:/.test(line));
   if (start < 0) return 'unknown';
   const owners: string[] = [];
+  let unread = false;
   for (const line of lines.slice(start + 1)) {
+    if (!/^ +displayId=/.test(line)) break;
     const window = /^ +displayId=[0-9]+, name='[0-9a-f]+ ([^ '/]+)/.exec(line);
-    if (!window) break;
-    owners.push(window[1]);
+    if (window) owners.push(window[1]);
+    else unread = true;
   }
   if (owners.includes(appPackage)) return 'app';
+  if (unread) return 'unknown';
   return owners.length ? 'other' : 'none';
 }
 
