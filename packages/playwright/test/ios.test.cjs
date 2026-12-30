@@ -303,9 +303,10 @@ test('owned iOS transport checks build/session identity, rejects ambiguous actio
         if (args[1] === 'launch' && fault === 'session') return done(Error('launch failed'));
         return exec(file, args, options, done);
       });
-      let connection, viewport, capabilityError; const agentOps = [];
+      let connection, startup, viewport, capabilityError; const agentOps = [];
       t.mock.method(require('../dist/ios-agent'), 'connectIOSAgent', async (...args) => {
         connection = args[6];
+        startup = args[8];
         if (fault === 'server') throw Error('agent unavailable');
         if (fault === 'none') return {close() {}, async call(_, operation) {
           agentOps.push(operation);
@@ -333,6 +334,10 @@ test('owned iOS transport checks build/session identity, rejects ambiguous actio
           }
           assert.equal(native.setup().phase, fault);
           assert.equal(Object.keys(native.openTimings()).at(-1), fault);
+          // The driver exposes the same milestones the agent connection records.
+          assert.deepEqual(native.agentTimings(), {});
+          startup.begin(); startup.mark('installed');
+          assert.deepEqual(Object.keys(native.agentTimings()), ['installed']);
           assert.equal(native.runtime(), undefined);
         } finally { await native.close(); }
         assert.equal(owned, undefined);

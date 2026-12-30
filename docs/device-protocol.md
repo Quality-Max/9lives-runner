@@ -348,8 +348,10 @@ in the order they began, with the elapsed time at each. When open settles it
 adds the totals from `openTimings()`. An open the engine stopped at its
 deadline ends with `not settled` after the phase it was in. This tells a slow
 phase apart from one that never finished on a hosted runner (#443). The trace
-holds only phase names and milliseconds. A phase shorter than 100 ms can be
-missing from it, but not from the totals.
+holds only phase and step names and milliseconds. A phase shorter than 100 ms
+can be missing from it, but not from the totals. After `agent:` the line lists
+what was observed inside the `server` phase, described under
+[native startup](#observations-inside-the-ios-server-phase).
 If a live transfer exits unexpectedly, including a wrong-amount case that stops
 before its text assertion, the smoke reports the runner stop,
 the first failed test's classification and step,
@@ -360,6 +362,53 @@ duration, agent, command, lookup, control, snapshot and process states.
 The workflow leaves raw receipts and device files on the ephemeral runner.
 Hosted runs are experimental and separate from
 the Appium qualification matrix and release checks.
+
+#### When the hosted iOS job times out before a session
+
+The `ios native driver` job is advisory. It is not a required check on `main`,
+and hosted runners do not qualify iOS. A red job is still a failed run: find out
+why before merging a change it covers.
+
+Hosted runners sometimes spend minutes in startup and stop at the open's
+deadline ([#443](https://github.com/Quality-Max/9lives-runner/issues/443)).
+The cause is unknown. Diagnose first, using only the smoke's fixed names and
+milliseconds. Keep raw logs out of the evidence. Set `RUN_ID` and `ATTEMPT`
+to the failed workflow run and attempt number. Use the job's `databaseId`
+as `JOB_ID` for both diagnosis and any permitted rerun.
+
+```sh
+gh run view "$RUN_ID" --attempt "$ATTEMPT" --json jobs \
+  --jq '.jobs[] | select(.name == "ios native driver") | {name, databaseId, conclusion}'
+gh api --allow-escape-sequences "repos/Quality-Max/9lives-runner/actions/jobs/$JOB_ID/logs" |
+  grep -oE 'ios driver install, list and doctor passed|iOS [a-z-]+ startup open:[ a-z0-9@=+,():-]*|[a-z-]+ did not reach a live session \([a-z _/-]*, [0-9]+ ms\)|[a-z-]+ passed smoke checks'
+```
+
+Rerun that one job once, with `gh run rerun --job "$JOB_ID"`, only if all of
+these hold:
+
+- It is the job's first failure on this commit.
+- The driver install, list and doctor checks passed.
+- The case `did not reach a live session`, with `operation_timeout` in `server`
+  or an earlier phase, and the trace has neither `connected` nor
+  `xcodebuild-exited`.
+- The change under test does not touch the iOS driver or agent, the device
+  channel, the fixtures, the smoke or the workflow. Such a change may have
+  caused the delay.
+
+Everything else is treated as a defect until shown otherwise:
+
+| Result | What to do |
+| --- | --- |
+| The rerun fails in the same phase with the same reason | Stop. Do not rerun again. Investigate it as a defect. |
+| The rerun fails in another way | Diagnose that failure by itself. The one rerun is used. |
+| The agent connected, a session started, or a test step ran | Do not rerun. This includes the `session` and `metadata` phases, `unexpected result` and every failed receipt check. |
+| `xcodebuild` exited, or setup was rejected | Do not rerun. It is not a timeout. |
+
+Record both attempts in #443: run, commit, case, phase, reason, elapsed time
+and the trace line. Report the outcome as "failed on attempt 1, passed on
+attempt 2", never as a plain pass. A passing rerun does not explain the first
+failure, and a canceled or skipped one is not a pass. The smoke itself never
+retries. Releases follow only the [release runbook](releases.md#release-runbook).
 
 ## Native startup diagnostics
 
@@ -447,6 +496,46 @@ message is never sufficient to proceed. The final confirmation is required
 before the app starts. Native cold boots skip the emulator boot animation.
 The driver still waits for guest boot completion and uses the configured
 AVD core count. Snapshot restores use the original launch flags.
+
+### Observations inside the iOS server phase
+
+On native iOS, `server` covers several steps in a row. `driver.agentTimings?.()`
+returns what the driver observed there. Times are milliseconds since the
+driver entered the phase, the point that `openTimings()` also counts `server`
+from. It can be read while `open` runs, so an open that never settles still
+shows how far it was seen to get.
+
+| Name | Observation |
+| --- | --- |
+| `xcodebuild` | The `xcodebuild test-without-building` process started. |
+| `xcodebuild-exited` | That process ended before the agent was identified. The open fails at once. |
+| `installed` | The agent's runner app was first seen in the owned Simulator. |
+| `runner` | A process of that runner's executable was first seen. |
+| `runner-exited` | A later completed look found no such process. |
+| `runner-restarted` | A later look found a runner process with another identifier. |
+| `connected` | Something opened the private socket. |
+| `identified` | It answered with the expected Simulator and app. |
+| `install-checked`, `runner-checked` | When the last look for the installed app, or for its process, completed. |
+| `install-incomplete`, `runner-incomplete` | When the last such look did not complete: something was unreadable, there were more than 256 app containers, or it took over five seconds, which a heavily loaded host can cause by itself. |
+
+The driver looks every two seconds until the phase ends, for the installed app
+and for its process independently. Once the app was seen, only the process is
+looked for. Because these are samples, a time can be late, and a step between
+two looks can be missed entirely. A missing name means "not observed". What
+that says depends on the rest:
+
+| Seen | What it supports |
+| --- | --- |
+| `install-checked` without `installed` | The runner app was not there at that moment. If `install-incomplete` is later, or there is no `install-checked`, whether it was installed is unknown. |
+| `installed` and `runner-checked` without `runner` | No runner process existed at any completed look. It may not have been launched, or it may have started and ended between looks. |
+| `runner` without `installed` | The process is evidence enough that the app was there. The inventory missed it. |
+| `runner` without `connected` | A runner process was seen and nothing reached the socket. Whether the process still exists is known only up to `runner-checked`; look for `runner-exited`. A live process can be starting, suspended or blocked. |
+| `connected` without `identified` | No acceptable answer arrived. The agent may have been silent, disconnected, sent a malformed answer, or named another Simulator or app. A failure well before the deadline points away from silence. |
+| `xcodebuild-exited` | The host process ended. This is not a timeout. The driver does not keep its output or exit status. |
+
+The looks are read-only and follow no links. They never extend the deadline,
+restart anything or change the result. Process identifiers and paths are not
+returned, and nothing is added to the receipt.
 
 ## Android instrumentation
 

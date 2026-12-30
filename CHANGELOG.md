@@ -8,6 +8,10 @@ SDK versions.
 
 ### Added
 
+- Native iOS drivers expose `agentTimings()` for the start of `xcodebuild`,
+  runner installation and launch observations, connection and identification.
+  The iOS smoke prints these milestones to show how far startup progressed
+  inside the `server` phase (#443). Deadlines and results are unchanged.
 - Experimental: run an Android spec without an emulator.
   `nativeApksimTargetDriver` uses Google's `android apksim`, which runs a
   trusted APK as a process on an Apple silicon Mac. Receipts record
