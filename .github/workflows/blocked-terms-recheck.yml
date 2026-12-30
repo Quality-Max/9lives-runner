@@ -56,8 +56,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ inputs.pull_request }}
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" > "$RUNNER_TEMP/pull-request.json"
-          git fetch --no-tags origin "+refs/pull/$PR_NUMBER/head:refs/remotes/pull/head"
+          if ! gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" > "$RUNNER_TEMP/pull-request.json" 2>/dev/null; then
+            echo "The pull request data could not be read." >&2
+            exit 1
+          fi
+          if ! git fetch --quiet --no-tags origin "+refs/pull/$PR_NUMBER/head:refs/remotes/pull/head" 2>/dev/null; then
+            echo "The pull request head could not be fetched." >&2
+            exit 1
+          fi
       - name: Check the pull request for blocked terms
         env:
           BLOCKED_TERMS: ${{ secrets.BLOCKED_TERMS }}

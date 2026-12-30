@@ -23,7 +23,7 @@ function containsTerm(text, terms) {
 
 // Labels of the sources that contain a blocked term, in order.
 function findBlocked(sources, terms) {
-  return sources.filter(source => containsTerm(source.text, terms)).map(source => source.label);
+  return [...new Set(sources.filter(source => containsTerm(source.text, terms)).map(source => source.label))];
 }
 
 // Added lines grouped by destination path from `git diff -U0` output.
@@ -47,23 +47,82 @@ function addedLines(diff) {
   return files;
 }
 
-function git(args) {
-  return execFileSync('git', args, {encoding: 'utf8', maxBuffer: 512 * 1024 * 1024});
+// A reason not to pass. Its message is fixed text, never git output, pull
+// request data or a term.
+class Refusal extends Error {}
+
+function git(args, options = {}) {
+  try {
+    return execFileSync('git', ['-c', 'core.quotePath=false', ...args], {
+      encoding: 'utf8', maxBuffer: 512 * 1024 * 1024, ...options, stdio: ['pipe', 'pipe', 'ignore'],
+    });
+  } catch {
+    throw new Refusal(`git ${args[0]} failed`);
+  }
+}
+
+const isSha = value => typeof value === 'string' && /^[0-9a-f]{40}$/.test(value);
+const isText = value => typeof value === 'string' && value.trim() !== '';
+
+// Why the pull request data cannot be checked, or undefined.
+function metadataProblem(pr, number) {
+  if (!/^[1-9][0-9]{0,9}$/.test(number || '')) return 'the pull request number is not valid';
+  if (pr === null || typeof pr !== 'object') return 'the pull request data is missing';
+  if (pr.number !== Number(number)) return 'the pull request data is for another pull request';
+  if (!isText(pr.title)) return 'the pull request data has no title';
+  if (pr.body !== null && typeof pr.body !== 'string') return 'the pull request data has no description field';
+  if (!isText(pr.head?.ref) || !isText(pr.base?.ref)) return 'the pull request data has no branch names';
+  if (!isSha(pr.head.sha) || !isSha(pr.base.sha)) return 'the pull request data has no base and head commit';
+  return undefined;
+}
+
+// Commit messages from `git cat-file --batch` output for the given commits.
+// Each object is framed by its byte length, so nothing in a message can end
+// its record early or be taken for another commit.
+function commitMessages(output, shas) {
+  const messages = [];
+  let offset = 0;
+  for (const sha of shas) {
+    const lineEnd = output.indexOf('\n', offset);
+    const header = output.toString('latin1', offset, Math.max(offset, lineEnd)).match(/^([0-9a-f]{40}) commit ([0-9]+)$/);
+    if (!isSha(sha) || header?.[1] !== sha) throw new Refusal('the commit list could not be read');
+    const start = lineEnd + 1;
+    const end = start + Number(header[2]);
+    const bodyStart = output.indexOf('\n\n', start);
+    if (output[end] !== 10 || bodyStart === -1 || bodyStart >= end) throw new Refusal('a commit could not be read');
+    const body = output.subarray(bodyStart + 2, end);
+    messages.push({sha, text: body.toString('utf8')});
+    // The declared encoding can be wrong, so the UTF-8 reading stays as well.
+    const encoding = output.toString('latin1', start, bodyStart).match(/^encoding (.*)$/m)?.[1];
+    if (encoding !== undefined) {
+      try {
+        messages.push({sha, text: new TextDecoder(encoding).decode(body)});
+      } catch {
+        throw new Refusal('a commit message has an unknown encoding');
+      }
+    }
+    offset = end + 1;
+  }
+  if (offset !== output.length) throw new Refusal('the commit list could not be read');
+  return messages;
 }
 
 // Every text a pull request publishes, labelled without repeating its content.
-function pullRequestSources(pr, head) {
+function pullRequestSources(pr) {
   const sources = [
     {label: 'branch name', text: pr.head.ref},
     {label: 'title', text: pr.title},
     {label: 'description', text: pr.body || ''},
   ];
+  const head = pr.head.sha;
   const base = git(['merge-base', pr.base.sha, head]).trim();
-  for (const record of git(['log', '--format=%H%x00%B%x1e', `${base}..${head}`]).split('\x1e')) {
-    const [sha, message] = record.replace(/^\n/, '').split('\0');
-    if (sha) sources.push({label: `commit ${sha.slice(0, 7)} message`, text: message});
+  const shas = git(['rev-list', `${base}..${head}`]).split('\n').filter(Boolean);
+  if (shas.length === 0) throw new Refusal('the pull request has no commits to check');
+  const objects = git(['cat-file', '--batch'], {encoding: 'buffer', input: Buffer.from(`${shas.join('\n')}\n`)});
+  for (const {sha, text} of commitMessages(objects, shas)) {
+    sources.push({label: `commit ${sha.slice(0, 7)} message`, text});
   }
-  const files = addedLines(git(['-c', 'core.quotePath=false', 'diff', '--no-color', '--no-ext-diff', '-U0', '-M', base, head]));
+  const files = addedLines(git(['diff', '--no-color', '--no-ext-diff', '-U0', '-M', base, head]));
   let index = 0;
   for (const [file, lines] of files) {
     index += 1;
@@ -80,46 +139,42 @@ function pullRequestSources(pr, head) {
   return sources;
 }
 
-// A recheck reads the pull request from the API instead of the event, so
-// confirm that the fetched commit is that pull request's head and has changes
-// to check. Returns a reason to refuse, or undefined.
-function recheckProblem(pr, number, head) {
-  if (!/^[1-9][0-9]{0,9}$/.test(number || '')) return 'the pull request number is not valid';
-  if (pr?.number !== Number(number)) return 'the pull request data is for another pull request';
-  if (!/^[0-9a-f]{40}$/.test(pr.head?.sha || '') || !/^[0-9a-f]{40}$/.test(pr.base?.sha || '')) {
-    return 'the pull request data has no base and head commit';
+// The workflow's event, or for a recheck the pull request from the API.
+function readPullRequest() {
+  const recheck = process.env.RECHECK_PR_PATH;
+  try {
+    const data = JSON.parse(fs.readFileSync(recheck || process.env.GITHUB_EVENT_PATH, 'utf8'));
+    return recheck ? data : data.pull_request;
+  } catch {
+    throw new Refusal('the pull request data could not be read');
   }
-  if (typeof pr.title !== 'string' || typeof pr.head.ref !== 'string' || pr.body === undefined) {
-    return 'the pull request data has no title, description or branch name';
-  }
-  if (git(['rev-parse', '--verify', `${head}^{commit}`]).trim() !== pr.head.sha) {
-    return 'the fetched commit is not the pull request head';
-  }
-  if (git(['rev-list', '--count', `${pr.base.sha}..${head}`]).trim() === '0') {
-    return 'the pull request has no commits to check';
-  }
-  return undefined;
+}
+
+function check() {
+  const terms = parseTerms(process.env.BLOCKED_TERMS);
+  // Git does not need the terms, so its processes do not inherit them.
+  delete process.env.BLOCKED_TERMS;
+  if (terms.length === 0) throw new Refusal('BLOCKED_TERMS is not configured');
+  const pr = readPullRequest();
+  const problem = metadataProblem(pr, process.env.PR_NUMBER);
+  if (problem) throw new Refusal(problem);
+  // The head can move between the event and the fetch. The result must be about
+  // the commit the pull request data names; a newer push starts its own run.
+  const fetched = git(['rev-parse', '--verify', `${process.env.PR_HEAD || pr.head.sha}^{commit}`]).trim();
+  if (fetched !== pr.head.sha) throw new Refusal('the fetched commit is not the pull request head');
+  console.log(`Checking pull request #${pr.number} at ${pr.head.sha}.`);
+  return findBlocked(pullRequestSources(pr), terms);
 }
 
 function main() {
-  const terms = parseTerms(process.env.BLOCKED_TERMS);
-  if (terms.length === 0) {
-    console.error('BLOCKED_TERMS is not configured; refusing to pass the check.');
+  let found;
+  try {
+    found = check();
+  } catch (error) {
+    const reason = error instanceof Refusal ? error.message : 'the check failed unexpectedly';
+    console.error(`Refusing to pass the check: ${reason}.`);
     return 1;
   }
-  const recheck = process.env.RECHECK_PR_PATH;
-  const data = JSON.parse(fs.readFileSync(recheck || process.env.GITHUB_EVENT_PATH, 'utf8'));
-  const pr = recheck ? data : data.pull_request;
-  const head = process.env.PR_HEAD || pr.head.sha;
-  if (recheck) {
-    const problem = recheckProblem(pr, process.env.PR_NUMBER, head);
-    if (problem) {
-      console.error(`Refusing to pass the check: ${problem}.`);
-      return 1;
-    }
-    console.log(`Rechecking pull request #${pr.number} at ${pr.head.sha}.`);
-  }
-  const found = findBlocked(pullRequestSources(pr, head), terms);
   if (found.length === 0) {
     console.log('No blocked terms found.');
     return 0;
@@ -132,4 +187,4 @@ function main() {
 
 if (require.main === module) process.exitCode = main();
 
-module.exports = {addedLines, containsTerm, findBlocked, normalize, parseTerms};
+module.exports = {addedLines, commitMessages, containsTerm, findBlocked, metadataProblem, normalize, parseTerms};
