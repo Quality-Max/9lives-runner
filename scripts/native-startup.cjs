@@ -148,8 +148,10 @@ function readRuns(files) {
       assert(++records <= limits.records, `more than ${limits.records} records`);
       let run;
       if (Buffer.byteLength(line) <= limits.lineBytes) try { run = JSON.parse(line); } catch { /* counted below */ }
-      // The same record twice would count one run as two.
-      const key = validRun(run) ? JSON.stringify(run) : undefined;
+      // Object key order can change when a series is re-exported. Compare
+      // the same validated fields in a fixed order, including nested fields.
+      const key = validRun(run) ? JSON.stringify(run, (_, value) => object(value)
+        ? Object.fromEntries(Object.keys(value).sort().map(name => [name, value[name]])) : value) : undefined;
       if (key && !seen.has(key)) { seen.add(key); runs.push(run); } else invalid++;
     }
   }

@@ -185,6 +185,13 @@ test('huge, repeated and special inputs are bounded', () => {
     fs.writeFileSync(file, (JSON.stringify(android()) + '\n').repeat(2));
     assert.deepEqual([readRuns([file]).runs.length, readRuns([file]).invalid], [1, 1]);
     assert.deepEqual([readRuns([file, file]).runs.length, readRuns([file, file]).invalid], [1, 3]);
+    // Exporting the same observation with different key order does not
+    // turn it into another measurement.
+    const reordered = android();
+    reordered.runtime = Object.fromEntries(Object.entries(reordered.runtime).reverse());
+    fs.writeFileSync(file, JSON.stringify(android()) + '\n' + JSON.stringify(reordered) + '\n');
+    const duplicate = readRuns([file]);
+    assert.deepEqual([duplicate.runs.length, duplicate.invalid], [1, 1]);
     fs.writeFileSync(file, JSON.stringify(android()) + ' '.repeat(limits.lineBytes) + '\n');
     assert.deepEqual(readRuns([file]), {runs: [], invalid: 1});
     fs.writeFileSync(file, '{}\n'.repeat(limits.records));
