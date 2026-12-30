@@ -709,7 +709,11 @@ readable in the function that holds the loop:
   in the loop, with a value set before it: `Date.now() < deadline`, where
   `deadline` is `Date.now() + ms`, or `Date.now() - start > ms`. A duration
   that source shows to be infinite, not a number, zero, negative or 2^31 ms or
-  more, such as `1 / 0` or `1e999`, is not a deadline.
+  more, such as `1 / 0` or `1e999`, is not a deadline. A duration passed to the
+  helper that holds the loop is read in the scope of the call, through further
+  helpers too. A name that is assigned again, or a local or argument that cannot
+  be followed, such as a `var`, an omitted argument without a default or a
+  spread, is not one either.
 - The deadline is what ends it. Before it has passed, a path leads from the wait
   to another iteration: `if (found) return; else throw` after the wait leaves
   none, whatever deadline the loop also mentions. Complementary checks of the
@@ -725,8 +729,8 @@ readable in the function that holds the loop:
 Any other loop keeps `fixed-wait`, including one with a deadline passed in as a
 parameter, moved in the loop or tested in a helper, one that ends in an
 unconditional `return`, and a wait inside a helper that the loop calls. A
-duration source does not show, such as an option or an environment value, is
-taken to be finite, and conditions on different values or locators are taken to
+duration source does not show, such as an option, a fixture, an import or an
+environment value, is taken to be finite, and conditions on different values or locators are taken to
 be independent.
 
 How the loop ends decides what an absence check after it gets:
@@ -744,7 +748,11 @@ iteration. It must have found something: visible, a count of at least one, a
 given text. A zero count or a hidden element is also what a slow application
 gives. `every` over `await Promise.all(list.map(...))` counts only when the list
 is known to have an element, as an array literal in the call does. No action may
-run between the read and the exit. A poll whose failure is caught, or that is
+run between the read and the exit, and none in a `finally` block that runs on
+the way out: in the loop, around it or around the call, unless an assertion
+comes first. A call other than a page read, `console`, `off` or
+`removeListener` counts as an action there, `page.unroute` included, and gives
+`poll-exit`. A poll whose failure is caught, or that is
 not directly awaited, gives `poll-exit`, since the test can go on without the
 observation. So does a timed-out poll followed by an `if` that throws and tests
 a name the loop uses, because that check is not evaluated. A fixed wait before

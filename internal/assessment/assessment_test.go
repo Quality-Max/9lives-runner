@@ -1056,6 +1056,48 @@ func TestAssessKeepsLoopsThatOnlySleepAsSleeps(t *testing.T) {
 	}
 }
 
+// A duration is read in the scope of the call that passes it, and a finally
+// block on the way out of a poll can undo what the poll observed.
+func TestAssessReadsForwardedDeadlinesAndFinalizers(t *testing.T) {
+	requireNode(t)
+	const visible = "if (await ok.isVisible()) return;"
+	const sleep = "fixed-wait[demonstrated],absence-after-wait[suspected]"
+	const clear = "fixed-wait/poll-step[informational]"
+	const unproven = "analysis-limit/poll-exit[unsupported],fixed-wait/poll-step[informational]"
+	cases := []struct{ exit, call, want string }{
+		{visible, "const ms = Infinity; await poll(page, ms);", sleep},
+		{visible, "let max = 5000; max = Infinity; await poll(page, max);", sleep},
+		{visible, "let max = 5000; max = Infinity; await outer(page, max);", sleep},
+		{visible, "await poll(page, Infinity);", sleep},
+		{visible, "const ms = 5000; await poll(page, ms);", clear},
+		{visible, "const ms = 5000; await outer(page, ms);", clear},
+		{visible, "await poll(page, 5000);", clear},
+		{"try { " + visible + " } finally { await page.reload(); }", "await poll(page, 5000);", unproven},
+		{"try { " + visible + " } finally { const n = 1; }", "await poll(page, 5000);", clear},
+		{visible, "try { await poll(page, 5000); } finally { await page.reload(); }", unproven},
+	}
+	for _, c := range cases {
+		source := "import { test, expect } from '@playwright/test';\n" +
+			"async function poll(page, ms) { const ok = page.getByText('Done'); const deadline = Date.now() + ms;\n" +
+			"  for (;;) { " + c.exit + " if (Date.now() > deadline) throw Error(); await page.waitForTimeout(100); } }\n" +
+			"async function outer(page, limit) { await poll(page, limit); }\n" +
+			"test('t', async ({ page }) => { " + c.call + " await expect(page.getByText('Failed')).toHaveCount(0); });\n"
+		report, err := Assess(context.Background(), []byte(source), nil, Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var rules []string
+		for _, f := range report.Tests[0].Findings {
+			if f.Rule != "analysis-limit" || f.Code == "poll-exit" {
+				rules = append(rules, FindingRule(f)+"["+f.Classification+"]")
+			}
+		}
+		if got := strings.Join(rules, ","); got != c.want {
+			t.Errorf("%s %s: %s", c.exit, c.call, got)
+		}
+	}
+}
+
 func TestAssessResolvesSameFileAndMarkedHelpers(t *testing.T) {
 	requireNode(t)
 	source := []byte("import {test,expect} from '@playwright/test';\n" +

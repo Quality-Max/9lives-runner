@@ -1601,7 +1601,7 @@ test('a swallowed or unawaited poll failure does not count as an observation', (
   const sound = `for (;;) { if (await ok.isVisible()) return; ${late} ${wait} }`;
   tests([
     [sound, 'step clear'],
-    [`try { ${sound} } finally { await page.unroute('/x'); }`, 'step clear'],
+    [`try { ${sound} } finally { page.off('download', seen); }`, 'step clear'],
     [`try { ${sound} } catch {}`, 'step limit'],
     [`try { ${sound} } finally { return; }`, 'step limit'],
     ...['poll(page, 5000)', 'await poll(page, 5000).catch(() => {})', 'await Promise.race([poll(page, 5000), other])', 'try { await poll(page, 5000); } catch {}',
@@ -1732,6 +1732,87 @@ test('a deadline that is not a finite positive time ahead does not bound a loop'
     [`const start = Date.now(); for (;;) { ${seen} if (Date.now() - start > 1e999) throw new Error(); ${wait} }`, 'sleep suspected'],
     [`const start = Date.now(); for (;;) { ${seen} if (Date.now() > start + 1 / 0) throw new Error(); ${wait} }`, 'sleep suspected'],
   ]);
+});
+
+test('a duration passed to a helper is read where the caller wrote it', () => {
+  const loop = `for (;;) { ${seen} ${late} ${wait} }`;
+  const calls = (cases, expected, prefix = '') => tests(cases.map(call => [loop, expected, { call, prefix }]));
+  // The helper's own parameter is also called `ms`.
+  calls(['const ms = Infinity; await poll(page, ms)', 'let max = 5000; max = Infinity; await poll(page, max)', 'let ms = 5000; ms = Infinity; await poll(page, ms)',
+    'let ms = 5000; page.on("load", () => { ms = Infinity; }); await poll(page, ms)', 'let ms = 5000; [ms] = [Infinity]; await poll(page, ms)', 'let ms = 5000; ms **= 99; await poll(page, ms)',
+    'let ms; await poll(page, ms)', 'var ms = 5000; await poll(page, ms)', 'const ms = max, max = 1 / 0; await poll(page, ms)',
+    'const { ms } = { ms: Infinity }; await poll(page, ms)', 'const { ms = Infinity } = options; await poll(page, ms)', 'const o = { ms: 5000 }; o.ms = Infinity; await poll(page, o.ms)',
+    'for (const ms of [1000, Infinity]) await poll(page, ms)', 'await poll(page)', 'await poll(page, undefined)', 'const ms = 5000; await poll(...[page, ms])',
+    // Only the declaration in scope at the call counts.
+    'const ms = 5000; { const ms = Infinity; await poll(page, ms); }', 'const ms = Infinity; { const ms = 5000; log(ms); } await poll(page, ms)'], 'sleep suspected');
+  calls(['const ms = 5000; await poll(page, ms)', 'let max = 5000; await poll(page, max)', 'const { ms } = { ms: 5000 }; await poll(page, ms)', 'const { ms = 5000 } = options; await poll(page, ms)',
+    'for (const ms of [1000, 5000]) await poll(page, ms)', 'await poll(page, options.timeout)', 'const o = { ms: 5000 }; await poll(page, o.ms)',
+    'const ms = 5000; { const ms = Infinity; log(ms); } await poll(page, ms)', 'const ms = 5000; { let ms = 1; ms = Infinity; log(ms); } await poll(page, ms)',
+    'const ms = Infinity; { const ms = 5000; await poll(page, ms); }'], 'step clear');
+  // Through another helper, by name, default, option and destructuring.
+  const forward = "const outer = async (page, ms) => { await poll(page, ms); };";
+  calls(['const ms = Infinity; await outer(page, ms)', 'let max = 5000; max = Infinity; await outer(page, max)', 'await outer(page)'], 'sleep suspected', forward);
+  calls(['const ms = 5000; await outer(page, ms)', 'await outer(page, 5000)'], 'step clear', forward);
+  calls(['await outer(page, 5000)'], 'sleep suspected', 'async function outer(page, ms) { ms = Infinity; await poll(page, ms); }');
+  calls(['await outer(page, 5000)'], 'sleep suspected', 'async function outer(page, ms) { const max = ms / 0; await poll(page, max); }');
+  calls(['await outer(page)', 'await outer(page, undefined)', 'await outer(page, options.timeout)', 'await outer(page, Infinity)'], 'sleep suspected', 'async function outer(page, ms = Infinity) { await poll(page, ms); }');
+  calls(['await outer(page, 5000)'], 'step clear', 'async function outer(page, ms = Infinity) { await poll(page, ms); }');
+  const options = 'async function outer(page, { ms = 5000 } = {}) { await poll(page, ms); }';
+  calls(['await outer(page, { ms: Infinity })', 'const ms = Infinity; await outer(page, { ms })'], 'sleep suspected', options);
+  calls(['await outer(page)', 'await outer(page, { ms: 1000 })', 'const ms = 1000; await outer(page, { ms })'], 'step clear', options);
+  // A name of the file, written or not.
+  calls(['await poll(page, LIMIT)'], 'sleep suspected', 'let LIMIT = 5000; LIMIT = Infinity;');
+  calls(['await poll(page, LIMIT)'], 'step clear', 'let LIMIT = 5000;');
+  // A suite's name, and a parameter of the function that declares the test.
+  const inSuite = (open, close) => analyze(`import {test,expect} from '@playwright/test';
+    async function poll(page, ms) { const ok = page.getByText('Done'); const deadline = Date.now() + ms; ${loop} }
+    ${open} test('t', async ({page}) => { await poll(page, ms); await expect(page.getByText('Failed')).toHaveCount(0); }); ${close}`).tests[0].sleeps.map(s => s.poll);
+  assert.deepEqual(inSuite("test.describe('s', () => { const ms = Infinity;", '});'), [false]);
+  assert.deepEqual(inSuite("test.describe('s', () => { const ms = 5000;", '});'), [true]);
+  assert.deepEqual(inSuite('for (const ms of [5000, Infinity])', ''), [false]);
+  assert.deepEqual(inSuite('[5000, Infinity].forEach(ms => {', '});'), [false]);
+});
+
+test('a finally block on the way out of a poll can undo what it observed', () => {
+  const around = (body, done = seen) => `for (;;) { try { ${done} } finally { ${body} } ${late} ${wait} }`;
+  tests([
+    ...['await page.reload();', "await page.getByText('Next').click();", 'await reset(page);', 'if (titles.length) await page.reload();', 'await pending;', 'new Reset(page);', 'titles.map(reset);',
+      'try { await page.reload(); } catch {}', "await page.unroute('/x');"].map(body => [around(body), 'step limit']),
+    ...['const n = 1;', "console.log('checked');", 'await ok.count();', "page.off('load', seen);", ''].map(body => [around(body), 'step clear']),
+    [around('await page.reload();', 'if (await ok.isVisible()) break;'), 'step limit'],
+    [around('const n = 1;', 'if (await ok.isVisible()) break;'), 'step clear'],
+    // Either of two nested blocks, a catch clause, and a try in the branch.
+    [around('await page.reload();', `try { ${seen} } finally { const n = 1; }`), 'step limit'],
+    [around('const n = 1;', `try { ${seen} } finally { await page.reload(); }`), 'step limit'],
+    [around('const n = 1;', `try { ${seen} } finally { const m = 2; }`), 'step clear'],
+    [`for (;;) { try { await ready(page); } catch { ${seen} } finally { await page.reload(); } ${late} ${wait} }`, 'step limit'],
+    [`for (;;) { if (await ok.isVisible()) { try { return; } finally { await page.reload(); } } ${late} ${wait} }`, 'step limit'],
+    // One that is not on the way out, or only on the way of a throw.
+    [`for (;;) { ${seen} try { await page.goto('/'); } finally { await page.reload(); } ${late} ${wait} }`, 'step clear'],
+    [`for (;;) { ${seen} try { ${late} } finally { await page.reload(); } ${wait} }`, 'step clear'],
+    // The deadline alone still ends the loop, and a sleep is still a sleep.
+    [`for (;;) { try { ${seen} if (Date.now() > deadline) return; } finally { await page.reload(); } ${wait} }`, 'step suspected'],
+    [around('await page.waitForTimeout(3000);'), 'sleep,step suspected'],
+  ]);
+  // Around the whole loop, and around the call.
+  const sound = `for (;;) { ${seen} ${late} ${wait} }`;
+  tests([
+    [`try { ${sound} } finally { await page.reload(); }`, 'step limit'],
+    [`try { while (!(await ok.isVisible())) { ${late} ${wait} } } finally { await page.reload(); }`, 'step limit'],
+    [`try { try { ${sound} } finally { const n = 1; } } finally { await page.reload(); }`, 'step limit'],
+    [`try { ${sound} } finally { const n = 1; }`, 'step clear'],
+    [sound, 'step limit', { call: 'try { await poll(page, 5000); } finally { await page.reload(); }' }],
+    [sound, 'step clear', { call: 'try { await poll(page, 5000); } finally { const n = 1; }' }],
+    [sound, 'step limit', { call: 'await outer(page)', prefix: 'async function outer(page) { try { await poll(page, 5000); } finally { await page.reload(); } }' }],
+    [sound, 'step,step limit', { call: 'await poll(page, 5000); try { await poll(page, 5000); } finally { await page.reload(); }' }],
+    // An assertion in the try has already followed the poll; a later try is not around it.
+    [sound, 'step clear', { call: "try { await poll(page, 5000); await expect(page).toHaveURL('/a'); } finally { await page.reload(); }" }],
+    [sound, 'step clear', { call: "await poll(page, 5000); try { await page.goto('/b'); } finally { await page.reload(); }" }],
+  ]);
+  const [inside] = analyze(`import {test,expect} from '@playwright/test';
+    test('t', async ({page}) => { const deadline = Date.now() + 5000;
+      try { while (!(await page.getByText('Done').isVisible())) { ${late} ${wait} } await expect(page.getByText('Failed')).toHaveCount(0); } finally { await page.close(); } });`).tests;
+  assert.deepEqual([inside.sleeps.map(s => s.poll), inside.assertions[0].afterWait, inside.limits.some(l => l.code === 'poll-exit')], [[true], false, false]);
 });
 
 test('cyclic and very large polling loops are read within bounds', () => {
