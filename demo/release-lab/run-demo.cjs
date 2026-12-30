@@ -125,9 +125,17 @@ async function mcpChapter(url) {
     const fixed = await call('run_test', {spec: 'tests/support-repro.spec.ts', run_timeout: 30});
     assert.equal(fixed.status, 'passed');
     assert.equal(fixed.executedTests, 1);
+    // run_test identifies the saved result by runId. Read it through the
+    // CLI and tie each outcome to the generated spec and its own receipt.
+    assert.notEqual(broken.runId, fixed.runId);
     for (const result of [broken, fixed]) {
-      const receipt = JSON.parse(fs.readFileSync(result.receipt, 'utf8'));
-      assert.equal(receipt.validated, true);
+      assert.equal(typeof result.runId, 'string');
+      assert(result.runId.length > 0);
+      const report = await cli(['result', result.runId, '--receipt-dir', receipts]);
+      const receipt = checkRun(report, result.status, result.status);
+      assert.equal(receipt.runId, result.runId);
+      assert.equal(path.resolve(project, receipt.spec), path.join(project, 'tests/support-repro.spec.ts'));
+      assert.equal(receipt.failureCount, result.failureCount ?? 0);
     }
     return {tools: names, generated, broken, fixed};
   } finally {
