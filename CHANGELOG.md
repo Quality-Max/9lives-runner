@@ -4,6 +4,28 @@ From 0.2.0 the CLI and `@9l/playwright` share one version and are released
 together by one `v<version>` tag. Earlier entries keep their separate CLI and
 SDK versions.
 
+## Unreleased
+
+Update the CLI and `@9l/playwright` together, then run
+`9l driver install android` again: the Android agent changed.
+
+### Fixed
+
+- With `requireHostGateway`, one unclear answer while the emulator's network
+  settles no longer fails `open`. The driver asks again within the check's
+  30 seconds. If the check still fails without a clear answer, the receipt
+  names the last one: `gateway-ping-error`, `gateway-route-changed`,
+  `gateway-adb-failed` or `gateway-reply-unrecognized` (#500). The step's stop
+  reason is then `setup_unknown` instead of `operation_failed`.
+- A native Android tap by button or text label waits up to two seconds for
+  its control while the screen changes, as a tap by test ID does. It still
+  sends at most one click. Count, visibility, enabled and checked reads keep
+  reading for the same two seconds while the screen changes. Before, they
+  gave up after three more reads, and enabled and checked reads were not
+  repeated at all (#501).
+- A click that Android refuses is reported as `clickRefused`. Before, it was
+  `changed`, the same as a control that moved before the click (#501).
+
 ## 0.12.0 — 2026-12-25
 
 Update the CLI and `@9l/playwright` to 0.12.0 together. The standalone

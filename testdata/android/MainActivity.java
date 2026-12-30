@@ -111,7 +111,7 @@ public class MainActivity extends Activity {
     TextView receipt = new TextView(this);
     receipt.setId(R.id.receipt);
     layout.addView(receipt);
-    if (FixtureMode.VALUE.equals("healthy") || FixtureMode.VALUE.equals("late-frame")) {
+    if (FixtureMode.VALUE.equals("healthy") || FixtureMode.VALUE.equals("late-frame") || FixtureMode.VALUE.equals("late-label")) {
       recipient.setOnFocusChangeListener(new View.OnFocusChangeListener() {
         @Override public void onFocusChange(View view, boolean hasFocus) {
           if (!hasFocus && recipient.length() > 0) receipt.setText("Recipient checked");
@@ -153,6 +153,7 @@ public class MainActivity extends Activity {
     layout.addView(open);
     open.setOnClickListener(new View.OnClickListener() {
       @Override public void onClick(View view) {
+        if (FixtureMode.VALUE.equals("late-label")) { settle(send); return; }
         Dialog dialog = new Dialog(MainActivity.this);
         TextView details = new TextView(MainActivity.this);
         details.setId(R.id.dialog);
@@ -166,19 +167,42 @@ public class MainActivity extends Activity {
     list.setId(R.id.list);
     LinearLayout lines = new LinearLayout(this);
     lines.setOrientation(LinearLayout.VERTICAL);
-    for (int i = 1; i <= 60; i++) {
-      TextView line = new TextView(this);
-      line.setText("Synthetic line " + i);
-      line.setPadding(0, 16, 0, 16);
-      lines.addView(line);
-    }
+    fill(lines);
     list.addView(lines);
+    settling = lines;
     list.setOnScrollChangeListener(new View.OnScrollChangeListener() {
       @Override public void onScrollChange(View view, int x, int y, int oldX, int oldY) { status.setText("scrolled"); }
     });
     layout.addView(list, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 600));
     setContentView(layout);
     note("drawn");
+  }
+
+  private LinearLayout settling;
+
+  private void fill(LinearLayout lines) {
+    for (int i = 1; i <= 60; i++) {
+      TextView line = new TextView(this);
+      line.setText("Synthetic line " + i);
+      line.setPadding(0, 16, 0, 16);
+      lines.addView(line);
+    }
+  }
+
+  /** A screen that is still changing: for 1.2 seconds the button is disabled
+   * and the list is rebuilt on every frame, so nodes vanish under a reader. */
+  private void settle(final Button button) {
+    button.setEnabled(false);
+    final long until = android.os.SystemClock.uptimeMillis() + 1200;
+    final android.os.Handler main = new android.os.Handler(getMainLooper());
+    main.post(new Runnable() {
+      @Override public void run() {
+        settling.removeAllViews();
+        fill(settling);
+        if (android.os.SystemClock.uptimeMillis() < until) main.postDelayed(this, 16);
+        else button.setEnabled(true);
+      }
+    });
   }
 
   /** A bare accessibility identifier, as Flutter's Semantics(identifier:)

@@ -220,7 +220,7 @@ public final class Agent extends Instrumentation {
 
     // A window can change between the SDK's count and the action, or
     // halfway through a bare-ID walk. Only the read belongs in this loop.
-    // In particular, "changed" AFTER performAction is never retryable.
+    // A refused click is "clickRefused", never retryable.
     static abstract class Readiness<T> {
         abstract T read() throws Exception;
         long now() { return android.os.SystemClock.elapsedRealtime(); }
@@ -287,6 +287,24 @@ public final class Agent extends Instrumentation {
                         !button.isVisibleToUser() || !button.isEnabled()) throw new Failure("notHittable");
                 if (conditional && button != node) throw new Failure("unsupported");
                 return button;
+            }
+        }.resolve();
+    }
+
+    // A label has no identifier to look up again, so every look walks the
+    // window. Same rules as readyButton: one window, one match, no input here.
+    private AccessibilityNodeInfo readyLabel(AccessibilityNodeInfo initial, String label, Match mode) throws Exception {
+        return new ControlRead(initial.getWindowId()) {
+            boolean first = true;
+            @Override AccessibilityNodeInfo read() throws Exception {
+                check();
+                AccessibilityNodeInfo root = first ? initial : freshRoot();
+                first = false;
+                List<AccessibilityNodeInfo> found = walk(root, label, mode);
+                if (found.size() != 1) throw new Failure(found.isEmpty() ? "missing" : "ambiguous");
+                AccessibilityNodeInfo item = found.get(0);
+                if (!item.isClickable() || !item.isEnabled() || !item.isVisibleToUser()) throw new Failure("notHittable");
+                return item;
             }
         }.resolve();
     }
@@ -459,7 +477,7 @@ public final class Agent extends Instrumentation {
         if (row == null) throw new Failure("missing");
         if (!row.isClickable() || !row.isVisibleToUser() || !row.isEnabled()) throw new Failure("notHittable");
         check();
-        if (!row.performAction(AccessibilityNodeInfo.ACTION_CLICK)) throw new Failure("changed");
+        if (!row.performAction(AccessibilityNodeInfo.ACTION_CLICK)) throw new Failure("clickRefused");
         return new String[0];
     }
 
@@ -484,7 +502,7 @@ public final class Agent extends Instrumentation {
         AccessibilityNodeInfo button = buttons.get(0);
         if (!inPackage(button, pkg) || !button.isVisibleToUser() || !button.isEnabled()) return bool(false);
         check();
-        if (!button.performAction(AccessibilityNodeInfo.ACTION_CLICK)) throw new Failure("changed");
+        if (!button.performAction(AccessibilityNodeInfo.ACTION_CLICK)) throw new Failure("clickRefused");
         return bool(true);
     }
 
@@ -539,6 +557,13 @@ public final class Agent extends Instrumentation {
                     op.startsWith("prefix-") ? Match.PREFIX : Match.CONTAINS;
             String action = op.substring(op.indexOf('-') + 1);
             if ((mode == Match.CONTAINS || mode == Match.PREFIX) && !action.equals("count") && !action.equals("visible")) throw new Failure("invalid");
+            if (action.equals("tap") || action.equals("tap-when")) {
+                AccessibilityNodeInfo item = readyLabel(root, args.get(0), mode);
+                if (conditional && !matchesState(item, args.get(1))) throw new Failure("changed");
+                check();
+                if (!item.performAction(AccessibilityNodeInfo.ACTION_CLICK)) throw new Failure("clickRefused");
+                return new String[0];
+            }
             List<AccessibilityNodeInfo> found = walk(root, args.get(0), mode);
             if (action.equals("count")) return new String[]{Integer.toString(Math.min(2, found.size()))};
             if (action.equals("visible") && found.isEmpty()) return bool(false);
@@ -548,13 +573,6 @@ public final class Agent extends Instrumentation {
                 case "visible": return bool(item.isVisibleToUser());
                 case "enabled": return bool(item.isEnabled());
                 case "matches-state": return bool(matchesState(item, args.get(1)));
-                case "tap-when":
-                case "tap":
-                    if (conditional && !matchesState(item, args.get(1))) throw new Failure("changed");
-                    if (!item.isClickable() || !item.isEnabled() || !item.isVisibleToUser()) throw new Failure("notHittable");
-                    check();
-                    if (!item.performAction(AccessibilityNodeInfo.ACTION_CLICK)) throw new Failure("changed");
-                    return new String[0];
                 default: throw new Failure("invalid");
             }
         }
@@ -574,7 +592,7 @@ public final class Agent extends Instrumentation {
             AccessibilityNodeInfo button = readyButton(root, resource, id, conditional);
             if (conditional && !matchesState(button, args.get(1))) throw new Failure("changed");
             check();
-            if (!button.performAction(AccessibilityNodeInfo.ACTION_CLICK)) throw new Failure("changed");
+            if (!button.performAction(AccessibilityNodeInfo.ACTION_CLICK)) throw new Failure("clickRefused");
             return new String[0];
         }
         List<AccessibilityNodeInfo> matches = only ? walk(root, "", Match.FIELD) : named(root, resource, id);

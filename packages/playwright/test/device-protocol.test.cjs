@@ -63,14 +63,50 @@ test('gateway classification keeps local errors distinct from missing replies', 
   }
   assert.equal(probe('return 2'), 'unknown');
   assert.equal(probe('echo "ping: recvmsg: error" >&2; return 2',
-    'echo "Network is unreachable" >&2; return 2'), 'unknown');
-  for (const body of ['echo "ping: recvmsg: local error" >&2; return 1',
-      'printf "%2048s" x >&2; return 1', 'return 127']) {
+    'echo "Network is unreachable" >&2; return 2'), 'ping-error');
+  // A route the lookup finds right after ping found none.
+  assert.equal(probe('echo "connect: Network is unreachable" >&2; return 2',
+    'echo "10.0.2.2 dev eth0 src 10.0.2.15 uid 2000"; return 0'), 'route-changed');
+  for (const [body, answer, reason] of [
+    ['echo "ping: sendmsg: Operation not permitted" >&2; return 1', 'ping-error', 'gateway-ping-error'],
+    ['echo "ping: recvmsg: local error" >&2; return 2', 'ping-error', 'gateway-ping-error'],
+    ['printf "%2048s" x >&2; return 1', 'unknown', 'gateway-reply-unrecognized'],
+    ['return 127', 'unknown', 'gateway-reply-unrecognized'],
+  ]) {
     const reply = probe(body);
-    assert.equal(reply, 'unknown');
-    await assert.rejects(waitForHostGateway(context(1500), async () => reply),
-      {message:'9lives Android: gateway_probe_failed'});
+    assert.equal(reply, answer);
+    const record = {classification: 'unknown', reason, stage: 'open', phase: 'gateway'};
+    await assert.rejects(waitForHostGateway(context(1500), async () => reply), {record});
+    // A reset clears the app's data next. It stops as before, without a setup record.
+    await assert.rejects(waitForHostGateway(context(1500), async () => reply, 'reset'),
+      {message: '9lives Android: gateway_probe_failed'});
   }
+});
+
+test('an unclear gateway answer is asked again and the last answer decides', async () => {
+  const {waitForHostGateway} = require('../dist/android-agent');
+  const {validTargetSetup} = require('../dist/target-setup');
+  // The third answer breaks the first pair: only two replies in a row count.
+  for (const passing of ['ping-error', 'route-changed', 'adb-failed', 'unknown']) {
+    const answers = [passing, 'ready', passing, 'ready', 'ready'];
+    let asked = 0;
+    await waitForHostGateway(context(), async () => answers[asked++]);
+    assert.equal(asked, answers.length, passing);
+  }
+  for (const [first, last, record] of [
+    ['ping-error', 'no-reply', {classification: 'blocked', reason: 'host-gateway-unreachable'}],
+    ['no-reply', 'adb-failed', {classification: 'unknown', reason: 'gateway-adb-failed'}],
+    ['no-reply', 'route-changed', {classification: 'unknown', reason: 'gateway-route-changed'}],
+  ]) {
+    let asked = 0;
+    await assert.rejects(waitForHostGateway(context(2100), async () => asked++ ? last : first),
+      {record: {...record, stage: 'open', phase: 'gateway'}});
+    assert.ok(asked > 1);
+  }
+  const setup = {classification: 'unknown', reason: 'gateway-ping-error', stage: 'open', phase: 'gateway'};
+  assert.equal(validTargetSetup(setup), true);
+  for (const change of [{phase: 'boot'}, {phase: undefined}, {classification: 'blocked'}])
+    assert.equal(validTargetSetup({...setup, ...change}), false);
 });
 
 test('an opted-in emulator waits for a host reply within one fixed startup budget', async () => {
@@ -92,7 +128,6 @@ test('an opted-in emulator waits for a host reply within one fixed startup budge
   });
   await assert.rejects(waitForHostGateway(context(1500), async () => 'no-reply', 'reset'), /reset_gateway_unreachable/);
   await assert.rejects(waitForHostGateway(context(1500), async () => 'ready'), {message:'9lives Android: gateway_deadline'});
-  await assert.rejects(waitForHostGateway(context(), async () => 'unknown'), /gateway_probe_failed/);
   await assert.rejects(waitForHostGateway(context(), async () => { throw Error('adb failed'); }), /adb failed/);
   await assert.rejects(waitForHostGateway(context(-1), async () => assert.fail('expired probe')), /gateway_deadline/);
   const controller = new AbortController();
@@ -190,8 +225,54 @@ test('a stale observation needs a fresh result, and an ambiguous read or failed 
     await assert.rejects(handle.visible(context()), {code:'ambiguous'});
     await assert.rejects(handle.tap(context()), {code:'changed'});
     await assert.rejects(actions.fillOnlyField('example', context()), {code:'changed'});
+    const started = Date.now();
     await assert.rejects(handle.visible(context()), {code:'changed'});
-    assert.deepEqual(peer.sent.slice(2).map(r => r[2]), ['visible', 'visible', 'visible', 'tap', 'fill-only', ...Array(4).fill('visible')]);
+    const took = Date.now() - started;
+    const sent = peer.sent.slice(2).map(r => r[2]);
+    assert.deepEqual(sent.slice(0, 5), ['visible', 'visible', 'visible', 'tap', 'fill-only']);
+    // iOS reads three more times. Android reads on for two seconds, as its agent does before a tap.
+    const reads = sent.slice(5);
+    assert.ok(reads.every(op => op === 'visible'));
+    if (platform === 'ios') assert.equal(reads.length, 4);
+    else assert.ok(reads.length > 4 && took >= 1950 && took < 4000, `${reads.length} reads in ${took} ms`);
+    channel.close();
+  }
+});
+
+test('an enabled or checked read survives a changing screen, a refused click does not repeat', async () => {
+  for (const platform of ['android', 'ios']) {
+    const {channel, peer} = await connected();
+    const actions = deviceAgentActions(() => channel, async () => 'running', platform, {save: 'Save'}, {done: 'Done'});
+    for (const [id, prefix] of [['save', 'button-'], ['done', 'text-'], ['agree', '']]) {
+      const lookup = actions.observeTestId(id, context());
+      peer.answer('ok', '1');
+      const [handle] = await lookup;
+      const replies = [['error', 'changed'], ['ok', 'true'], ['error', 'unsupported']];
+      const from = peer.sent.length;
+      peer.write = line => {
+        Peer.prototype.write.call(peer, line);
+        peer.answer(...replies.shift());
+      };
+      assert.equal(await handle.state('enabled', context()), true);
+      // Another code stops at once.
+      await assert.rejects(handle.state('enabled', context()), {code: 'unsupported'});
+      assert.deepEqual(peer.sent.slice(from).map(r => r[2]), Array(3).fill(prefix + 'enabled'));
+      replies.push(['error', 'clickRefused']);
+      await assert.rejects(handle.tap(context()), {code: 'clickRefused'});
+      assert.equal(peer.sent.at(-1)[2], prefix + 'tap');
+      assert.equal(peer.sent.length, from + 4);
+      if (id === 'agree') {
+        // More changed replies than three further reads cover: only Android still gets its answer.
+        replies.push(...Array(6).fill(['error', 'changed']), ['ok', 'true']);
+        if (platform === 'android') assert.equal(await handle.state('checked', context()), true);
+        else await assert.rejects(handle.state('checked', context()), {code: 'changed'});
+        // A missing control keeps the shorter bound on Android and gets none on iOS.
+        replies.splice(0, Infinity, ...Array(6).fill(['error', 'missing']));
+        await assert.rejects(handle.state('checked', context()), {code: 'missing'});
+        assert.equal(replies.length, platform === 'android' ? 2 : 5);
+      }
+      delete peer.write;
+    }
     channel.close();
   }
 });

@@ -83,6 +83,32 @@ func TestHostGatewayFailureIsBoundToGatewayOrLegacyBoot(t *testing.T) {
 	}
 }
 
+func TestUnclearGatewayAnswerIsBoundToTheGatewayPhase(t *testing.T) {
+	identity := owner
+	identity.Target = "android:finance"
+	for _, reason := range []string{"gateway-ping-error", "gateway-route-changed", "gateway-adb-failed", "gateway-reply-unrecognized"} {
+		s := map[string]any{"classification": "unknown", "reason": reason, "stage": "open", "phase": "gateway"}
+		v, err := New().ValidateAttempt(stream(setupFrames(identity.Target, s)), identity)
+		if err != nil || len(v.TargetSetup) != 1 || v.TargetSetup[0].Reason != reason || v.FailureCount != 1 {
+			t.Fatalf("expected failed setup, got %+v %v", v, err)
+		}
+		for name, change := range map[string]map[string]any{
+			"other phase": {"phase": "boot"}, "no phase": {"phase": ""}, "blocked": {"classification": "blocked"}, "recheck": {"stage": "recheck"},
+		} {
+			bad := map[string]any{}
+			for k, value := range s {
+				bad[k] = value
+			}
+			for k, value := range change {
+				bad[k] = value
+			}
+			if _, err := New().ValidateAttempt(stream(setupFrames(identity.Target, bad)), identity); err == nil {
+				t.Fatalf("accepted %s with %s", reason, name)
+			}
+		}
+	}
+}
+
 func TestSetupClassificationRejectsPassingTestsUnlessRecovered(t *testing.T) {
 	identity := owner
 	identity.Target = "android-fake:finance"
