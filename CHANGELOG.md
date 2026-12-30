@@ -47,6 +47,16 @@ SDK versions.
 - The Android agent source changed. Run `9l driver install android` after
   upgrading.
 - The iOS agent source changed. Run `9l driver install ios` after upgrading.
+- `9l assess` tells the step of a bounded polling loop from a sleep. A
+  `waitForTimeout` that leads to another iteration of a loop ended by a finite
+  `Date.now()` deadline is now the informational `fixed-wait/poll-step`. An
+  absence check after the loop gets no `absence-after-wait` when every exit
+  except a throw follows a successful page read. The warning remains when
+  the deadline alone can end the loop. Unclear exits get the new
+  `analysis-limit/poll-exit`. Bare sleeps keep both findings. See
+  [polling loops](docs/test-assessment.md#polling-loops). Policy is
+  `assessment-source-v24` and the analyzer helper version is 21. Save a new
+  assessment baseline after upgrading (#382).
 
 ### Fixed
 
@@ -56,8 +66,6 @@ SDK versions.
   (#432).
 - A native iOS restart whose agent is frozen or gone is reported as
   `restart_observer_unavailable`, not `restart_launch_failed` (#432).
-
-### Fixed
 
 - Agent provenance starts Git once per capture instead of three times, so a
   heavily loaded machine is less likely to use up the capture's five seconds

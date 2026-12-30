@@ -1059,7 +1059,7 @@ test('debugging leftovers and structural or positional selectors are hazards', (
     });`);
   assert.deepEqual(kinds(facts.tests[0]), ['debugger-statement@4', 'page-pause@2<5', 'xpath@6', 'xpath@7', 'xpath@8', 'positional-css@9',
     'position@10', 'position@11', 'position@12', 'position@13', 'positional-css@14', 'xpath@15', 'xpath@16']);
-  assert.equal(facts.version, 20);
+  assert.equal(facts.version, 21);
 });
 
 test('values, keys, role locators and non-page pauses are not hazards', () => {
@@ -1146,7 +1146,7 @@ test('after-hook test.fail() modifiers are attributed to the suite as conditiona
   // A test.fail('title', ...) declaration is not in the inventory, as before.
   assert.deepEqual(facts.tests.map(t => t.afterHookFails.map(f => [f.line, f.conditional])), [[[2, false], [2, true]], [[2, false], [2, true]], [[4, true], [5, true], [6, false]], []]);
   assert(facts.tests.every(t => !t.disabled && t.conditionalSkips.length === 0));
-  assert.equal(facts.version, 20);
+  assert.equal(facts.version, 21);
 });
 
 test('createTargetTest tests credit target assertions on the app fixture and its controls', () => {
@@ -1399,7 +1399,7 @@ test('controls aliases tied to copy and taps at literal coordinates are native h
   // booking_join is a resource ID, and a point from bounds() is not a literal.
   assert.deepEqual(kinds(facts.tests[0]), ['copy-alias@13', 'copy-alias@14', 'partial-copy-alias@15', 'data-alias@16', 'copy-alias@17',
     'copy-alias@18', 'literal-coordinates@20', 'literal-coordinates@21', 'literal-coordinates@24']);
-  assert.equal(facts.version, 20);
+  assert.equal(facts.version, 21);
 });
 
 test('native hazards need the target app and the android driver', () => {
@@ -1447,7 +1447,7 @@ test('target tests record the literal test IDs they use, but not aliases, pages 
     });`);
   const ids = facts.tests[0].testIds.map(t => (t.site ? `${t.id}@${t.line}<${t.site.line}` : `${t.id}@${t.line}`));
   assert.deepEqual(ids, ['booking_join@14', 'home.title@16', 'booking_card@12<21']);
-  assert.equal(facts.version, 20);
+  assert.equal(facts.version, 21);
 });
 
 test('toHaveError on a target control is a credited target assertion', () => {
@@ -1530,4 +1530,293 @@ test('early exit origins span enclosing guards through the exit statement', () =
     [4, 3, 7, 4],
     [10, 9, 7, 10],
   ]);
+});
+
+// A polling loop: `loop` is the body of a helper called by a test that then
+// checks an absence. The result names each wait and what the check gets.
+const polled = (loop, { call = "await poll(page, 5000, ['A'])", prefix = '', after = '' } = {}) => {
+  const [fact] = analyze(`import {test,expect} from '@playwright/test';
+    ${prefix}
+    async function poll(page, ms, titles) {
+      const ok = page.getByText('Done');
+      const deadline = Date.now() + ms;
+      ${loop}
+    }
+    test('t', async ({page}) => {
+      ${call};
+      ${after}
+      await expect(page.getByText('Failed')).toHaveCount(0);
+    });`).tests;
+  const check = fact.assertions.at(-1);
+  assert.equal(check.absence, true);
+  return [fact.sleeps.map(s => s.poll ? 'step' : 'sleep').join(), check.afterWait ? 'suspected' : fact.limits.some(l => l.code === 'poll-exit') ? 'limit' : 'clear'].join(' ');
+};
+const late = "if (Date.now() > deadline) throw new Error('late');", wait = 'await page.waitForTimeout(50);';
+const tests = cases => { for (const [loop, expected, options] of cases) assert.equal(polled(loop, options), expected, loop + JSON.stringify(options || {})); };
+
+test('a bounded poll that ends only on a positive page read clears the absence check', () => {
+  tests([
+    [`for (;;) { await page.goto('/'); if (await ok.isVisible()) return; ${late} ${wait} }`, 'step clear'],
+    [`while (!(await ok.isVisible())) { ${late} ${wait} }`, 'step clear'],
+    [`do { ${late} ${wait} } while ((await ok.count()) === 0);`, 'step clear'],
+    [`while (true) { if (await ok.isVisible()) break; else if (Date.now() >= deadline) throw new Error(); ${wait} }`, 'step clear'],
+    [`const start = Date.now(); for (;;) { ${wait} const n = await ok.count(); if (n > 0) return; if (Date.now() - start > ms) throw new Error(); }`, 'step clear'],
+    [`for (;;) { const text = await ok.textContent(); if (text === 'Done' || text?.includes('Done')) return; const now = Date.now(); if (deadline < now) throw new Error(); ${wait} }`, 'step clear'],
+    [`for (;;) { const text = await ok.textContent(); if (text === 'Done' || text.includes('Finished')) return; const now = Date.now(); if (deadline < now) throw new Error(); ${wait} }`, 'step clear'],
+    [`for (;;) { if (!(await ok.isHidden())) return true; ${late} ${wait} }`, 'step clear'],
+    [`for (;;) { const seen = await Promise.all(titles.map(t => page.getByText(t).count())); if (seen.every(n => n === 1)) return; ${late} ${wait} }`, 'step clear'],
+    [`for (;;) { const seen = await Promise.all(titles.map(async t => await page.getByText(t).isVisible())); if (seen.some(Boolean)) return; ${late} ${wait} }`, 'step clear', { call: 'await poll(page, 5000, titles)' }],
+  ]);
+});
+
+test('a poll exit without a positive page read never clears the absence check', () => {
+  tests([
+    // The deadline alone ends these, so a slow application passes.
+    [`let seen = false; page.on('download', () => { seen = true; }); while (!seen && Date.now() < deadline) ${wait}`, 'step suspected'],
+    [`while (!(await ok.isVisible()) && Date.now() < deadline) ${wait}`, 'step suspected'],
+    [`for (;;) { if (await ok.isVisible()) return true; if (Date.now() > deadline) return false; ${wait} }`, 'step suspected'],
+    [`for (;;) { if (Date.now() > deadline || await ok.isVisible()) break; ${wait} }`, 'step suspected'],
+    // The timeout may be ruled out by a later check.
+    [`let seen = false; while (!seen && Date.now() < deadline) { seen = await ok.isVisible(); ${wait} } if (!seen) throw new Error();`, 'step limit'],
+    // An absence, an unawaited read, a vacuous or unknown list, an opaque
+    // helper and a read that no longer describes the page prove nothing.
+    [`for (;;) { if (await ok.isHidden()) return; ${late} ${wait} }`, 'step limit'],
+    [`for (;;) { if ((await ok.count()) === 0) return; ${late} ${wait} }`, 'step limit'],
+    [`for (;;) { if ((await ok.count()) >= 0) return; ${late} ${wait} }`, 'step limit'],
+    [`for (;;) { if (ok.isVisible()) return; ${late} ${wait} }`, 'step limit'],
+    [`for (;;) { if (await ready(page)) return; ${late} ${wait} }`, 'step limit'],
+    [`for (;;) { if (await ok.isVisible() || await ready(page)) return; ${late} ${wait} }`, 'step limit'],
+    [`for (;;) { const seen = await ok.isVisible(); await page.reload(); if (seen) return; ${late} ${wait} }`, 'step limit'],
+    [`for (;;) { if (await ok.isVisible()) { await page.goto('/next'); return; } ${late} ${wait} }`, 'step limit'],
+    [`for (;;) { try { await ok.waitFor({ timeout: 100 }); return; } catch {} ${late} ${wait} }`, 'step limit'],
+    ...['[]', '[...names]', 'names'].map(list => [`for (;;) { const seen = await Promise.all(titles.map(t => page.getByText(t).count())); if (seen.every(n => n === 1)) return; ${late} ${wait} }`,
+      'step limit', { call: `await poll(page, 5000, ${list})` }]),
+    [`titles.pop(); for (;;) { const seen = await Promise.all(titles.map(t => page.getByText(t).count())); if (seen.every(n => n === 1)) return; ${late} ${wait} }`, 'step limit'],
+  ]);
+  // One exit that is not tied to an observation is enough.
+  tests([[`for (;;) { if (await ok.isVisible()) return; if (await ready(page)) return; ${late} ${wait} }`, 'step limit']]);
+});
+
+test('a swallowed or unawaited poll failure does not count as an observation', () => {
+  const sound = `for (;;) { if (await ok.isVisible()) return; ${late} ${wait} }`;
+  tests([
+    [sound, 'step clear'],
+    [`try { ${sound} } finally { page.off('download', seen); }`, 'step clear'],
+    [`try { ${sound} } catch {}`, 'step limit'],
+    [`try { ${sound} } finally { return; }`, 'step limit'],
+    ...['poll(page, 5000)', 'await poll(page, 5000).catch(() => {})', 'await Promise.race([poll(page, 5000), other])', 'try { await poll(page, 5000); } catch {}',
+      'try { await poll(page, 5000); } catch (e) { if (strict) throw e; }'].map(call => [sound, 'step limit', { call }]),
+    [sound, 'step clear', { call: 'await outer(page)', prefix: 'const outer = page => poll(page, 5000);' }],
+    [sound, 'step limit', { call: 'await outer(page)', prefix: 'async function outer(page) { try { await poll(page, 5000); } catch {} }' }],
+    // A fixed wait before or after a sound poll keeps its own signal.
+    [sound, 'sleep,step suspected', { call: 'await page.waitForTimeout(3000); await poll(page, 5000)' }],
+    [sound, 'step,sleep suspected', { after: 'await page.waitForTimeout(3000);' }],
+    [`while (!(await ok.isVisible()) && Date.now() < deadline) ${wait} ${sound}`, 'step,step suspected'],
+  ]);
+});
+
+test('a wait in a loop that is not provably a bounded poll stays a fixed wait', () => {
+  tests([
+    // No deadline, or one that does not end the loop.
+    [`for (;;) { ${seen} ${wait} }`, 'sleep suspected'],
+    [`while (!(await ok.isVisible())) ${wait}`, 'sleep suspected'],
+    [`for (let i = 0; i < 9; i++) { ${seen} ${wait} }`, 'sleep suspected'],
+    [`while (!(await ok.isVisible()) || Date.now() < deadline) ${wait}`, 'sleep suspected'],
+    [`for (;;) { ${seen} if (Date.now() < deadline) throw new Error(); ${wait} }`, 'sleep suspected'],
+    [`for (;;) { ${seen} if (Date.now() > deadline) console.log('late'); ${wait} }`, 'sleep suspected'],
+    [`for (;;) { ${seen} if (Date.now() > deadline && titles.length) throw new Error(); ${wait} }`, 'sleep suspected'],
+    [`for (;;) { ${seen} if (await ok.isHidden()) { ${wait} continue; } ${late} }`, 'sleep suspected'],
+    [`for (;;) { ${seen} try { ${late} } catch {} ${wait} }`, 'sleep suspected'],
+    // A deadline that moves, never comes or is not the clock.
+    [`for (;;) { const deadline = Date.now() + ms; ${seen} ${late} ${wait} }`, 'sleep suspected'],
+    [`let end = Date.now() + ms; for (;;) { ${seen} if (Date.now() > end) throw new Error(); end += 50; ${wait} }`, 'sleep suspected'],
+    [`const now = Date.now(); while (!(await ok.isVisible()) && now < deadline) ${wait}`, 'sleep suspected'],
+    [`const end = Date.now() + Infinity; for (;;) { ${seen} if (Date.now() > end) throw new Error(); ${wait} }`, 'sleep suspected'],
+    [`for (;;) { ${seen} ${late} ${wait} }`, 'sleep suspected', { call: 'await poll(page, Infinity)' }],
+    [`for (;;) { ${seen} ${late} ${wait} }`, 'sleep suspected', { call: 'await outer(page)', prefix: `async function outer(page, max = Infinity) { const deadline = Date.now() + max; for (;;) { if (await page.getByText('Done').isVisible()) return; ${late} ${wait} } }` }],
+    [`for (;;) { ${seen} if (Date.now() > ms) throw new Error(); ${wait} }`, 'sleep suspected'],
+    [`for (;;) { ${seen} ${late} ${wait} }`, 'sleep suspected', { prefix: 'const Date = { now: () => 0 };' }],
+    [`const late = () => Date.now() > deadline; for (;;) { ${seen} if (late()) throw new Error(); ${wait} }`, 'sleep suspected'],
+    // A sleep spelled as a loop: nothing but time or a counter ends it.
+    [`while (Date.now() < deadline) ${wait}`, 'sleep suspected'],
+    [`const done = false; while (!done && Date.now() < deadline) ${wait}`, 'sleep suspected'],
+    [`let i = 0; while (i < 5 && Date.now() < deadline) { i++; ${wait} }`, 'sleep suspected'],
+    // A wait that does not advance the loop.
+    [`for (;;) { if (await ok.isVisible()) { ${wait} return; } ${late} }`, 'sleep suspected'],
+    [`for (;;) { ${seen} ${late} ${wait} return; }`, 'sleep suspected'],
+    [`for (;;) { ${seen} ${late} page.waitForTimeout(50); }`, 'sleep suspected'],
+    [`for (;;) { ${seen} ${late} for (const t of titles) ${wait} }`, 'sleep suspected'],
+    [`for (;;) { await page.reload(); await page.waitForTimeout(3000); ${seen} ${late} ${wait} }`, 'sleep,step suspected'],
+    [`for (;;) { if (await ok.isVisible()) { await page.waitForTimeout(500); return; } ${late} ${wait} }`, 'sleep,step suspected'],
+  ]);
+  // An absence check inside the loop does follow the step's wait.
+  const inside = analyze(`import {test,expect} from '@playwright/test';
+    test('t', async ({page}) => {
+      const deadline = Date.now() + 5000;
+      for (;;) {
+        if (await page.getByText('Done').isVisible()) break;
+        if (Date.now() > deadline) throw new Error('late');
+        await page.waitForTimeout(50);
+        await expect(page.getByRole('alert')).toBeHidden();
+      }
+    });`).tests[0];
+  assert.deepEqual([inside.sleeps.map(s => s.poll), inside.assertions.map(a => a.afterWait)], [[true], [true]]);
+});
+
+const seen = 'if (await ok.isVisible()) return;';
+test('a loop that cannot reach a second iteration is a sleep, whatever deadline it mentions', () => {
+  const throws = "throw new Error('missing');";
+  tests([
+    // No deadline and no second iteration.
+    [`for (;;) { ${wait} if (await ok.isVisible()) return; else ${throws} }`, 'sleep suspected'],
+    [`for (;;) { ${wait} if (await ok.isVisible()) break; else break; }`, 'sleep suspected'],
+    [`for (;;) { ${wait} if (await ok.isVisible()) return; ${throws} }`, 'sleep suspected'],
+    [`for (;;) { ${wait} switch (await ok.isVisible()) { case true: return; default: ${throws} } }`, 'sleep suspected'],
+    [`for (;;) { ${wait} try { if (await ok.isVisible()) return; } finally { ${throws} } }`, 'sleep suspected'],
+    // The same with a deadline that is not what ends the loop: before the wait,
+    // after it, on one branch, in a try, or only logged.
+    [`for (;;) { ${late} ${wait} if (await ok.isVisible()) return; else ${throws} }`, 'sleep suspected'],
+    [`for (;;) { ${late} ${wait} if (await ok.isVisible()) break; else break; }`, 'sleep suspected'],
+    [`for (;;) { if (Date.now() > deadline) console.log('late'); ${wait} if (await ok.isVisible()) return; else ${throws} }`, 'sleep suspected'],
+    [`for (;;) { ${wait} if (await ok.isVisible()) return; else if (Date.now() > deadline) ${throws} else break; }`, 'sleep suspected'],
+    [`for (;;) { ${wait} if (await ok.isVisible()) return; else { ${late} ${throws} } }`, 'sleep suspected'],
+    [`while (Date.now() < deadline) { ${wait} if (await ok.isVisible()) return; else ${throws} }`, 'sleep suspected'],
+    [`do { ${wait} if (await ok.isVisible()) return; ${late} } while (false);`, 'sleep suspected'],
+    [`for (;;) { ${seen} if (Date.now() < deadline) ${throws} ${wait} }`, 'sleep suspected'],
+    [`for (;;) { ${seen} if (Date.now() > deadline) { ${wait} ${throws} } }`, 'sleep suspected'],
+    [`for (;;) { ${wait} ${late} if (true) return; }`, 'sleep suspected'],
+    // Complementary exits written apart, through consts, counts and texts.
+    [`for (;;) { ${late} ${wait} const v = await ok.isVisible(); if (v) return; if (!v) ${throws} }`, 'sleep suspected'],
+    [`for (;;) { ${late} ${wait} if (await ok.isVisible()) return; if (await page.getByText('Done').isHidden()) ${throws} }`, 'sleep suspected'],
+    [`for (;;) { ${late} ${wait} const n = await ok.count(); if (n > 0) return; if (n === 0) ${throws} }`, 'sleep suspected'],
+    [`for (;;) { ${late} ${wait} const s = await ok.textContent(); if (s === 'Done') return; if (s !== 'Done') ${throws} }`, 'sleep suspected'],
+    [`for (;;) { ${late} ${wait} const v = await ok.isVisible(), w = await ready(page); if (v && w) return; if (!(v && w)) ${throws} }`, 'sleep suspected'],
+    [`while (!(await ok.isVisible())) { ${late} ${wait} if (!(await ok.isVisible())) ${throws} }`, 'sleep suspected'],
+    [`for (;;) { ${late} ${wait} const v = await ok.isVisible(), w = await ok.isEnabled(); if (v && w) return; if (!v || !w) ${throws} }`, 'sleep suspected'],
+    [`for (;;) { ${late} ${wait} const s = await Promise.all(titles.map(t => page.getByText(t).count())); if (s.every(n => n === 1)) return; if (s.some(m => m !== 1)) ${throws} }`, 'sleep suspected'],
+    [`for (;;) { ${late} ${wait} switch (await ok.isVisible()) { case true: return; case false: ${throws} } }`, 'sleep suspected'],
+    // Something else fixed may allow only one iteration.
+    [`for (const t of titles) { ${seen} ${late} ${wait} }`, 'sleep suspected'],
+    [`for (let i = 0; i < 1 && Date.now() < deadline; i++) { ${seen} ${wait} }`, 'sleep suspected'],
+    [`for (;;) { ${seen} if (titles.length > 3) return; ${late} ${wait} }`, 'sleep suspected'],
+    [`let first = true; for (;;) { ${seen} if (!first) ${throws} first = false; ${late} ${wait} }`, 'sleep suspected'],
+    // The wait is as long as the deadline.
+    [`const end = Date.now() + 1000; while (!(await ok.isVisible()) && Date.now() < end) await page.waitForTimeout(1000);`, 'sleep suspected'],
+    [`while (!(await ok.isVisible()) && Date.now() < deadline) await page.waitForTimeout(5000);`, 'sleep suspected'],
+  ]);
+  // Exits that do leave a path to another iteration.
+  tests([
+    [`for (;;) { ${late} ${wait} const n = await ok.count(); if (n === 1) return; if (n > 1) ${throws} }`, 'step clear'],
+    [`for (;;) { ${seen} if (await page.getByText('Failed').isVisible()) ${throws} ${late} ${wait} }`, 'step clear'],
+    [`for (;;) { ${wait} if (await ok.isVisible()) return; else if (Date.now() > deadline) ${throws} else continue; }`, 'step clear'],
+    [`for (;;) { ${wait} if (!(await ok.isVisible())) { ${late} continue; } return; }`, 'sleep suspected'],
+    [`for (;;) { try { ${seen} } finally { console.log('checked'); } ${late} ${wait} }`, 'step clear'],
+    [`for (;;) { for (const t of titles) { if (await page.getByText(t).isVisible()) return; } ${late} ${wait} }`, 'step clear'],
+    [`while (1) { ${seen} ${late} ${wait} }`, 'step clear'],
+  ]);
+});
+
+test('a deadline that is not a finite positive time ahead does not bound a loop', () => {
+  const loop = `${seen} if (Date.now() > end) throw new Error(); ${wait}`;
+  const durations = (values, expected) => tests(values.map(([before, value]) => [`${before} const end = Date.now() + ${value}; for (;;) { ${loop} }`, expected]));
+  durations([['const max = 1/0;', 'max'], ['let max = 1/0;', 'max'], ['', '1 / 0'], ['', 'ms / 0'], ['', '1 / (5 - 5)'], ['', '1 % 0'], ['', '1e999'], ['', '10 ** 400'],
+    ['', '1e200 * 1e200'], ['', '-(1 / 0)'], ['const big = 1e999, max = big * 2;', 'max'], ['', 'Number.POSITIVE_INFINITY'], ['', 'Number.MAX_VALUE'],
+    ['', 'Number.MAX_SAFE_INTEGER'], ['', "Number('Infinity')"], ['', 'Math.max(5, 1 / 0)'], ['', 'Math.log(0)'], ['', '(ms ? 1 / 0 : 5)'], ['const o = { max: 1 / 0 };', 'o.max'],
+    ['const { max } = { max: 1 / 0 };', 'max'], ['', '1e15'], ['', '0'], ['', '-5'], ['let max = 5; max = 1 / 0;', 'max'], ['const a = b, b = a;', 'a']], 'sleep suspected');
+  durations([['const max = 60 * 1_000;', 'max'], ['', '1e4 / 2'], ['', 'Math.max(ms, 1000)'], ['', 'options.timeout']], 'step clear');
+  tests([
+    ...['1/0', '1e999', 'max'].map(value => [`for (;;) { ${seen} ${late} ${wait} }`, 'sleep suspected', { call: `const max = 1/0; await poll(page, ${value})` }]),
+    [`for (;;) { ${seen} ${late} ${wait} }`, 'sleep suspected', { call: 'await poll(page, LIMIT)', prefix: 'const LIMIT = 1 / 0;' }],
+    [`for (;;) { ${seen} ${late} ${wait} }`, 'sleep suspected', { call: 'await outer(page, 1 / 0)', prefix: 'const outer = (page, limit) => poll(page, limit);' }],
+    [`for (;;) { ${seen} ${late} ${wait} }`, 'step clear', { call: 'await outer(page, 1000)', prefix: 'const outer = (page, limit) => poll(page, limit);' }],
+    [`const start = Date.now(); for (;;) { ${seen} if (Date.now() - start > 1e999) throw new Error(); ${wait} }`, 'sleep suspected'],
+    [`const start = Date.now(); for (;;) { ${seen} if (Date.now() > start + 1 / 0) throw new Error(); ${wait} }`, 'sleep suspected'],
+  ]);
+});
+
+test('a duration passed to a helper is read where the caller wrote it', () => {
+  const loop = `for (;;) { ${seen} ${late} ${wait} }`;
+  const calls = (cases, expected, prefix = '') => tests(cases.map(call => [loop, expected, { call, prefix }]));
+  // The helper's own parameter is also called `ms`.
+  calls(['const ms = Infinity; await poll(page, ms)', 'let max = 5000; max = Infinity; await poll(page, max)', 'let ms = 5000; ms = Infinity; await poll(page, ms)',
+    'let ms = 5000; page.on("load", () => { ms = Infinity; }); await poll(page, ms)', 'let ms = 5000; [ms] = [Infinity]; await poll(page, ms)', 'let ms = 5000; ms **= 99; await poll(page, ms)',
+    'let ms; await poll(page, ms)', 'var ms = 5000; await poll(page, ms)', 'const ms = max, max = 1 / 0; await poll(page, ms)',
+    'const { ms } = { ms: Infinity }; await poll(page, ms)', 'const { ms = Infinity } = options; await poll(page, ms)', 'const o = { ms: 5000 }; o.ms = Infinity; await poll(page, o.ms)',
+    'for (const ms of [1000, Infinity]) await poll(page, ms)', 'await poll(page)', 'await poll(page, undefined)', 'const ms = 5000; await poll(...[page, ms])',
+    // Only the declaration in scope at the call counts.
+    'const ms = 5000; { const ms = Infinity; await poll(page, ms); }', 'const ms = Infinity; { const ms = 5000; log(ms); } await poll(page, ms)'], 'sleep suspected');
+  calls(['const ms = 5000; await poll(page, ms)', 'let max = 5000; await poll(page, max)', 'const { ms } = { ms: 5000 }; await poll(page, ms)', 'const { ms = 5000 } = options; await poll(page, ms)',
+    'for (const ms of [1000, 5000]) await poll(page, ms)', 'await poll(page, options.timeout)', 'const o = { ms: 5000 }; await poll(page, o.ms)',
+    'const ms = 5000; { const ms = Infinity; log(ms); } await poll(page, ms)', 'const ms = 5000; { let ms = 1; ms = Infinity; log(ms); } await poll(page, ms)',
+    'const ms = Infinity; { const ms = 5000; await poll(page, ms); }'], 'step clear');
+  // Through another helper, by name, default, option and destructuring.
+  const forward = "const outer = async (page, ms) => { await poll(page, ms); };";
+  calls(['const ms = Infinity; await outer(page, ms)', 'let max = 5000; max = Infinity; await outer(page, max)', 'await outer(page)'], 'sleep suspected', forward);
+  calls(['const ms = 5000; await outer(page, ms)', 'await outer(page, 5000)'], 'step clear', forward);
+  calls(['await outer(page, 5000)'], 'sleep suspected', 'async function outer(page, ms) { ms = Infinity; await poll(page, ms); }');
+  calls(['await outer(page, 5000)'], 'sleep suspected', 'async function outer(page, ms) { const max = ms / 0; await poll(page, max); }');
+  calls(['await outer(page)', 'await outer(page, undefined)', 'await outer(page, options.timeout)', 'await outer(page, Infinity)'], 'sleep suspected', 'async function outer(page, ms = Infinity) { await poll(page, ms); }');
+  calls(['await outer(page, 5000)'], 'step clear', 'async function outer(page, ms = Infinity) { await poll(page, ms); }');
+  const options = 'async function outer(page, { ms = 5000 } = {}) { await poll(page, ms); }';
+  calls(['await outer(page, { ms: Infinity })', 'const ms = Infinity; await outer(page, { ms })'], 'sleep suspected', options);
+  calls(['await outer(page)', 'await outer(page, { ms: 1000 })', 'const ms = 1000; await outer(page, { ms })'], 'step clear', options);
+  // A name of the file, written or not.
+  calls(['await poll(page, LIMIT)'], 'sleep suspected', 'let LIMIT = 5000; LIMIT = Infinity;');
+  calls(['await poll(page, LIMIT)'], 'step clear', 'let LIMIT = 5000;');
+  // A suite's name, and a parameter of the function that declares the test.
+  const inSuite = (open, close) => analyze(`import {test,expect} from '@playwright/test';
+    async function poll(page, ms) { const ok = page.getByText('Done'); const deadline = Date.now() + ms; ${loop} }
+    ${open} test('t', async ({page}) => { await poll(page, ms); await expect(page.getByText('Failed')).toHaveCount(0); }); ${close}`).tests[0].sleeps.map(s => s.poll);
+  assert.deepEqual(inSuite("test.describe('s', () => { const ms = Infinity;", '});'), [false]);
+  assert.deepEqual(inSuite("test.describe('s', () => { const ms = 5000;", '});'), [true]);
+  assert.deepEqual(inSuite('for (const ms of [5000, Infinity])', ''), [false]);
+  assert.deepEqual(inSuite('[5000, Infinity].forEach(ms => {', '});'), [false]);
+});
+
+test('a finally block on the way out of a poll can undo what it observed', () => {
+  const around = (body, done = seen) => `for (;;) { try { ${done} } finally { ${body} } ${late} ${wait} }`;
+  tests([
+    ...['await page.reload();', "await page.getByText('Next').click();", 'await reset(page);', 'if (titles.length) await page.reload();', 'await pending;', 'new Reset(page);', 'titles.map(reset);',
+      'try { await page.reload(); } catch {}', "await page.unroute('/x');"].map(body => [around(body), 'step limit']),
+    ...['const n = 1;', "console.log('checked');", 'await ok.count();', "page.off('load', seen);", ''].map(body => [around(body), 'step clear']),
+    [around('await page.reload();', 'if (await ok.isVisible()) break;'), 'step limit'],
+    [around('const n = 1;', 'if (await ok.isVisible()) break;'), 'step clear'],
+    // Either of two nested blocks, a catch clause, and a try in the branch.
+    [around('await page.reload();', `try { ${seen} } finally { const n = 1; }`), 'step limit'],
+    [around('const n = 1;', `try { ${seen} } finally { await page.reload(); }`), 'step limit'],
+    [around('const n = 1;', `try { ${seen} } finally { const m = 2; }`), 'step clear'],
+    [`for (;;) { try { await ready(page); } catch { ${seen} } finally { await page.reload(); } ${late} ${wait} }`, 'step limit'],
+    [`for (;;) { if (await ok.isVisible()) { try { return; } finally { await page.reload(); } } ${late} ${wait} }`, 'step limit'],
+    // One that is not on the way out, or only on the way of a throw.
+    [`for (;;) { ${seen} try { await page.goto('/'); } finally { await page.reload(); } ${late} ${wait} }`, 'step clear'],
+    [`for (;;) { ${seen} try { ${late} } finally { await page.reload(); } ${wait} }`, 'step clear'],
+    // The deadline alone still ends the loop, and a sleep is still a sleep.
+    [`for (;;) { try { ${seen} if (Date.now() > deadline) return; } finally { await page.reload(); } ${wait} }`, 'step suspected'],
+    [around('await page.waitForTimeout(3000);'), 'sleep,step suspected'],
+  ]);
+  // Around the whole loop, and around the call.
+  const sound = `for (;;) { ${seen} ${late} ${wait} }`;
+  tests([
+    [`try { ${sound} } finally { await page.reload(); }`, 'step limit'],
+    [`try { while (!(await ok.isVisible())) { ${late} ${wait} } } finally { await page.reload(); }`, 'step limit'],
+    [`try { try { ${sound} } finally { const n = 1; } } finally { await page.reload(); }`, 'step limit'],
+    [`try { ${sound} } finally { const n = 1; }`, 'step clear'],
+    [sound, 'step limit', { call: 'try { await poll(page, 5000); } finally { await page.reload(); }' }],
+    [sound, 'step clear', { call: 'try { await poll(page, 5000); } finally { const n = 1; }' }],
+    [sound, 'step limit', { call: 'await outer(page)', prefix: 'async function outer(page) { try { await poll(page, 5000); } finally { await page.reload(); } }' }],
+    [sound, 'step,step limit', { call: 'await poll(page, 5000); try { await poll(page, 5000); } finally { await page.reload(); }' }],
+    // An assertion in the try has already followed the poll; a later try is not around it.
+    [sound, 'step clear', { call: "try { await poll(page, 5000); await expect(page).toHaveURL('/a'); } finally { await page.reload(); }" }],
+    [sound, 'step clear', { call: "await poll(page, 5000); try { await page.goto('/b'); } finally { await page.reload(); }" }],
+  ]);
+  const [inside] = analyze(`import {test,expect} from '@playwright/test';
+    test('t', async ({page}) => { const deadline = Date.now() + 5000;
+      try { while (!(await page.getByText('Done').isVisible())) { ${late} ${wait} } await expect(page.getByText('Failed')).toHaveCount(0); } finally { await page.close(); } });`).tests;
+  assert.deepEqual([inside.sleeps.map(s => s.poll), inside.assertions[0].afterWait, inside.limits.some(l => l.code === 'poll-exit')], [[true], false, false]);
+});
+
+test('cyclic and very large polling loops are read within bounds', () => {
+  tests([[`for (;;) { const a = !b, b = !a; if (a) return; ${late} ${wait} }`, 'sleep suspected']]);
+  const aliases = Array.from({ length: 60 }, (_, i) => `const a${i + 1} = a${i} && a${i};`).join(' ');
+  assert.equal(polled(`for (;;) { const a0 = await ready(page); ${aliases} if (a60) return; ${late} ${wait} }`).split(' ')[1] !== 'clear', true);
 });
