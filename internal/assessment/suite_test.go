@@ -231,44 +231,78 @@ func TestAssessSuiteStopsAtCancellation(t *testing.T) {
 	}
 }
 
+// A file whose analyzer times out is analyzed once more, alone; any other
+// result is final. Every run is a real process. Which node it finds is chosen
+// here per run, so a run meant to time out never finishes, and a run meant to
+// finish has far more time than a loaded runner needs to start Node: a retry
+// with five seconds once lost that race (#232).
 func TestAssessSuiteRetriesAFileWhoseAnalyzerTimedOutOnce(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX shell fixture; Windows process ownership is tested separately")
 	}
-	node := requireNode(t)
-	previous := suiteFileTimeout
-	t.Cleanup(func() { suiteFileTimeout = previous })
-	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }
+	requireNode(t)
+	const node, hang, broken = "node", "hang", "broken"
+	previousTimeout, path := suiteFileTimeout, os.Getenv("PATH")
+	suiteFileTimeout = 2 * time.Minute
+	t.Cleanup(func() { suiteFileTimeout, analyze = previousTimeout, runHelper })
 	source := []byte("import {test,expect} from '@playwright/test';\ntest('a', () => { expect(1).toBe(1); });\n")
 	for _, test := range []struct {
-		name, slow string
-		budget     time.Duration
-		want       string
+		name string
+		runs []string // what each expected run finds
+		want string
 	}{
-		// Slow only on the first run: the retry, alone, succeeds. It needs
-		// real headroom: on the slowest CI runners under -race, Node startup
-		// alone can exceed a 2s budget and turn a transient timeout into a
-		// persistent one.
-		{"transient", "if /bin/mkdir %s 2>/dev/null; then /bin/sleep 8; fi\n", 5 * time.Second, ""},
-		// Always slow: the file stays a timeout; nothing is invented. No run
-		// is meant to finish, so the budget needs no headroom.
-		{"persistent", "/bin/sleep 8\n", time.Second, "timeout"},
+		{"first run finishes", []string{node}, ""},
+		{"transient timeout", []string{hang, node}, ""},
+		{"persistent timeout", []string{hang, hang}, "timeout"},
+		{"failure after a timeout", []string{hang, broken}, "helper-failed"},
+		{"failure that is not a timeout", []string{broken}, "helper-failed"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			suiteFileTimeout = test.budget
 			dir := t.TempDir()
-			// Trusted test paths, quoted for /bin/sh; no user-provided text.
-			wrapper := "#!/bin/sh\n" + strings.Replace(test.slow, "%s", quote(filepath.Join(dir, "first")), 1) + "exec " + quote(node) + " \"$@\"\n"
-			if err := os.WriteFile(filepath.Join(dir, "node"), []byte(wrapper), 0o700); err != nil {
-				t.Fatal(err)
+			for name, script := range map[string]string{hang: "exec /bin/sleep 600", broken: "exit 2"} {
+				if err := os.Mkdir(filepath.Join(dir, name), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, name, "node"), []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil {
+					t.Fatal(err)
+				}
 			}
-			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			t.Setenv("PATH", path) // restores what the runs below set
+			runs := 0
+			analyze = func(ctx context.Context, request helperRequest, parser string, timeout time.Duration) ([]byte, error) {
+				runs++
+				if runs > len(test.runs) {
+					t.Errorf("unexpected analyzer run %d", runs)
+					return nil, diagnostic("helper-failed")
+				}
+				found := path
+				if kind := test.runs[runs-1]; kind != node {
+					found = filepath.Join(dir, kind) + string(os.PathListSeparator) + path
+					if kind == hang {
+						timeout = 500 * time.Millisecond
+					}
+				}
+				if err := os.Setenv("PATH", found); err != nil {
+					t.Error(err)
+				}
+				return runHelper(ctx, request, parser, timeout)
+			}
 			suite, err := AssessSuite(context.Background(), []SuiteInput{{Path: "a.spec.ts", Source: source}}, nil, Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
-			if file := suite.Files[0]; file.Error != test.want || (test.want == "") != (file.Report != nil) {
-				t.Fatalf("file %+v, want error %q", file, test.want)
+			if runs != len(test.runs) {
+				t.Fatalf("the analyzer ran %d times, want %d", runs, len(test.runs))
+			}
+			file, failed := suite.Files[0], 0
+			if test.want != "" {
+				failed = 1
+			}
+			if file.Error != test.want || (test.want == "") != (file.Report != nil) || suite.Summary.Failed != failed {
+				t.Fatalf("file %+v, %d failed, want error %q", file, suite.Summary.Failed, test.want)
+			}
+			if file.Report != nil && (len(file.Report.Tests) != 1 || file.Report.Tests[0].Assertions.Count != 1) {
+				t.Fatalf("the finished run did not analyze the file: %+v", file.Report.Tests)
 			}
 		})
 	}
