@@ -3,6 +3,9 @@
 // with adb, outside the accessibility reads the driver uses. Fixed words,
 // counts and lengths only; device output is matched here and never kept.
 const {execFile} = require('node:child_process');
+const {setTimeout: delay} = require('node:timers/promises');
+// The driver's own reading of the dispatcher's focused window.
+const {parseInputFocus} = require('../../../packages/playwright/dist/android-device');
 
 // The synthetic fixture app appends one fixed-format line to its private
 // files/handled when its activity is created, when it draws its content, when
@@ -63,4 +66,51 @@ function frontWindow(adb, serial, appPackage, timeoutMs = 5000) {
   });
 }
 
-module.exports = {parseAppLog, readAppLog, frontWindow};
+// The words Android's input dispatcher uses for why it did or did not focus a
+// requested window.
+const requestResults = {OK: 'ok', NO_WINDOW: 'no-window', NOT_FOCUSABLE: 'not-focusable', NOT_VISIBLE: 'not-visible'};
+
+/** What the input dispatcher focuses, and how it answered the latest request
+ * to focus the app's window: `none` when there is no such request. The window
+ * manager can name the app as focused (frontWindow) while the dispatcher
+ * focuses nothing, and only the dispatcher decides where a touch goes (#276). */
+function parseDispatcher(text, appPackage) {
+  const lines = String(text).split('\n');
+  const start = lines.findIndex(line => /^ *FocusRequests:/.test(line));
+  let request = start < 0 ? 'unknown' : 'none';
+  for (const line of start < 0 ? [] : lines.slice(start + 1)) {
+    const found = /^ +displayId=[0-9]+, name='[0-9a-f]+ ([^ '/]+)[^']*' result='([A-Z_]+)'/.exec(line);
+    if (!found) break;
+    if (found[1] === appPackage) { request = requestResults[found[2]] ?? 'unknown'; break; }
+  }
+  return {focus: parseInputFocus(String(text), appPackage), request};
+}
+
+/** The dispatcher's facts from the device; a failed read is `unknown`. */
+function dispatcherFocus(adb, serial, appPackage, timeoutMs = 5000) {
+  return new Promise(resolve => {
+    execFile(adb, ['-s', serial, 'shell', 'dumpsys input | grep -E -A4 "^ *(FocusedWindows|FocusRequests):"'],
+      {timeout: timeoutMs, maxBuffer: 16384, encoding: 'utf8'},
+      (error, stdout) => resolve(parseDispatcher(error ? '' : stdout, appPackage)));
+  });
+}
+
+/** Measurement only (#276): after a test already failed because its relaunched
+ * app never took input focus, whether one more launch brings it. The test's
+ * outcome is decided and no control in the app is touched. */
+async function launchAgain(adb, serial, component, {launchMs = 15000, focusMs = 10000} = {}) {
+  const started = Date.now();
+  const launched = await new Promise(resolve => {
+    execFile(adb, ['-s', serial, 'shell', 'am', 'start', '-W', '-n', component], {timeout: launchMs, maxBuffer: 16384, encoding: 'utf8'},
+      (error, stdout) => resolve(!error && /^Status: ok\s*$/m.test(stdout)));
+  });
+  if (!launched) return {result: 'not-launched', ms: Date.now() - started};
+  const until = Date.now() + focusMs;
+  for (;;) {
+    const {focus} = await dispatcherFocus(adb, serial, component.split('/')[0]);
+    if (focus === 'app' || Date.now() >= until) return {result: focus === 'app' ? 'focused' : 'unfocused', ms: Date.now() - started};
+    await delay(200);
+  }
+}
+
+module.exports = {parseAppLog, readAppLog, frontWindow, parseDispatcher, dispatcherFocus, launchAgain};

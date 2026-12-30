@@ -266,7 +266,22 @@ landed elsewhere, one whose handler did not run, a handler that ran with other
 field contents, or a read that did not see what the app drew. After an
 operation timeout the driver has already stopped the emulator, so the log
 reads `unreachable` there; `cancel` and `blocked` keep their in-flight marker
-for that case. These are counts, durations, lengths and fixed words; no screen
+for that case. The operations and focus tests read the log after a failure too.
+
+The result line compares the taps the driver reported done since the last
+reset with the handlers the app logged (`taps`), and names a #276 failure in
+`signature`, which the pass-rate table repeats beside the reason:
+`no-input-focus` when open, reset or activate stopped because the app never
+took input focus, and `lost-tap-unfocused`, `lost-tap-missed` or
+`lost-tap-unhandled` when a tap was reported done and the app had no focus,
+got no touch, or was touched without its handler running. After a failure
+`dispatcher` records what the input dispatcher focuses and how it answered
+the app's focus request; the window manager's `front` can say `app` while the
+dispatcher focuses nothing. After a `relaunch_focus_none`, `secondLaunch`
+measures whether one more launch would have brought focus. It runs once the
+test has already failed, and never changes its outcome.
+
+These are counts, durations, lengths and fixed words; no screen
 text, device output or identifiers are kept. The negative controls `defect`, `state-defect`,
 `failure-capture` and `semantics-defect` qualify only when the log shows the
 tapped handler ran: a tap the driver reported done but the app never handled
@@ -392,8 +407,18 @@ when the launch was not reported, or as `relaunch_focus_other`,
 showed another window, no window, or a dump that could not be read. On a slow
 emulator a relaunch that never happened, or a window the dispatcher never
 focused, used to let reset pass while the app was not in front or every later
-tap went nowhere, though the driver reported the taps done (#276, #244). It
-clears private app data; it does not revoke server-side sessions or assign a
+tap went nowhere, though the driver reported the taps done (#276, #244).
+
+On an owned emulator `open()` and `activate()` check the same focus after
+Appium reports the app started. They wait up to 60 seconds, within their own
+bound, while the dispatcher focuses no window, then fail as
+`open_failed_input_focus` (cause `relaunch_focus_none`) or
+`relaunch_focus_none`. Another window that holds focus for two seconds, such
+as a permission dialog the test will answer, or a dump that cannot be read,
+does not fail them. The launch is never repeated. An attached phone is not
+checked.
+
+Reset clears private app data; it does not revoke server-side sessions or assign a
 new device identity to an AVD. Apps that restore authentication from a server
 or device identity need an app-owned account/session cleanup contract.
 A successful reset command also does not establish that asynchronously loaded

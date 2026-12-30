@@ -264,6 +264,12 @@ const nativePhases: Partial<Record<string, SetupPhase>> = {
  * Tests shorten the window; nothing else changes it. */
 export const launchSettle = {quietMs: 1500, boundMs: 60_000, pollMs: 200};
 
+/** On an owned emulator under Appium, the most `open` and `activate` wait for
+ * the input dispatcher to focus a window, and how long a window other than
+ * the app's (or an unreadable dump) must hold before they return anyway.
+ * Tests shorten both; nothing else changes them. */
+export const inputFocusWait = {boundMs: 60_000, settleMs: 2_000};
+
 // The owned AVD's device profile, read from its config.ini on the host. An
 // unreadable or unusual profile waits for the configuration alone.
 async function avdDeviceName(avd: string, env: NodeJS.ProcessEnv): Promise<string | undefined> {
@@ -391,6 +397,30 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
       if (Date.now() + 100 + slowest * 1.5 >= c.deadlineMs) throw failure(`relaunch_focus_${focus}`);
       await delay(100, undefined, {signal: c.signal});
       if (Date.now() >= c.deadlineMs) throw failure(`relaunch_focus_${focus}`);
+    }
+  };
+  // Appium reports a session or activateApp done without reading the input
+  // dispatcher, and a tap sent while it focuses no window is reported done
+  // and lands nowhere (#276). Wait for the app as above, but fail only on
+  // that state: another window (a permission dialog the test will answer) or
+  // a dump that could not be read, held for the short settle, proceeds.
+  const untilTakesInput = async (c: TargetContext) => {
+    const bound = {...c, deadlineMs: Math.min(c.deadlineMs, Date.now() + inputFocusWait.boundMs)};
+    let slowest = 0, heldSince: number | undefined;
+    for (;;) {
+      const started = Date.now();
+      const focus = await readInputFocus(c);
+      check(c);
+      if (focus === 'app') return;
+      const now = Date.now();
+      slowest = Math.max(slowest, now - started);
+      if (focus === 'none') heldSince = undefined;
+      else if (now - (heldSince ??= started) >= inputFocusWait.settleMs) return;
+      if (now + 100 + slowest * 1.5 >= bound.deadlineMs) {
+        if (focus !== 'none') return;
+        throw failure('relaunch_focus_none');
+      }
+      await delay(100, undefined, {signal: c.signal});
     }
   };
   // With diagnostics, the window state before the last gesture; a read that
@@ -1206,6 +1236,10 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
             if (value.capabilities?.['appium:udid'] !== undefined && value.capabilities?.udid !== undefined && value.capabilities['appium:udid'] !== value.capabilities.udid) throw failure('foreign_session');
             if (typeof value.sessionId !== 'string' || !/^[a-zA-Z0-9-]{1,128}$/.test(value.sessionId) || returnedUDID !== serial) throw failure('foreign_session');
             session = value.sessionId;
+            if (!physical) {
+              stage = 'input_focus';
+              await untilTakesInput(c);
+            }
           }
           enter('runtime_identity');
           let identity: {emulator: string} | {device: 'physical'; deviceHash: string};
@@ -1347,7 +1381,11 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
         await delay(250, undefined, {signal: c.signal});
       }
     },
-    async activate(c) { disarm(); await appCommand('mobile: activateApp', c); },
+    async activate(c) {
+      disarm();
+      await appCommand('mobile: activateApp', c);
+      if (!physical) await untilTakesInput(c);
+    },
     // The focused window's package, from the same filtered window dump the
     // baseline reads: the app's, another package's (system UI, a permission
     // controller, Settings) or none. An unreadable dump is not a state.

@@ -34,4 +34,45 @@ function stepFacts(frames) {
   return [...tests.values()].map(({status, steps, failed}) => ({status: status ?? 'none', steps, ...(failed ? {failed} : {})}));
 }
 
-module.exports = {stepFacts};
+// The fixture controls whose click handler writes to the app's log.
+const handlerRan = /^click /, handlerTouched = /^touch down (send|validate|login|sign-in)$/;
+
+/** Per test, in stream order: how many taps the driver reported done since
+ * the last reset, which clears the app's log, against what the app logged.
+ * `outcome` is `handled`, or how a missing tap was lost (#276): `unfocused`
+ * (no touch, and the window never gained input focus), `missed` (no touch,
+ * though it had gained focus) or `unhandled` (touched, but the click handler
+ * did not run). `unread` when the log cannot decide. `logs` holds each test's
+ * `readAppLog` answer; a test without one or without a reported tap has an
+ * undefined entry. */
+function tapFacts(frames, logs) {
+  const taps = new Map();
+  for (const frame of frames) {
+    if (!frame || typeof frame.testId !== 'string') continue;
+    if (!taps.has(frame.testId)) taps.set(frame.testId, 0);
+    if (frame.type !== 'step_end' || frame.status !== 'passed') continue;
+    if (frame.operation === 'reset') taps.set(frame.testId, 0);
+    if (frame.operation === 'tap') taps.set(frame.testId, taps.get(frame.testId) + 1);
+  }
+  return [...taps.values()].map((reported, i) => {
+    const app = logs[i];
+    if (!reported || !app) return undefined;
+    if (app.log !== 'read' || app.truncated) return {reported, outcome: 'unread'};
+    const handled = app.events.filter(event => handlerRan.test(event)).length;
+    const touched = app.events.filter(event => handlerTouched.test(event)).length;
+    const outcome = handled >= reported ? 'handled' : touched >= reported ? 'unhandled' : app.events.includes('focus in') ? 'missed' : 'unfocused';
+    return {reported, handled, outcome};
+  });
+}
+
+/** The #276 signature of a failed case, if it has one: `no-input-focus` when
+ * a launch, reset or activate stopped because the app never took input
+ * focus; `lost-tap-*` when a tap was reported done and the app never handled
+ * it. Anything else has none. */
+function inputSignature({driverReason, taps}) {
+  if (/^(relaunch_focus_(none|other|unknown)|open_failed_input_focus)$/.test(String(driverReason ?? ''))) return 'no-input-focus';
+  const lost = (taps ?? []).find(tap => ['unfocused', 'missed', 'unhandled'].includes(tap?.outcome));
+  return lost && `lost-tap-${lost.outcome}`;
+}
+
+module.exports = {stepFacts, tapFacts, inputSignature};

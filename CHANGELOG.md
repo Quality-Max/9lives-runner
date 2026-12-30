@@ -23,6 +23,15 @@ SDK versions.
 - The Android agent source changed. Run `9l driver install android` after
   upgrading.
 
+### Fixed
+
+- On an owned emulator, the Appium driver's `open()` and `activate()` now wait
+  until Android can deliver a tap, as `reset()` does. They could return while
+  no window had input focus: the next tap was reported done but never reached
+  the app. If focus never comes they fail as `open_failed_input_focus` or
+  `relaunch_focus_none`. A permission dialog in front does not fail them, and
+  attached phones are not affected (#276).
+
 ## 0.12.1 — 2026-12-30
 
 Update the CLI and `@9l/playwright` to 0.12.1 together, then run

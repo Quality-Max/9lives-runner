@@ -1,0 +1,122 @@
+'use strict';
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const {androidVersions} = require('../dist/android-runtime');
+const {inputFocusWait} = require('../dist/android');
+
+const pkg = 'dev.ninelives.fixture';
+const dump = owner => (owner ? `  FocusedWindows:\n    displayId=0, name='a1b2 ${owner}'` : '  FocusedWindows: <none>\n  FocusRequests: <none>') + '\n9l-input-end';
+const answers = {app: dump(`${pkg}/${pkg}.MainActivity`), other: dump('com.android.permissioncontroller/x.GrantActivity'), none: dump(), unreadable: ''};
+
+// #276: Appium reports a session or activateApp done without reading the input
+// dispatcher. A tap sent while it focuses no window goes nowhere.
+test('an owned Appium emulator returns from open and activate only once a tap can land', {skip: process.platform === 'win32' && 'owned emulators use a Unix-socket console handshake; Windows hosts are unqualified'}, async t => {
+  const cp = require('node:child_process');
+  const net = require('node:net');
+  const {EventEmitter} = require('node:events');
+  const fs = require('node:fs/promises');
+  const path = require('node:path');
+  const os = require('node:os');
+  const {createHash} = require('node:crypto');
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), '9l-focus-'));
+  const scratch = process.env.NINELIVES_TARGET_SCRATCH_DIR;
+  const wait = {...inputFocusWait};
+  t.after(async () => {
+    Object.assign(inputFocusWait, wait);
+    if (scratch === undefined) delete process.env.NINELIVES_TARGET_SCRATCH_DIR; else process.env.NINELIVES_TARGET_SCRATCH_DIR = scratch;
+    await fs.rm(dir, {recursive: true, force: true});
+  });
+  Object.assign(inputFocusWait, {boundMs: 600, settleMs: 250});
+  process.env.NINELIVES_TARGET_SCRATCH_DIR = dir;
+  const apk = path.join(dir, 'app.apk');
+  await fs.writeFile(apk, 'synthetic apk bytes');
+  const apkSHA256 = createHash('sha256').update('synthetic apk bytes').digest('hex');
+  for (const [name, version] of Object.entries({appium: androidVersions.appium, 'appium-uiautomator2-driver': androidVersions.uiautomator2})) {
+    await fs.mkdir(path.join(dir, 'node_modules', name), {recursive: true});
+    await fs.writeFile(path.join(dir, 'node_modules', name, 'package.json'), JSON.stringify({version}));
+  }
+  let focus = [], reads = 0, requests = [], commands = [], onRead = () => {};
+  t.mock.method(cp, 'execFile', (file, args, options, callback) => {
+    const cmd = args.slice(2).join(' ');
+    commands.push(cmd);
+    let result = '';
+    if (/aapt2$/.test(file)) result = `package: name='${pkg}' versionCode='7'`;
+    else if (/apksigner$/.test(file)) result = `Signer #1 certificate SHA-256 digest: ${'a1'.repeat(32)}`;
+    else if (args[0] === '-version') result = 'Android emulator version 36.1.9.0';
+    else if (cmd.includes('sys.boot_completed')) result = '1';
+    else if (cmd.includes('ro.product.cpu.abilist')) result = 'arm64-v8a';
+    else if (args[2] === 'install') result = 'Success';
+    else if (cmd.includes('dumpsys input ')) { reads++; result = answers[focus.length > 1 ? focus.shift() : focus[0]]; onRead(); }
+    queueMicrotask(() => callback(null, result, ''));
+    return new EventEmitter();
+  });
+  t.mock.method(cp, 'spawn', (file, args) => {
+    const child = new EventEmitter(); child.pid = 4321; child.exitCode = null; child.signalCode = null;
+    child.kill = signal => { child.signalCode = signal; queueMicrotask(() => child.emit('exit')); return true; };
+    const report = args.indexOf('-report-console');
+    if (report >= 0) setImmediate(() => { const socket = net.connect(args[report + 1].slice('unix:'.length), () => socket.end('5554')); });
+    return child;
+  });
+  t.mock.method(global, 'fetch', async (input, init) => {
+    const url = String(input);
+    if (init?.method === 'POST') requests.push(url.endsWith('/session') ? 'session' : JSON.parse(init.body).script);
+    const value = url.endsWith('/status') ? {ready: true} : url.endsWith('/session') ? {sessionId: 'owned', capabilities: {'appium:udid': 'emulator-5554'}} : null;
+    return new Response(JSON.stringify({value}), {status: 200});
+  });
+  const {androidTargetDriver} = require('../dist/android');
+  const context = (signal = new AbortController().signal) => ({signal, deadlineMs: Date.now() + 30000});
+  const start = async (...states) => {
+    focus = states; reads = 0; requests = []; commands = []; onRead = () => {};
+    const driver = androidTargetDriver({appId: 'own', sdkRoot: dir, toolsRoot: dir, avd: '9l_API_35', apk, apkSHA256, appPackage: pkg, activity: '.MainActivity'});
+    t.after(() => driver.close());
+    return driver;
+  };
+  const activations = () => requests.filter(script => script === 'mobile: activateApp').length;
+
+  await t.test('open waits while no window has focus and starts nothing again', async () => {
+    const driver = await start('none', 'none', 'app');
+    await driver.open(context());
+    assert.equal(reads, 3);
+    assert.deepEqual(requests, ['session']);
+    assert.ok(!commands.some(cmd => cmd.includes('am start')));
+  });
+  await t.test('open fails by name when no window ever gets focus', async () => {
+    const driver = await start('none');
+    await assert.rejects(driver.open(context()), error => error.message === '9lives Android: open_failed_input_focus' &&
+      error.cause?.message === '9lives Android: relaunch_focus_none');
+    assert.ok(reads > 1);
+    assert.deepEqual(requests.filter(script => script !== undefined && script !== 'session'), []);
+  });
+  // A permission dialog at launch is the test's to answer, and a dump that
+  // cannot be read proves nothing: neither fails an open that used to pass.
+  for (const state of ['other', 'unreadable']) await t.test(`open proceeds when focus stays ${state}`, async () => {
+    const driver = await start('none', state);
+    await driver.open(context());
+    assert.ok(reads > 2, 'the state had to hold');
+  });
+  await t.test('a launcher that loses focus to nothing is not a settled window', async () => {
+    const driver = await start('other', 'none');
+    await assert.rejects(driver.open(context()), /open_failed_input_focus$/);
+  });
+  await t.test('activate waits for focus, sends one activation and fails by name', async () => {
+    const driver = await start('app');
+    await driver.open(context());
+    focus = ['none', 'app']; reads = 0;
+    await driver.activate(context());
+    assert.equal(reads, 2);
+    assert.equal(activations(), 1);
+    focus = ['none'];
+    await assert.rejects(driver.activate(context()), error => error.message === '9lives Android: relaunch_focus_none');
+    assert.equal(activations(), 2);
+  });
+  await t.test('cancellation ends the wait', async () => {
+    const driver = await start('app');
+    await driver.open(context());
+    Object.assign(inputFocusWait, {boundMs: 20000});
+    const controller = new AbortController();
+    focus = ['none']; onRead = () => controller.abort();
+    const started = Date.now();
+    await assert.rejects(driver.activate(context(controller.signal)));
+    assert.ok(Date.now() - started < 5000);
+  });
+});

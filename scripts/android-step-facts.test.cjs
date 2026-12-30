@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const {stepFacts} = require('./android-step-facts.cjs');
+const {stepFacts, tapFacts, inputSignature} = require('./android-step-facts.cjs');
 
 // A protocol-shaped test: fixture steps around target steps, the last of
 // which may stop with a status and reason.
@@ -66,4 +66,46 @@ test('only fixed words are kept: other text becomes `other` or is dropped', () =
 test('frames without a test, and a test that never ended, are handled', () => {
   assert.deepEqual(stepFacts([]), []);
   assert.deepEqual(stepFacts([{type: 'run_started'}, null, {type: 'step_end', testId: 'a', operation: 'open', status: 'passed'}]), [{status: 'none', steps: 1}]);
+});
+
+const read = (...events) => ({log: 'read', events});
+const touched = control => [`touch down ${control}`, `touch up ${control}`];
+
+test('a tap reported done is compared with what the app handled', () => {
+  const transfer = traced('a', ['open', 'reset', 'fill', 'fill', 'tap', 'assert-text'], {step: 'failed', reason: 'assertion_failed', test: 'failed'});
+  const fills = ['create', 'drawn', 'focus in', ...touched('recipient'), ...touched('amount')];
+  assert.deepEqual(tapFacts(transfer, [read(...fills, ...touched('send'), 'click send 1 3')]), [{reported: 1, handled: 1, outcome: 'handled'}]);
+  // The fills' own touches never count for the lost tap on send.
+  assert.deepEqual(tapFacts(transfer, [read(...fills)]), [{reported: 1, handled: 0, outcome: 'missed'}]);
+  assert.deepEqual(tapFacts(transfer, [read(...fills, ...touched('send'))]), [{reported: 1, handled: 0, outcome: 'unhandled'}]);
+  // The 2026-11-27 local failure: no focus, no touch, no handler.
+  assert.deepEqual(tapFacts(transfer, [read('create', 'drawn')]), [{reported: 1, handled: 0, outcome: 'unfocused'}]);
+  assert.deepEqual(tapFacts(transfer, [{log: 'unreachable'}]), [{reported: 1, outcome: 'unread'}]);
+  assert.deepEqual(tapFacts(transfer, [{...read('create'), truncated: true}]), [{reported: 1, outcome: 'unread'}]);
+  assert.deepEqual(tapFacts(transfer, []), [undefined]);
+});
+
+test('only completed taps since the last reset count, per test', () => {
+  // A tap that failed was not reported done; a reset clears the app's log.
+  assert.deepEqual(tapFacts(traced('a', ['open', 'reset', 'tap'], {step: 'failed', reason: 'operation_timeout'}), [read('create')]), [undefined]);
+  assert.deepEqual(tapFacts(traced('a', ['open', 'tap', 'reset', 'assert-text']), [read('create', 'drawn out')]), [undefined]);
+  // The 2026-12-26 isolation-defect run: with reset suppressed, the second
+  // test's tap followed an open whose app never took focus.
+  const frames = [
+    ...traced('first', ['open', 'reset', 'assert-text', 'tap', 'assert-text', 'assert-text'], {step: 'failed', reason: 'assertion_failed', test: 'failed'}),
+    ...traced('second', ['open', 'reset', 'assert-text', 'tap', 'assert-text'], {step: 'failed', reason: 'assertion_failed', test: 'failed'}),
+  ];
+  const taps = tapFacts(frames, [read('create', 'drawn out', 'focus in', ...touched('sign-in'), 'click sign-in'), read('create', 'drawn out')]);
+  assert.deepEqual(taps.map(tap => tap.outcome), ['handled', 'unfocused']);
+  assert.equal(inputSignature({taps}), 'lost-tap-unfocused');
+});
+
+test('missing focus after a launch and a lost tap have different signatures', () => {
+  for (const driverReason of ['relaunch_focus_none', 'relaunch_focus_other', 'relaunch_focus_unknown', 'open_failed_input_focus'])
+    assert.equal(inputSignature({driverReason}), 'no-input-focus');
+  assert.equal(inputSignature({driverReason: '', taps: [undefined, {reported: 1, handled: 0, outcome: 'missed'}]}), 'lost-tap-missed');
+  // Another failure is never named as either: a handled tap, an unread log,
+  // a relaunch that was not reported, or no facts at all.
+  for (const facts of [{taps: [{outcome: 'handled'}]}, {taps: [{outcome: 'unread'}]}, {driverReason: 'relaunch_failed'}, {driverReason: 'operation_timeout'}, {}])
+    assert.equal(inputSignature(facts), undefined);
 });

@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
-const {parseAppLog, readAppLog, frontWindow} = require('../testdata/sdk/android/device-facts.cjs');
+const {parseAppLog, readAppLog, frontWindow, parseDispatcher, dispatcherFocus, launchAgain} = require('../testdata/sdk/android/device-facts.cjs');
 
 test('the fixture grammar is kept in order', () => {
   const log = 'create\ndrawn\nclick send 1 3\n';
@@ -59,4 +59,30 @@ test('the focused window is the app, another one or unknown, never its name', po
   assert.equal(await frontWindow(focus('com.android.systemui'), 's', 'dev.ninelives.fixture'), 'other');
   assert.equal(await frontWindow(fakeAdb(t, 'printf "  mCurrentFocus=null\\n"'), 's', 'dev.ninelives.fixture'), 'unknown');
   assert.equal(await frontWindow(fakeAdb(t, 'exit 1'), 's', 'dev.ninelives.fixture'), 'unknown');
+});
+
+// The hosted #276 failures: the window manager named the app as focused while
+// the dispatcher focused nothing. The dispatcher says why.
+test('the dispatcher facts name the focus and the answer to the app\x27s request, never a window', () => {
+  const app = 'dev.ninelives.fixture', window = `a1b2 ${app}/${app}.MainActivity`;
+  const requested = result => `  FocusedWindows: <none>\n  FocusRequests:\n    displayId=0, name='${window}' result='${result}'\n`;
+  assert.deepEqual(parseDispatcher(`  FocusedWindows:\n    displayId=0, name='${window}'\n  FocusRequests:\n    displayId=0, name='${window}' result='OK'\n`, app), {focus: 'app', request: 'ok'});
+  assert.deepEqual(parseDispatcher(requested('NOT_VISIBLE'), app), {focus: 'none', request: 'not-visible'});
+  assert.deepEqual(parseDispatcher(requested('NO_WINDOW'), app), {focus: 'none', request: 'no-window'});
+  assert.deepEqual(parseDispatcher(requested('NOT_FOCUSABLE'), app), {focus: 'none', request: 'not-focusable'});
+  assert.deepEqual(parseDispatcher(requested('SOMETHING_NEW'), app), {focus: 'none', request: 'unknown'});
+  assert.deepEqual(parseDispatcher(requested('OK').replaceAll(app, 'com.example.secret'), app), {focus: 'none', request: 'none'});
+  assert.deepEqual(parseDispatcher('  FocusedWindows: <none>\n  FocusRequests: <none>\n', app), {focus: 'none', request: 'none'});
+  assert.deepEqual(parseDispatcher('', app), {focus: 'unknown', request: 'unknown'});
+});
+
+test('one more launch is measured as focused, unfocused or not launched', posix, async t => {
+  const component = 'dev.ninelives.fixture/.MainActivity';
+  const answering = focused => fakeAdb(t, `case "$*" in\n*"am start -W -n ${component}") echo "Status: ok";;\n*"dumpsys input"*) ${focused
+    ? 'printf "  FocusedWindows:\\n    displayId=0, name=\'a1 dev.ninelives.fixture/x\'\\n"' : 'echo "  FocusedWindows: <none>"'};;\n*) exit 9;;\nesac`);
+  assert.equal((await launchAgain(answering(true), 's', component)).result, 'focused');
+  assert.equal((await launchAgain(answering(false), 's', component, {focusMs: 300})).result, 'unfocused');
+  assert.equal((await launchAgain(fakeAdb(t, 'echo "Status: timeout"'), 's', component)).result, 'not-launched');
+  assert.equal((await launchAgain(fakeAdb(t, 'exit 1'), 's', component)).result, 'not-launched');
+  assert.deepEqual(await dispatcherFocus(fakeAdb(t, 'exit 1'), 's', 'dev.ninelives.fixture'), {focus: 'unknown', request: 'unknown'});
 });
