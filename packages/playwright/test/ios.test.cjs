@@ -704,10 +704,14 @@ test('a failed restart names launch failure, exit, background, missing frame or 
   const {iosRestartFailure} = require('../dist/ios');
   const live = ['running', 'blocked', 'busy'];
   for (const reply of ['missing', 'expired', undefined]) {
-    assert.equal(iosRestartFailure(false, reply, 'gone'), 'launch_failed');
+    assert.equal(iosRestartFailure(false, reply, 'gone', 'running'), 'launch_failed');
     assert.equal(iosRestartFailure(true, reply, 'gone'), 'exited');
     assert.equal(iosRestartFailure(true, reply, 'stopped'), 'stopped');
   }
+  // The app is gone after terminate() whether or not anyone launched it.
+  assert.equal(iosRestartFailure(false, undefined, 'gone', 'stopped'), 'observer_unavailable');
+  assert.equal(iosRestartFailure(false, undefined, 'gone', 'gone'), 'observer_unavailable');
+  assert.equal(iosRestartFailure(false, undefined, 'gone', 'unread'), 'unknown');
   for (const process of live) {
     assert.equal(iosRestartFailure(false, 'missing', process), 'background');
     assert.equal(iosRestartFailure(true, 'missing', process), 'background');
@@ -725,13 +729,13 @@ test('a failed restart names launch failure, exit, background, missing frame or 
 test('the supported iOS restart activates through XCTest, waits for a frame and diagnoses within the original deadline', async () => {
   const {iosRestart} = require('../dist/ios');
   const {DeviceReplyError, DeviceDisconnectedError} = require('../dist/device-protocol');
-  const run = async ({activate, viewport, process = 'running', probeMs = 0, budget = 4000, signal = new AbortController().signal}) => {
-    const calls = [], probes = [];
+  const run = async ({activate, viewport, process = 'running', observer = 'running', probeMs = 0, budget = 4000, signal = new AbortController().signal}) => {
+    const calls = [], probes = [], observed = [];
     const deadlineMs = Date.now() + budget;
     const agent = {async call(ctx, op) {
       calls.push({op, deadlineMs: ctx.deadlineMs, at: Date.now()});
       const step = op === 'activate' ? activate : op === 'viewport' ? viewport : () => { throw Error('unexpected ' + op); };
-      return step ? step() : (op === 'viewport' ? ['390', '844'] : []);
+      return step ? step(ctx) : (op === 'viewport' ? ['390', '844'] : []);
     }};
     const appProcess = async ctx => {
       probes.push(ctx.deadlineMs);
@@ -739,11 +743,14 @@ test('the supported iOS restart activates through XCTest, waits for a frame and 
       return process;
     };
     let error;
-    try { await iosRestart(() => agent, appProcess, {signal, deadlineMs}); } catch (e) { error = e; }
-    return {calls, probes, error, deadlineMs, finished: Date.now()};
+    try { await iosRestart(() => agent, appProcess, async ctx => { observed.push(ctx.deadlineMs); return observer; }, {signal, deadlineMs}); } catch (e) { error = e; }
+    return {calls, probes, observed, error, deadlineMs, finished: Date.now()};
   };
   const reply = code => () => { throw new DeviceReplyError(code); };
   const closed = () => { throw new DeviceDisconnectedError('connection_closed'); };
+
+  // The real channel closes itself when the wait runs out.
+  const silent = ctx => new Promise((_, reject) => setTimeout(() => reject(new DeviceDisconnectedError('connection_closed')), ctx.deadlineMs - Date.now()));
 
   // A delayed first frame is waited for; the agent reads no screen content
   // and nothing here asserts one. The waits keep a share for the diagnosis.
@@ -758,14 +765,18 @@ test('the supported iOS restart activates through XCTest, waits for a frame and 
   for (const call of ok.calls) assert.ok(call.deadlineMs <= ok.deadlineMs - reserved);
   assert.deepEqual(ok.probes, []);
 
-  for (const [name, faults, expected] of [
+  for (const [name, faults, expected, observed = 0] of [
     ['launch failed', {activate: reply('missing'), process: 'gone'}, 'launch_failed'],
     ['live background process', {activate: reply('missing'), process: 'running'}, 'background'],
     ['exit after foreground', {viewport: reply('expired'), process: 'gone'}, 'exited'],
     ['foreground without a frame', {viewport: reply('expired'), process: 'busy'}, 'no_frame'],
     ['suspended process', {viewport: reply('missing'), process: 'stopped'}, 'stopped'],
     ['observer closed, live process', {activate: closed, process: 'running'}, 'observer_unavailable'],
-    ['observer closed, no process', {activate: closed, process: 'gone'}, 'launch_failed'],
+    ['observer closed, no process', {activate: closed, process: 'gone'}, 'observer_unavailable', 0],
+    ['launch still pending in a live observer', {activate: silent, process: 'gone', budget: 1200}, 'launch_failed', 1],
+    ['frozen observer, app never launched', {activate: silent, process: 'gone', observer: 'stopped', budget: 1200}, 'observer_unavailable', 1],
+    ['silent observer that cannot be read', {activate: silent, process: 'gone', observer: 'unread', budget: 1200}, 'unknown', 1],
+    ['silent observer after the foreground', {viewport: silent, process: 'gone', budget: 1200}, 'exited', 0],
     ['observer closed, unread process', {viewport: closed, process: 'unread'}, 'observer_unavailable'],
   ]) {
     const result = await run(faults);
@@ -774,6 +785,7 @@ test('the supported iOS restart activates through XCTest, waits for a frame and 
     assert.equal(result.probes.length, 1, name);
     assert.ok(result.probes[0] <= result.deadlineMs - 100, name);
     assert.ok(result.finished <= result.deadlineMs, name);
+    assert.equal(result.observed.length, observed, name);
     // Never a second activation or a relaunch outside XCTest.
     assert.equal(result.calls.filter(call => call.op === 'activate').length, 1, name);
   }

@@ -31,6 +31,7 @@
     "smoke:android-agent": "npm run build && node scripts/android-agent-smoke.cjs",
     "smoke:apksim": "npm run build && node scripts/apksim-smoke.cjs",
     "smoke:ios-agent": "npm run build && node scripts/ios-agent-smoke.cjs",
+    "smoke:ios-restart": "npm run build && node scripts/ios-restart-smoke.cjs",
     "smoke:ios": "npm run build && node scripts/ios-smoke.cjs"
   },
   "devDependencies": {

@@ -18,6 +18,16 @@ SDK versions.
 
 - The Android agent source changed. Run `9l driver install android` after
   upgrading.
+- The iOS agent source changed. Run `9l driver install ios` after upgrading.
+
+### Fixed
+
+- Native iOS `browserState()` no longer keeps answering `other` after the app
+  was relaunched outside the agent, or `app` after it was terminated there.
+  The agent never let XCTest deliver the change while it waited for requests
+  (#432).
+- A native iOS restart whose agent is frozen or gone is reported as
+  `restart_observer_unavailable`, not `restart_launch_failed` (#432).
 
 ## 0.12.1 — 2026-12-30
 
