@@ -238,7 +238,17 @@ operation sequence per test, exact failed/passed terminal outcomes and passing
 fixture teardown. `isolation-defect` disables reset in the fixture driver;
 the second test must fail its final session assertion after successful
 persistence checks and the final reset. Earlier assertion failures or failed
-fixture/hook steps cannot qualify either case. The deliberate failures
+fixture/hook steps cannot qualify either case. A session status that left
+the screen fails a text assertion just as a wrong value does, so both cases
+also require the receipt's layer record to say the status was still on screen
+at each deliberate failure, and the fixture app's own log to say what each
+launch since the last data clearing drew: signed out after a real reset,
+signed in with reset disabled. A log that could not be read does not qualify.
+A clear that did not succeed fails as `reset_failed`, and a relaunch that did
+not bring the app to the front as `relaunch_failed` or `relaunch_focus_*`,
+before any session is read. This covers state on the device only: the fixture
+has no server, so it says nothing about an app whose backend restores a login
+for the same device identity after its data was cleared. The deliberate failures
 make the inner jobs fail; only the harness's exact outcome checks qualify them.
 With reset disabled the app is never relaunched, so that final assertion keeps
 the ordinary five-second bound instead of the 90-second cold-relaunch
@@ -434,7 +444,8 @@ Appium reports the app started. This phase lasts up to 60 seconds, within the
 operation's own bound, and each read gets only what is left of it. If no
 window has focus when it ends they fail as `relaunch_focus_none`, and if a
 read outlasts it as `relaunch_focus_unknown`; focus first reported after it
-does not count. An adb failure keeps its own reason. A failed open is named
+does not count. If the operation's own bound ends the read first, that is the
+operation's deadline. An adb failure keeps its own reason. A failed open is named
 `open_failed_input_focus` with that reason as its cause. Another window that
 holds focus for two seconds, such as a permission dialog the test will answer,
 or a dump that is answered but cannot be understood, does not fail them. The

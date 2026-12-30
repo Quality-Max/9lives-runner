@@ -492,6 +492,12 @@ uses a monotonic clock and excludes teardown, subsequent resets and test
 actions. It does not send these timings to the engine. Measure the first
 successful control assertion separately to include UI readiness.
 
+On native Android, `driver.launchTimings?.()` splits the `launch` phase.
+`settle` is the wait for the emulator's configuration, `start` is Android's
+activity start, and `late-frame` is the read-only confirmation after Android's
+own wait expired. A missing part was never entered. The receipt keeps the
+single `launch` phase.
+
 On Android, compare `bootstatus`, `clear-data` and `broadcast-barrier`
 separately. The barrier waits for pending work across process queues.
 A long wait alone cannot identify the responsible process. A progress
@@ -499,6 +505,9 @@ message is never sufficient to proceed. The final confirmation is required
 before the app starts. Native cold boots skip the emulator boot animation.
 The driver still waits for guest boot completion and uses the configured
 AVD core count. Snapshot restores use the original launch flags.
+
+To repeat clean opens and compare the phases by boot mode, see
+[measuring native startup](native-startup.md).
 
 ### Observations inside the iOS server phase
 
@@ -850,6 +859,10 @@ Run `npm run smoke:ios-agent -- login` on an English Simulator to exercise
 Return, a password sheet, an unrelated sheet with identical buttons,
 a notification request, rejection of an underlying button and
 the app's own confirmation. This case is also in the local `--all` set.
+Its password sheet is an imitation drawn by the fixture. To decline the sheet
+that iOS itself presents, run `npm run smoke:ios-agent -- save-password` with
+`NINELIVES_IOS_OS=27.2`; see
+[which runtimes were checked](ios-driver.md#the-save-password-sheet).
 
 ## Wire contract
 

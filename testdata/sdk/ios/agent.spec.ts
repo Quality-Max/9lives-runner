@@ -7,7 +7,7 @@ import {appendFileSync, readdirSync, readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 
 const mode = process.env.NINELIVES_IOS_CASE ?? 'healthy';
-if (!['healthy', 'login', 'defect', 'ambiguous', 'label-only', 'agent-lost', 'app-stopped'].includes(mode)) throw new Error('invalid fixture');
+if (!['healthy', 'login', 'save-password', 'defect', 'ambiguous', 'label-only', 'agent-lost', 'app-stopped'].includes(mode)) throw new Error('invalid fixture');
 const fault = mode === 'agent-lost' || mode === 'app-stopped';
 const os = process.env.NINELIVES_IOS_OS ?? '27.0';
 if (!/^[0-9]{1,3}(\.[0-9]{1,5}){1,2}$/.test(os)) throw new Error('invalid runtime');
@@ -131,6 +131,21 @@ if (mode === 'login') {
     await app.answerAlert('Allow', {timeoutMs: 15000});
     // @9l-outcome notifications-allowed
     await app.getByTestId('home.status').toHaveText('Notifications on', 15000);
+  });
+} else if (mode === 'save-password') {
+  // The fixture has no such sheet of its own: only iOS can present this one.
+  test('the Save Password sheet iOS presents is declined only on request', async ({app}) => {
+    await app.open({timeoutMs: 600000});
+    await app.getByTestId('username').fill('ada@example.com', {timeoutMs: 60000});
+    await app.getByTestId('password').fill('synthetic-only', {submit: true, timeoutMs: 30000});
+    // Waits for the sheet, finds no such button and presses nothing.
+    await assert.rejects(driver.answerAlert!('Not now', context()), {code: 'missing'});
+    assert.equal(await app.declineSavePassword({waitMs: 0}), true);
+    assert.equal(await app.declineSavePassword({waitMs: 0}), false);
+    // While the sheet is up, this button behind it cannot be used.
+    await app.getByTestId('continue').tap({timeoutMs: 15000});
+    // @9l-outcome save-offer-declined
+    await app.getByTestId('home.status').toHaveText('Continued', 15000);
   });
 } else test('9lives XCTest agent transfers the entered amount', async ({app}) => {
   await app.open({timeoutMs: 600000});

@@ -1601,6 +1601,10 @@ test('owned emulator checks the APK against the device, replaces a blocking inst
           assert.deepEqual(native.setup(), {stage: 'open', phase: 'launch', classification: 'unknown', reason}, label);
         } finally { await native.close(); process.env.ANDROID_AVD_HOME = previousHome; }
         assert.equal(configurationReplies.length, 0, label);
+        // The wait for the emulator is told apart from Android's own start.
+        const parts = native.launchTimings();
+        assert.deepEqual(Object.keys(parts), reason === 'launch-configuration-unsettled' ? ['settle'] : ['settle', 'start'], label);
+        assert.ok(Math.abs(Object.values(parts).reduce((sum, ms) => sum + ms, 0) - native.openTimings().launch) <= 1, label);
         assert.equal(reads().length, configurationReads, label);
         assert.equal(reads().every(cmd => cmd.includes('emulation\\.pixel_6') === !!home), true, label);
         const launch = commands.findIndex(cmd => cmd.startsWith('shell am start '));
@@ -1816,6 +1820,7 @@ test('owned emulator checks the APK against the device, replaces a blocking inst
               assert.equal(probe.snapshots, 1);
             }
             assert.deepEqual(probe.budgets, Array(count).fill(short ? 80 : 10000), label);
+            assert.deepEqual(Object.keys(instance.launchTimings()), count ? ['settle', 'start', 'late-frame'] : ['settle', 'start'], label);
             assert.equal(reads.length, 0, label);
             if (label === 'foreign focus') assert.equal(probe.snapshots, 0);
             assert.equal(ran('shell am start -W '), 1, label);
@@ -1835,6 +1840,11 @@ test('owned emulator checks the APK against the device, replaces a blocking inst
       t.after(() => native.close());
       await assert.rejects(native.activate(context()), /session_unavailable$/);
       await native.openClean(context());
+      const settledParts = native.launchTimings();
+      assert.deepEqual(Object.keys(settledParts), ['settle', 'start']);
+      // Focus has its own phase and restarts are not part of the open.
+      assert.ok('focus' in native.openTimings());
+      t.after(() => assert.deepEqual(native.launchTimings(), settledParts));
       await t.test('restart preserves data and Back requires our focused window', async () => {
         commands = [];
         await native.terminate(context());

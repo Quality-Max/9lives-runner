@@ -30,6 +30,7 @@ var analysisLimits = map[string]string{
 	"nested-function":        "Assertions in nested functions may not execute or may execute later.",
 	"conditional-flow":       "Conditional control flow prevents complete assertion analysis.",
 	"loop":                   "A loop repeats a fixed wait an unknown number of times; the order of waits and assertions across iterations was not analyzed.",
+	"poll-exit":              "An absence check follows a polling loop, and not every way out of that loop could be tied to a page observation; whether the loop only waited is unknown.",
 	"shadowed-binding":       "An imported test or expect binding is shadowed; affected matcher calls were excluded.",
 	"runtime-skip":           "A body-level skip or fixme depends on runtime behavior that was not evaluated.",
 	"unresolved-helper":      "A helper call was not resolved; assertions inside that helper remain unknown.",

@@ -1,6 +1,6 @@
 import {managed} from './device-batch';
 import {crc32, inflateSync} from 'node:zlib';
-import {OpenTimings} from './open-timings';
+import {OpenTimings, type LaunchPart} from './open-timings';
 import {spawn, type ChildProcess, execFile} from 'node:child_process';
 import {createHash, randomUUID} from 'node:crypto';
 import {mkdir, mkdtemp, readFile, rm, symlink, writeFile, stat} from 'node:fs/promises';
@@ -19,7 +19,7 @@ import {installedDriver} from './installed-driver';
 import {deviceAgentActions, type TextLabels} from './device-agent';
 import {allocatedPort, releaseForward, type AndroidForward} from './android-forward';
 import {agentPackage, androidAgentSocket, androidFailure as failure, connectAndroidAgent, hostGatewayProbe, waitForHostGateway} from './android-agent';
-import {command, freePort, stop, timeout} from './android-process';
+import {command, freePort, ranOutOfTime, stop, timeout} from './android-process';
 import {androidVersions, validAndroidRuntime, type AndroidRuntime} from './android-runtime';
 import {androidDefaults, androidToolPaths, androidToolingPaths} from './android-env';
 export {nativeApksimTargetDriver, type NativeApksimTargetOptions} from './apksim';
@@ -405,23 +405,27 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
   // that state was read or the phase ran out during a read: another window
   // (a permission dialog the test will answer) or an unreadable dump, held
   // for the short settle, proceeds. Every read gets only what is left of the
-  // phase. A read that fails or answers after it is no reading: it neither
-  // accepts focus nor claims there was none.
+  // phase. A read that runs out of time or answers after it is no reading: it
+  // neither accepts focus nor claims there was none. When the operation ends
+  // first, or with the phase, running out is the operation's deadline.
   const untilTakesInput = async (c: TargetContext) => {
-    const bound = {...c, deadlineMs: Math.min(c.deadlineMs, Date.now() + inputFocusWait.boundMs)};
+    const phaseEndMs = Date.now() + inputFocusWait.boundMs;
+    const bound = {...c, deadlineMs: Math.min(c.deadlineMs, phaseEndMs)};
     let slowest = 0, heldSince: number | undefined;
     for (;;) {
       const started = Date.now();
       let focus: InputFocus;
       try { focus = await readInputFocus(bound); } catch (error) {
         // Cancellation, the operation's own bound and a closed driver keep
-        // their meaning, and an adb failure within the phase its reason.
+        // their meaning, and an adb failure its reason.
         check(c);
-        if (Date.now() < bound.deadlineMs - 5) throw error;
-        throw failure('relaunch_focus_unknown');
+        if (!ranOutOfTime(error)) throw error;
+        throw failure(c.deadlineMs <= phaseEndMs ? 'deadline' : 'relaunch_focus_unknown');
       }
-      check(c);
+      // Read the clock before the check: past the operation's own bound, the
+      // check then always names it.
       const now = Date.now();
+      check(c);
       if (now >= bound.deadlineMs) throw failure('relaunch_focus_unknown');
       if (focus === 'app') return;
       slowest = Math.max(slowest, now - started);
@@ -432,8 +436,9 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
       };
       if (now + 100 + slowest * 1.5 >= bound.deadlineMs) return ended();
       await delay(100, undefined, {signal: c.signal});
+      const over = Date.now() >= bound.deadlineMs;
       check(c);
-      if (Date.now() >= bound.deadlineMs) return ended();
+      if (over) return ended();
     }
   };
   // With diagnostics, the window state before the last gesture; a read that
@@ -874,6 +879,7 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
     if (report !== 'ok') {
       launchFailure = report;
       if (!clean || report !== 'launch-am-timeout') throw failure('launch_failed');
+      launchTimings.enter('late-frame');
       await waitForLateFrame(c);
       launchFailure = undefined;
     } else {
@@ -959,11 +965,13 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
     check(c);
   };
   const timings = new OpenTimings();
+  const launchTimings = new OpenTimings<LaunchPart>();
   let stage = 'configuration';
   let phase: SetupPhase | undefined;
   const enter = (next: string, part = nativePhases[next]) => {
     stage = next;
     if (native && part) {
+      if (phase === 'launch' && part !== 'launch') launchTimings.finish();
       phase = part;
       timings.enter(part);
     }
@@ -1207,7 +1215,11 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
               await clearAppData(c, 'clear', () => enter('clear_app_data', 'broadcast-barrier'));
             }
             enter('app_launch');
-            if (!physical) await untilConfigurationSettles(c);
+            if (!physical) {
+              launchTimings.enter('settle');
+              await untilConfigurationSettles(c);
+            }
+            launchTimings.enter('start');
             await openActivity(c, clean);
           } else {
             const appiumPort = await freePort();
@@ -1312,8 +1324,10 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
             check(c);
             evidence = runtime;
           } else evidence = {...metadata, ...identity, ...androidVersions};
+          launchTimings.finish();
           timings.finish();
         } catch (error) {
+          launchTimings.finish();
           timings.finish();
           closed = true; await cleanup();
           if (error instanceof TargetSetupError) {
@@ -1617,6 +1631,7 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
   };
   const owned: TargetDriver = {kind, appId, version, capabilities, open, openClean: c => open(c, true), reset, runtime, close,
     openTimings: () => timings.snapshot(),
+    ...(native ? {launchTimings: () => launchTimings.snapshot()} : {}),
     setup: () => opening && !evidence && phase
       ? {stage: 'open', phase, classification: 'unknown', reason: launchFailure ?? 'device-state-unknown'} : undefined,
     deviceSerial: () => agent && !closed ? serial : undefined,

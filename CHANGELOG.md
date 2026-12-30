@@ -8,6 +8,18 @@ SDK versions.
 
 ### Added
 
+- The opt-in `save-password` smoke checks the sheet iOS presents after login.
+  The native agent's `declineSavePassword()` and Appium's
+  `answerAlert('Not Now')` both declined it on an iOS 27.2 Simulator
+  with a synthetic app (#292). See the
+  [commands and tested runtimes](docs/ios-driver.md#the-save-password-sheet).
+- Native Android drivers expose `launchTimings()`. It separates the wait for
+  the emulator's configuration from the activity start and a late first frame,
+  which `openTimings()` reports as one `launch` phase. A new source-checkout
+  script, `npm run measure:startup`, repeats clean Android and iOS opens and
+  summarizes them by phase and boot mode. See
+  [measuring native startup](docs/native-startup.md) (#430). Startup behavior,
+  receipts and defaults are unchanged.
 - Native iOS drivers expose `agentTimings()` for the start of `xcodebuild`,
   runner installation and launch observations, connection and identification.
   The iOS smoke prints these milestones to show how far startup progressed
@@ -47,6 +59,16 @@ SDK versions.
 - The Android agent source changed. Run `9l driver install android` after
   upgrading.
 - The iOS agent source changed. Run `9l driver install ios` after upgrading.
+- `9l assess` tells the step of a bounded polling loop from a sleep. A
+  `waitForTimeout` that leads to another iteration of a loop ended by a finite
+  `Date.now()` deadline is now the informational `fixed-wait/poll-step`. An
+  absence check after the loop gets no `absence-after-wait` when every exit
+  except a throw follows a successful page read. The warning remains when
+  the deadline alone can end the loop. Unclear exits get the new
+  `analysis-limit/poll-exit`. Bare sleeps keep both findings. See
+  [polling loops](docs/test-assessment.md#polling-loops). Policy is
+  `assessment-source-v24` and the analyzer helper version is 21. Save a new
+  assessment baseline after upgrading (#382).
 
 ### Fixed
 
@@ -56,8 +78,6 @@ SDK versions.
   (#432).
 - A native iOS restart whose agent is frozen or gone is reported as
   `restart_observer_unavailable`, not `restart_launch_failed` (#432).
-
-### Fixed
 
 - Agent provenance starts Git once per capture instead of three times, so a
   heavily loaded machine is less likely to use up the capture's five seconds

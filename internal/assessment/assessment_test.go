@@ -929,6 +929,175 @@ func TestAssessFlagsWaitThenAbsence(t *testing.T) {
 	}
 }
 
+// The two helpers of #382: a poll that can time out, whose caller asserts the
+// result, and one that ends only on a page observation or a throw. Neither is a
+// sleep. The same absence check after a bare wait keeps both findings, and
+// after a poll that may only have waited it keeps a concern or gets a limit.
+func TestAssessTellsPollingStepsFromSleeps(t *testing.T) {
+	requireNode(t)
+	source := []byte(`import { test, expect, Page, Download } from '@playwright/test';
+
+// A: a bounded poll. The 50 ms wait is the loop's step.
+async function downloadWithin(page: Page, ms: number, action: () => Promise<void>): Promise<Download | null> {
+  let caught: Download | null = null;
+  const onDownload = (d: Download) => { caught ??= d; };
+  page.on('download', onDownload);
+  try {
+    await action();
+    const deadline = Date.now() + ms;
+    while (!caught && Date.now() < deadline) await page.waitForTimeout(50);
+    return caught;
+  } finally {
+    page.off('download', onDownload);
+  }
+}
+
+// B: reload until the list shows the rows or the error page. It returns only
+// on one of those two observations, and throws on the deadline.
+async function openListShowing(page: Page, titles: string[]): Promise<void> {
+  const deadline = Date.now() + 60_000;
+  for (;;) {
+    await page.goto('/orders');
+    if (await page.getByText('Something went wrong').isVisible()) return;
+    const shown = await Promise.all(titles.map((t) => page.getByRole('link', { name: t }).count()));
+    if (shown.every((n) => n === 1)) return;
+    if (Date.now() > deadline) throw new Error('the list never showed the orders');
+    await page.waitForTimeout(3_000);
+  }
+}
+
+test('a report download starts', async ({ page }) => {
+  await page.goto('/reports');
+  const download = await downloadWithin(page, 5_000, () => page.getByRole('button', { name: 'Export' }).click());
+  expect(download).not.toBeNull();
+});
+
+test('the list renders the new orders without its error page', async ({ page }) => {
+  await openListShowing(page, ['Order A', 'Order B']);
+  await expect(page.getByText('Something went wrong')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Order A' })).toHaveCount(1);
+});
+
+test('bare sleep', async ({ page }) => {
+  await page.waitForTimeout(3000);
+  await expect(page.getByText('Something went wrong')).toHaveCount(0);
+});
+
+test('a poll that may have timed out', async ({ page }) => {
+  await downloadWithin(page, 5_000, async () => {});
+  await expect(page.getByText('Something went wrong')).toHaveCount(0);
+});
+
+test('a list that may be empty', async ({ page }) => {
+  await openListShowing(page, []);
+  await expect(page.getByText('Something went wrong')).toHaveCount(0);
+});
+`)
+	report, err := Assess(context.Background(), source, nil, Options{Titles: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, test := range report.Tests {
+		var rules []string
+		for _, f := range test.Findings {
+			if f.Rule != "analysis-limit" || f.Code == "poll-exit" {
+				rules = append(rules, FindingRule(f)+"["+f.Classification+"]@"+fmt.Sprint(f.Line))
+			}
+		}
+		got = append(got, strings.Join(rules, ",")+" "+test.Dimensions["assertionAdequacy"]+"/"+test.Dimensions["engineeringQuality"])
+	}
+	want := []string{
+		"fixed-wait/poll-step[informational]@11 unknown/unknown",
+		"fixed-wait/poll-step[informational]@28 unknown/unknown",
+		"fixed-wait[demonstrated]@45,absence-after-wait[suspected]@46 concern/concern",
+		"fixed-wait/poll-step[informational]@11,absence-after-wait[suspected]@51 concern/unknown",
+		"analysis-limit/poll-exit[unsupported]@56,fixed-wait/poll-step[informational]@28 unknown/unknown",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("polling findings:\n%s", strings.Join(got, "\n"))
+	}
+}
+
+// A loop is a poll only when its wait can lead to another iteration and a
+// finite deadline is what stops it. Otherwise it only sleeps, however it is
+// written, and both findings stay.
+func TestAssessKeepsLoopsThatOnlySleepAsSleeps(t *testing.T) {
+	requireNode(t)
+	loops := []string{
+		"for (;;) { await page.waitForTimeout(1000); if (await ok.isVisible()) return; else throw Error(); }",
+		"for (;;) { await page.waitForTimeout(1000); if (await ok.isVisible()) break; else break; }",
+		"const deadline = Date.now() + 5000; for (;;) { if (Date.now() > deadline) throw Error(); await page.waitForTimeout(1000); if (await ok.isVisible()) return; else throw Error(); }",
+		"const max = 1/0; const deadline = Date.now() + max; for (;;) { if (await ok.isVisible()) return; if (Date.now() > deadline) throw Error(); await page.waitForTimeout(1000); }",
+		"const deadline = Date.now() + 1e999; for (;;) { if (await ok.isVisible()) return; if (Date.now() > deadline) throw Error(); await page.waitForTimeout(1000); }",
+	}
+	source := "import { test, expect } from '@playwright/test';\n"
+	for i, loop := range loops {
+		source += fmt.Sprintf("async function helper%d(page) { const ok = page.getByText('Done'); %s }\n"+
+			"test('t%d', async ({ page }) => { await helper%d(page); await expect(page.getByText('Failed')).toHaveCount(0); });\n", i, loop, i, i)
+	}
+	report, err := Assess(context.Background(), []byte(source), nil, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Tests) != len(loops) {
+		t.Fatalf("assessed %d tests", len(report.Tests))
+	}
+	for i, test := range report.Tests {
+		var rules []string
+		for _, f := range test.Findings {
+			if f.Rule != "analysis-limit" || f.Code == "poll-exit" {
+				rules = append(rules, FindingRule(f)+"["+f.Classification+"]")
+			}
+		}
+		if strings.Join(rules, ",") != "fixed-wait[demonstrated],absence-after-wait[suspected]" {
+			t.Errorf("%s: %v", loops[i], rules)
+		}
+	}
+}
+
+// A duration is read in the scope of the call that passes it, and a finally
+// block on the way out of a poll can undo what the poll observed.
+func TestAssessReadsForwardedDeadlinesAndFinalizers(t *testing.T) {
+	requireNode(t)
+	const visible = "if (await ok.isVisible()) return;"
+	const sleep = "fixed-wait[demonstrated],absence-after-wait[suspected]"
+	const clear = "fixed-wait/poll-step[informational]"
+	const unproven = "analysis-limit/poll-exit[unsupported],fixed-wait/poll-step[informational]"
+	cases := []struct{ exit, call, want string }{
+		{visible, "const ms = Infinity; await poll(page, ms);", sleep},
+		{visible, "let max = 5000; max = Infinity; await poll(page, max);", sleep},
+		{visible, "let max = 5000; max = Infinity; await outer(page, max);", sleep},
+		{visible, "await poll(page, Infinity);", sleep},
+		{visible, "const ms = 5000; await poll(page, ms);", clear},
+		{visible, "const ms = 5000; await outer(page, ms);", clear},
+		{visible, "await poll(page, 5000);", clear},
+		{"try { " + visible + " } finally { await page.reload(); }", "await poll(page, 5000);", unproven},
+		{"try { " + visible + " } finally { const n = 1; }", "await poll(page, 5000);", clear},
+		{visible, "try { await poll(page, 5000); } finally { await page.reload(); }", unproven},
+	}
+	for _, c := range cases {
+		source := "import { test, expect } from '@playwright/test';\n" +
+			"async function poll(page, ms) { const ok = page.getByText('Done'); const deadline = Date.now() + ms;\n" +
+			"  for (;;) { " + c.exit + " if (Date.now() > deadline) throw Error(); await page.waitForTimeout(100); } }\n" +
+			"async function outer(page, limit) { await poll(page, limit); }\n" +
+			"test('t', async ({ page }) => { " + c.call + " await expect(page.getByText('Failed')).toHaveCount(0); });\n"
+		report, err := Assess(context.Background(), []byte(source), nil, Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var rules []string
+		for _, f := range report.Tests[0].Findings {
+			if f.Rule != "analysis-limit" || f.Code == "poll-exit" {
+				rules = append(rules, FindingRule(f)+"["+f.Classification+"]")
+			}
+		}
+		if got := strings.Join(rules, ","); got != c.want {
+			t.Errorf("%s %s: %s", c.exit, c.call, got)
+		}
+	}
+}
+
 func TestAssessResolvesSameFileAndMarkedHelpers(t *testing.T) {
 	requireNode(t)
 	source := []byte("import {test,expect} from '@playwright/test';\n" +
