@@ -19,7 +19,7 @@ import {installedDriver} from './installed-driver';
 import {deviceAgentActions, type TextLabels} from './device-agent';
 import {allocatedPort, releaseForward, type AndroidForward} from './android-forward';
 import {agentPackage, androidAgentSocket, androidFailure as failure, connectAndroidAgent, hostGatewayProbe, waitForHostGateway} from './android-agent';
-import {command, freePort, stop, timeout} from './android-process';
+import {command, freePort, ranOutOfTime, stop, timeout} from './android-process';
 import {androidVersions, validAndroidRuntime, type AndroidRuntime} from './android-runtime';
 import {androidDefaults, androidToolPaths, androidToolingPaths} from './android-env';
 export {nativeApksimTargetDriver, type NativeApksimTargetOptions} from './apksim';
@@ -405,23 +405,27 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
   // that state was read or the phase ran out during a read: another window
   // (a permission dialog the test will answer) or an unreadable dump, held
   // for the short settle, proceeds. Every read gets only what is left of the
-  // phase. A read that fails or answers after it is no reading: it neither
-  // accepts focus nor claims there was none.
+  // phase. A read that runs out of time or answers after it is no reading: it
+  // neither accepts focus nor claims there was none. When the operation ends
+  // first, or with the phase, running out is the operation's deadline.
   const untilTakesInput = async (c: TargetContext) => {
-    const bound = {...c, deadlineMs: Math.min(c.deadlineMs, Date.now() + inputFocusWait.boundMs)};
+    const phaseEndMs = Date.now() + inputFocusWait.boundMs;
+    const bound = {...c, deadlineMs: Math.min(c.deadlineMs, phaseEndMs)};
     let slowest = 0, heldSince: number | undefined;
     for (;;) {
       const started = Date.now();
       let focus: InputFocus;
       try { focus = await readInputFocus(bound); } catch (error) {
         // Cancellation, the operation's own bound and a closed driver keep
-        // their meaning, and an adb failure within the phase its reason.
+        // their meaning, and an adb failure its reason.
         check(c);
-        if (Date.now() < bound.deadlineMs - 5) throw error;
-        throw failure('relaunch_focus_unknown');
+        if (!ranOutOfTime(error)) throw error;
+        throw failure(c.deadlineMs <= phaseEndMs ? 'deadline' : 'relaunch_focus_unknown');
       }
-      check(c);
+      // Read the clock before the check: past the operation's own bound, the
+      // check then always names it.
       const now = Date.now();
+      check(c);
       if (now >= bound.deadlineMs) throw failure('relaunch_focus_unknown');
       if (focus === 'app') return;
       slowest = Math.max(slowest, now - started);
@@ -432,8 +436,9 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
       };
       if (now + 100 + slowest * 1.5 >= bound.deadlineMs) return ended();
       await delay(100, undefined, {signal: c.signal});
+      const over = Date.now() >= bound.deadlineMs;
       check(c);
-      if (Date.now() >= bound.deadlineMs) return ended();
+      if (over) return ended();
     }
   };
   // With diagnostics, the window state before the last gesture; a read that
