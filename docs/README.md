@@ -58,6 +58,7 @@ platform to distinguish an assertion failure from a missing report.
 | [Native Tier 1](native-tier1.md) / [Native Tier 2](native-tier2.md) | You are evaluating healing proposals and isolated candidate verification |
 | [Architecture](architecture.md) | You need package boundaries and design decisions |
 | [Development](development.md) | You are validating a contribution |
+| [Adoption scorecard](adoption-scorecard.md) | You run a consented adoption pilot and need its measures, privacy rules and summary script (demonstration data only) |
 | [Release runbook](releases.md) | You are qualifying and publishing a distribution |
 | [Blocked terms check](blocked-terms.md) | You maintain the required check or need to recheck a missed pull request |
 | [Website and installer](website.md) | You are changing 9lives.run or the `install.sh` it serves |

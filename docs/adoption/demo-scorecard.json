@@ -1,0 +1,293 @@
+{
+  "version": 1,
+  "kind": "demonstration",
+  "withdrawn": 1,
+  "projects": [
+    {
+      "alias": "P01",
+      "consent": true,
+      "day": 30,
+      "setup": {
+        "result": "succeeded",
+        "minutes": 12,
+        "reason": null
+      },
+      "firstValue": {
+        "result": "useful",
+        "profile": "clean",
+        "minutes": 3
+      },
+      "ci": "activated",
+      "week1": "retained",
+      "week4": "retained",
+      "findings": {
+        "actionable": 4,
+        "false": 0,
+        "noisy": 1,
+        "unreviewed": 0
+      },
+      "gate": {
+        "state": "enabled",
+        "reason": null
+      },
+      "dropout": null
+    },
+    {
+      "alias": "P02",
+      "consent": true,
+      "day": 30,
+      "setup": {
+        "result": "succeeded",
+        "minutes": 25,
+        "reason": null
+      },
+      "firstValue": {
+        "result": "useful",
+        "profile": "clean",
+        "minutes": 6
+      },
+      "ci": "activated",
+      "week1": "retained",
+      "week4": "retained",
+      "findings": {
+        "actionable": 2,
+        "false": 1,
+        "noisy": 2,
+        "unreviewed": 1
+      },
+      "gate": {
+        "state": "enabled",
+        "reason": null
+      },
+      "dropout": null
+    },
+    {
+      "alias": "P03",
+      "consent": true,
+      "day": 29,
+      "setup": {
+        "result": "succeeded",
+        "minutes": 18,
+        "reason": null
+      },
+      "firstValue": {
+        "result": "useful",
+        "profile": "clean",
+        "minutes": 4
+      },
+      "ci": "activated",
+      "week1": "retained",
+      "week4": "not-retained",
+      "findings": {
+        "actionable": 1,
+        "false": 2,
+        "noisy": 6,
+        "unreviewed": 0
+      },
+      "gate": {
+        "state": "disabled",
+        "reason": "noisy-findings"
+      },
+      "dropout": null
+    },
+    {
+      "alias": "P04",
+      "consent": true,
+      "day": 29,
+      "setup": {
+        "result": "failed",
+        "minutes": null,
+        "reason": "browser"
+      },
+      "firstValue": {
+        "result": "not-reached",
+        "profile": null,
+        "minutes": null
+      },
+      "ci": "not-attempted",
+      "week1": "not-retained",
+      "week4": "not-retained",
+      "findings": {
+        "actionable": 0,
+        "false": 0,
+        "noisy": 0,
+        "unreviewed": 0
+      },
+      "gate": {
+        "state": "never-enabled",
+        "reason": null
+      },
+      "dropout": {
+        "day": 2,
+        "reason": "setup"
+      }
+    },
+    {
+      "alias": "P05",
+      "consent": true,
+      "day": 28,
+      "setup": {
+        "result": "succeeded",
+        "minutes": 40,
+        "reason": null
+      },
+      "firstValue": {
+        "result": "not-useful",
+        "profile": "clean",
+        "minutes": null
+      },
+      "ci": "not-attempted",
+      "week1": "not-retained",
+      "week4": "not-retained",
+      "findings": {
+        "actionable": 0,
+        "false": 0,
+        "noisy": 3,
+        "unreviewed": 0
+      },
+      "gate": {
+        "state": "never-enabled",
+        "reason": null
+      },
+      "dropout": {
+        "day": 5,
+        "reason": "no-value"
+      }
+    },
+    {
+      "alias": "P06",
+      "consent": true,
+      "day": 28,
+      "setup": {
+        "result": "succeeded",
+        "minutes": "missing",
+        "reason": null
+      },
+      "firstValue": {
+        "result": "useful",
+        "profile": "existing",
+        "minutes": 2
+      },
+      "ci": "failed",
+      "week1": "retained",
+      "week4": "missing",
+      "findings": "missing",
+      "gate": {
+        "state": "missing",
+        "reason": null
+      },
+      "dropout": null
+    },
+    {
+      "alias": "P07",
+      "consent": true,
+      "day": 28,
+      "setup": {
+        "result": "missing",
+        "minutes": null,
+        "reason": null
+      },
+      "firstValue": {
+        "result": "missing",
+        "profile": null,
+        "minutes": null
+      },
+      "ci": "missing",
+      "week1": "missing",
+      "week4": "missing",
+      "findings": "missing",
+      "gate": {
+        "state": "missing",
+        "reason": null
+      },
+      "dropout": null
+    },
+    {
+      "alias": "P08",
+      "consent": true,
+      "day": 21,
+      "setup": {
+        "result": "succeeded",
+        "minutes": 15,
+        "reason": null
+      },
+      "firstValue": {
+        "result": "useful",
+        "profile": "clean",
+        "minutes": "missing"
+      },
+      "ci": "activated",
+      "week1": "retained",
+      "week4": "not-due",
+      "findings": {
+        "actionable": 1,
+        "false": 0,
+        "noisy": 0,
+        "unreviewed": 2
+      },
+      "gate": {
+        "state": "enabled",
+        "reason": null
+      },
+      "dropout": null
+    },
+    {
+      "alias": "P09",
+      "consent": true,
+      "day": 10,
+      "setup": {
+        "result": "failed",
+        "minutes": null,
+        "reason": "network-policy"
+      },
+      "firstValue": {
+        "result": "not-reached",
+        "profile": null,
+        "minutes": null
+      },
+      "ci": "not-attempted",
+      "week1": "not-retained",
+      "week4": "not-due",
+      "findings": {
+        "actionable": 0,
+        "false": 0,
+        "noisy": 0,
+        "unreviewed": 0
+      },
+      "gate": {
+        "state": "never-enabled",
+        "reason": null
+      },
+      "dropout": null
+    },
+    {
+      "alias": "P10",
+      "consent": true,
+      "day": 3,
+      "setup": {
+        "result": "pending",
+        "minutes": null,
+        "reason": null
+      },
+      "firstValue": {
+        "result": "not-reached",
+        "profile": null,
+        "minutes": null
+      },
+      "ci": "not-attempted",
+      "week1": "not-due",
+      "week4": "not-due",
+      "findings": {
+        "actionable": 0,
+        "false": 0,
+        "noisy": 0,
+        "unreviewed": 0
+      },
+      "gate": {
+        "state": "never-enabled",
+        "reason": null
+      },
+      "dropout": null
+    }
+  ]
+}
