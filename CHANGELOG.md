@@ -78,6 +78,10 @@ SDK versions.
 
 ### Fixed
 
+- `9l assess` with `--baseline` or `--write-baseline` prints how many files
+  failed per error code, such as `timeout: 2`, when an incomplete assessment
+  stops it. It printed no cause before. Exit codes, budgets and retries are
+  unchanged (#232).
 - `9l scan` and `scan_url` report one failed request as one finding, one score
   penalty and one exported issue. The failed-request event, the console
   entries and a CORS or content security policy message about it are joined
