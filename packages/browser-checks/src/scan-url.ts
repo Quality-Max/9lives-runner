@@ -1,4 +1,5 @@
 import {
+  DeniedAccessError,
   dedupeFindings,
   describeScoring,
   diffFindings,
@@ -185,7 +186,7 @@ export async function scanUrl(args: ScanUrlArgs, screenshotFile?: string) {
       storageStatePath: args.storageStatePath,
       acknowledgePrivateContent: args.acknowledgePrivateContent,
     },
-    async (page) => {
+    async (page, _browser, load) => {
     const responses: ResponseObservation[] = [];
     if (wantsInventory) {
       page.on('response', (response) => {
@@ -226,8 +227,10 @@ export async function scanUrl(args: ScanUrlArgs, screenshotFile?: string) {
       });
     });
 
-    const response = await page.reload({ waitUntil: 'networkidle', timeout: 30_000 }).catch(async () => {
-      return await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30_000 });
+    const response = await load(() => page.reload({ waitUntil: 'networkidle', timeout: 30_000 })).catch(async (error) => {
+      // A denied reload is the answer; loading again could only hide it.
+      if (error instanceof DeniedAccessError) throw error;
+      return await load(() => page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30_000 }));
     });
     mainHeaders = response?.headers() ?? {};
 

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"io/fs"
 	"log"
@@ -13,6 +14,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -194,6 +196,29 @@ func TestFirstRunFailuresShareTheirNextStep(t *testing.T) {
 	var out, errOut bytes.Buffer
 	if code := run([]string{"scan", server.URL + "/forbidden", "--allow-private-network", "--checks", "seo"}, &out, &errOut); code != exitIncomplete || out.Len() != 0 {
 		t.Fatalf("scan of a denied page: exit %d %s", code, out.String())
+	}
+	// Nor is a page that was permitted once and denied on the load the scan
+	// reports on.
+	for i, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
+		var visits atomic.Int32
+		later := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/html")
+			if r.URL.Path == "/" && visits.Add(1)%2 == 0 {
+				w.WriteHeader(status)
+			}
+			_, _ = w.Write([]byte("<!doctype html><title>Fixture</title><h1>Fixture</h1>"))
+		}))
+		t.Cleanup(later.Close)
+		out.Reset()
+		errOut.Reset()
+		want := fmt.Sprintf("denied access (HTTP %d)", status)
+		if code := run([]string{"scan", later.URL + "/", "--allow-private-network", "--checks", "console"}, &out, &errOut); code != exitIncomplete || out.Len() != 0 || !strings.Contains(errOut.String(), want) {
+			t.Fatalf("scan denied on reload: exit %d %s %s", code, out.String(), errOut.String())
+		}
+		payload, isError := h.toolCall(t, 100+i, "scan_url", map[string]any{"url": later.URL + "/", "allow_private_network": true, "checks": []string{"console"}})
+		if message, _ := payload["error"].(string); !isError || "9l: "+message != strings.TrimSpace(errOut.String()) || visits.Load() != 4 {
+			t.Fatalf("scan_url denied on reload after %d loads: %v", visits.Load(), payload)
+		}
 	}
 	out.Reset()
 	if code := run([]string{"inspect", server.URL + "/member", "--allow-private-network", "--storage-state", "valid.json", "--acknowledge-private-content"}, &out, &errOut); code != exitPassed {

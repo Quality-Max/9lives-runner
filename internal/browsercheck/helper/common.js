@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.MAX_GROUPED_URLS = exports.ROLES_REQUIRING_A_NAME = exports.DEFAULT_VIEWPORT = exports.GRADE_THRESHOLDS = exports.SEVERITY_WEIGHTS = exports.SEVERITY_RANK = void 0;
+exports.MAX_GROUPED_URLS = exports.DeniedAccessError = exports.ROLES_REQUIRING_A_NAME = exports.DEFAULT_VIEWPORT = exports.GRADE_THRESHOLDS = exports.SEVERITY_WEIGHTS = exports.SEVERITY_RANK = void 0;
 exports.gradeFromScore = gradeFromScore;
 exports.describeScoring = describeScoring;
 exports.validateHttpUrl = validateHttpUrl;
@@ -201,34 +201,117 @@ function browserLaunchError(error, browserName) {
     return new Error(`The installed ${browserName} did not start; its files may be damaged or built for another system. ` +
         `Reinstall the matching build with: ${install.replace(' install ', ' install --force ')}.`);
 }
+class DeniedAccessError extends Error {
+}
+exports.DeniedAccessError = DeniedAccessError;
 /** A page that answered 401 or 403: nothing about the requested page was observed. */
 function deniedAccessError(status, authenticated) {
     const denied = `The target denied access (HTTP ${status}), so the requested page was not checked.`;
     const save = (0, doctor_1.playwrightCommand)('open --save-storage=<file> <url>');
-    return new Error(authenticated
+    return new DeniedAccessError(authenticated
         ? `${denied} The supplied storage state may have expired or lack permission for this page. Sign in again and save a new one: ${save}.`
         : `${denied} If it needs a login, sign in once and save the session inside the working directory: ${save}. ` +
             'Then pass --storage-state <file> --acknowledge-private-content (MCP: storage_state_path and acknowledge_private_content:true). Keep that file out of version control.');
 }
-/** Why the first navigation got no page. Never echoes the URL, its query or Playwright's call log. */
-function unreachableError(error) {
-    if (!(error instanceof Error))
-        return undefined;
+/** Why a navigation got no page. Never echoes the URL, its query or Playwright's call log. */
+function navigationError(error) {
+    const message = error instanceof Error ? error.message : '';
     const unreachable = 'Target could not be reached.';
-    if (error.name === 'TimeoutError') {
-        return new Error(`${unreachable} It did not answer within 30 seconds. Check that the application has finished starting and responds at this URL.`);
+    if (error instanceof Error && error.name === 'TimeoutError') {
+        return new Error(`${unreachable} It did not finish loading within 30 seconds. Check that the application has finished starting and responds at this URL.`);
     }
-    if (/net::ERR_CERT_/.test(error.message)) {
+    if (/Download is starting/.test(message)) {
+        return new Error('The target answered with a file download, not a page. Use the URL of a page that a browser displays.');
+    }
+    if (/net::ERR_CERT_/.test(message)) {
         return new Error(`${unreachable} Its TLS certificate is not trusted. Use a certificate this machine trusts, or the application's http:// URL for local development.`);
     }
-    if (/net::ERR_SSL_/.test(error.message)) {
+    if (/net::ERR_SSL_/.test(message)) {
         return new Error(`${unreachable} The TLS handshake failed. Check whether this port serves http:// rather than https://.`);
     }
-    if (/net::ERR_|NS_ERROR_|Navigation failed/.test(error.message)) {
+    if (/net::ERR_|NS_ERROR_|Navigation failed/.test(message)) {
         return new Error(`${unreachable} Start the application and check its URL and published port. ` +
             'A redirect to a private address, or to another local origin or port, is also refused; open that address directly.');
     }
-    return undefined;
+    return new Error('The browser could not load the target. Check that its URL opens in a browser, then try again.');
+}
+/**
+ * Refuse to report on a main document that answered 401 or 403.
+ *
+ * Checking the first load alone is not enough: a scan reloads the page, and a
+ * session or a rate limit can end in between. The status also has to come from
+ * the response itself, because a denied answer can end the navigation with an
+ * unrelated error (a download, or a timeout on a body that never ends).
+ *
+ * Only the main frame's document counts. Denied frames, subresources and
+ * checked links stay findings of the page that was loaded.
+ */
+function watchDocumentAccess(page, authenticated) {
+    const isDenied = (status) => status === 401 || status === 403;
+    const withoutHash = (url) => url.replace(/#.*$/, '');
+    let loading;
+    let latest;
+    let displayed;
+    // A navigation the page started itself counts once its document is shown;
+    // one that is not shown, such as a refused download, leaves the page as it was.
+    const noteDisplayed = () => {
+        if (latest && isDenied(latest.status) && withoutHash(page.url()) === withoutHash(latest.url))
+            displayed ??= latest.status;
+    };
+    page.on('response', (response) => {
+        const request = response.request();
+        if (!request.isNavigationRequest())
+            return;
+        try {
+            if (request.frame() !== page.mainFrame())
+                return;
+        }
+        catch {
+            return; // A navigation without a frame yet belongs to another page.
+        }
+        let first = request;
+        for (let previous = first.redirectedFrom(); previous; previous = first.redirectedFrom())
+            first = previous;
+        latest = { status: response.status(), url: response.url() };
+        if (loading) {
+            loading.first ??= first;
+            if (loading.first === first && isDenied(latest.status))
+                loading.deny(deniedAccessError(latest.status, authenticated));
+        }
+        noteDisplayed();
+    });
+    page.on('framenavigated', (frame) => {
+        if (frame === page.mainFrame())
+            noteDisplayed();
+    });
+    const assertPermitted = () => {
+        if (displayed !== undefined)
+            throw deniedAccessError(displayed, authenticated);
+    };
+    return {
+        assertPermitted,
+        async load(navigate) {
+            const denied = new Promise((_resolve, reject) => {
+                loading = { deny: reject };
+            });
+            denied.catch(() => undefined);
+            const navigation = navigate();
+            navigation.catch(() => undefined);
+            try {
+                const response = await Promise.race([navigation, denied]);
+                if (response && isDenied(response.status()))
+                    throw deniedAccessError(response.status(), authenticated);
+                assertPermitted();
+                return response;
+            }
+            catch (error) {
+                throw error instanceof DeniedAccessError ? error : navigationError(error);
+            }
+            finally {
+                loading = undefined;
+            }
+        },
+    };
 }
 /**
  * The bare refusal names no next step. It covers both a name that did not
@@ -289,16 +372,16 @@ async function withPage(options, fn) {
         await enforceBrowserNetworkPolicy(context, policy);
         const page = await context.newPage();
         page.setDefaultTimeout(15_000);
-        let status;
+        const { load, assertPermitted } = watchDocumentAccess(page, storageStatePath !== undefined);
+        await load(() => page.goto(validateHttpUrl(options.url), { waitUntil: 'domcontentloaded', timeout: 30_000 }));
         try {
-            status = (await page.goto(validateHttpUrl(options.url), { waitUntil: 'domcontentloaded', timeout: 30_000 }))?.status();
+            return await fn(page, browser, load);
         }
-        catch (error) {
-            throw unreachableError(error) ?? error;
+        finally {
+            // Replaces a result, or an error caused by the page changing underneath
+            // a check, when the document it describes was a denied one.
+            assertPermitted();
         }
-        if (status === 401 || status === 403)
-            throw deniedAccessError(status, storageStatePath !== undefined);
-        return await fn(page, browser);
     }
     finally {
         await browser.close();

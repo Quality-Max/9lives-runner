@@ -266,7 +266,9 @@ query parameters:
 | HTTP 401 or 403 for the page itself | Save a session with `playwright open --save-storage` and pass it, or renew an expired one |
 
 A page that answers 401 or 403 produces no report: `9l scan` and `9l inspect`
-exit 3. A site that redirects to a login page answering 200 is still scanned,
+exit 3. That holds for every load of the page itself, including the reload a
+scan reports on. A denied frame, script or checked link does not stop a scan.
+A site that redirects to a login page answering 200 is still scanned,
 because 9l cannot tell that page from the one you wanted. Check the title in
 the report.
 

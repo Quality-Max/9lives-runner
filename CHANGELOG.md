@@ -40,7 +40,8 @@ SDK versions.
 ### Changed
 
 - `9l scan`, `9l inspect`, `scan_url` and `inspect_page` no longer report on a
-  page that answers HTTP 401 or 403. Such a page could score an A, and
+  page that answers HTTP 401 or 403, on the first load or on the reload a scan
+  reports on. Denied subresources and links are still findings. Such a page could score an A, and
   `--fail-on-new` could pass on it after a session expired. They now end
   without a result (exit 3) and say how to save and pass a session (#94).
 - The `@9l/cli` launcher source and its MCP client examples now pin 0.12.1
