@@ -20,6 +20,12 @@ SDK versions.
 
 ### Changed
 
+- A refused native Android `fill` still fails as `operation_failed`. Receipts
+  now include the agent's reason in `targetLayers` and `failureSummary` as
+  `agentCode`. A field that loses focus before the write now reports
+  `focusLost`. Update the CLI and `@9l/playwright` together. See
+  [why the agent refused a fill](docs/targets.md#why-the-agent-refused-a-fill)
+  (#477).
 - The Android agent source changed. Run `9l driver install android` after
   upgrading.
 

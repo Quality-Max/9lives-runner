@@ -1,13 +1,13 @@
 import type {Socket} from 'node:net';
 import type {TargetContext} from './targets';
+import {agentFailureCodes, type AgentFailureCode} from './target-setup';
 
 // One connection per device. A strict string tuple avoids duplicate object
 // keys, implicit coercions and unbounded structures. See docs/device-protocol.md.
 export const deviceProtocol = '9l.device/1';
 export const maxDeviceRequestMs = 300_000;
 const maxBytes = 32_768;
-const failures = ['invalid', 'expired', 'missing', 'ambiguous', 'unsupported', 'notHittable', 'changed', 'clickRefused',
-  'focusRefused', 'focusLost', 'focusDetached', 'fieldChanged', 'windowChanged', 'fieldReplaced', 'writeRefused', 'readChanged', 'notPersisted'];
+const isFailureCode = (value: string): value is AgentFailureCode => (agentFailureCodes as readonly string[]).includes(value);
 const fail = (code: string) => new Error(`9lives device: ${code}`);
 
 // A cold Simulator may need more time to start than a single wire request.
@@ -24,7 +24,7 @@ export class DeviceDisconnectedError extends Error {
 
 // Only a validated error reply establishes that the agent rejected a read.
 export class DeviceReplyError extends Error {
-  constructor(readonly code: string) { super(`9lives device: ${code}`); }
+  constructor(readonly code: AgentFailureCode) { super(`9lives device: ${code}`); }
 }
 
 export type DeviceRequest = ['supports', 'screen-digest'] | ['screen-digest' | 'hello' | 'clock' | 'ping' | 'viewport' | 'activate' | 'terminate' | 'keyboard' | 'snapshot' | 'decline-save-password']
@@ -153,7 +153,7 @@ export class DeviceChannel {
         accept: ([version, id, operation, status, ...fields]) => {
           if (c.signal.aborted || Date.now() >= c.deadlineMs) return abort();
           if (version !== deviceProtocol || id !== seq || operation !== op) return this.close();
-          if (status === 'error' && fields.length === 1 && failures.includes(fields[0])) {
+          if (status === 'error' && fields.length === 1 && isFailureCode(fields[0])) {
             finish(); reject(new DeviceReplyError(fields[0])); return;
           }
           if (status !== 'ok' || !validResult(op, fields)) return this.close();
