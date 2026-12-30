@@ -35,4 +35,40 @@ function assertIsolationEvidence(frames, mode) {
   return terminals;
 }
 
-module.exports = {assertIsolationEvidence};
+// The step sequence alone cannot say why a deliberate `Signed out` check
+// failed: a control that left the screen and a session that reads `Signed in`
+// both end `assertion_failed`. Two independent records tell them apart. The
+// receipt's layer record says the status control was still on screen, and the
+// fixture's own log, which data clearing deletes with the session, says what
+// each launch since the last clear drew from the stored session.
+function assertIsolationState(tests, layers, terminals, mode) {
+  assert(['isolation', 'isolation-defect'].includes(mode), 'isolation: unknown qualification mode');
+  const failed = terminals.filter(f => f.status === 'failed').map(f => f.testId);
+  const records = layers ?? [];
+  assert.deepEqual(records.map(l => l.testId).sort(), [...failed].sort(), 'isolation: one layer record per deliberate failure');
+  for (const {operation, reason, layer, control} of records) {
+    assert.deepEqual({operation, reason, layer, control}, {operation: 'assert-text', reason: 'assertion_failed', layer: 'app', control: 'present'},
+      'isolation: a deliberate failure must read a session status still on screen');
+  }
+  // An activity Android recreates draws the same stored session again.
+  const signIn = ['drawn out', 'click sign-in'];
+  const expected = [
+    {name: 'test 1', states: signIn, why: 'must sign in from a cleared session and stay signed in'},
+    mode === 'isolation'
+      ? {name: 'test 2', states: ['drawn out'], why: 'must relaunch signed out after its final reset'}
+      : {name: 'test 2', states: [...signIn, 'drawn in'], why: 'must relaunch still signed in with reset disabled'},
+  ];
+  ['first', 'second'].forEach((key, index) => {
+    const {name, states, why} = expected[index];
+    const app = tests?.[key]?.app;
+    assert.equal(app?.log, 'read', `isolation: ${name} app log must be read`);
+    assert(!app.other && !app.truncated, `isolation: ${name} app log must be complete`);
+    const actual = app.events.filter(e => e.startsWith('drawn') || e === 'click sign-in')
+      .filter((e, i, all) => !e.startsWith('drawn') || e !== all[i - 1]);
+    // Only test 1 may also be recreated after its sign-in.
+    if (index === 0 && actual.length === 3 && actual[2] === 'drawn in') actual.pop();
+    assert.deepEqual(actual, states, `isolation: ${name} ${why}`);
+  });
+}
+
+module.exports = {assertIsolationEvidence, assertIsolationState};

@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const {assertIsolationEvidence} = require('./android-isolation-evidence.cjs');
+const {assertIsolationEvidence, assertIsolationState} = require('./android-isolation-evidence.cjs');
 const {stepFacts} = require('./android-step-facts.cjs');
 
 // Protocol-shaped traces of the private isolation spec. Passing target steps
@@ -168,4 +168,84 @@ test('target steps of a test that is not one of the two are foreign', () => {
 test('two outcomes of one test do not stand for two tests', () => {
   const frames = trace('isolation').map(f => ({...f, testId: 'test-0'}));
   refuses(frames, 'isolation', 'isolation: distinct test identities');
+});
+
+// What the fixture app logged since the last data clearing, and the receipt's
+// layer record for each deliberate failure, as a qualifying run leaves them.
+const signIn = ['create', 'focus in', 'drawn out', 'touch down sign-in', 'touch up sign-in', 'click sign-in'];
+function state(mode) {
+  const terminals = trace(mode).filter(f => f.type === 'test_end');
+  const app = events => ({app: {log: 'read', events: [...events]}});
+  return {
+    mode, terminals,
+    tests: {first: app(signIn), second: app(mode === 'isolation' ? ['create', 'drawn out', 'focus in'] : [...signIn, 'focus out', 'create', 'drawn in', 'focus in'])},
+    layers: terminals.filter(f => f.status === 'failed').map(({testId}) => ({testId, operation: 'assert-text', reason: 'assertion_failed', layer: 'app', control: 'present'})),
+  };
+}
+const checkState = s => assertIsolationState(s.tests, s.layers, s.terminals, s.mode);
+function refusesState(s, message) {
+  assert.throws(() => checkState(s), error => {
+    assert(error instanceof assert.AssertionError);
+    assert.equal(error.message.split('\n')[0], message);
+    return true;
+  });
+}
+
+for (const mode of ['isolation', 'isolation-defect']) {
+  test(`${mode}: the app's own log and the layer records qualify`, () => {
+    checkState(state(mode));
+    // Android may recreate an activity; it draws the same stored session.
+    const recreated = state(mode);
+    recreated.tests.first.app.events = ['create', 'drawn out', ...signIn, 'create', 'drawn in'];
+    checkState(recreated);
+  });
+
+  test(`${mode}: a deliberate failure on a control that left the screen does not qualify`, () => {
+    // Same steps, status and reason as a qualifying run: only the layer
+    // record tells a lost foreground from a session that reads signed in.
+    for (const change of [{control: 'absent'}, {control: 'absent', layer: 'unknown'}, {control: 'unread', layer: 'unknown'}, {layer: 'automation'}]) {
+      const s = state(mode);
+      Object.assign(s.layers.at(-1), change);
+      refusesState(s, 'isolation: a deliberate failure must read a session status still on screen');
+    }
+    for (const layers of [undefined, []]) refusesState({...state(mode), layers}, 'isolation: one layer record per deliberate failure');
+  });
+
+  test(`${mode}: an app log that was not read in full does not qualify`, () => {
+    for (const [key, name] of [['first', 'test 1'], ['second', 'test 2']]) {
+      for (const log of ['missing', 'timeout', 'unreachable', 'oversized']) {
+        const s = state(mode); s.tests[key] = {app: {log}};
+        refusesState(s, `isolation: ${name} app log must be read`);
+      }
+      const absent = state(mode); delete absent.tests[key];
+      refusesState(absent, `isolation: ${name} app log must be read`);
+      for (const change of [{other: 1}, {truncated: true}]) {
+        const s = state(mode); Object.assign(s.tests[key].app, change);
+        refusesState(s, `isolation: ${name} app log must be complete`);
+      }
+    }
+    refusesState({...state(mode), tests: undefined}, 'isolation: test 1 app log must be read');
+  });
+
+  test(`${mode}: a first test that never signed in does not qualify`, () => {
+    for (const events of [['create', 'drawn out'], ['create', 'drawn in', 'click sign-in'], [...signIn, 'create', 'drawn out']]) {
+      const s = state(mode); s.tests.first.app.events = events;
+      refusesState(s, 'isolation: test 1 must sign in from a cleared session and stay signed in');
+    }
+  });
+}
+
+test('a session or log that survived the final reset does not qualify', () => {
+  for (const events of [['create', 'drawn in'], [...signIn, 'create', 'drawn in', 'create', 'drawn out'], ['create'], []]) {
+    const s = state('isolation'); s.tests.second.app.events = events;
+    refusesState(s, 'isolation: test 2 must relaunch signed out after its final reset');
+  }
+});
+
+test('the negative control must keep the session it signed in', () => {
+  // Cleared after all, never restarted, or never signed in.
+  for (const events of [['create', 'drawn out'], signIn, ['create', 'drawn in'], [...signIn, 'create', 'drawn out']]) {
+    const s = state('isolation-defect'); s.tests.second.app.events = events;
+    refusesState(s, 'isolation: test 2 must relaunch still signed in with reset disabled');
+  }
 });
