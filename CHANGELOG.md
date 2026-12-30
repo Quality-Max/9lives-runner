@@ -13,6 +13,10 @@ SDK versions.
   trusted APK as a process on an Apple silicon Mac. Receipts record
   `device: "apksim"` and never an emulator. See the
   [guide](docs/apksim.md) for its limits.
+- `9l mcp --execution-approval=elicit --approval-reuse=inputs` asks once for a
+  launch and runs it again without a form while its approved inputs are
+  unchanged. Receipts record `approvedAt` and `reused`. Healing candidates
+  always ask. See [approval reuse](docs/mcp.md#approval-reuse).
 
 ### Changed
 

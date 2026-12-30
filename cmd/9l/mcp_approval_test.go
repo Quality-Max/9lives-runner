@@ -176,7 +176,7 @@ func TestMCPApprovalRechecksResolvedLaunch(t *testing.T) {
 		Env: map[string]string{"NINELIVES_BROWSER_ORIGINS": `["http://127.0.0.1:1234"]`}}
 	values := map[string]string{"APPROVAL_VARIANT": "approved"}
 	execution := approvalExecution{Job: job, PassEnv: []string{"APPROVAL_VARIANT"}, PassEnvValues: values, Timeout: time.Minute}
-	approved, err := server.approveExecution(ctx, "run_test", spec, "", nil, []approvalExecution{execution}, nil)
+	approved, err := server.approveExecution(ctx, "run_test", spec, "", nil, []approvalExecution{execution}, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

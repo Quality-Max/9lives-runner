@@ -27,6 +27,7 @@ const (
 	approvalLegacy     = "legacy"
 	approvalElicit     = "elicit"
 	approvalUnattended = "unattended"
+	approvalReuseInput = "inputs"
 	approvalTTL        = 2 * time.Minute
 )
 
@@ -40,6 +41,18 @@ type mcpApproval struct {
 	initialized bool
 	pending     map[string]chan mcpMessage
 	timeout     time.Duration
+	// reuse is set only from the server's startup flags. grants holds the
+	// digests a client accepted or is being asked about. It is guarded by the
+	// server's mu and is never written to disk.
+	reuse  bool
+	grants map[string]*approvalGrant
+}
+
+// approvalGrant is one digest's consent. done closes when its form settles;
+// at stays zero unless the form was accepted.
+type approvalGrant struct {
+	done chan struct{}
+	at   time.Time
 }
 
 func (a *mcpApproval) mechanism() string {
@@ -52,6 +65,9 @@ func (a *mcpApproval) mechanism() string {
 func (a *mcpApproval) instructions() string {
 	switch a.mechanism() {
 	case approvalElicit:
+		if a.reuse {
+			return " Execution authorization: elicit, reused for unchanged inputs. The first execution of a launch digest requires client form approval, which covers identical executions until this server stops. Changed inputs and every healing candidate require a new approval."
+		}
 		return " Execution authorization: elicit. Each execution requires client form approval."
 	case approvalUnattended:
 		return " Execution authorization: unattended. The process-start flag authorizes execution without prompting."
@@ -145,6 +161,54 @@ func (s *mcpServer) elicitApproval(ctx context.Context, prompt string) error {
 	case <-ctx.Done():
 		return toolError{"execution approval expired or was canceled"}
 	}
+}
+
+// claimApproval returns the time an identical launch was approved, or a new
+// grant whose form the caller must present and settle. Callers arriving while
+// that form is open wait for it: acceptance covers them, anything else leaves
+// each to ask for itself. waited reports whether the caller did so.
+func (s *mcpServer) claimApproval(ctx context.Context, digest string) (at time.Time, grant *approvalGrant, waited bool, err error) {
+	for {
+		s.mu.Lock()
+		current := s.approval.grants[digest]
+		if current == nil {
+			if s.approval.grants == nil {
+				s.approval.grants = make(map[string]*approvalGrant)
+			}
+			grant = &approvalGrant{done: make(chan struct{})}
+			s.approval.grants[digest] = grant
+			s.mu.Unlock()
+			return time.Time{}, grant, waited, nil
+		}
+		s.mu.Unlock()
+		select {
+		case <-current.done:
+		default:
+			waited = true
+			select {
+			case <-current.done:
+			case <-ctx.Done():
+			}
+		}
+		if ctx.Err() != nil {
+			return time.Time{}, nil, waited, toolError{"execution approval expired or was canceled"}
+		}
+		if !current.at.IsZero() {
+			return current.at, nil, waited, nil
+		}
+	}
+}
+
+// settleApproval publishes an accepted form's time, or, for the zero time,
+// forgets the digest so that the next identical call asks.
+func (s *mcpServer) settleApproval(digest string, grant *approvalGrant, at time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	grant.at = at
+	if at.IsZero() {
+		delete(s.approval.grants, digest)
+	}
+	close(grant.done)
 }
 
 // approvalExecution is populated beside ExecuteOptions, after final option
@@ -391,7 +455,10 @@ func (a approvedExecution) attach(options *runner.ExecuteOptions, index int) {
 	}
 }
 
-func (s *mcpServer) approveExecution(ctx context.Context, tool, spec, effects string, details any, executions []approvalExecution, recheck func(context.Context) error) (approvedExecution, error) {
+// approveExecution authorizes executions as one launch. reusable lets a server
+// started with approval reuse skip the form for a digest already accepted, and
+// remember this one; healing candidates are never reusable.
+func (s *mcpServer) approveExecution(ctx context.Context, tool, spec, effects string, details any, executions []approvalExecution, reusable bool, recheck func(context.Context) error) (approvedExecution, error) {
 	s.mu.Lock()
 	client, capable := s.approval.client, s.approval.elicitation
 	s.mu.Unlock()
@@ -441,11 +508,40 @@ func (s *mcpServer) approveExecution(ctx context.Context, tool, spec, effects st
 	sum := sha256.Sum256(raw)
 	record.Digest = hex.EncodeToString(sum[:])
 	if record.Mechanism == approvalElicit {
-		fmt.Fprintf(&prompt, "\nSHA-256: %s", record.Digest)
-		// JSON preserves the digest and text boundaries. Strip terminal escapes
-		// from displayed paths and labels before handing them to the host.
-		if err := s.elicitApproval(approvalCtx, runner.StripTerminalEscapes(prompt.String())); err != nil {
-			return approvedExecution{}, err
+		reusable = reusable && s.approval.reuse
+		var at time.Time
+		var grant *approvalGrant
+		if reusable {
+			var waited bool
+			if at, grant, waited, err = s.claimApproval(ctx, record.Digest); err != nil {
+				return approvedExecution{}, err
+			}
+			if waited && grant != nil {
+				// The form this call waited for used up its window.
+				var cancel context.CancelFunc
+				approvalCtx, cancel = context.WithTimeout(ctx, lifetime)
+				defer cancel()
+			}
+			fmt.Fprint(&prompt, "\nApproval also covers later calls with identical inputs, without asking again, until this server stops.")
+		}
+		record.Reused = !at.IsZero()
+		if !record.Reused {
+			fmt.Fprintf(&prompt, "\nSHA-256: %s", record.Digest)
+			// JSON preserves the digest and text boundaries. Strip terminal escapes
+			// from displayed paths and labels before handing them to the host.
+			err := s.elicitApproval(approvalCtx, runner.StripTerminalEscapes(prompt.String()))
+			if err == nil {
+				at = time.Now().UTC()
+			}
+			if grant != nil {
+				s.settleApproval(record.Digest, grant, at)
+			}
+			if err != nil {
+				return approvedExecution{}, err
+			}
+		}
+		if s.approval.reuse {
+			record.ApprovedAt = &at
 		}
 	}
 	// Allow a comparison's second launch the time budget already approved
@@ -552,6 +648,6 @@ func (s *mcpServer) setConfirmApproval(options *confirmOptions) {
 		if err := recheck(ctx); err != nil {
 			return approvedExecution{}, toolError{err.Error()}
 		}
-		return s.approveExecution(ctx, "confirm_finding", spec, effects, []any{repo.Root, repo.SpecSHA256(), unfixed.Commit, fixed.Commit, options.fixed == ""}, executions, recheck)
+		return s.approveExecution(ctx, "confirm_finding", spec, effects, []any{repo.Root, repo.SpecSHA256(), unfixed.Commit, fixed.Commit, options.fixed == ""}, executions, true, recheck)
 	}
 }
