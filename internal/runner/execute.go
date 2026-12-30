@@ -257,7 +257,7 @@ func Execute(ctx context.Context, plan Plan, opts ExecuteOptions) (RunSummary, e
 	if notStarted != "" {
 		// No process starts; every planned job still has a terminal receipt.
 		for _, job := range orderedJobs {
-			receipt := Receipt{Version: ReceiptVersion, RunID: plan.RunID, JobID: job.ID, AttemptID: fmt.Sprintf("%s-attempt-%03d", job.ID, 1), Attempt: 1, Target: job.Target, Spec: job.Spec, Adapter: job.Adapter, Status: StatusError, Error: notStarted, StartedAt: time.Now().UTC(), ExitCode: -1, Evidence: Evidence{Artifacts: []ArtifactReference{}}}
+			receipt := Receipt{Version: ReceiptVersion, RunID: plan.RunID, JobID: job.ID, AttemptID: fmt.Sprintf("%s-attempt-%03d", job.ID, 1), Attempt: 1, Target: job.Target, Spec: job.Spec, Specs: plannedOutcomes(job), Adapter: job.Adapter, Status: StatusError, Error: notStarted, StartedAt: time.Now().UTC(), ExitCode: -1, Evidence: Evidence{Artifacts: []ArtifactReference{}}}
 			summary.Receipts = append(summary.Receipts, persistAttempt(receipt, store, nil, nil))
 		}
 	} else if hasDependencies {
@@ -279,7 +279,7 @@ func Execute(ctx context.Context, plan Plan, opts ExecuteOptions) (RunSummary, e
 				}
 			}
 			if blocked != "" {
-				receipt := Receipt{Version: ReceiptVersion, RunID: plan.RunID, JobID: job.ID, AttemptID: fmt.Sprintf("%s-attempt-%03d", job.ID, 1), Attempt: 1, Spec: job.Spec, Adapter: job.Adapter, Status: StatusError, Error: "blocked by unsuccessful dependency " + blocked, StartedAt: time.Now().UTC(), ExitCode: -1, Evidence: Evidence{Artifacts: []ArtifactReference{}}}
+				receipt := Receipt{Version: ReceiptVersion, RunID: plan.RunID, JobID: job.ID, AttemptID: fmt.Sprintf("%s-attempt-%03d", job.ID, 1), Attempt: 1, Spec: job.Spec, Specs: plannedOutcomes(job), Adapter: job.Adapter, Status: StatusError, Error: "blocked by unsuccessful dependency " + blocked, StartedAt: time.Now().UTC(), ExitCode: -1, Evidence: Evidence{Artifacts: []ArtifactReference{}}}
 				receipt = persistAttempt(receipt, store, nil, nil)
 				completed[job.ID] = receipt
 				summary.Receipts = append(summary.Receipts, receipt)
@@ -319,6 +319,9 @@ func Execute(ctx context.Context, plan Plan, opts ExecuteOptions) (RunSummary, e
 	sort.Slice(summary.Receipts, func(i, j int) bool { return summary.Receipts[i].JobID < summary.Receipts[j].JobID })
 	selected := 0
 	for _, receipt := range summary.Receipts {
+		// What the job's own run showed to be not selected is listed beside
+		// the plan's not-selected inputs.
+		summary.NotSelected = append(summary.NotSelected, notSelectedSpecs(receipt)...)
 		switch receipt.Status {
 		case StatusPassed:
 			summary.Passed++
@@ -333,9 +336,6 @@ func Execute(ctx context.Context, plan Plan, opts ExecuteOptions) (RunSummary, e
 		case StatusError:
 			summary.Errors++
 		case StatusNotSelected:
-			// The job's own run showed that nothing in the spec is
-			// selected; list it beside the plan's not-selected inputs.
-			summary.NotSelected = append(summary.NotSelected, Skipped{Input: receipt.Spec, Reason: receipt.Error})
 			continue
 		}
 		selected++
@@ -451,7 +451,7 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 	started := time.Now().UTC()
 	receipt := Receipt{
 		Target:  job.Target,
-		Version: ReceiptVersion, RunID: runID, JobID: job.ID, Spec: job.Spec,
+		Version: ReceiptVersion, RunID: runID, JobID: job.ID, Spec: job.Spec, Specs: plannedOutcomes(job),
 		Attempt: attempt, AttemptID: fmt.Sprintf("%s-attempt-%03d", job.ID, attempt),
 		Adapter: job.Adapter, StartedAt: started, ExitCode: -1,
 		Evidence:        Evidence{Command: redactArguments(job.Command), Artifacts: []ArtifactReference{}},
@@ -637,6 +637,9 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 	omitStartupErrors := opts.OmitWorkerDiagnostics || opts.OmitWorkerStartupErrors
 	if stopped != nil {
 		receipt.Status, receipt.Error = statusFor(stopped), stopped.Error()
+		if len(job.Specs) > 0 && receipt.Status == StatusTimedOut && parent.Err() == nil {
+			receipt.Error += fmt.Sprintf("; the %s timeout bounds the whole group of %d specs", opts.Timeout, len(job.Specs))
+		}
 		if receipt.Termination == nil {
 			receipt.Termination = terminationFor(stopped)
 		}
@@ -658,7 +661,23 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 		} else {
 			var validation Validation
 			var validationErr error
-			if bound, ok := adapter.(AttemptValidator); ok {
+			if len(job.Specs) > 0 {
+				if grouper, ok := adapter.(GroupAdapter); ok {
+					validation, validationErr = grouper.ValidateGroup(output.Stdout, plannedJob)
+				} else {
+					validationErr = errors.New("this adapter cannot attribute a grouped report")
+				}
+				if output.StdoutTruncated {
+					validation = Validation{}
+					validationErr = errors.New("structured report exceeded capture limit; raise --max-output-bytes for a group this large")
+				}
+				if validationErr == nil {
+					validationErr = validateSpecOutcomes(plannedJob, validation)
+				}
+				if len(validation.Specs) > 0 {
+					receipt.Specs = validation.Specs
+				}
+			} else if bound, ok := adapter.(AttemptValidator); ok {
 				validation, validationErr = bound.ValidateAttempt(output.Stdout, AttemptIdentity{RunID: runID, JobID: job.ID, AttemptID: receipt.AttemptID, Target: job.Target})
 				if output.StdoutTruncated {
 					validationErr = fmt.Errorf("engine protocol output exceeded capture limit")
@@ -728,6 +747,10 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 				} else {
 					receipt.Status = StatusFailed
 				}
+				settleSpecs(&receipt)
+			}
+			if !receipt.Validated {
+				receipt.Specs = withoutOutcomes(receipt.Specs)
 			}
 		}
 	}
@@ -809,6 +832,17 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 			receipt.Failures = within.FailuresWithin(detailReport, job.WorkDir, []string{isolationOutput})
 		} else {
 			receipt.Failures = reporter.Failures(detailReport, job.WorkDir)
+		}
+		if len(job.Specs) > 0 {
+			specs := NewSpecIndex(job.Specs)
+			for index := range receipt.Failures {
+				failure := &receipt.Failures[index]
+				if spec, ok := specs.Lookup(failure.SourceFile); ok {
+					failure.Spec = spec
+				} else {
+					failure.Spec = failure.SourceFile
+				}
+			}
 		}
 		if opts.KeepAttachments {
 			retainAttachments(filepath.Join(opts.ReceiptDir, runID, job.ID, receipt.AttemptID, "attachments"), receipt.Failures)
@@ -927,6 +961,10 @@ func classifyRun(summary RunSummary, interrupted bool) RunOutcome {
 		switch {
 		case !receipt.Validated:
 			return OutcomeIncomplete
+		case receipt.UnaccountedSpecs() > 0:
+			// Failures elsewhere in the group do not stand for a requested
+			// spec that has no outcome.
+			return OutcomeIncomplete
 		case receipt.Status == StatusFailed && (failures > 0 || contradictedPass(receipt)):
 			outcome = OutcomeFailed
 		case receipt.Status == StatusPartial && verificationsHold(receipt):
@@ -1039,6 +1077,7 @@ func terminationFor(err error) *Termination {
 func persistAttempt(receipt Receipt, store Store, stdout, stderr []byte) Receipt {
 	receipt.FinishedAt = time.Now().UTC()
 	receipt.DurationMS = receipt.FinishedAt.Sub(receipt.StartedAt).Milliseconds()
+	receipt.Specs = closeSpecs(receipt)
 	// Every receipt that did not pass says why, including attempts that
 	// never started; the main path has already added its evidence's tests.
 	if receipt.FailureSummary == nil {
@@ -1048,12 +1087,14 @@ func persistAttempt(receipt Receipt, store Store, stdout, stderr []byte) Receipt
 	if err != nil {
 		receipt.Error = joinError(receipt.Error, "could not persist attempt: "+err.Error())
 		receipt.Status = StatusError
+		receipt.Specs = withdrawPasses(receipt.Specs, receipt.Error)
 		receipt.FailureSummary = withStop(receipt.FailureSummary, StopInfrastructure)
 		return receipt
 	}
 	if persisted.RunID != receipt.RunID || persisted.JobID != receipt.JobID || persisted.AttemptID != receipt.AttemptID || persisted.Attempt != receipt.Attempt {
 		receipt.Status = StatusError
 		receipt.Error = joinError(receipt.Error, "store returned a receipt with an unreserved identity")
+		receipt.Specs = withdrawPasses(receipt.Specs, receipt.Error)
 		receipt.FailureSummary = withStop(receipt.FailureSummary, StopInfrastructure)
 		return receipt
 	}

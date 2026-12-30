@@ -23,6 +23,13 @@ SDK versions.
   and commit comparisons always ask. See
   [approval reuse](docs/mcp.md#approval-reuse).
 
+- `9l run --group config` runs all selected specs of a Playwright config in
+  one invocation, with the config's own `workers` and `fullyParallel` and one
+  `globalSetup` and `globalTeardown`. The receipt lists the outcome of every
+  spec in `specs` and names the spec of every test. `--timeout` then bounds
+  the whole group, and `9l plan` prints that bound. The default stays one
+  invocation per spec. See the [CLI reference](docs/cli.md) (#384).
+
 ### Changed
 
 - A refused native Android `fill` still fails as `operation_failed`. Receipts

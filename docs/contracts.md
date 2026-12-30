@@ -189,6 +189,23 @@ The cancel hint goes to stderr.
   `skippedTests` and `flakyTests`, not from the length of the list. See
   [cli.md](cli.md).
 
+- `9l run --group config` plans jobs with `group: "config"`, the requested
+  files in `specs` (`spec`, `input`, `lines`) and `timeoutMs`, the bound of
+  the whole invocation. For these jobs and their receipts, `spec` names the
+  config file, or the project directory when it has none, not a test file.
+  The receipt's `specs` holds one entry per requested spec whatever happened
+  to the attempt (`status`, `executedTests`, `skippedTests`, `failureCount`,
+  and where they apply `partialTests`, `flakyTests`, `notRunTests`,
+  `incomplete` and `reason`), and
+  entries marked `unrequested` for other files Playwright ran. `tests` and
+  `failures` entries carry `spec`. The counters of the run result count
+  jobs, so read `specs` for the number of files. A `failed` receipt with a
+  requested spec in `error`, or marked `incomplete`, makes the run
+  `incomplete`. `tests` entries with `status` `skipped` and `notRun` have no
+  outcome: no skip explains them. All of these fields
+  are additive in plan version 1 and receipt version 2 and absent without
+  `--group config`.
+
 - A validated receipt lists its tests' annotations in `annotations` (`test`,
   `type`, `description`), at most 100, the tests' own before Playwright's
   built-in ones (`skip`, `fixme`, `fail`, `slow`, `serial`).
@@ -264,8 +281,8 @@ and the exit code. What a consumer can rely on:
 - `<failure>` is a failed test that reached the behavior, `<skipped>` a
   skipped test, and `<error>` anything that left the result unproven: a
   setup- or environment-classed failure, a goal that did not complete, an
-  attempt without validated evidence, a canceled or timed-out attempt, or
-  an input the plan skipped.
+  attempt without validated evidence, a canceled or timed-out attempt, a
+  test of a grouped run that never ran, or an input the plan skipped.
 - An attempt that did not validate contributes no passing testcase.
 - A partial job contributes a job-level `<error>` with type
   `authored_partial`. A failed job with partial passes also includes a

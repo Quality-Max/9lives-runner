@@ -637,6 +637,60 @@
       ],
       "type": "object"
     },
+    "SpecOutcome": {
+      "properties": {
+        "executedTests": {
+          "type": "integer"
+        },
+        "failureCount": {
+          "type": "integer"
+        },
+        "flakyTests": {
+          "type": "integer"
+        },
+        "incomplete": {
+          "type": "boolean"
+        },
+        "notRunTests": {
+          "type": "integer"
+        },
+        "partialTests": {
+          "type": "integer"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "skippedTests": {
+          "type": "integer"
+        },
+        "spec": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "passed",
+            "failed",
+            "canceled",
+            "timed_out",
+            "error",
+            "partial",
+            "not_selected"
+          ],
+          "type": "string"
+        },
+        "unrequested": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "spec",
+        "status",
+        "executedTests",
+        "skippedTests",
+        "failureCount"
+      ],
+      "type": "object"
+    },
     "TargetCleanup": {
       "properties": {
         "kind": {
@@ -894,6 +948,9 @@
         "message": {
           "type": "string"
         },
+        "spec": {
+          "type": "string"
+        },
         "status": {
           "type": "string"
         },
@@ -919,6 +976,12 @@
         },
         "durationMs": {
           "type": "integer"
+        },
+        "notRun": {
+          "type": "boolean"
+        },
+        "spec": {
+          "type": "string"
         },
         "status": {
           "type": "string"
@@ -1122,6 +1185,12 @@
     },
     "spec": {
       "type": "string"
+    },
+    "specs": {
+      "items": {
+        "$ref": "#/$defs/SpecOutcome"
+      },
+      "type": "array"
     },
     "startedAt": {
       "format": "date-time",

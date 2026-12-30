@@ -122,6 +122,16 @@
         </table></div>
         {{end}}
 
+        {{if .Specs}}
+        <details class="more"{{if .Open}} open{{end}}>
+          <summary>Spec files ({{len .Specs}})</summary>
+          <div class="scroll"><table>
+            <tr><th>Spec</th><th>Outcome</th><th>Tests</th><th>Reason</th></tr>
+            {{range .Specs}}<tr id="{{.Anchor}}" tabindex="-1"><td><a href="#{{.Anchor}}">{{.Name}}</a></td><td><span class="pill {{.Class}}">{{.Status}}</span></td><td>{{.Count}}</td><td>{{.Kind}}</td></tr>{{end}}
+          </table></div>
+        </details>
+        {{end}}
+
         {{if .Tests}}
         <details class="more"{{if .Open}} open{{end}}>
           <summary>Tests ({{len .Tests}}{{if .TestsOmitted}} of {{.TestsTotal}}{{end}})</summary>
