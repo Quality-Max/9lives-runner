@@ -1479,10 +1479,16 @@ test('owned emulator checks the APK against the device, replaces a blocking inst
         else process.env.NINELIVES_TARGET_SOCKET_DIR = previous;
       });
       t.mock.method(require('../dist/android-agent'), 'connectAndroidAgent', async () => ({close() {}}));
-      let clearReply, barrierReply, digest;
+      let clearReply, barrierReply, digest, gateway = [];
       t.mock.method(cp, 'execFile', (file, args, opts, callback) => {
         const cmd = args.slice(2).join(' ');
         let result;
+        if (cmd.includes('10.0.2.2')) {
+          commands.push('gateway');
+          const reply = gateway.length > 1 ? gateway.shift() : gateway[0];
+          queueMicrotask(() => reply === 'fails' ? callback(Error('private adb detail'), '', '') : callback(null, reply, ''));
+          return new EventEmitter();
+        }
         if (args.at(-1)?.endsWith('agent.apk') && /aapt2$/.test(file)) result = "package: name='dev.ninelives.agent'";
         else if (/apksigner$/.test(file)) result = 'Signer #1 certificate SHA-256 digest: ' + apkSHA256;
         else if (cmd.startsWith('shell pm path ')) result = 'package:/data/app/test/base.apk';
@@ -1514,6 +1520,26 @@ test('owned emulator checks the APK against the device, replaces a blocking inst
         await assert.rejects(refused.open(context()), /open_failed_apk_install_insufficient_storage$/);
         assert.deepEqual(refused.setup(), {stage: 'open', phase: 'install', classification: 'unknown', reason: 'device-state-unknown'});
       } finally { await refused.close(); }
+      // A failed adb command is one unclear answer of the gateway check, not
+      // the end of it. The app starts only after two replies in a row.
+      installs = [{ok: true}]; digest = apkSHA256;
+      commands = []; gateway = ['fails', 'ping-error', 'ready', 'ready'];
+      const settled = nativeAndroidTargetDriver({...nativeOptions, requireHostGateway: true});
+      try {
+        await assert.rejects(settled.open(context()), /open_failed_app_launch$/);
+        assert.equal(ran('gateway'), 4);
+        assert.equal(ran('shell am start '), 1);
+      } finally { await settled.close(); }
+      commands = []; gateway = ['fails'];
+      const unclear = nativeAndroidTargetDriver({...nativeOptions, requireHostGateway: true});
+      try {
+        await assert.rejects(unclear.open({...context(), deadlineMs: Date.now() + 3000}), e => {
+          assert.deepEqual(e.record, {classification: 'unknown', reason: 'gateway-adb-failed', stage: 'open', phase: 'gateway'});
+          return !e.message.includes('private');
+        });
+        assert.ok(ran('gateway') > 1);
+        assert.equal(ran('shell am start '), 0);
+      } finally { await unclear.close(); }
       for (const [clean, reply, hash, stage, clears, launches, barrier = 'Test barrier passed'] of [
         [true, 'Success', 'f'.repeat(64), 'agent_install', 0, 0],
         [true, 'Failed', apkSHA256, 'clear_app_data', 1, 0],

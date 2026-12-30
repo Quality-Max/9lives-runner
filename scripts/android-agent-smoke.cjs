@@ -16,7 +16,7 @@ const failures = {
   'agent-lost': ['operation_failed', 'automation', 'unread'],
   'app-gone': ['operation_failed', 'app', 'failed'],
 };
-const cases = smokeCases(process.argv.slice(2), ['healthy', 'defect', 'state-defect'], failures, ['late-frame']);
+const cases = smokeCases(process.argv.slice(2), ['healthy', 'defect', 'state-defect'], failures, ['late-frame', 'late-label']);
 assert(process.env.ANDROID_HOME && process.env.JAVA_HOME, 'set ANDROID_HOME and JAVA_HOME');
 assert.match(process.env.NINELIVES_ANDROID_AVD || '', /^[a-zA-Z0-9_.-]{1,100}$/, 'set NINELIVES_ANDROID_AVD to an installed AVD');
 const root = path.resolve(__dirname, '..');
@@ -65,7 +65,7 @@ async function main() {
   const agent = installDriver(command, engine, 'android');
   const fixtures = new Map();
   for (const scenario of cases) {
-    const mode = scenario === 'late-frame' ? 'healthy' : scenario;
+    const mode = scenario === 'late-frame' || scenario === 'late-label' ? 'healthy' : scenario;
     console.log(`Running Android ${scenario}`);
     const fault = mode === 'agent-lost' || mode === 'app-gone';
     const name = fault ? 'healthy' : scenario;
@@ -103,7 +103,8 @@ async function main() {
     if (mode === 'healthy') expected.push('assert-text');
     expected.push('assert-state');
     if (mode === 'healthy') expected.push('screen-digest');
-    if (mode === 'healthy' || mode === 'defect') expected.push('assert-state');
+    if (scenario === 'late-label') expected.push('tap');
+    else if (mode === 'healthy' || mode === 'defect') expected.push('assert-state');
     expected.push('tap');
     if (['healthy', 'defect', 'state-defect'].includes(mode)) {
       expected.push('assert-visible');
@@ -114,7 +115,7 @@ async function main() {
     if (mode === 'healthy') expected.push('screen-digest');
     assert.deepEqual(steps.map(f => f.operation), expected);
     assert(steps.slice(0, -1).every(f => f.status === 'passed'));
-    assert.equal(receipt.targetAssertions, {healthy: 6, defect: 4, 'state-defect': 3}[mode] ?? 1);
+    assert.equal(receipt.targetAssertions, {'late-label': 5, healthy: 6, defect: 4, 'state-defect': 3}[scenario === 'late-label' ? scenario : mode] ?? 1);
     if (mode === 'healthy') {
       assert.equal(steps.at(-1).status, 'passed');
     } else {
