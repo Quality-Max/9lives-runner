@@ -298,16 +298,11 @@ and run a checkout spec through the downloaded binary with
 `9l run <spec> --sdk --format json`. It must pass with a validated receipt,
 and a deliberately broken copy of the spec must fail.
 
-**7. Move the launcher pin** after a stable release, in a follow-up pull
-request. `node scripts/release-version.cjs --launcher` sets the version in
-`packages/cli/package.json` and the `@9l/cli` pins in `docs/install.md` and
-`docs/mcp.md` to the declared release. It cannot be part of step 2: the
-`Verified CLI launcher` workflow downloads the release that the package names,
-and that release does not exist yet. The pull request does not publish
-`@9l/cli`; see [Publish the launcher](#publish-the-launcher).
-
-**8. Report** the tag and commit, the release run ID (with any rerun and its
+**7. Report** the tag and commit, the release run ID (with any rerun and its
 reason), and each step 6 check as passed, failed or not run.
+
+After a stable release, [update the launcher pin](#update-the-launcher-pin)
+in a separate pull request.
 
 ### Release-day README checklist
 
@@ -411,22 +406,21 @@ Never push a `v<version>` tag for a version npm already has from other source:
 npm rejects republishing a version, so the `npm` job fails after the CLI was
 released. Binary archives include the root LICENSE and NOTICE.
 
-## Publish the launcher
+## Update the launcher pin
 
-No workflow publishes `@9l/cli`. A maintainer has to:
+The `Verified CLI launcher` workflow downloads the stable release named by the
+package. Check that release on GitHub before changing the pin. In a separate
+pull request, run `node scripts/release-version.cjs --launcher` to align
+`packages/cli/package.json` and the examples in `docs/install.md` and
+`docs/mcp.md` with the declared stable version. The command edits local files
+only. Verify the packed launcher on all six platforms in the workflow.
 
-1. Approve the first publication, and choose whether later versions are
-   published by hand or by a workflow. A workflow must publish after the
-   GitHub Release exists, because the package runs that release.
-2. Check the package that would be published. It must name a published stable
-   release, and the `Verified CLI launcher` workflow must have passed on all
-   six platforms for the commit it is packed from.
-3. Publish that tarball with two-factor authentication. A trusted publisher
-   needs an existing package, so it can be configured only after this. Local
-   publication has no npm provenance.
-4. Run the pinned `npx` command from an empty directory with an empty npm
-   cache, then remove "proposed" from [the MCP guide](mcp.md#use-an-exact-npm-launcher-version)
-   and the approval note from [the installation guide](install.md#version-pinned-launcher).
+Publishing `@9l/cli` requires separate maintainer approval and a reviewed
+publication workflow. The current release workflow does not publish the
+launcher. Do not publish it by hand. Keep the examples marked as proposed
+until the approved package has been verified from an empty directory and
+empty npm cache with the pinned `npx` command in the
+[MCP guide](mcp.md#use-an-exact-npm-launcher-version).
 
 ## Repository rename checklist
 
