@@ -5,7 +5,7 @@ const path=require('node:path');
 const {spawnSync}=require('node:child_process');
 const {iosAppDigest}=require('../packages/playwright/dist/ios');
 const root=path.resolve(__dirname,'..');
-const modes=['healthy','defect','missing','ambiguous','label-only','biometric','login','isolation','save-password'];
+const modes=['healthy','defect','missing','ambiguous','label-only','biometric','login','isolation','restart','save-password'];
 function command(file,args) {
   const result=spawnSync(file,args,{cwd:root,encoding:'utf8',timeout:120000,maxBuffer:1<<20});
   assert.equal(result.status,0,`${path.basename(file)} fixture command failed`);return result.stdout.trim();
@@ -32,8 +32,8 @@ for(const mode of modes) {
     // ad hoc signature carries no identity, team or profile. isolation needs an
     // application identifier for a private Keychain group. save-password names
     // an associated domain, for which iOS can offer to save a password: the
-    // reserved .invalid name cannot resolve, and developer mode asks that name
-    // directly instead of Apple's association service.
+    // reserved .invalid name is never registered publicly, and developer mode
+    // requests a direct lookup instead of Apple's association service.
     const entitlement = path.join(directory, 'fixture.plist');
     fs.writeFileSync(entitlement, `<plist version="1.0"><dict>
 <key>application-identifier</key><string>TEST9LIVES.${bundleId}</string>

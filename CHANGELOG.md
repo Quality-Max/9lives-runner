@@ -13,6 +13,13 @@ SDK versions.
   `node scripts/ios-smoke.cjs save-password`. `declineSavePassword()` and
   Appium's `answerAlert('Not Now')` declined it on an iOS 27.2 Simulator
   in a synthetic app (#292). See [what was checked](docs/ios-driver.md#the-save-password-sheet).
+- Native Android drivers expose `launchTimings()`. It separates the wait for
+  the emulator's configuration from the activity start and a late first frame,
+  which `openTimings()` reports as one `launch` phase. A new source-checkout
+  script, `npm run measure:startup`, repeats clean Android and iOS opens and
+  summarizes them by phase and boot mode. See
+  [measuring native startup](docs/native-startup.md) (#430). Startup behavior,
+  receipts and defaults are unchanged.
 - Native iOS drivers expose `agentTimings()` for the start of `xcodebuild`,
   runner installation and launch observations, connection and identification.
   The iOS smoke prints these milestones to show how far startup progressed
@@ -37,6 +44,12 @@ SDK versions.
 
 ### Changed
 
+- The `@9l/cli` launcher source and its MCP client examples now pin 0.12.1
+  instead of 0.8.3. The package also carries its license, notice and README,
+  and the metadata a public npm package needs. It is still not published to
+  npm. `node scripts/release-version.cjs --launcher` moves the pin after each
+  stable release, and `npm test` fails when the examples and the package
+  differ (#101).
 - A refused native Android `fill` still fails as `operation_failed`. Receipts
   now include the agent's reason in `targetLayers` and `failureSummary` as
   `agentCode`. A field that loses focus before the write now reports
@@ -45,8 +58,26 @@ SDK versions.
   (#477).
 - The Android agent source changed. Run `9l driver install android` after
   upgrading.
+- The iOS agent source changed. Run `9l driver install ios` after upgrading.
+- `9l assess` tells the step of a bounded polling loop from a sleep. A
+  `waitForTimeout` that leads to another iteration of a loop ended by a finite
+  `Date.now()` deadline is now the informational `fixed-wait/poll-step`. An
+  absence check after the loop gets no `absence-after-wait` when every exit
+  except a throw follows a successful page read. The warning remains when
+  the deadline alone can end the loop. Unclear exits get the new
+  `analysis-limit/poll-exit`. Bare sleeps keep both findings. See
+  [polling loops](docs/test-assessment.md#polling-loops). Policy is
+  `assessment-source-v24` and the analyzer helper version is 21. Save a new
+  assessment baseline after upgrading (#382).
 
 ### Fixed
+
+- Native iOS `browserState()` no longer keeps answering `other` after the app
+  was relaunched outside the agent, or `app` after it was terminated there.
+  The agent never let XCTest deliver the change while it waited for requests
+  (#432).
+- A native iOS restart whose agent is frozen or gone is reported as
+  `restart_observer_unavailable`, not `restart_launch_failed` (#432).
 
 - Agent provenance starts Git once per capture instead of three times, so a
   heavily loaded machine is less likely to use up the capture's five seconds
@@ -54,6 +85,13 @@ SDK versions.
 - `9l mcp` verifies and unpacks the bundled assessment parser once per process
   instead of on every assessment. It keeps about 9 MB in memory after the
   first one.
+- On an owned emulator, the Appium driver's `open()` and `activate()` now wait
+  until Android can deliver a tap, as `reset()` does. They could return while
+  no window had input focus: the next tap was reported done but never reached
+  the app. If focus never comes they fail as `open_failed_input_focus` or
+  `relaunch_focus_none`, and as `relaunch_focus_unknown` when it could not be
+  read in time. A permission dialog in front does not fail them, and
+  attached phones are not affected (#276).
 
 ## 0.12.1 — 2026-12-30
 

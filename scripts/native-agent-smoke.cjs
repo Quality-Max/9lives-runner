@@ -2,6 +2,7 @@
 const assert = require('node:assert/strict');
 const {createHash} = require('node:crypto');
 const fs = require('node:fs');
+const path = require('node:path');
 const {setupPhases, setupReasons, validTargetLayer} = require('../packages/playwright/dist/target-setup');
 const {agentMilestones} = require('../packages/playwright/dist/ios-agent');
 
@@ -170,4 +171,25 @@ function startupTrace(text) {
   return lines;
 }
 
-module.exports = {smokeCases, installDriver, checkedReceipt, checkedProbe, startupTrace};
+// What the save-password case types and what the system sheet shows.
+const saveContent = ['ada@example.com', 'synthetic-only', 'Save Password', 'Not Now', 'Securely store'];
+// Runs whatever the outcome was. Evidence holding a typed value, sheet text or
+// an image, or that cannot be read in full, is removed and the case fails. It
+// finds plain text and common image or video files, not other encodings.
+function discardContent(targets) {
+  const holds = file => {
+    const info = fs.lstatSync(file);
+    if (info.isDirectory()) return fs.readdirSync(file).some(name => holds(path.join(file, name)));
+    if (!info.isFile() || info.size > (16 << 20) || /\.(png|jpe?g|heic|gif|webp|mp4|mov|webm|zip|xcresult)$/i.test(file)) return true;
+    const bytes = fs.readFileSync(file);
+    return [Buffer.from('\x89PNG', 'latin1'), Buffer.from('\xff\xd8\xff', 'latin1'), ...saveContent].some(value => bytes.includes(value));
+  };
+  const present = targets.filter(target => fs.lstatSync(target, {throwIfNoEntry: false}));
+  let found = true;
+  try { found = present.some(holds); } catch { /* unreadable evidence is not kept */ }
+  if (!found) return;
+  for (const target of present) fs.rmSync(target, {recursive: true, force: true});
+  assert.fail('save-password: login or screen content in evidence; the evidence was removed');
+}
+
+module.exports = {discardContent, smokeCases, installDriver, checkedReceipt, checkedProbe, startupTrace};

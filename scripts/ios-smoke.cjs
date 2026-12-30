@@ -62,6 +62,7 @@ function command(file,args,options={}) {
 }
 // Before the long WebDriverAgent build, not after it.
 const {requireBranch,provenanceFailure}=require('./smoke-branch.cjs');
+const {discardContent}=require('./native-agent-smoke.cjs');
 requireBranch(root,'smoke:ios');
 // The receipt must name the Xcode this host actually runs, queried here
 // independently of the driver, whichever supported Xcode is installed.
@@ -163,9 +164,14 @@ try {
     const before=deviceSet(),probe=path.join(work,`${mode}-probe.json`);
     const env={...process.env,NINELIVES_IOS_CASE:mode,NINELIVES_IOS_PROBE:probe,NINELIVES_IOS_OS:os};
     if(stopped.includes(mode)) {await stoppedWorker(mode,before,probe,env);continue;}
-    const run=command(engine,engineArgs(mode,'8m'),{env});
-    // Only sanitized engine receipts/protocol and bounded probe facts persist.
-    fs.writeFileSync(path.join(work,`${mode}.json`),run.stdout,{mode:0o600});
+    let run;
+    try {
+      run=command(engine,engineArgs(mode,'8m'),{env});
+      // Only sanitized engine receipts/protocol and bounded probe facts persist.
+      fs.writeFileSync(path.join(work,`${mode}.json`),run.stdout,{mode:0o600});
+    } finally {
+      if(mode==='save-password') discardContent([path.join(work,mode),path.join(work,`${mode}.json`),probe]);
+    }
     const data=JSON.parse(run.stdout),receipt=data.receipts[0];
     assert.equal(data.receipts.length,1,mode);assert.equal(receipt.attempt,1,`${mode}: native mutations cannot retry`);
     assert.equal(receipt.agentProvenance.status,'matched',mode);
@@ -195,7 +201,6 @@ try {
       assert.equal(receipt.targetAssertions,1,'save-password: the button behind the sheet works again');
       assert.deepEqual(frames.filter(f=>f.type==='step_end'&&f.operation).map(f=>`${f.operation} ${f.status}`),
         ['open','fill','fill','answer-alert','tap','assert-text'].map(operation=>`${operation} passed`),'save-password: steps');
-      assert(!['Save Password','Not Now','ada@example.com','synthetic-only'].some(value=>raw.includes(value)||run.stdout.includes(value)),'save-password: content leaked');
     }
     if(loginModes.includes(mode)) {
       assert(frames.some(f=>f.operation==='fill'&&f.status==='passed'),`${mode}: the password was submitted`);

@@ -115,59 +115,133 @@ func TestOwnedCommandReportsSinkFailureWhileAnotherStreamIsHeld(t *testing.T) {
 	}
 }
 
-// escapedWriter returns a leader command that starts perl, running body, in a
-// new session the owned process tree cannot adopt: the leader waits out the
-// start-up ancestry snapshot, double-forks so perl's parent is gone, and runs
-// after only once perl has left the group. Perl records its PID first; the
-// test's cleanup kills it.
-func escapedWriter(t *testing.T, body, after string) *exec.Cmd {
+// escape is a leader command and the writer it starts outside its process tree.
+type escape struct {
+	*exec.Cmd
+	base string
+}
+
+// escapedWriter returns a leader that starts perl, running body, in a new
+// session the owned process tree does not adopt, and then, once released,
+// runs after and exits. The leader double-forks, so perl's parent is gone.
+//
+// Until perl has left the group the runner rightly owns it and stops it with
+// the group, which ends the output instead of holding it open. A perl that
+// needed 0.7 s to start was still in the group at the next periodic snapshot,
+// and the tests failed with no error at all (#232). So ps is wrapped: perl
+// starts only after the start-up snapshot, periodic snapshots fail until it
+// has escaped, which the runner tolerates, and the final one is always real.
+// The test's cleanup kills the writer.
+func escapedWriter(t *testing.T, body, after string) escape {
 	t.Helper()
 	if _, err := exec.LookPath("perl"); err != nil {
 		t.Skip("perl provides setsid for the escaped writer")
 	}
-	pidFile := filepath.Join(t.TempDir(), "escaped.pid")
+	ps, err := exec.LookPath("ps")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	base := filepath.Join(dir, "writer")
+	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+	wrapper := "#!/bin/sh\nbase=" + quote(base) + "\nps=" + quote(ps) + `
+if [ -e "$base.escaped" ]; then exec "$ps" "$@"; fi
+if [ -e "$base.observed" ]; then exit 1; fi
+"$ps" "$@" && : > "$base.observed"
+`
+	if err := os.WriteFile(filepath.Join(dir, "ps"), []byte(wrapper), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	script := `while [ ! -e "$0.observed" ]; do sleep 0.01; done
+(perl -MPOSIX -e 'POSIX::setsid(); open(my $f, ">", "$ARGV[0].tmp") or die; print $f $$; close $f; rename("$ARGV[0].tmp", "$ARGV[0].pid") or die; $| = 1; ` + body + `' "$0" &)
+while [ ! -s "$0.pid" ]; do sleep 0.01; done
+: > "$0.escaped"
+while [ ! -e "$0.release" ]; do sleep 0.01; done
+` + after
+	writer := escape{exec.Command("/bin/sh", "-c", script, base), base}
 	t.Cleanup(func() {
-		if data, err := os.ReadFile(pidFile); err == nil {
-			if pid, err := strconv.Atoi(string(data)); err == nil && pid > 0 {
-				_ = syscall.Kill(pid, syscall.SIGKILL)
-			}
+		if pid := writer.pid(); pid > 0 {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
 		}
 	})
-	script := `sleep 0.1
-(perl -MPOSIX -e 'POSIX::setsid(); open(my $f, ">", "$ARGV[0].tmp") or die; print $f $$; close $f; rename("$ARGV[0].tmp", $ARGV[0]) or die; $| = 1; ` + body + `' "$0" &)
-while [ ! -s "$0" ]; do sleep 0.01; done
-` + after
-	return exec.Command("/bin/sh", "-c", script, pidFile)
+	return writer
+}
+
+// pid is the escaped writer's process, or zero before it has escaped.
+func (e escape) pid() int {
+	data, _ := os.ReadFile(e.base + ".pid")
+	pid, _ := strconv.Atoi(string(data))
+	return pid
+}
+
+// release lets the leader finish.
+func (e escape) release(t *testing.T) {
+	t.Helper()
+	if err := os.WriteFile(e.base+".release", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// run starts the command and waits until its output contains text. The
+// context only bounds a fixture that never gets that far.
+func (e escape) run(t *testing.T, ctx context.Context, stdout *slowSink, text string) <-chan error {
+	t.Helper()
+	e.Stdout = stdout
+	result := make(chan error, 1)
+	go func() { result <- RunOwnedCommand(ctx, e.Cmd) }()
+	for !strings.Contains(stdout.String(), text) {
+		select {
+		case err := <-result:
+			t.Fatalf("command ended before %q was written: %v", text, err)
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	return result
 }
 
 // An escaped process that keeps writing faster than the sink consumes keeps
 // the pipe readable forever. The drain must still return within its bounds
-// and report incomplete output rather than wait for it or claim success.
+// and report incomplete output rather than wait for it or claim success. One
+// that wrote the same text and went quiet has lost nothing, and passes.
 func TestOwnedCommandBoundsAnEscapedWriterThatNeverStops(t *testing.T) {
-	// The window must outlast `yes` starting: the leader exits once the
-	// escaped writer has its PID, and a loaded host could still be starting
-	// `yes` after a 200 ms window, leaving the pipe quiet (#232).
-	shortenOutputDrain(t, 2*time.Second)
-	limitOutputBacklog(t, 2*time.Second, 256<<10)
-	command := escapedWriter(t, `exec "yes"`, "echo leader")
-	stdout := &slowSink{delay: 20 * time.Millisecond}
-	command.Stdout = stdout
-	result := make(chan error, 1)
-	started := time.Now()
-	go func() { result <- RunOwnedCommand(context.Background(), command) }()
-	select {
-	case err := <-result:
-		if !errors.Is(err, ErrOutputIncomplete) {
-			t.Fatalf("err=%v, want ErrOutputIncomplete", err)
-		}
-		if elapsed := time.Since(started); elapsed > 8*time.Second {
-			t.Fatalf("drain took %s", elapsed)
-		}
-	case <-time.After(15 * time.Second):
-		t.Fatal("drain kept reading an escaped writer that never stops")
-	}
-	if !strings.Contains(stdout.String(), "leader\n") {
-		t.Fatalf("leader output lost: %d bytes", stdout.Len())
+	for _, test := range []struct {
+		name, body string
+		want       error
+	}{
+		{"never stops", `exec "yes"`, ErrOutputIncomplete},
+		{"goes quiet", `print "y\n"; sleep 600`, nil},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			shortenOutputDrain(t, 200*time.Millisecond)
+			limitOutputBacklog(t, 2*time.Second, 256<<10)
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			writer := escapedWriter(t, test.body, "echo leader")
+			stdout := &slowSink{delay: 20 * time.Millisecond}
+			// The leader exits only after the writer's output has arrived.
+			result := writer.run(t, ctx, stdout, "y\n")
+			released := time.Now()
+			writer.release(t)
+			select {
+			case err := <-result:
+				if test.want == nil && err != nil || !errors.Is(err, test.want) {
+					t.Fatalf("err=%v, want %v", err, test.want)
+				}
+				if elapsed := time.Since(released); elapsed > 8*time.Second {
+					t.Fatalf("drain took %s", elapsed)
+				}
+			case <-time.After(15 * time.Second):
+				t.Fatal("drain kept reading an escaped writer that never stops")
+			}
+			if !strings.Contains(stdout.String(), "leader\n") {
+				t.Fatalf("leader output lost: %d bytes", stdout.Len())
+			}
+			// `yes` ends once the drain closes the pipe; a quiet writer does not.
+			if test.want == nil && syscall.Kill(writer.pid(), 0) != nil {
+				t.Fatal("the writer was stopped, so it never held the pipe")
+			}
+		})
 	}
 }
 
@@ -175,16 +249,24 @@ func TestOwnedCommandBoundsAnEscapedWriterThatNeverStops(t *testing.T) {
 // ends the wait and fails the command, keeping the leader's output.
 func TestOwnedCommandCancellationEndsTheDrainWindow(t *testing.T) {
 	shortenOutputDrain(t, 30*time.Second)
-	command := escapedWriter(t, "sleep 30", "echo leader")
-	var stdout bytes.Buffer
-	command.Stdout = &stdout
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, stop := context.WithTimeout(context.Background(), time.Minute)
+	defer stop()
+	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	timer := time.AfterFunc(time.Second, cancel)
-	defer timer.Stop()
-	started := time.Now()
-	err := RunOwnedCommand(ctx, command)
-	if elapsed := time.Since(started); elapsed > 10*time.Second {
+	writer := escapedWriter(t, "sleep 600", "echo leader")
+	writer.release(t)
+	stdout := &slowSink{}
+	result := writer.run(t, ctx, stdout, "leader\n")
+	// The leader exits right after its line; give the drain time to begin.
+	select {
+	case err := <-result:
+		t.Fatalf("command ended while the writer held the pipe: %v", err)
+	case <-time.After(time.Second):
+	}
+	canceled := time.Now()
+	cancel()
+	err := <-result
+	if elapsed := time.Since(canceled); elapsed > 10*time.Second {
 		t.Fatalf("cancellation did not end the drain window: %s", elapsed)
 	}
 	if !errors.Is(err, context.Canceled) {
@@ -192,6 +274,9 @@ func TestOwnedCommandCancellationEndsTheDrainWindow(t *testing.T) {
 	}
 	if stdout.String() != "leader\n" {
 		t.Fatalf("stdout=%q", stdout.String())
+	}
+	if syscall.Kill(writer.pid(), 0) != nil {
+		t.Fatal("the writer was stopped, so it never held the pipe")
 	}
 }
 

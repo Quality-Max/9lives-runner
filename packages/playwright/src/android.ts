@@ -1,6 +1,6 @@
 import {managed} from './device-batch';
 import {crc32, inflateSync} from 'node:zlib';
-import {OpenTimings} from './open-timings';
+import {OpenTimings, type LaunchPart} from './open-timings';
 import {spawn, type ChildProcess, execFile} from 'node:child_process';
 import {createHash, randomUUID} from 'node:crypto';
 import {mkdir, mkdtemp, readFile, rm, symlink, writeFile, stat} from 'node:fs/promises';
@@ -264,6 +264,12 @@ const nativePhases: Partial<Record<string, SetupPhase>> = {
  * Tests shorten the window; nothing else changes it. */
 export const launchSettle = {quietMs: 1500, boundMs: 60_000, pollMs: 200};
 
+/** On an owned emulator under Appium, the most `open` and `activate` wait for
+ * the input dispatcher to focus a window, and how long a window other than
+ * the app's (or an unreadable dump) must hold before they return anyway.
+ * Tests shorten both; nothing else changes them. */
+export const inputFocusWait = {boundMs: 60_000, settleMs: 2_000};
+
 // The owned AVD's device profile, read from its config.ini on the host. An
 // unreadable or unusual profile waits for the configuration alone.
 async function avdDeviceName(avd: string, env: NodeJS.ProcessEnv): Promise<string | undefined> {
@@ -391,6 +397,43 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
       if (Date.now() + 100 + slowest * 1.5 >= c.deadlineMs) throw failure(`relaunch_focus_${focus}`);
       await delay(100, undefined, {signal: c.signal});
       if (Date.now() >= c.deadlineMs) throw failure(`relaunch_focus_${focus}`);
+    }
+  };
+  // Appium reports a session or activateApp done without reading the input
+  // dispatcher, and a tap sent while it focuses no window is reported done
+  // and lands nowhere (#276). Wait for the app as above, but fail only when
+  // that state was read or the phase ran out during a read: another window
+  // (a permission dialog the test will answer) or an unreadable dump, held
+  // for the short settle, proceeds. Every read gets only what is left of the
+  // phase. A read that fails or answers after it is no reading: it neither
+  // accepts focus nor claims there was none.
+  const untilTakesInput = async (c: TargetContext) => {
+    const bound = {...c, deadlineMs: Math.min(c.deadlineMs, Date.now() + inputFocusWait.boundMs)};
+    let slowest = 0, heldSince: number | undefined;
+    for (;;) {
+      const started = Date.now();
+      let focus: InputFocus;
+      try { focus = await readInputFocus(bound); } catch (error) {
+        // Cancellation, the operation's own bound and a closed driver keep
+        // their meaning, and an adb failure within the phase its reason.
+        check(c);
+        if (Date.now() < bound.deadlineMs - 5) throw error;
+        throw failure('relaunch_focus_unknown');
+      }
+      check(c);
+      const now = Date.now();
+      if (now >= bound.deadlineMs) throw failure('relaunch_focus_unknown');
+      if (focus === 'app') return;
+      slowest = Math.max(slowest, now - started);
+      if (focus === 'none') heldSince = undefined;
+      else if (now - (heldSince ??= now) >= inputFocusWait.settleMs) return;
+      const ended = () => {
+        if (focus === 'none') throw failure('relaunch_focus_none');
+      };
+      if (now + 100 + slowest * 1.5 >= bound.deadlineMs) return ended();
+      await delay(100, undefined, {signal: c.signal});
+      check(c);
+      if (Date.now() >= bound.deadlineMs) return ended();
     }
   };
   // With diagnostics, the window state before the last gesture; a read that
@@ -831,6 +874,7 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
     if (report !== 'ok') {
       launchFailure = report;
       if (!clean || report !== 'launch-am-timeout') throw failure('launch_failed');
+      launchTimings.enter('late-frame');
       await waitForLateFrame(c);
       launchFailure = undefined;
     } else {
@@ -916,11 +960,13 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
     check(c);
   };
   const timings = new OpenTimings();
+  const launchTimings = new OpenTimings<LaunchPart>();
   let stage = 'configuration';
   let phase: SetupPhase | undefined;
   const enter = (next: string, part = nativePhases[next]) => {
     stage = next;
     if (native && part) {
+      if (phase === 'launch' && part !== 'launch') launchTimings.finish();
       phase = part;
       timings.enter(part);
     }
@@ -1164,7 +1210,11 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
               await clearAppData(c, 'clear', () => enter('clear_app_data', 'broadcast-barrier'));
             }
             enter('app_launch');
-            if (!physical) await untilConfigurationSettles(c);
+            if (!physical) {
+              launchTimings.enter('settle');
+              await untilConfigurationSettles(c);
+            }
+            launchTimings.enter('start');
             await openActivity(c, clean);
           } else {
             const appiumPort = await freePort();
@@ -1206,6 +1256,10 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
             if (value.capabilities?.['appium:udid'] !== undefined && value.capabilities?.udid !== undefined && value.capabilities['appium:udid'] !== value.capabilities.udid) throw failure('foreign_session');
             if (typeof value.sessionId !== 'string' || !/^[a-zA-Z0-9-]{1,128}$/.test(value.sessionId) || returnedUDID !== serial) throw failure('foreign_session');
             session = value.sessionId;
+            if (!physical) {
+              stage = 'input_focus';
+              await untilTakesInput(c);
+            }
           }
           enter('runtime_identity');
           let identity: {emulator: string} | {device: 'physical'; deviceHash: string};
@@ -1265,8 +1319,10 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
             check(c);
             evidence = runtime;
           } else evidence = {...metadata, ...identity, ...androidVersions};
+          launchTimings.finish();
           timings.finish();
         } catch (error) {
+          launchTimings.finish();
           timings.finish();
           closed = true; await cleanup();
           if (error instanceof TargetSetupError) {
@@ -1347,7 +1403,11 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
         await delay(250, undefined, {signal: c.signal});
       }
     },
-    async activate(c) { disarm(); await appCommand('mobile: activateApp', c); },
+    async activate(c) {
+      disarm();
+      await appCommand('mobile: activateApp', c);
+      if (!physical) await untilTakesInput(c);
+    },
     // The focused window's package, from the same filtered window dump the
     // baseline reads: the app's, another package's (system UI, a permission
     // controller, Settings) or none. An unreadable dump is not a state.
@@ -1566,6 +1626,7 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
   };
   const owned: TargetDriver = {kind, appId, version, capabilities, open, openClean: c => open(c, true), reset, runtime, close,
     openTimings: () => timings.snapshot(),
+    ...(native ? {launchTimings: () => launchTimings.snapshot()} : {}),
     setup: () => opening && !evidence && phase
       ? {stage: 'open', phase, classification: 'unknown', reason: launchFailure ?? 'device-state-unknown'} : undefined,
     deviceSerial: () => agent && !closed ? serial : undefined,

@@ -17,15 +17,16 @@ PATH; use the Go binary's absolute path in the host configuration.
 
 ## Use an exact npm launcher version
 
-These examples use the proposed `@9l/cli@0.8.3` package. They require a
+These examples use the proposed `@9l/cli@0.12.1` package. They require a
 maintainer-approved package release or a local installation of the packed
 launcher. Use Node 22 or later. Each example starts the same stdio command,
-`npx -y @9l/cli@0.8.3 mcp`, which selects CLI v0.8.3.
+`npx -y @9l/cli@0.12.1 mcp`, which runs the CLI release with
+the same version.
 
 **Claude Code** ([stdio configuration](https://code.claude.com/docs/en/mcp))
 
 ```sh
-claude mcp add --transport stdio 9lives -- npx -y @9l/cli@0.8.3 mcp
+claude mcp add --transport stdio 9lives -- npx -y @9l/cli@0.12.1 mcp
 ```
 
 **Cursor** ([MCP configuration](https://cursor.com/guides/coding-agent-mcp))
@@ -34,7 +35,7 @@ uses `.cursor/mcp.json` in the project or `~/.cursor/mcp.json` for the user.
 ```json
 {
   "mcpServers": {
-    "9lives": { "command": "npx", "args": ["-y", "@9l/cli@0.8.3", "mcp"] }
+    "9lives": { "command": "npx", "args": ["-y", "@9l/cli@0.12.1", "mcp"] }
   }
 }
 ```
@@ -45,7 +46,7 @@ uses `~/.codex/config.toml`.
 ```toml
 [mcp_servers.9lives]
 command = "npx"
-args = ["-y", "@9l/cli@0.8.3", "mcp"]
+args = ["-y", "@9l/cli@0.12.1", "mcp"]
 startup_timeout_sec = 150
 ```
 
@@ -55,15 +56,15 @@ uses `.vscode/mcp.json`.
 ```json
 {
   "servers": {
-    "9lives": { "type": "stdio", "command": "npx", "args": ["-y", "@9l/cli@0.8.3", "mcp"] }
+    "9lives": { "type": "stdio", "command": "npx", "args": ["-y", "@9l/cli@0.12.1", "mcp"] }
   }
 }
 ```
 
 On native Windows, if your client needs a command that can start `npx.cmd`,
-use `cmd.exe` with arguments `["/d", "/c", "npx", "-y", "@9l/cli@0.8.3", "mcp"]`.
+use `cmd.exe` with arguments `["/d", "/c", "npx", "-y", "@9l/cli@0.12.1", "mcp"]`.
 If the first download exceeds your client's startup timeout, run
-`npx -y @9l/cli@0.8.3 --version` in the same user environment to fill the cache.
+`npx -y @9l/cli@0.12.1 --version` in the same user environment to fill the cache.
 
 ## Verify the server your host launches
 

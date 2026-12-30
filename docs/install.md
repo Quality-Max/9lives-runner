@@ -30,8 +30,8 @@ project:
 ```sh
 npm pack ./packages/cli
 # From a scratch project, using the path to the archive created above
-npm install --ignore-scripts /absolute/path/to/9l-cli-0.8.3.tgz
-npx -y @9l/cli@0.8.3 --version
+npm install --ignore-scripts /absolute/path/to/9l-cli-0.12.1.tgz
+npx -y @9l/cli@0.12.1 --version
 ```
 
 The package version determines the exact GitHub release tag. The first
@@ -42,7 +42,7 @@ stderr. The npm install itself has no download hook. Node 22+ and native
 
 Subsequent launches check and use the cached binary without contacting
 GitHub. Launching through npm offline also requires the package to be
-available locally to npm. Use `npx --offline -y @9l/cli@0.8.3 …` in that case.
+available locally to npm. Use `npx --offline -y @9l/cli@0.12.1 …` in that case.
 The binary cache defaults to `~/.cache/9lives-launcher`. Set
 `NINELIVES_LAUNCHER_CACHE_DIR` to an absolute, user-controlled directory to
 override it. If the launcher reports an incomplete or modified cache entry,
@@ -55,7 +55,7 @@ The launcher's cache is fixed to that pin. The standalone CLI supports `9l updat
 On macOS or Linux, pass a stable release tag to the existing shell installer:
 
 ```sh
-curl -fsSL https://9lives.run/install.sh | NINELIVES_VERSION=v0.8.3 sh
+curl -fsSL https://9lives.run/install.sh | NINELIVES_VERSION=v0.12.1 sh
 ```
 
 The shell installer prints the PATH entry to add. If the target directory
@@ -66,7 +66,7 @@ that predate the digest and binaries replaced by `9l update`.
 On Windows, with PowerShell 7 from a checkout, run:
 
 ```powershell
-.\install\9l.run.ps1 -Version v0.8.3
+.\install\9l.run.ps1 -Version v0.12.1
 ```
 
 The Windows installer creates a versioned directory under
