@@ -96,6 +96,11 @@ export function validTargetDiagnostic(value: unknown): value is TargetDiagnostic
     windows(d.windowsBefore) && windows(d.windowsAfter) && focus(d.focusBefore) && focus(d.focusAfter);
 }
 
+/** The closed codes a 9lives device agent answers a refused request with. */
+export const agentFailureCodes = ['invalid', 'expired', 'missing', 'ambiguous', 'unsupported', 'notHittable', 'changed', 'clickRefused',
+  'focusRefused', 'focusLost', 'focusDetached', 'fieldChanged', 'windowChanged', 'fieldReplaced', 'writeRefused', 'readChanged', 'notPersisted'] as const;
+export type AgentFailureCode = typeof agentFailureCodes[number];
+
 /** Which layer between the test and its control a failed native operation
  * stopped at, with what read-only probes observed right after the failure,
  * while the session was still up. Closed tokens only: no screen content,
@@ -146,7 +151,11 @@ export const layerEvidence = {
   appProcess: ['running', 'blocked', 'busy', 'stopped', 'gone', 'unread'],
 } as const;
 export type TargetLayerEvidence = {-readonly [K in keyof typeof layerEvidence]: typeof layerEvidence[K][number]};
-export type TargetLayer = {operation: string; reason: string; layer: FailureLayer; probeMs: number} & TargetLayerEvidence;
+/** `agentCode`: the code the native Android agent refused a failed `fill`
+ * with. Absent when the agent sent no such reply (a lost connection, an
+ * expired operation, a control that was never found) and for every other
+ * operation. It never decides the layer. */
+export type TargetLayer = {operation: string; reason: string; layer: FailureLayer; probeMs: number; agentCode?: AgentFailureCode} & TargetLayerEvidence;
 
 /** One rule for every driver, repeated by Go when it validates the record. */
 export function classifyLayer(e: TargetLayerEvidence): FailureLayer {
@@ -180,7 +189,10 @@ export function validTargetLayerEvidence(value: unknown): value is TargetLayerEv
 }
 export function validTargetLayer(value: unknown): value is TargetLayer {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
-  const {operation, reason, layer, probeMs, ...evidence} = value as Record<string, unknown>;
+  const {operation, reason, layer, probeMs, ...rest} = value as Record<string, unknown>;
+  const {agentCode, ...evidence} = rest;
+  if ('agentCode' in rest && (!(agentFailureCodes as readonly unknown[]).includes(agentCode) ||
+      operation !== 'fill' || reason !== 'operation_failed' || evidence.command !== 'failed')) return false;
   return typeof operation === 'string' && /^[a-z-]{1,32}$/.test(operation) && typeof reason === 'string' && /^[a-z_]{1,64}$/.test(reason) &&
     Number.isInteger(probeMs) && (probeMs as number) >= 0 && (probeMs as number) <= layerProbeMs &&
     validTargetLayerEvidence(evidence) && layer === classifyLayer(evidence) &&

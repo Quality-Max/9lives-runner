@@ -312,7 +312,17 @@ func TestLiveOutputSlowWriterAbandonsOneAttemptButStaysEnabled(t *testing.T) {
 	if strings.Contains(text, "[job-001 stdout] line 199\n") {
 		t.Fatal("the abandoned attempt's last line was still written")
 	}
-	if !strings.Contains(text, "[job-001] [9l: the rest of this attempt's output was not shown in time]\n") {
-		t.Fatalf("no note for the abandoned lines: %q", text[max(0, len(text)-300):])
+	// The note follows the abandoned drain. When that drain needs longer than
+	// liveAbandonWait to stop, close returns first and the note comes later, so
+	// wait for it instead of expecting it at once (#232).
+	const note = "[job-001] [9l: the rest of this attempt's output was not shown in time]\n"
+	for deadline := time.Now().Add(15 * time.Second); !strings.Contains(sink.text(), note); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			text = sink.text()
+			t.Fatalf("no note for the abandoned lines: %q", text[max(0, len(text)-300):])
+		}
+	}
+	if got := strings.Count(sink.text(), note); got != 1 {
+		t.Fatalf("the note was written %d times, want once", got)
 	}
 }

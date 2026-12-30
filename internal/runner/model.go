@@ -49,6 +49,13 @@ type Job struct {
 	TestFiltered bool `json:"testFiltered,omitempty"`
 	// Changed marks a job selected by --changed-since.
 	Changed bool `json:"changed,omitempty"`
+	// Group is "config" for a job that runs all of Specs in one Playwright
+	// invocation (`--group config`). Spec then names the configuration file,
+	// or the project directory without one. TimeoutMS is the bound of the
+	// whole invocation: the job timeout, or the run deadline when shorter.
+	Group     string        `json:"group,omitempty"`
+	Specs     []PlannedSpec `json:"specs,omitempty"`
+	TimeoutMS int64         `json:"timeoutMs,omitempty"`
 }
 
 type Skipped struct {
@@ -77,6 +84,12 @@ type ExecutionApproval struct {
 	Mechanism string `json:"mechanism"`
 	Digest    string `json:"digest,omitempty"`
 	Client    string `json:"client,omitempty"`
+	// ApprovedAt is when the client accepted the form for Digest. It is set
+	// only by a server started with approval reuse.
+	ApprovedAt *time.Time `json:"approvedAt,omitempty"`
+	// Reused means this launch ran on the consent given at ApprovedAt for the
+	// same digest; nobody was asked again.
+	Reused bool `json:"reused,omitempty"`
 }
 
 // Receipt is one job's immutable execution record. Executed and Validated are
@@ -195,7 +208,11 @@ type Receipt struct {
 	// listed than the executed and skipped counts add up to. Reports such as
 	// `--junit` are built from it. An attempt that did not validate lists
 	// none: its tests have no outcome to report.
-	Tests          []TestOutcome `json:"tests,omitempty"`
+	Tests []TestOutcome `json:"tests,omitempty"`
+	// Specs lists what each spec file of a grouped job (`--group config`)
+	// established, every requested spec included. Spec then names the
+	// configuration, and the counts above cover the whole group.
+	Specs          []SpecOutcome `json:"specs,omitempty"`
 	TestsTruncated bool          `json:"testsTruncated,omitempty"`
 	// IncompleteFlows names required tests only. No validated outcome survived.
 	IncompleteFlows []string `json:"incompleteFlows,omitempty"`
@@ -345,7 +362,16 @@ type TargetLayer struct {
 	// watched ("running"), stayed in one call ("blocked") or ran the whole
 	// time ("busy"), or the process is suspended ("stopped") or gone.
 	AppProcess string `json:"appProcess"`
+	// AgentCode is the code the native Android agent refused a failed fill
+	// with, one of AgentFailureCodes. Absent when the agent sent no such
+	// reply and for every other operation. It never decides the layer.
+	AgentCode string `json:"agentCode,omitempty"`
 }
+
+// AgentFailureCodes lists the closed codes a 9lives device agent answers a
+// refused request with.
+var AgentFailureCodes = []string{"invalid", "expired", "missing", "ambiguous", "unsupported", "notHittable", "changed", "clickRefused",
+	"focusRefused", "focusLost", "focusDetached", "fieldChanged", "windowChanged", "fieldReplaced", "writeRefused", "readChanged", "notPersisted"}
 
 // Failure layers; see TargetLayer.
 const (
@@ -446,6 +472,10 @@ const (
 type TestFailure struct {
 	// TestID joins an unambiguous diagnostic to engine evidence in memory.
 	TestID string `json:"-"`
+	// SourceFile is the reported spec file, before a grouped attempt names it
+	// in Spec, the spec the test belongs to.
+	SourceFile string `json:"-"`
+	Spec       string `json:"spec,omitempty"`
 	// Title is the test's describe path and name, prefixed by its project in
 	// brackets when the report names one.
 	Title string `json:"title"`
@@ -560,10 +590,15 @@ type TestOutcome struct {
 	// --failure-details and only when Playwright's report identifies the
 	// test by the same digest. It is bounded, redacted and on one line.
 	Title string `json:"title,omitempty"`
+	// Spec is the spec file the test belongs to, in a grouped job only.
+	Spec string `json:"spec,omitempty"`
 	// Status is passed, failed, skipped or flaky. A flaky test failed and
 	// then passed on a Playwright retry inside the attempt; it counts as
 	// passed. A test that failed as test.fail() expects is passed.
 	Status string `json:"status"`
+	// NotRun marks a skipped test of a grouped job that no skip explains: it
+	// never started, or was interrupted. It has no outcome.
+	NotRun bool `json:"notRun,omitempty"`
 	// Class is the failure class of a failed test, one of the TestFailure
 	// classes, and empty otherwise.
 	Class string `json:"class,omitempty"`
@@ -650,6 +685,9 @@ type FailedTestSummary struct {
 	// unknown); the receipt's targetLayers entry for the test has the
 	// evidence. Absent when no probe ran.
 	Layer string `json:"layer,omitempty"`
+	// AgentCode is that entry's code from the native Android agent for a
+	// refused fill.
+	AgentCode string `json:"agentCode,omitempty"`
 	// FailedSteps counts the failed steps of the last completed attempt and
 	// Attempts the test's Playwright attempts in this receipt's attempt.
 	FailedSteps int `json:"failedSteps,omitempty"`

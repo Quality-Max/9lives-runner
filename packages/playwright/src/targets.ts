@@ -8,6 +8,7 @@ import {mkdtemp, rm, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {engineIdentity, selectedTarget, targetStepFile, targetVersion} from './protocol';
 import {validIOSRuntime, iosRuntimeType, type IOSRuntime} from './ios-runtime';
+import type {AgentMilestone} from './ios-agent';
 import {validAndroidRuntime, androidRuntimeType, type AndroidRuntime} from './android-runtime';
 import {TargetSetupError, targetSetupType, validTargetSetup, targetDiagnosticType, validTargetDiagnostic, failureCaptureLimits, failureCaptureAttachments,
   targetLayerType, validTargetLayer, validTargetLayerEvidence, classifyLayer, layerProbeMs, type TargetSetupRecord, type SetupPhase, type TargetDiagnostic, type TargetLayer, type TargetLayerEvidence} from './target-setup';
@@ -168,6 +169,10 @@ export interface TargetDriver extends TargetIdentity {
   setup?(): TargetSetupRecord | undefined;
   /** Local elapsed milliseconds per phase after native open settles. Excludes teardown. */
   openTimings?(): Readonly<Partial<Record<SetupPhase, number>>>;
+  /** Native iOS: local elapsed milliseconds of each observation inside the
+   * `server` phase, from entering that phase. Readable while open runs. A
+   * missing one was not observed, which alone does not mean it did not happen. */
+  agentTimings?(): Readonly<Partial<Record<AgentMilestone, number>>>;
   /** After a completed assertion failure, while the driver is still open:
    * classify the device state (a locked phone, for example) so the failure
    * reads as inconclusive setup, never as an application defect. It must only
@@ -343,7 +348,7 @@ export class TargetApp {
    * attempt's deadline or a cancellation closed it) has no session left to
    * probe; an operation that ran out of its own time is probed before its
    * driver is released. Never changes the outcome. */
-  private async probeLayer(operation: string, reason: string, control?: string) {
+  private async probeLayer(operation: string, reason: string, control?: string, error?: unknown) {
     // Only a failure the device can explain: a call the fixture refused for
     // its own arguments, or an operation the driver does not have, is the
     // spec's and needs no probe.
@@ -363,7 +368,12 @@ export class TargetApp {
     } catch { return; }
     const finished = Date.now();
     if (evidence === late || signal.aborted || finished >= bound || this.closing || !validTargetLayerEvidence(evidence)) return;
-    const record: TargetLayer = {operation, reason, layer: classifyLayer(evidence), probeMs: Math.max(0, finished - started), ...evidence};
+    // Keep the agent's own closed code for a refused Android fill, never its
+    // error object. A transport failure or a missing control has none.
+    const agentCode = this.driver.kind === 'android' && operation === 'fill' && reason === 'operation_failed' &&
+      evidence.command === 'failed' && error instanceof DeviceReplyError ? error.code : undefined;
+    const record: TargetLayer = {operation, reason, layer: classifyLayer(evidence), probeMs: Math.max(0, finished - started), ...evidence,
+      ...(agentCode === undefined ? {} : {agentCode})};
     if (validTargetLayer(record)) await attachLayer(record);
   }
 
@@ -528,7 +538,7 @@ export class TargetApp {
         }
         // A gesture diagnostic reads the viewport and changes the driver's
         // last command. Collect the failed operation's evidence first.
-        await this.probeLayer(operation, this.reason, control);
+        await this.probeLayer(operation, this.reason, control, error);
         await this.diagnose(operation, this.reason, elapsedMs, point);
         throw error instanceof TargetStopped ? error : stopped(this.reason, error);
       } finally {

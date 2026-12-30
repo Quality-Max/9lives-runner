@@ -201,7 +201,7 @@ func dashboardIdentityMatches(status RunStatus) bool {
 		default:
 			continue
 		}
-		if receipt.Spec != job.Spec || receipt.StartedAt.Before(result.StartedAt) ||
+		if receipt.Spec != job.Spec || !receipt.specsAllowPass(*job) || receipt.StartedAt.Before(result.StartedAt) ||
 			receipt.FinishedAt.Before(receipt.StartedAt) || receipt.FinishedAt.After(result.FinishedAt) {
 			return false
 		}
@@ -214,6 +214,7 @@ func dashboardIdentityMatches(status RunStatus) bool {
 func dashboardPassingReceipt(receipt Receipt) bool {
 	if !receipt.Executed || !receipt.Validated || receipt.ExitCode != 0 || receipt.ExecutedTests <= 0 ||
 		receipt.FailureCount != 0 || receipt.PartialTests != 0 || receipt.GoalFailed || receipt.Evidence.StdoutTruncated ||
+		receipt.UnaccountedSpecs() > 0 ||
 		!receipt.ValidTests() || !verificationsHold(receipt) {
 		return false
 	}

@@ -17,15 +17,16 @@ PATH; use the Go binary's absolute path in the host configuration.
 
 ## Use an exact npm launcher version
 
-These examples use the proposed `@9l/cli@0.8.3` package. They require a
+These examples use the proposed `@9l/cli@0.12.1` package. They require a
 maintainer-approved package release or a local installation of the packed
 launcher. Use Node 22 or later. Each example starts the same stdio command,
-`npx -y @9l/cli@0.8.3 mcp`, which selects CLI v0.8.3.
+`npx -y @9l/cli@0.12.1 mcp`, which runs the CLI release with
+the same version.
 
 **Claude Code** ([stdio configuration](https://code.claude.com/docs/en/mcp))
 
 ```sh
-claude mcp add --transport stdio 9lives -- npx -y @9l/cli@0.8.3 mcp
+claude mcp add --transport stdio 9lives -- npx -y @9l/cli@0.12.1 mcp
 ```
 
 **Cursor** ([MCP configuration](https://cursor.com/guides/coding-agent-mcp))
@@ -34,7 +35,7 @@ uses `.cursor/mcp.json` in the project or `~/.cursor/mcp.json` for the user.
 ```json
 {
   "mcpServers": {
-    "9lives": { "command": "npx", "args": ["-y", "@9l/cli@0.8.3", "mcp"] }
+    "9lives": { "command": "npx", "args": ["-y", "@9l/cli@0.12.1", "mcp"] }
   }
 }
 ```
@@ -45,7 +46,7 @@ uses `~/.codex/config.toml`.
 ```toml
 [mcp_servers.9lives]
 command = "npx"
-args = ["-y", "@9l/cli@0.8.3", "mcp"]
+args = ["-y", "@9l/cli@0.12.1", "mcp"]
 startup_timeout_sec = 150
 ```
 
@@ -55,15 +56,15 @@ uses `.vscode/mcp.json`.
 ```json
 {
   "servers": {
-    "9lives": { "type": "stdio", "command": "npx", "args": ["-y", "@9l/cli@0.8.3", "mcp"] }
+    "9lives": { "type": "stdio", "command": "npx", "args": ["-y", "@9l/cli@0.12.1", "mcp"] }
   }
 }
 ```
 
 On native Windows, if your client needs a command that can start `npx.cmd`,
-use `cmd.exe` with arguments `["/d", "/c", "npx", "-y", "@9l/cli@0.8.3", "mcp"]`.
+use `cmd.exe` with arguments `["/d", "/c", "npx", "-y", "@9l/cli@0.12.1", "mcp"]`.
 If the first download exceeds your client's startup timeout, run
-`npx -y @9l/cli@0.8.3 --version` in the same user environment to fill the cache.
+`npx -y @9l/cli@0.12.1 --version` in the same user environment to fill the cache.
 
 ## Verify the server your host launches
 
@@ -208,7 +209,8 @@ does not already know and leaves the rest to the files the run saved.
   unattended flag. A call accepted without either has none; its receipt
   records `mechanism: legacy`.
 - `failureSummary.tests` holds for each failed test its `class` and, when
-  known, `operation`, `control`, `reason`, `setup`, `setupPhase` and `layer`.
+  known, `operation`, `control`, `reason`, `setup`, `setupPhase`, `layer` and
+  `agentCode`.
   `step` appears when no target operation was named, `status` when it is
   not `failed`, `attempts` when there was more than one, and `test` (the
   first twelve characters of the test digest the receipt uses) when several
@@ -264,6 +266,7 @@ The tools advertise destructive and open-world behavior.
 | Startup arguments | How execution is authorized |
 | --- | --- |
 | `9l mcp --execution-approval=elicit` | Requires a client advertising MCP form elicitation. The server shows the workspace, spec, effects, and digest, and starts only after the form is accepted with approval checked. A missing capability, decline, cancel, or two-minute prompt timeout refuses the execution. |
+| `9l mcp --execution-approval=elicit --approval-reuse=inputs` | As above for the first execution of a launch digest. Later executions with the same digest run without a form until the server stops. See [approval reuse](#approval-reuse). |
 | `9l mcp --execution-approval=unattended` | The process-start flag authorizes calls without a prompt. The mode is announced in `initialize` and on stderr. |
 | `9l mcp` | Legacy compatibility. Successful tool admission authorizes execution without prompting or requiring elicitation. This mode is disclosed in `initialize` and the result and receipt carry the `legacy` mechanism without a bound digest. Existing client configurations keep working. |
 
@@ -274,7 +277,8 @@ and other resolved options. The prompt can show passed environment names
 and configured browser origins.
 The runner freezes the effective values for each launch plan, commits them with
 a server-local key, and omits them from approval prompts and approval metadata.
-Form approval applies to one call and cannot be reused. Healing can ask
+Form approval applies to one call unless the server was started with
+`--approval-reuse=inputs`. Healing can ask
 again for each exact candidate it will run. Confirmation shows both resolved
 commits or working-tree environment variants and gates the pair before running
 either side. Each launch also
@@ -292,6 +296,40 @@ Provenance follows the runner’s bounded static local-import and lockfile
 contract. Runtime resolution through aliases, computed imports, external
 services, and arbitrary code in installed dependencies remains outside that
 closure. The check runs before launch against files on a mutable filesystem.
+
+### Approval reuse
+
+`--approval-reuse=inputs` is for an agent that runs one unchanged spec many
+times. It requires `--execution-approval=elicit`; any other combination stops
+the server with a usage error. Only the startup arguments turn it on. No tool
+argument and no `.9lives/config.json` setting can.
+
+- The form states that acceptance also covers later calls with the same digest
+  and names the inputs the digest does not cover. Each call captures its inputs
+  again, and an equal digest runs without a form. The launch is still rechecked
+  against that capture.
+- A change to anything the digest binds asks again: the spec, a local import,
+  the lockfile, the config, the Git commit or branch, the tool, an option or a
+  forwarded value. Restoring inputs that were approved earlier does not ask.
+- A decline, cancellation or timeout is not remembered. The next call asks.
+- Identical calls that arrive while the form is open wait for it, for at most
+  their own two-minute window. Acceptance covers them; otherwise each asks for
+  itself with a full window, and a call whose wait runs out is refused.
+- Every healing candidate asks, even one with the same content as an earlier
+  candidate. Only the run of the original spec can reuse an approval.
+- `confirm_finding` can reuse an approval when it compares environment
+  variants in the working tree. A comparison that involves a commit always
+  asks, and its approval is not kept.
+- Approvals stay in the server's memory. A restarted server asks again.
+
+The `approval` record in receipts and results keeps `mechanism: elicit` and
+adds `approvedAt`, the time the form was accepted. A launch that ran without a
+new form also has `reused: true` and carries the original time.
+
+Inputs outside the digest, listed above, can change between reused runs without
+a form. Examples are modules imported through a path alias, data files the test
+reads, and the contents of installed packages. Leave reuse off when an agent
+can edit those and each run needs a person.
 
 ## Boundaries
 

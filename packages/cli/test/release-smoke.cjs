@@ -51,7 +51,9 @@ function checkInitialize(result) {
 }
 
 try {
-  runNpm('npm', ['pack', '--ignore-scripts', join(root, 'packages', 'cli')]);
+  // npm 12 keys this report by package name; earlier versions return a list.
+  const [packed] = Object.values(JSON.parse(runNpm('npm', ['pack', '--json', '--ignore-scripts', join(root, 'packages', 'cli')]).stdout));
+  assert.deepEqual(packed.files.map(file => file.path).sort(), ['LICENSE', 'NOTICE', 'README.md', 'launch.cjs', 'package.json']);
   const pack = `9l-cli-${version}.tgz`;
   runNpm('npm', ['install', '--offline', '--ignore-scripts', `./${pack}`]);
 

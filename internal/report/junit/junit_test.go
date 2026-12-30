@@ -3,6 +3,7 @@ package junit
 import (
 	"encoding/xml"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -618,5 +619,100 @@ func TestNativeFlowAttribution(t *testing.T) {
 	raw, err := xml.Marshal(receiptSuite(r))
 	if err != nil || !strings.Contains(string(raw), r.FlowAttempt(id)) || !strings.Contains(string(raw), "targetAssertions") {
 		t.Fatal("missing flow identity")
+	}
+}
+
+// groupedSpec is a grouped receipt of one failed spec with 2 failed and 3
+// passed tests, 2 tests their author skipped and 4 that never ran. The
+// receipt lists only the given tests.
+func groupedSpec(tests ...runner.TestOutcome) runner.Receipt {
+	const spec = "tests/checkout.spec.ts"
+	for index := range tests {
+		tests[index].Spec = spec
+	}
+	receipt := validated(tests...)
+	receipt.Spec, receipt.Status = "playwright.config.ts", runner.StatusFailed
+	receipt.FailureCount, receipt.ExecutedTests, receipt.SkippedTests, receipt.TestsTruncated = 2, 5, 6, len(tests) > 0
+	receipt.Failures = []runner.TestFailure{{Spec: spec, Title: "total", Location: "tests/helper.ts:3", Message: "Error: expect(received).toBe(expected)\nExpected: 12", Class: runner.FailureAssertion, Status: "failed"}}
+	receipt.Specs = []runner.SpecOutcome{{Spec: spec, Status: runner.StatusFailed, ExecutedTests: 5, SkippedTests: 6, FailureCount: 2, NotRunTests: 4, Incomplete: true, Reason: "4 selected test(s) did not run or finish"}}
+	return receipt
+}
+
+func TestUnlistedTestsThatDidNotRunAreErrorsNotSkips(t *testing.T) {
+	failed := runner.TestOutcome{Title: "total", Status: runner.TestFailed, Class: runner.FailureAssertion}
+	other := runner.TestOutcome{Title: "tax", Status: runner.TestFailed, Class: runner.FailureTimeout}
+	skipped := runner.TestOutcome{Title: "later", Status: runner.TestSkipped}
+	pending := func(title string) runner.TestOutcome {
+		return runner.TestOutcome{Title: title, Status: runner.TestSkipped, NotRun: true}
+	}
+	for _, check := range []struct {
+		name  string
+		tests []runner.TestOutcome
+		// What the list leaves out, by outcome.
+		notRun, skipped, failed int
+	}{
+		{"all of them hidden", []runner.TestOutcome{failed, other}, 4, 2, 0},
+		{"hidden beside a listed skip", []runner.TestOutcome{failed, other, skipped}, 4, 1, 0},
+		{"some listed", []runner.TestOutcome{failed, other, pending("a"), skipped}, 3, 1, 0},
+		{"all listed, a skip hidden", []runner.TestOutcome{failed, other, pending("a"), pending("b"), pending("c"), pending("d"), skipped}, 0, 1, 0},
+		{"no list", nil, 4, 2, 1},
+	} {
+		t.Run(check.name, func(t *testing.T) {
+			doc, raw := render(t, run(runner.OutcomeIncomplete, groupedSpec(check.tests...)))
+			// Each count in the document stands for that many tests.
+			total := map[string]int{}
+			hidden := map[string]int{}
+			for _, each := range doc.Suites[0].Cases {
+				kind, count := "passed", 1
+				switch {
+				case each.Error != nil:
+					kind = each.Error.Type
+				case each.Failure != nil:
+					kind = "failed"
+				case each.Skipped != nil:
+					kind = "skipped"
+				}
+				if tests := each.property("tests"); tests != "" {
+					count, _ = strconv.Atoi(tests)
+					hidden[kind] += count
+				}
+				total[kind] += count
+			}
+			if len(total) != 4 || total["passed"] != 3 || total["failed"] != 2 || total["skipped"] != 2 || total["not_run"] != 4 {
+				t.Fatalf("totals=%v\n%s", total, raw)
+			}
+			if hidden["not_run"] != check.notRun || hidden["skipped"] != check.skipped || hidden["failed"] != check.failed {
+				t.Fatalf("hidden=%v\n%s", hidden, raw)
+			}
+			failure := caseNamed(t, doc, "total").Failure
+			if failure == nil || failure.Message != "Error: expect(received).toBe(expected)" || !strings.Contains(failure.Body, "tests/helper.ts:3") {
+				t.Fatalf("the failure lost its details:\n%s", raw)
+			}
+			if !strings.Contains(raw, `name="skippedTests" value="6"`) || !strings.Contains(raw, `name="notRunTests" value="4"`) {
+				t.Fatalf("suite does not state the real counts:\n%s", raw)
+			}
+		})
+	}
+}
+
+// The limit itself decides here: more failed tests than a receipt lists push
+// every other test out of the list.
+func TestTestsThatDidNotRunBeyondTheListLimit(t *testing.T) {
+	tests := make([]runner.TestOutcome, runner.MaxReportedTests)
+	for index := range tests {
+		tests[index] = runner.TestOutcome{Title: "row " + strconv.Itoa(index), Status: runner.TestFailed, Class: runner.FailureAssertion}
+	}
+	receipt := groupedSpec(tests...)
+	receipt.FailureCount, receipt.ExecutedTests = runner.MaxReportedTests+1, runner.MaxReportedTests+4
+	receipt.Specs[0].FailureCount, receipt.Specs[0].ExecutedTests = receipt.FailureCount, receipt.ExecutedTests
+	doc, _ := render(t, run(runner.OutcomeIncomplete, receipt))
+	if doc.Failures != runner.MaxReportedTests+1 || doc.Errors != 1 || doc.Skipped != 1 || doc.Tests != runner.MaxReportedTests+4 {
+		t.Fatalf("tests=%d failures=%d errors=%d skipped=%d", doc.Tests, doc.Failures, doc.Errors, doc.Skipped)
+	}
+	if each := caseNamed(t, doc, "4 more test(s) that did not run, not listed individually"); each.Error == nil || each.property("tests") != "4" {
+		t.Fatalf("%+v", each)
+	}
+	if each := caseNamed(t, doc, "2 skipped test(s), not listed individually"); each.Skipped == nil || each.property("tests") != "2" {
+		t.Fatalf("%+v", each)
 	}
 }

@@ -50,7 +50,25 @@ public final class ReadinessTest {
         if (!expected.equals(actual)) throw new AssertionError("wrong observation boundary: " + actual);
     }
 
+    private static void expectFocus(String expected, boolean required, boolean focused, boolean focusable) {
+        String actual = "ready";
+        try {
+            Agent.checkFocus(required, focused, focusable);
+        } catch (Agent.Failure e) {
+            actual = e.getMessage();
+        }
+        if (!expected.equals(actual)) throw new AssertionError("wrong focus classification: " + actual);
+    }
+
     public static void main(String[] args) throws Exception {
+        // Before focus is requested, then after it.
+        for (boolean required : new boolean[]{false, true}) {
+            expectFocus("ready", required, true, true);
+            expectFocus("ready", required, true, false);
+            expectFocus("notHittable", required, false, false);
+        }
+        expectFocus("ready", false, false, true);
+        expectFocus("focusLost", true, false, true);
         String socket = "/9l-gc-501/r-0123456789abcdef/d/agent-01234567";
         if (!Agent.simulatorSocket("/tmp/a.b-_" + socket) || !Agent.simulatorSocket("/tmp" + socket.replace("gc", "gs")))
             throw new AssertionError("rejected an engine socket");
@@ -82,6 +100,8 @@ public final class ReadinessTest {
         expect("ready", 1, "ready");
         expect("ready", 4, "changed", "missing", "notHittable", "ready");
         expect("notHittable", 20, "notHittable");
+        expect("ready", 3, "focusLost", "focusLost", "ready");
+        expect("focusLost", 20, "focusLost");
         Agent.Readiness<String> slow = new Agent.Readiness<String>() {
             long time;
             @Override long now() { return time; }

@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {EventEmitter} = require('node:events');
-const {classifyLayer, validTargetLayer, validTargetLayerEvidence, failureLayers, layerEvidence} = require('../dist/target-setup');
+const {classifyLayer, validTargetLayer, validTargetLayerEvidence, failureLayers, layerEvidence, agentFailureCodes} = require('../dist/target-setup');
 const {vmServiceAddress, dumpHasIdentifier, flutterHasIdentifier} = require('../dist/flutter-semantics');
 const cases = JSON.parse(fs.readFileSync(path.join(__dirname, '../../../testdata/target-layer/cases.json'), 'utf8'));
 const elementKey = 'element-6066-11e4-a52e-4f735466cecf';
@@ -32,6 +32,18 @@ test('a layer record is closed: tokens only, nothing missing, nothing extra', ()
     assert.equal(validTargetLayer({...valid, [key]: undefined}), false, key);
   }
   for (const value of [null, [], 'app', 7]) assert.equal(validTargetLayer(value), false);
+});
+
+test('an agent code is one shared closed token on a refused fill', () => {
+  const {record, codes} = cases.agentCodes;
+  assert.deepEqual(agentFailureCodes, codes);
+  assert.equal(validTargetLayer(record), true, 'a record without a code stays valid');
+  for (const agentCode of codes) assert.equal(validTargetLayer({...record, agentCode}), true, agentCode);
+  // A code the SDK does not know closes the channel instead of explaining it.
+  const agent = fs.readFileSync(path.join(__dirname, '../../../native/android/Agent.java'), 'utf8');
+  const sent = [...agent.matchAll(/new Failure\(([^;]*)\);/g)].flatMap(([, value]) => [...value.matchAll(/"([^"]*)"/g)].map(([, code]) => code));
+  assert.ok(sent.includes('focusLost') && sent.includes('writeRefused'));
+  assert.deepEqual(sent.filter(code => !codes.includes(code)), []);
 });
 
 test('the VM service address is the last loopback one in the log, and nothing else', () => {

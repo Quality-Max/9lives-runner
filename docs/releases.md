@@ -301,6 +301,9 @@ and a deliberately broken copy of the spec must fail.
 **7. Report** the tag and commit, the release run ID (with any rerun and its
 reason), and each step 6 check as passed, failed or not run.
 
+After a stable release, [update the launcher pin](#update-the-launcher-pin)
+in a separate pull request.
+
 ### Release-day README checklist
 
 - [ ] **Every stable release.** `release-version.cjs --set` moves the
@@ -402,6 +405,22 @@ gh secret delete SDK_RELEASE_TAG_KEY
 Never push a `v<version>` tag for a version npm already has from other source:
 npm rejects republishing a version, so the `npm` job fails after the CLI was
 released. Binary archives include the root LICENSE and NOTICE.
+
+## Update the launcher pin
+
+The `Verified CLI launcher` workflow downloads the stable release named by the
+package. Check that release on GitHub before changing the pin. In a separate
+pull request, run `node scripts/release-version.cjs --launcher` to align
+`packages/cli/package.json` and the examples in `docs/install.md` and
+`docs/mcp.md` with the declared stable version. The command edits local files
+only. Verify the packed launcher on all six platforms in the workflow.
+
+Publishing `@9l/cli` requires separate maintainer approval and a reviewed
+publication workflow. The current release workflow does not publish the
+launcher. Do not publish it by hand. Keep the examples marked as proposed
+until the approved package has been verified from an empty directory and
+empty npm cache with the pinned `npx` command in the
+[MCP guide](mcp.md#use-an-exact-npm-launcher-version).
 
 ## Repository rename checklist
 

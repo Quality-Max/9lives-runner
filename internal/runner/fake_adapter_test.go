@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Quality-Max/9lives-runner/internal/contracttest"
@@ -69,7 +70,7 @@ func TestFakeAdapterContractOutcomes(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			job := fakeJob("job-001", test.mode, 0)
 			plan := Plan{Version: 1, RunID: "run-" + test.mode, Jobs: []Job{job}}
-			summary, _ := Execute(context.Background(), plan, ExecuteOptions{Workers: 1, Timeout: 5 * time.Second, MaxAttempts: 1, ReceiptDir: t.TempDir(), Adapters: []Adapter{fakeAdapter{}}})
+			summary, _ := Execute(context.Background(), plan, ExecuteOptions{Workers: 1, Timeout: fakeWorkerLimit, MaxAttempts: 1, ReceiptDir: t.TempDir(), Adapters: []Adapter{fakeAdapter{}}})
 			if len(summary.Receipts) != 1 || summary.Receipts[0].Status != test.want || summary.Receipts[0].Validated != test.validated {
 				t.Fatalf("unexpected result: %#v", summary)
 			}
@@ -224,7 +225,7 @@ func TestBoundedConcurrencyAndRunIdentity(t *testing.T) {
 	}
 	root := t.TempDir()
 	plan := Plan{Version: 1, RunID: "run-concurrency", Jobs: jobs}
-	summary, err := Execute(context.Background(), plan, ExecuteOptions{Workers: 2, Timeout: 5 * time.Second, ReceiptDir: root, Adapters: []Adapter{fakeAdapter{}}})
+	summary, err := Execute(context.Background(), plan, ExecuteOptions{Workers: 2, Timeout: fakeWorkerLimit, ReceiptDir: root, Adapters: []Adapter{fakeAdapter{}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -281,7 +282,7 @@ func TestAttemptAndOutputBudgetsAreEnforced(t *testing.T) {
 	}
 
 	largePlan := Plan{Version: 1, RunID: "run-output-budget", Jobs: []Job{fakeJob("job-001", "large", 0)}}
-	large, _ := Execute(context.Background(), largePlan, ExecuteOptions{Workers: 1, Timeout: 5 * time.Second, MaxAttempts: 1, MaxOutputBytes: 1024, ReceiptDir: t.TempDir(), Adapters: []Adapter{fakeAdapter{}}})
+	large, _ := Execute(context.Background(), largePlan, ExecuteOptions{Workers: 1, Timeout: fakeWorkerLimit, MaxAttempts: 1, MaxOutputBytes: 1024, ReceiptDir: t.TempDir(), Adapters: []Adapter{fakeAdapter{}}})
 	if len(large.Receipts) != 1 || !large.Receipts[0].Evidence.StdoutTruncated || large.Receipts[0].Status != StatusError {
 		t.Fatalf("output budget was not enforced: %#v", large)
 	}
@@ -309,13 +310,13 @@ func (prefixAdapter) Validate(stdout []byte) (Validation, error) {
 
 func TestTruncatedReportIsInvalidEvenWhenItsPrefixValidates(t *testing.T) {
 	plan := Plan{Version: 1, RunID: "run-truncated-prefix", Jobs: []Job{fakeJob("job-001", "large", 0)}}
-	summary, _ := Execute(context.Background(), plan, ExecuteOptions{Workers: 1, Timeout: 5 * time.Second, MaxAttempts: 1, MaxOutputBytes: 1024, ReceiptDir: t.TempDir(), Adapters: []Adapter{prefixAdapter{}}})
+	summary, _ := Execute(context.Background(), plan, ExecuteOptions{Workers: 1, Timeout: fakeWorkerLimit, MaxAttempts: 1, MaxOutputBytes: 1024, ReceiptDir: t.TempDir(), Adapters: []Adapter{prefixAdapter{}}})
 	receipt := summary.Receipts[0]
 	if receipt.Validated || receipt.Status != StatusError || !receipt.Evidence.StdoutTruncated || receipt.Error != "structured report exceeded capture limit" {
 		t.Fatalf("a truncated report validated: %#v", receipt)
 	}
 	// The same report under the limit validates, so the limit alone refused it.
-	summary, _ = Execute(context.Background(), Plan{Version: 1, RunID: "run-untruncated-prefix", Jobs: []Job{fakeJob("job-001", "large", 0)}}, ExecuteOptions{Workers: 1, Timeout: 5 * time.Second, MaxAttempts: 1, MaxOutputBytes: 8192, ReceiptDir: t.TempDir(), Adapters: []Adapter{prefixAdapter{}}})
+	summary, _ = Execute(context.Background(), Plan{Version: 1, RunID: "run-untruncated-prefix", Jobs: []Job{fakeJob("job-001", "large", 0)}}, ExecuteOptions{Workers: 1, Timeout: fakeWorkerLimit, MaxAttempts: 1, MaxOutputBytes: 8192, ReceiptDir: t.TempDir(), Adapters: []Adapter{prefixAdapter{}}})
 	if receipt := summary.Receipts[0]; !receipt.Validated || receipt.Status != StatusPassed {
 		t.Fatalf("an untruncated report was refused: %#v", receipt)
 	}
@@ -323,7 +324,7 @@ func TestTruncatedReportIsInvalidEvenWhenItsPrefixValidates(t *testing.T) {
 
 func TestPersistedOutputSizeDescribesTheRedactedFile(t *testing.T) {
 	plan := Plan{Version: 1, RunID: "run-redacted-size", Jobs: []Job{fakeJob("job-001", "redactable", 0)}}
-	summary, _ := Execute(context.Background(), plan, ExecuteOptions{Workers: 1, Timeout: 5 * time.Second, MaxAttempts: 1, ReceiptDir: t.TempDir(), Adapters: []Adapter{fakeAdapter{}}})
+	summary, _ := Execute(context.Background(), plan, ExecuteOptions{Workers: 1, Timeout: fakeWorkerLimit, MaxAttempts: 1, ReceiptDir: t.TempDir(), Adapters: []Adapter{fakeAdapter{}}})
 	receipt := summary.Receipts[0]
 	persisted, err := os.ReadFile(receipt.Evidence.StdoutPath)
 	if err != nil {
@@ -386,11 +387,20 @@ func TestPersistedStatusResultAndExternalCancellation(t *testing.T) {
 	}
 }
 
+// fakeWorkerLimit is the attempt timeout for tests that check something other
+// than the timeout. A loaded hosted runner once needed more than five seconds
+// to start a race-built worker and inspect its processes, which turned proven
+// failures into incomplete runs (#232). A worker that hangs still fails.
+const fakeWorkerLimit = time.Minute
+
 func fakeJob(id, mode string, milliseconds int) Job {
 	return Job{
 		ID: id, Spec: id + ".fake", WorkDir: os.TempDir(), Adapter: "fake", DependsOn: []string{},
 		Command: []string{os.Args[0], "-test.run=TestRunnerHelperProcess", "--", mode, fmt.Sprint(milliseconds)},
-		Env:     map[string]string{"NINELIVES_FAKE_HELPER": "1"},
+		// A race-built process sleeps one second at exit by default. The
+		// helper leaves no work running, so that only idles the suite and
+		// uses up the attempt's timeout. Reported races still fail it.
+		Env: map[string]string{"NINELIVES_FAKE_HELPER": "1", "GORACE": "atexit_sleep_ms=0"},
 	}
 }
 
@@ -470,7 +480,7 @@ func TestEvidenceChannelReplacesWorkerStdout(t *testing.T) {
 	}{{"channel", StatusPassed}, {"success", StatusError}} {
 		t.Run(test.mode, func(t *testing.T) {
 			plan := Plan{Version: 1, RunID: "run-channel", Jobs: []Job{fakeJob("job-001", test.mode, 0)}}
-			summary, _ := Execute(context.Background(), plan, ExecuteOptions{Workers: 1, Timeout: 5 * time.Second, ReceiptDir: t.TempDir(), Adapters: []Adapter{channelAdapter{}}})
+			summary, _ := Execute(context.Background(), plan, ExecuteOptions{Workers: 1, Timeout: fakeWorkerLimit, ReceiptDir: t.TempDir(), Adapters: []Adapter{channelAdapter{}}})
 			receipt := summary.Receipts[0]
 			if receipt.Status != test.want {
 				t.Fatalf("status %s, want %s: %s", receipt.Status, test.want, receipt.Error)
@@ -503,7 +513,7 @@ func TestServiceCredentialsAreWithheldCaseInsensitively(t *testing.T) {
 	t.Setenv("FAKE_PROVIDER_KEY", "fixture")
 	t.Setenv("fake_provider_key", "fixture")
 	plan := Plan{Version: 1, RunID: "run-credentials", Jobs: []Job{fakeJob("job-001", "credentials", 0)}}
-	summary, _ := Execute(context.Background(), plan, ExecuteOptions{Workers: 1, Timeout: 5 * time.Second, ReceiptDir: t.TempDir(), Adapters: []Adapter{fakeAdapter{}},
+	summary, _ := Execute(context.Background(), plan, ExecuteOptions{Workers: 1, Timeout: fakeWorkerLimit, ReceiptDir: t.TempDir(), Adapters: []Adapter{fakeAdapter{}},
 		PassEnv: []string{"FAKE_PROVIDER_KEY", "fake_provider_key"}, Services: fakeServices{}})
 	if summary.Receipts[0].Status != StatusPassed {
 		t.Fatalf("service credential reached the worker: %+v", summary.Receipts[0])
@@ -513,7 +523,7 @@ func TestServiceCredentialsAreWithheldCaseInsensitively(t *testing.T) {
 func TestServiceStartFailureIsInfrastructureError(t *testing.T) {
 	root := t.TempDir()
 	plan := Plan{Version: 1, RunID: "run-service", Jobs: []Job{fakeJob("job-001", "success", 0)}}
-	summary, _ := Execute(context.Background(), plan, ExecuteOptions{Workers: 1, Timeout: 5 * time.Second, MaxAttempts: 1, ReceiptDir: root, Adapters: []Adapter{fakeAdapter{}}, Services: fakeServices{err: errors.New("listen failed")}})
+	summary, _ := Execute(context.Background(), plan, ExecuteOptions{Workers: 1, Timeout: fakeWorkerLimit, MaxAttempts: 1, ReceiptDir: root, Adapters: []Adapter{fakeAdapter{}}, Services: fakeServices{err: errors.New("listen failed")}})
 	if receipt := summary.Receipts[0]; receipt.Status != StatusError || receipt.Executed {
 		t.Fatalf("service start failure must be an infrastructure error: %+v", receipt)
 	}
@@ -587,12 +597,14 @@ type reclaimingAdapter struct {
 	channelAdapter
 	outcome string
 	seen    *string
-	until   time.Time
+	wait    func() // holds removal, when set
 }
 
 func (adapter reclaimingAdapter) ReclaimTarget(scratch string, env map[string]string) []TargetCleanup {
 	*adapter.seen = scratch
-	time.Sleep(time.Until(adapter.until))
+	if adapter.wait != nil {
+		adapter.wait()
+	}
 	if _, err := os.Stat(scratch); err != nil || env["NINELIVES_TARGET_SCRATCH_DIR"] != scratch {
 		return []TargetCleanup{{Kind: "fake-device", Outcome: "scratch was gone before reclaim"}}
 	}
@@ -652,25 +664,64 @@ func TestUnreleasedNativeTargetCannotPass(t *testing.T) {
 	}
 }
 
+// finishedExecutor stands in for a worker that reported a pass through the
+// private channel and stopped before its attempt's deadline.
+type finishedExecutor struct {
+	t   *testing.T
+	ctx context.Context
+}
+
+func (e *finishedExecutor) Run(ctx context.Context, job Job, _ int) ProcessOutput {
+	e.ctx = ctx
+	deadline, ok := ctx.Deadline()
+	if !ok || job.Env["NINELIVES_TARGET_DEADLINE_MS"] != fmt.Sprint(deadline.UnixMilli()) {
+		e.t.Errorf("worker was told deadline %q, attempt has %v", job.Env["NINELIVES_TARGET_DEADLINE_MS"], deadline)
+	}
+	if err := os.WriteFile(job.Env[channelAdapter{}.EvidenceEnv()], []byte(`{"outcome":"passed","assertions":1,"artifact":true}`), 0o600); err != nil {
+		e.t.Error(err)
+	}
+	if err := ctx.Err(); err != nil {
+		e.t.Errorf("the worker did not finish before the deadline: %v", err)
+	}
+	return ProcessOutput{Executed: true}
+}
+
 // Removal can take long enough to cross the attempt deadline. An attempt whose
 // worker finished in time keeps its validated result instead of becoming a
 // timeout, and the time spent removing is still recorded.
+//
+// The bubble's clock stands still while anything in it runs, so a slow host
+// cannot move the deadline before the worker's end (#232). No process starts
+// here; the executor's own handling of real workers is tested elsewhere.
 func TestSlowReclaimDoesNotTimeOutAFinishedAttempt(t *testing.T) {
-	job := fakeJob("job-001", "channel", 0)
-	job.Target = "ios:finance"
-	timeout, seen := 3*time.Second, ""
-	start := time.Now()
-	plan := Plan{Version: 1, RunID: "run-slow-reclaim", Jobs: []Job{job}}
-	summary, _ := Execute(context.Background(), plan, ExecuteOptions{Workers: 1, Timeout: timeout, ReceiptDir: t.TempDir(),
-		Adapters: []Adapter{reclaimingAdapter{outcome: "removed", seen: &seen, until: start.Add(timeout + 500*time.Millisecond)}}})
-	receipt := summary.Receipts[0]
-	if !receipt.FinishedAt.After(start.Add(timeout)) {
-		t.Fatal("removal did not outlast the attempt deadline; the test proves nothing")
-	}
-	if receipt.Status != StatusPassed || !receipt.Validated || receipt.Termination != nil {
-		t.Fatalf("finished attempt reclassified: status %s validated %v termination %+v error %q", receipt.Status, receipt.Validated, receipt.Termination, receipt.Error)
-	}
-	if !reflect.DeepEqual(receipt.TargetCleanup, []TargetCleanup{{Kind: "fake-device", Outcome: "removed"}}) {
-		t.Fatalf("receipt cleanup %+v", receipt.TargetCleanup)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		const timeout, overrun = 3 * time.Second, 500 * time.Millisecond
+		job, seen := fakeJob("job-001", "channel", 0), ""
+		job.Target = "ios:finance"
+		executor := &finishedExecutor{t: t}
+		pastDeadline := func() {
+			<-executor.ctx.Done()
+			if err := executor.ctx.Err(); !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("attempt ended by %v, not its deadline", err)
+			}
+			time.Sleep(overrun)
+		}
+		plan := Plan{Version: 1, RunID: "run-slow-reclaim", Jobs: []Job{job}}
+		summary, err := Execute(context.Background(), plan, ExecuteOptions{Workers: 1, Timeout: timeout, ReceiptDir: t.TempDir(), Executor: executor,
+			Adapters: []Adapter{reclaimingAdapter{outcome: "removed", seen: &seen, wait: pastDeadline}}})
+		if err != nil || len(summary.Receipts) != 1 || seen == "" {
+			t.Fatalf("run: %v, %d receipts, reclaimed %q", err, len(summary.Receipts), seen)
+		}
+		receipt := summary.Receipts[0]
+		if receipt.Status != StatusPassed || !receipt.Validated || receipt.VerifiedAssertions != 1 || receipt.Termination != nil || receipt.Error != "" || summary.Outcome != OutcomePassed {
+			t.Fatalf("finished attempt reclassified: status %s validated %v termination %+v error %q", receipt.Status, receipt.Validated, receipt.Termination, receipt.Error)
+		}
+		if !reflect.DeepEqual(receipt.TargetCleanup, []TargetCleanup{{Kind: "fake-device", Outcome: "removed"}}) {
+			t.Fatalf("receipt cleanup %+v", receipt.TargetCleanup)
+		}
+		deadline, _ := executor.ctx.Deadline()
+		if receipt.FinishedAt.Before(deadline.Add(overrun)) || receipt.DurationMS < (timeout+overrun).Milliseconds() {
+			t.Fatalf("receipt leaves out the removal: finished %s, %d ms, deadline %s", receipt.FinishedAt, receipt.DurationMS, deadline)
+		}
+	})
 }

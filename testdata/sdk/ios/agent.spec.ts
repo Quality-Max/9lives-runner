@@ -17,7 +17,7 @@ let driver: ReturnType<typeof nativeIOSTargetDriver>;
 // For hosted-runner startup failures (#443): append each open phase as it
 // begins, and the driver's per-phase totals once open settles. A worker the
 // engine stops at its deadline still leaves the phase it was in. Only fixed
-// phase names and milliseconds are written; ios-agent-smoke prints them.
+// phase and step names and milliseconds are written; ios-agent-smoke prints them.
 const timings = resolve(scratch, 'ios-agent-smoke-timings.jsonl');
 function traceOpen(native: typeof driver) {
   for (const name of ['open', 'openClean'] as const) {
@@ -31,17 +31,28 @@ function traceOpen(native: typeof driver) {
       };
       write({event: 'open'});
       const totals = () => { try { return native.openTimings?.() ?? {}; } catch { return {}; } };
-      let last: string | undefined;
+      let last: string | undefined, seen = '{}';
+      // The observations inside the server phase, whenever one is added or updated.
+      const agent = () => {
+        try {
+          const at = native.agentTimings?.() ?? {}, next = JSON.stringify(at);
+          if (next !== seen) write({event: 'agent', at});
+          seen = next;
+        } catch {}
+      };
       const poll = setInterval(() => {
         try {
           const phase = native.setup?.()?.phase;
           if (phase && phase !== last) write({event: 'phase', phase: last = phase});
+          agent();
         } catch {}
       }, 100);
       try {
         await open.call(native, context);
+        agent();
         write({event: 'opened', phases: totals()});
       } catch (error) {
+        agent();
         write({event: 'failed', phases: totals()});
         throw error;
       } finally { clearInterval(poll); }

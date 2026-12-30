@@ -2,7 +2,9 @@ package playwrightsdk
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -21,6 +23,10 @@ type layerCases struct {
 		Name   string         `json:"name"`
 		Record map[string]any `json:"record"`
 	} `json:"invalid"`
+	AgentCodes struct {
+		Record map[string]any `json:"record"`
+		Codes  []string       `json:"codes"`
+	} `json:"agentCodes"`
 }
 
 func readLayerCases(t *testing.T) layerCases {
@@ -134,6 +140,44 @@ func TestLayerRecordIsClosed(t *testing.T) {
 				t.Fatal("invalid layer record accepted")
 			}
 		})
+	}
+}
+
+// The agent's code for a refused fill reaches the receipt and the failed
+// test beside it, and only for the native Android driver.
+func TestAgentCodeExplainsOneRefusedAndroidFill(t *testing.T) {
+	shared := readLayerCases(t).AgentCodes
+	if !slices.Equal(shared.Codes, runner.AgentFailureCodes) {
+		t.Fatalf("agent codes %v, want %v", runner.AgentFailureCodes, shared.Codes)
+	}
+	frames := func(target, code string) []map[string]any {
+		record := maps.Clone(shared.Record)
+		record["agentCode"] = code
+		return layerFrames(target, "operation_failed", record)
+	}
+	for _, code := range shared.Codes {
+		v, err := New().ValidateAttempt(stream(frames("android:finance", code)), native("android:finance"))
+		if err != nil || len(v.TargetLayers) != 1 || v.TargetLayers[0].AgentCode != code {
+			t.Fatalf("%s: record %+v %v", code, v, err)
+		}
+		// A code explains the failure. It changes neither class nor layer.
+		want := runner.FailedTestSummary{TestID: testKey, Class: runner.FailureOther, Status: "failed", Step: "action", Operation: "fill", Reason: "operation_failed",
+			Layer: runner.LayerUnknown, AgentCode: code, FailedSteps: 1, Attempts: 1}
+		if v.FailureCount != 1 || v.FailedTests[0] != want || want.Validate() != nil {
+			t.Fatalf("%s: summary %+v, want %+v", code, v.FailedTests[0], want)
+		}
+	}
+	for _, target := range []string{"ios:finance", "android-fake:finance"} {
+		if _, err := New().ValidateAttempt(stream(frames(target, "focusLost")), native(target)); err == nil {
+			t.Fatalf("%s: a native Android agent code accepted", target)
+		}
+	}
+	// A failure attributed to another step does not borrow the code.
+	other := frames("android:finance", "focusLost")
+	other[3]["reason"] = "missing_test_id"
+	v, err := New().ValidateAttempt(stream(other), native("android:finance"))
+	if err != nil || v.FailedTests[0].Layer != "" || v.FailedTests[0].AgentCode != "" {
+		t.Fatalf("an agent code was attributed to another failure: %+v %v", v, err)
 	}
 }
 

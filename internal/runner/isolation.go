@@ -233,7 +233,10 @@ func isolationGroups(plan Plan) ([]*isolationGroup, error) {
 }
 
 func isolationCommand(base, filters []string, serial bool) []string {
-	cmd := slices.Concat(base, filters)
+	// Directly after "test": a variadic option such as --project could take a
+	// trailing file filter as its own value.
+	at := slices.Index(base, "test") + 1
+	cmd := slices.Concat(base[:at], filters, base[at:])
 	if serial {
 		// Headed mode can already have supplied --workers=1.
 		cmd = slices.DeleteFunc(cmd, func(arg string) bool { return strings.HasPrefix(arg, "--workers=") })

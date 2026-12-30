@@ -390,7 +390,7 @@ func assessWithHelper(parent context.Context, source, contract []byte, c Contrac
 	if opts.Path != "" {
 		request.Path, _ = filepath.Abs(opts.Path)
 	}
-	raw, err := runHelper(ctx, request, parser, timeout)
+	raw, err := analyze(ctx, request, parser, timeout)
 	if err != nil {
 		return empty, nil, err
 	}
@@ -410,7 +410,7 @@ func assessWithHelper(parent context.Context, source, contract []byte, c Contrac
 		if len(modules) > 0 {
 			read = fixtures
 			request.TargetModules = modules
-			if raw, err = runHelper(ctx, request, parser, timeout); err != nil {
+			if raw, err = analyze(ctx, request, parser, timeout); err != nil {
 				return empty, nil, err
 			}
 			facts = Facts{}
@@ -497,7 +497,7 @@ func targetModules(ctx context.Context, specPath, sourceRoot string, specifiers 
 		if source == nil {
 			continue
 		}
-		raw, err := runHelper(ctx, helperRequest{Source: string(source), JavaScript: JavaScript(path), Exports: true}, parser, timeout)
+		raw, err := analyze(ctx, helperRequest{Source: string(source), JavaScript: JavaScript(path), Exports: true}, parser, timeout)
 		var failure *Error
 		if errors.As(err, &failure) && (failure.Code == "cancelled" || failure.Code == "timeout") {
 			return nil, nil, err
@@ -579,6 +579,9 @@ func sourceWithinRoot(root, file string) bool {
 	relative, err := filepath.Rel(root, file)
 	return err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator))
 }
+
+// analyze is runHelper, a variable so a test can decide what each run meets.
+var analyze = runHelper
 
 // runHelper runs the analyzer once on a request and returns its output, or
 // the diagnostic for why it produced none.

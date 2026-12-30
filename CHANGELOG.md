@@ -8,26 +8,78 @@ SDK versions.
 
 ### Added
 
+- Native iOS drivers expose `agentTimings()` for the start of `xcodebuild`,
+  runner installation and launch observations, connection and identification.
+  The iOS smoke prints these milestones to show how far startup progressed
+  inside the `server` phase (#443). Deadlines and results are unchanged.
 - Experimental: run an Android spec without an emulator.
   `nativeApksimTargetDriver` uses Google's `android apksim`, which runs a
   trusted APK as a process on an Apple silicon Mac. Receipts record
   `device: "apksim"` and never an emulator. See the
   [guide](docs/apksim.md) for its limits.
+- `9l mcp --execution-approval=elicit --approval-reuse=inputs` asks once for a
+  launch and runs it again without a form while its approved inputs are
+  unchanged. Receipts record `approvedAt` and `reused`. Healing candidates
+  and commit comparisons always ask. See
+  [approval reuse](docs/mcp.md#approval-reuse).
+
+- `9l run --group config` runs all selected specs of a Playwright config in
+  one invocation, with the config's own `workers` and `fullyParallel` and one
+  `globalSetup` and `globalTeardown`. The receipt lists the outcome of every
+  spec in `specs` and names the spec of every test. `--timeout` then bounds
+  the whole group, and `9l plan` prints that bound. The default stays one
+  invocation per spec. See the [CLI reference](docs/cli.md) (#384).
 
 ### Changed
 
+- The `@9l/cli` launcher source and its MCP client examples now pin 0.12.1
+  instead of 0.8.3. The package also carries its license, notice and README,
+  and the metadata a public npm package needs. It is still not published to
+  npm. `node scripts/release-version.cjs --launcher` moves the pin after each
+  stable release, and `npm test` fails when the examples and the package
+  differ (#101).
+- A refused native Android `fill` still fails as `operation_failed`. Receipts
+  now include the agent's reason in `targetLayers` and `failureSummary` as
+  `agentCode`. A field that loses focus before the write now reports
+  `focusLost`. Update the CLI and `@9l/playwright` together. See
+  [why the agent refused a fill](docs/targets.md#why-the-agent-refused-a-fill)
+  (#477).
 - The Android agent source changed. Run `9l driver install android` after
   upgrading.
+- The iOS agent source changed. Run `9l driver install ios` after upgrading.
 - `9l assess` tells the step of a bounded polling loop from a sleep. A
   `waitForTimeout` that leads to another iteration of a loop ended by a finite
-  `Date.now()` deadline is now the informational `fixed-wait/poll-step`. An absence check after such
-  a loop gets no `absence-after-wait` when every exit but a throw follows a
-  page read that found something, and the new `analysis-limit/poll-exit` when
-  that cannot be established. It stays suspected when the deadline alone can
-  end the loop. Bare sleeps keep both findings. See
+  `Date.now()` deadline is now the informational `fixed-wait/poll-step`. An
+  absence check after the loop gets no `absence-after-wait` when every exit
+  except a throw follows a successful page read. The warning remains when
+  the deadline alone can end the loop. Unclear exits get the new
+  `analysis-limit/poll-exit`. Bare sleeps keep both findings. See
   [polling loops](docs/test-assessment.md#polling-loops). Policy is
-  `assessment-source-v24` and the analyzer helper version is 21; save a new
+  `assessment-source-v24` and the analyzer helper version is 21. Save a new
   assessment baseline after upgrading (#382).
+
+### Fixed
+
+- Native iOS `browserState()` no longer keeps answering `other` after the app
+  was relaunched outside the agent, or `app` after it was terminated there.
+  The agent never let XCTest deliver the change while it waited for requests
+  (#432).
+- A native iOS restart whose agent is frozen or gone is reported as
+  `restart_observer_unavailable`, not `restart_launch_failed` (#432).
+
+- Agent provenance starts Git once per capture instead of three times, so a
+  heavily loaded machine is less likely to use up the capture's five seconds
+  and report a valid checkout as unavailable (#232).
+- `9l mcp` verifies and unpacks the bundled assessment parser once per process
+  instead of on every assessment. It keeps about 9 MB in memory after the
+  first one.
+- On an owned emulator, the Appium driver's `open()` and `activate()` now wait
+  until Android can deliver a tap, as `reset()` does. They could return while
+  no window had input focus: the next tap was reported done but never reached
+  the app. If focus never comes they fail as `open_failed_input_focus` or
+  `relaunch_focus_none`, and as `relaunch_focus_unknown` when it could not be
+  read in time. A permission dialog in front does not fail them, and
+  attached phones are not affected (#276).
 
 ## 0.12.1 — 2026-12-30
 

@@ -239,7 +239,8 @@ func runViewInput(summary runner.RunSummary, receiptDir string, plan *runner.Pla
 			}
 		}
 		attachmentStates(receipt, receiptDir, link, input.Attachments)
-		receipt.Spec, receipt.ReceiptPath = shownPath(receipt.Spec), shownPath(receipt.ReceiptPath)
+		receipt = receipt.WithSpecNames(shownPath)
+		receipt.ReceiptPath = shownPath(receipt.ReceiptPath)
 		receipt.Evidence.StdoutPath, receipt.Evidence.StderrPath = shownPath(receipt.Evidence.StdoutPath), shownPath(receipt.Evidence.StderrPath)
 		failures := make([]runner.TestFailure, len(receipt.Failures))
 		for at, failure := range receipt.Failures {

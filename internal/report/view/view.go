@@ -165,6 +165,7 @@ type attempt struct {
 	Number                    int
 	Facts                     []fact
 	Error                     string
+	Specs                     []test
 	Tests                     []test
 	TestsOmitted              int
 	TestsTotal                int
@@ -177,7 +178,7 @@ type attempt struct {
 	Open                      bool
 }
 
-type test struct{ Name, Status, Class, Kind, Duration, Anchor string }
+type test struct{ Name, Status, Class, Kind, Duration, Count, Anchor string }
 
 type failure struct {
 	Title, Location, Kind, Message, Anchor string
@@ -573,12 +574,20 @@ func drawAttempt(receipt runner.Receipt, notes []string, files map[string]Attach
 		drawn.Facts = append(drawn.Facts, fact{"process ended by", clean(end.Kind, 64)})
 	}
 
+	for _, spec := range receipt.Specs {
+		// Reported like tests: a name, an outcome and why.
+		row := test{Name: clean(spec.Spec, maxTextRunes), Kind: clean(spec.Reason, maxNoteRunes),
+			Count: strconv.Itoa(spec.ExecutedTests-spec.FailureCount) + " passed, " + strconv.Itoa(spec.FailureCount) + " failed, " + strconv.Itoa(spec.SkippedTests-spec.NotRunTests) + " skipped, " + strconv.Itoa(spec.NotRunTests) + " did not run"}
+		row.Anchor = anchors.add("spec", drawn.Anchor, row.Name)
+		row.Status, row.Class = status(string(spec.Status))
+		drawn.Specs = append(drawn.Specs, row)
+	}
 	for index, outcome := range receipt.Tests {
 		if index == maxTestsShown {
 			drawn.TestsOmitted = len(receipt.Tests) - maxTestsShown
 			break
 		}
-		name := cleanTitle(outcome.Title)
+		name := specTitle(outcome.Spec, cleanTitle(outcome.Title))
 		if name == "" && outcome.TestID != "" {
 			name = "test " + clean(outcome.TestID[:min(12, len(outcome.TestID))], 12)
 		}
@@ -589,6 +598,9 @@ func drawAttempt(receipt runner.Receipt, notes []string, files map[string]Attach
 		}
 		row.Anchor = anchors.add("test", drawn.Anchor, identity)
 		row.Status, row.Class = status(outcome.Status)
+		if outcome.NotRun {
+			row.Status, row.Class = "did not run", "s-notrun"
+		}
 		if outcome.DurationMS > 0 {
 			row.Duration = duration(outcome.DurationMS)
 		}
@@ -598,7 +610,7 @@ func drawAttempt(receipt runner.Receipt, notes []string, files map[string]Attach
 
 	position := 0
 	for _, item := range receipt.Failures {
-		shown := failure{Title: cleanTitle(item.Title), Location: clean(item.Location, maxTextRunes),
+		shown := failure{Title: specTitle(item.Spec, cleanTitle(item.Title)), Location: clean(item.Location, maxTextRunes),
 			Kind: kind(item.Class), Message: cleanBlock(item.Message, maxBodyRunes)}
 		shown.Anchor = anchors.add("failure", drawn.Anchor, shown.Title)
 		for _, attachment := range item.Attachments {
@@ -642,6 +654,15 @@ func drawAttempt(receipt runner.Receipt, notes []string, files map[string]Attach
 		}
 	}
 	return drawn
+}
+
+// specTitle names the spec of a grouped job's test, whose title alone may
+// repeat in another spec.
+func specTitle(spec, title string) string {
+	if spec == "" || title == "" {
+		return title
+	}
+	return clean(spec, maxTextRunes) + " › " + title
 }
 
 func attemptFailureLinks(at attempt, context string) []failureLink {

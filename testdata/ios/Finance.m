@@ -181,6 +181,40 @@
   [self.view endEditing:YES];
 }
 @end
+// Restart fixture. The session is a file, so it outlives the process. A test
+// may leave a plan for later launches, from the host: exit before
+// UIKit starts, exit once in front, block or postpone the first window.
+static NSString *RestartFile(NSString *name) {
+  return [NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES).firstObject stringByAppendingPathComponent:name];
+}
+static NSString *RestartPlan = @"";
+static void TakeRestartPlan(void) {
+  NSString *file = RestartFile(@"next-launch");
+  RestartPlan = [NSString stringWithContentsOfFile:file encoding:NSUTF8StringEncoding error:nil] ?: @"";
+}
+@interface Restart : UIViewController
+@end
+@implementation Restart
+- (void)viewDidLoad { [super viewDidLoad]; self.view.backgroundColor = UIColor.systemBackgroundColor; [self render:[NSFileManager.defaultManager fileExistsAtPath:RestartFile(@"session")]]; }
+- (void)add:(NSString *)name at:(CGFloat)y action:(SEL)action {
+  UIButton *button = [UIButton buttonWithType:UIButtonTypeSystem];
+  button.frame = CGRectMake(30,y,300,50); button.accessibilityIdentifier = name;
+  [button setTitle:[@"Do " stringByAppendingString:name] forState:UIControlStateNormal];
+  [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside]; [self.view addSubview:button];
+}
+- (void)render:(BOOL)signedIn {
+  for (UIView *view in self.view.subviews) [view removeFromSuperview];
+  UILabel *status = [[UILabel alloc] initWithFrame:CGRectMake(30,120,300,50)];
+  status.accessibilityIdentifier = @"session.status"; status.text = signedIn ? @"Signed in" : @"Signed out"; [self.view addSubview:status];
+  if (!signedIn) { [self add:@"sign-in" at:200 action:@selector(signIn:)]; return; }
+  [self add:@"sign-out" at:200 action:@selector(signOut:)];
+  [self add:@"sign-out-broken" at:270 action:@selector(signOutBroken:)];
+}
+- (void)signIn:(id)sender { [self render:[@"1" writeToFile:RestartFile(@"session") atomically:YES encoding:NSUTF8StringEncoding error:nil]]; }
+- (void)signOut:(id)sender { [self render:![NSFileManager.defaultManager removeItemAtPath:RestartFile(@"session") error:nil]]; }
+// Seeded defect: the screen says signed out, the stored session stays.
+- (void)signOutBroken:(id)sender { [self render:NO]; }
+@end
 @interface AppDelegate : UIResponder <UIApplicationDelegate>
 @end
 @implementation AppDelegate
@@ -191,9 +225,23 @@
 @end
 @implementation SceneDelegate
 - (void)scene:(UIScene *)scene willConnectToSession:(UISceneSession *)session options:(UISceneConnectionOptions *)options {
+  if ([FIXTURE_MODE isEqual:@"restart"]) {
+    void (^show)(void) = ^{
+      self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
+      self.window.rootViewController = [Restart new]; [self.window makeKeyAndVisible];
+    };
+    if ([RestartPlan isEqual:@"block"]) [NSThread sleepForTimeInterval:6];
+    if ([RestartPlan isEqual:@"late"]) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 6 * NSEC_PER_SEC), dispatch_get_main_queue(), show);
+    else show();
+    if ([RestartPlan isEqual:@"exit-front"]) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{ _exit(0); });
+    return;
+  }
   self.window = [[UIWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
   self.window.rootViewController = [Finance new];
   [self.window makeKeyAndVisible];
 }
 @end
-int main(int argc, char **argv) { @autoreleasepool { return UIApplicationMain(argc,argv,nil,NSStringFromClass(AppDelegate.class)); } }
+int main(int argc, char **argv) { @autoreleasepool {
+  if ([FIXTURE_MODE isEqual:@"restart"]) TakeRestartPlan();
+  if ([RestartPlan isEqual:@"exit"]) _exit(0);
+  return UIApplicationMain(argc,argv,nil,NSStringFromClass(AppDelegate.class)); } }

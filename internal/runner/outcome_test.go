@@ -41,7 +41,7 @@ func TestRunOutcomeSeparatesProvenFailureFromIncompleteRun(t *testing.T) {
 				go func() { time.Sleep(40 * time.Millisecond); cancel() }()
 			}
 			root := t.TempDir()
-			summary, _ := Execute(ctx, plan, ExecuteOptions{Workers: 2, Timeout: 5 * time.Second, MaxAttempts: 1, ReceiptDir: root, Adapters: []Adapter{fakeAdapter{}}})
+			summary, _ := Execute(ctx, plan, ExecuteOptions{Workers: 2, Timeout: fakeWorkerLimit, MaxAttempts: 1, ReceiptDir: root, Adapters: []Adapter{fakeAdapter{}}})
 			if summary.Version != RunSummaryVersion || summary.Outcome != test.want || summary.PlannedJobs != len(test.modes) || (summary.SkippedInputs == 1) != test.skipped {
 				t.Fatalf("outcome %q version %d planned %d skipped %d, want %q", summary.Outcome, summary.Version, summary.PlannedJobs, summary.SkippedInputs, test.want)
 			}
@@ -266,7 +266,7 @@ func TestChangedJobWithoutSelectedTestsIsNotSelected(t *testing.T) {
 				plan.Jobs = append(plan.Jobs, job)
 			}
 			root := t.TempDir()
-			summary, _ := Execute(context.Background(), plan, ExecuteOptions{Workers: 2, Timeout: 5 * time.Second, MaxAttempts: 3, ReceiptDir: root, Adapters: []Adapter{fakeAdapter{}}})
+			summary, _ := Execute(context.Background(), plan, ExecuteOptions{Workers: 2, Timeout: fakeWorkerLimit, MaxAttempts: 3, ReceiptDir: root, Adapters: []Adapter{fakeAdapter{}}})
 			if summary.Outcome != test.want || summary.Complete != (test.want == OutcomePassed) {
 				t.Fatalf("outcome %q complete %v, want %q", summary.Outcome, summary.Complete, test.want)
 			}
@@ -328,7 +328,7 @@ func TestDashboardAcceptsMixedSelection(t *testing.T) {
 		jobs[i].Changed = true
 	}
 	plan := Plan{RunID: "run-mixed", Version: PlanVersion, CreatedAt: time.Now().UTC(), Jobs: jobs}
-	summary, err := Execute(context.Background(), plan, ExecuteOptions{ReceiptDir: root, Adapters: []Adapter{fakeAdapter{}}, Timeout: 5 * time.Second})
+	summary, err := Execute(context.Background(), plan, ExecuteOptions{ReceiptDir: root, Adapters: []Adapter{fakeAdapter{}}, Timeout: fakeWorkerLimit})
 	if err != nil || summary.Outcome != OutcomePassed || summary.Passed != 1 || len(summary.NotSelected) != 1 {
 		t.Fatalf("mixed run: %s %v", summary.Outcome, err)
 	}

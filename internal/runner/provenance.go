@@ -178,21 +178,7 @@ func captureAgentProvenance(ctx context.Context, spec, agent string, version int
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	git := func(arguments ...string) (string, error) {
-		command := exec.Command("git", append([]string{"-C", filepath.Dir(abs), "rev-parse"}, arguments...)...)
-		command.Env = []string{}
-		if path, ok := os.LookupEnv("PATH"); ok {
-			command.Env = append(command.Env, "PATH="+path)
-		}
-		out := &limitedProvenanceOutput{}
-		command.Stdout = out
-		command.Stderr = io.Discard
-		if RunOwnedCommand(ctx, command) != nil || ctx.Err() != nil {
-			return "", errors.New("Git provenance unavailable")
-		}
-		return strings.TrimSpace(out.String()), nil
-	}
-	root, err := git("--show-toplevel")
+	root, commit, branch, err := provenanceCheckout(ctx, filepath.Dir(abs))
 	if err != nil {
 		return empty, err
 	}
@@ -203,14 +189,6 @@ func captureAgentProvenance(ctx context.Context, spec, agent string, version int
 	rel, err := filepath.Rel(root, abs)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return empty, errors.New("source outside repository")
-	}
-	branch, err := git("--abbrev-ref", "HEAD")
-	if err != nil {
-		return empty, err
-	}
-	commit, err := git("HEAD")
-	if err != nil {
-		return empty, err
 	}
 	data, err := readProvenanceSource(abs)
 	if err != nil {
@@ -241,6 +219,31 @@ func captureAgentProvenance(ctx context.Context, spec, agent string, version int
 	return ParseAgentProvenance(raw)
 }
 
+// provenanceCheckout reads the repository root, commit and branch of dir with
+// one Git process, so the three share one start-up inside the capture budget.
+func provenanceCheckout(ctx context.Context, dir string) (root, commit, branch string, err error) {
+	unavailable := errors.New("Git provenance unavailable")
+	command := exec.Command("git", "-C", dir, "rev-parse", "--show-toplevel", "HEAD", "--abbrev-ref", "HEAD")
+	command.Env = []string{}
+	if path, ok := os.LookupEnv("PATH"); ok {
+		command.Env = append(command.Env, "PATH="+path)
+	}
+	out := &limitedProvenanceOutput{}
+	command.Stdout = out
+	command.Stderr = io.Discard
+	if RunOwnedCommand(ctx, command) != nil || ctx.Err() != nil {
+		return "", "", "", unavailable
+	}
+	// Commits and branch names cannot contain a newline, but a path can, so the
+	// last two lines are fixed and everything before them is the root.
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) < 3 {
+		return "", "", "", unavailable
+	}
+	last := len(lines) - 1
+	return strings.TrimSpace(strings.Join(lines[:last-1], "\n")), strings.TrimSpace(lines[last-1]), strings.TrimSpace(lines[last]), nil
+}
+
 // CaptureAgentProvenanceFor captures the checkout in the form of expected, so
 // the two can be compared: a version 1 creation snapshot is checked against a
 // spec-only capture, as before version 2, and an import that a version 2
@@ -262,7 +265,7 @@ func CaptureAgentProvenanceFor(ctx context.Context, spec string, expected AgentP
 type limitedProvenanceOutput struct{ buffer bytes.Buffer }
 
 func (b *limitedProvenanceOutput) Write(p []byte) (int, error) {
-	if b.buffer.Len()+len(p) > 4096 {
+	if b.buffer.Len()+len(p) > 8<<10 {
 		return 0, errors.New("Git provenance output limit")
 	}
 	return b.buffer.Write(p)
