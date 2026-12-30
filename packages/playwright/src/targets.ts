@@ -518,7 +518,11 @@ export class TargetApp {
       } catch (error) {
         // Keep the first reason (deadline, cancellation, a missing control...)
         // and the local cause. Neither crosses the engine bridge.
-        if (!signal.aborted && Date.now() >= deadlineMs) expire();
+        // The request's timer has the same deadline as ours and can fire
+        // first, a tick before the clock reaches it. That is this bound, not
+        // a lost agent. A request that had an earlier limit is not.
+        const expired = error instanceof DeviceDisconnectedError && error.expiredDeadlineMs === deadlineMs;
+        if (!signal.aborted && (expired || Date.now() >= deadlineMs)) expire();
         // The operation is over: its timer must not fire while diagnostics
         // or a recheck run, or it would release the driver under them.
         clearTimeout(timer);
