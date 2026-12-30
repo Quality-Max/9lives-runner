@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {iosAppDigest} = require('../packages/playwright/dist/ios');
 const {requireBranch, provenanceFailure} = require('./smoke-branch.cjs');
-const {smokeCases, installDriver, checkedReceipt, checkedProbe, startupTrace} = require('./native-agent-smoke.cjs');
+const {discardContent, smokeCases, installDriver, checkedReceipt, checkedProbe, startupTrace} = require('./native-agent-smoke.cjs');
 
 const root = path.resolve(__dirname, '..');
 const os = process.env.NINELIVES_IOS_OS || '27.0';
@@ -19,7 +19,12 @@ const failures = {
   'agent-lost': ['operation_failed', 'automation', 'unread'],
   'app-stopped': ['operation_timeout', 'app', 'unread'],
 };
-const cases = smokeCases(process.argv.slice(2), ['healthy', 'defect'], failures, ['login']);
+// save-password runs only by name: whether iOS offers to save a password for an
+// unverified domain depends on the runtime (docs/ios-driver.md).
+const cases = process.argv.slice(2).join() === 'save-password' ? ['save-password']
+  : smokeCases(process.argv.slice(2), ['healthy', 'defect'], failures, ['login']);
+// A clone could bring saved passwords or apps; only a new Simulator will do.
+assert(!cases.includes('save-password') || !process.env.NINELIVES_IOS_TEMPLATE_UDID, 'save-password does not accept a Simulator template');
 assert.equal(process.platform, 'darwin', 'requires Xcode and an installed iOS Simulator runtime');
 requireBranch(root, 'smoke:ios-agent');
 fs.mkdirSync(path.join(root, '.context'), {recursive: true});
@@ -84,8 +89,10 @@ for (const mode of cases) {
     try { trace = fs.readFileSync(timings, 'utf8'); } catch { /* no open began */ }
     for (const line of startupTrace(trace)) console.log(`iOS ${mode} startup ${line}`);
     if (!trace) console.log(`iOS ${mode} startup: no phase trace`);
+    if (mode === 'save-password') discardContent([path.join(work, mode)]);
   }
   fs.writeFileSync(path.join(work, mode + '.json'), run.stdout, {mode: 0o600});
+  if (mode === 'save-password') discardContent([path.join(work, mode), path.join(work, mode + '.json')]);
   assert(inventory() === before, 'Simulator set or state changed');
   const receipt = checkedReceipt(run, 'ios', mode);
   const [runtime] = receipt.iosRuntimes;
@@ -116,6 +123,13 @@ for (const mode of cases) {
     assert(steps.every(f => f.status === 'passed'));
     assert.equal(receipt.targetAssertions, 6);
     console.log(`login passed smoke checks on Xcode ${xcode}, iOS ${os}`);
+    continue;
+  }
+  if (mode === 'save-password') {
+    assert.deepEqual(steps.map(f => f.operation), ['open', 'fill', 'fill', 'answer-alert', 'answer-alert', 'tap', 'assert-text']);
+    assert(steps.every(f => f.status === 'passed'));
+    assert.equal(receipt.targetAssertions, 1);
+    console.log(`save-password passed smoke checks on Xcode ${xcode}, iOS ${os}`);
     continue;
   }
   const expected = ['open'];
