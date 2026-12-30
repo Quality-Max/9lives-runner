@@ -392,16 +392,19 @@ func scanCommand(args []string, out, errOut io.Writer) int {
 	if len(required) == 0 {
 		required = browsercheck.Checks
 	}
-	response, code := runBrowserCheck(request, root, *timeout, errOut)
+	response, err := browserCheck(request, root, *timeout, errOut)
 	var decision scanDecision
-	if code != 0 {
-		decision = scanWithoutResult(policy, required, response.Error)
-		response = decision.emptyReport(fs.Arg(0), *format)
+	if err != nil {
+		decision = scanWithoutResult(policy, required, err)
 	} else {
 		decision = decideScan(policy, required, *maxLinks == 0, response.Result)
-		response = decision.annotate(response, *format)
 	}
-	if decision.Verdict == scanIncomplete && *outPath != "" && *baseline != "" && sameFile(*outPath, *baseline) {
+	if decision.usable {
+		response = decision.annotate(response, *format)
+	} else {
+		response = decision.emptyReport(fs.Arg(0), *format)
+	}
+	if !decision.complete && *outPath != "" && *baseline != "" && sameFile(*outPath, *baseline) {
 		fmt.Fprintln(errOut, "9l: --out names the baseline, which an incomplete scan does not replace")
 	} else if writeReport(response, *format == "json", *outPath, out, errOut) != nil {
 		return exitIncomplete
@@ -590,16 +593,23 @@ func runScreenCheck(ctx context.Context, a screenArguments, root string, timeout
 }
 
 func runBrowserCheck(request browsercheck.Request, root string, timeout time.Duration, errOut io.Writer) (browsercheck.Response, int) {
+	response, err := browserCheck(request, root, timeout, errOut)
+	if err != nil {
+		return response, exitIncomplete
+	}
+	return response, 0
+}
+
+// browserCheck runs one helper check and prints why it gave no result.
+func browserCheck(request browsercheck.Request, root string, timeout time.Duration, errOut io.Writer) (browsercheck.Response, error) {
 	sweepOnStart()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	response, err := browsercheck.Run(ctx, request, browsercheck.Options{Root: root, Timeout: timeout})
 	if err != nil {
-		reason := browserFailure(err)
-		fmt.Fprintln(errOut, "9l:", reason)
-		return browsercheck.Response{Error: reason}, exitIncomplete
+		fmt.Fprintln(errOut, "9l:", browserFailure(err))
 	}
-	return response, 0
+	return response, err
 }
 
 func writeReport(response browsercheck.Response, asJSON bool, outPath string, out, errOut io.Writer) error {

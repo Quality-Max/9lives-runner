@@ -83,12 +83,6 @@ export function checkForCategory(category: string): string {
   return category === 'network' || category === 'telemetry' ? 'console' : category;
 }
 
-/**
- * Failed requests kept from one page load. Beyond it the console check is
- * incomplete: a failure nobody looked at must not read as a clean page.
- */
-export const MAX_REQUEST_FAILURES = 1000;
-
 /** Checks that need the page's own network and markup inventory. */
 const PAGE_INVENTORY_CHECKS = ['cookies', 'mixed_content', 'weight'];
 
@@ -190,7 +184,6 @@ export async function scanUrl(args: ScanUrlArgs, screenshotFile?: string) {
   let screenshotPath: string | undefined;
   const metrics: ScanMetrics = {};
   const recorder = new CoverageRecorder(checks);
-  let omittedRequestFailures = 0;
   const wantsInventory = PAGE_INVENTORY_CHECKS.some((check) => checks.has(check));
 
   await withPage(
@@ -234,10 +227,6 @@ export async function scanUrl(args: ScanUrlArgs, screenshotFile?: string) {
       consoleMessages.push({ type: 'error', text: err.message.slice(0, 1000) });
     });
     page.on('requestfailed', (request) => {
-      if (requestFailures.length >= MAX_REQUEST_FAILURES) {
-        omittedRequestFailures += 1;
-        return;
-      }
       requestFailures.push({
         url: request.url(),
         failure: request.failure()?.errorText,
@@ -295,7 +284,7 @@ export async function scanUrl(args: ScanUrlArgs, screenshotFile?: string) {
           suggestion: 'Fix runtime errors and warnings before relying on generated tests.',
         });
       }
-      for (const failed of requestFailures) {
+      for (const failed of requestFailures.slice(0, 20)) {
         const benign = isBenignNavigationAbort(failed);
         // Name the SDK rather than the transport error. One SDK-level finding
         // replaces N anonymous "Request failed" findings, and because the
@@ -326,9 +315,9 @@ export async function scanUrl(args: ScanUrlArgs, screenshotFile?: string) {
             : 'Verify the asset or API route is reachable in the tested environment.',
         });
       }
-      if (omittedRequestFailures > 0) {
-        return { reason: `more than ${MAX_REQUEST_FAILURES} requests failed; ${omittedRequestFailures} were not examined` };
-      }
+      // A failure left out of the report must not read as a clean page.
+      const unexamined = requestFailures.slice(20).filter((failed) => !isBenignNavigationAbort(failed)).length;
+      if (unexamined > 0) return { reason: `${unexamined} failed requests were not examined` };
     });
 
     await recorder.run('links', async () => {
@@ -568,6 +557,11 @@ export async function scanUrl(args: ScanUrlArgs, screenshotFile?: string) {
       findings.push(...vitals.findings);
       metrics.vitals = vitals.metrics;
       const missing = unavailableVitals(vitals.metrics);
+      // Chromium names no LCP candidate on a page that paints only a canvas or
+      // an SVG. The page was measured, so that is a limit and not a gap.
+      if (missing.length === 1 && vitals.metrics.lcpMs === null) {
+        return { limits: ['the browser named no Largest Contentful Paint candidate, so LCP was not graded'] };
+      }
       if (missing.length > 0) return { reason: `the browser reported no value for ${missing.join(', ')}` };
     });
 

@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.BENIGN_ABORT_MESSAGE = exports.MAX_REQUEST_FAILURES = exports.SUPPORTED_CHECKS = void 0;
+exports.BENIGN_ABORT_MESSAGE = exports.SUPPORTED_CHECKS = void 0;
 exports.resolveChecks = resolveChecks;
 exports.checkForCategory = checkForCategory;
 exports.isBenignNavigationAbort = isBenignNavigationAbort;
@@ -63,11 +63,6 @@ function resolveChecks(requested) {
 function checkForCategory(category) {
     return category === 'network' || category === 'telemetry' ? 'console' : category;
 }
-/**
- * Failed requests kept from one page load. Beyond it the console check is
- * incomplete: a failure nobody looked at must not read as a clean page.
- */
-exports.MAX_REQUEST_FAILURES = 1000;
 /** Checks that need the page's own network and markup inventory. */
 const PAGE_INVENTORY_CHECKS = ['cookies', 'mixed_content', 'weight'];
 /**
@@ -131,7 +126,6 @@ async function scanUrl(args, screenshotFile) {
     let screenshotPath;
     const metrics = {};
     const recorder = new coverage_1.CoverageRecorder(checks);
-    let omittedRequestFailures = 0;
     const wantsInventory = PAGE_INVENTORY_CHECKS.some((check) => checks.has(check));
     await (0, common_1.withPage)({
         url,
@@ -171,10 +165,6 @@ async function scanUrl(args, screenshotFile) {
             consoleMessages.push({ type: 'error', text: err.message.slice(0, 1000) });
         });
         page.on('requestfailed', (request) => {
-            if (requestFailures.length >= exports.MAX_REQUEST_FAILURES) {
-                omittedRequestFailures += 1;
-                return;
-            }
             requestFailures.push({
                 url: request.url(),
                 failure: request.failure()?.errorText,
@@ -232,7 +222,7 @@ async function scanUrl(args, screenshotFile) {
                     suggestion: 'Fix runtime errors and warnings before relying on generated tests.',
                 });
             }
-            for (const failed of requestFailures) {
+            for (const failed of requestFailures.slice(0, 20)) {
                 const benign = isBenignNavigationAbort(failed);
                 // Name the SDK rather than the transport error. One SDK-level finding
                 // replaces N anonymous "Request failed" findings, and because the
@@ -263,9 +253,10 @@ async function scanUrl(args, screenshotFile) {
                         : 'Verify the asset or API route is reachable in the tested environment.',
                 });
             }
-            if (omittedRequestFailures > 0) {
-                return { reason: `more than ${exports.MAX_REQUEST_FAILURES} requests failed; ${omittedRequestFailures} were not examined` };
-            }
+            // A failure left out of the report must not read as a clean page.
+            const unexamined = requestFailures.slice(20).filter((failed) => !isBenignNavigationAbort(failed)).length;
+            if (unexamined > 0)
+                return { reason: `${unexamined} failed requests were not examined` };
         });
         await recorder.run('links', async () => {
             const links = await checkLinks(pageUrl(url), await page.locator('a[href]').evaluateAll((els) => els.map((el) => el.href)), args.maxLinks ?? 50, Boolean(args.allowPrivateNetwork), new URL(url).origin, async (targetUrl) => await page.evaluate(async (href) => {
@@ -493,6 +484,11 @@ async function scanUrl(args, screenshotFile) {
             findings.push(...vitals.findings);
             metrics.vitals = vitals.metrics;
             const missing = (0, vitals_1.unavailableVitals)(vitals.metrics);
+            // Chromium names no LCP candidate on a page that paints only a canvas or
+            // an SVG. The page was measured, so that is a limit and not a gap.
+            if (missing.length === 1 && vitals.metrics.lcpMs === null) {
+                return { limits: ['the browser named no Largest Contentful Paint candidate, so LCP was not graded'] };
+            }
             if (missing.length > 0)
                 return { reason: `the browser reported no value for ${missing.join(', ')}` };
         });

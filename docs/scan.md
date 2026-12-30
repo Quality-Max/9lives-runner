@@ -90,10 +90,14 @@ Every check that runs is required: all nine by default, or those named by
   page, so this is `INCOMPLETE` even when they would violate a policy;
 - the page did not finish loading in 30 seconds. A page that keeps polling
   but has loaded is checked normally;
-- a check stopped, or the browser gave no value for LCP, CLS, TTFB or FCP.
-  The other checks still run and are reported. A page that never paints
-  text or an image has no such values; leave `performance` out of
-  `--checks` for it.
+- a check stopped, or more requests failed than the console check lists. The
+  other checks still run and are reported;
+- the browser gave no value for CLS, TTFB or FCP. A page that never paints
+  text, an image, a canvas or an SVG has no FCP; leave `performance` out of
+  `--checks` for it. A page with an FCP but no LCP candidate, such as one
+  canvas, is a listed limit instead;
+- the result contradicts itself or the request. The report then has no
+  findings or score.
 
 The JSON result has `verdict`, `verdictReasons`, `policy` with the violating
 counts, and `coverage`: whether the page was `served` and `loaded`, and the
@@ -104,11 +108,14 @@ that gave no HTTP answer (reported as medium findings) or responses that hid
 their size. Read them before treating `PASS` as full coverage.
 
 A baseline must be a complete scan result. A file that is not one, is
-truncated, comes from an unsupported version or records an incomplete scan is
-refused with exit 2. Baseline findings of a check that did not fully run this
+truncated, contradicts itself, repeats a field, comes from an unsupported
+version or records an incomplete scan is refused with exit 2. Results saved
+before `coverage` existed, including those of `qmax-mcp scan`, still work. Baseline findings of a check that did not fully run this
 time are listed in `delta.notCompared`, not as fixed. The page URL is not
 compared, so check that the baseline belongs to the same page. With `--out`
-naming the baseline file, an incomplete scan leaves that file unchanged.
+naming the baseline file, a scan with incomplete coverage leaves that file
+unchanged, also when its verdict is `FAIL`. Reports name the kind of failure
+only; the full error text goes to stderr.
 
 ## Screenshots
 

@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -190,7 +191,7 @@ func TestScanWithoutAResultReportsIncomplete(t *testing.T) {
 		t.Fatal(err)
 	}
 	var result scanDocument
-	if err := json.Unmarshal(written, &result); err != nil || code != exitIncomplete || result.Verdict != scanIncomplete || result.Score != nil || result.Findings != nil || result.Coverage.Complete || result.Coverage.Checks[0].Status != "incomplete" {
+	if err := json.Unmarshal(written, &result); err != nil || code != exitIncomplete || result.Verdict != scanIncomplete || result.Score != nil || result.Findings != nil || result.Coverage.Complete || result.VerdictReasons[0] != "the target could not be reached" || result.Coverage.Checks[0].Status != "incomplete" {
 		t.Fatalf("exit %d, %v: %s", code, err, written)
 	}
 	if strings.Contains(string(written)+stdout+stderr, "canary") || !strings.Contains(stderr, "could not be reached") {
@@ -256,34 +257,311 @@ func TestScanPolicyArgumentsAreRefusedBeforeABrowserStarts(t *testing.T) {
 	}
 }
 
-// Helper evidence that contradicts the request can only lower the verdict.
-func TestDecideScanNeverPassesOnBadEvidence(t *testing.T) {
-	served := `"page":{"served":true}`
-	seo := `{"check":"seo","status":"completed"}`
-	low := `{"severity":"low","category":"seo","message":"m"}`
-	for name, tc := range map[string]struct {
-		policy scanPolicy
-		raw    string
-		want   string
-	}{
-		"complete":            {scanPolicy{FailOn: "high"}, `{"findingCount":1,"findings":[` + low + `],"coverage":{"complete":true,` + served + `,"checks":[` + seo + `]}}`, scanPass},
-		"not an object":       {scanPolicy{}, `[]`, scanIncomplete},
-		"no coverage":         {scanPolicy{}, `{"findingCount":0,"findings":[]}`, scanIncomplete},
-		"no findings":         {scanPolicy{}, `{"findingCount":0,"coverage":{"complete":true,` + served + `,"checks":[` + seo + `]}}`, scanIncomplete},
-		"count mismatch":      {scanPolicy{}, `{"findingCount":3,"findings":[],"coverage":{"complete":true,` + served + `,"checks":[` + seo + `]}}`, scanIncomplete},
-		"missing check":       {scanPolicy{}, `{"findingCount":0,"findings":[],"coverage":{"complete":true,` + served + `,"checks":[]}}`, scanIncomplete},
-		"duplicate check":     {scanPolicy{}, `{"findingCount":0,"findings":[],"coverage":{"complete":true,` + served + `,"checks":[` + seo + `,` + seo + `]}}`, scanIncomplete},
-		"foreign check":       {scanPolicy{}, `{"findingCount":0,"findings":[],"coverage":{"complete":true,` + served + `,"checks":[` + seo + `,{"check":"links","status":"completed"}]}}`, scanIncomplete},
-		"unasked exclusion":   {scanPolicy{}, `{"findingCount":0,"findings":[],"coverage":{"complete":true,` + served + `,"checks":[{"check":"seo","status":"not_run"}]}}`, scanIncomplete},
-		"unknown status":      {scanPolicy{}, `{"findingCount":0,"findings":[],"coverage":{"complete":true,` + served + `,"checks":[{"check":"seo","status":"ok"}]}}`, scanIncomplete},
-		"contradictory":       {scanPolicy{}, `{"findingCount":0,"findings":[],"coverage":{"complete":false,` + served + `,"checks":[` + seo + `]}}`, scanIncomplete},
-		"page not served":     {scanPolicy{FailOn: "low"}, `{"findingCount":1,"findings":[` + low + `],"coverage":{"complete":true,"page":{},"checks":[` + seo + `]}}`, scanIncomplete},
-		"unknown severity":    {scanPolicy{FailOn: "high"}, `{"findingCount":1,"findings":[{"severity":"blocker"}],"coverage":{"complete":true,` + served + `,"checks":[` + seo + `]}}`, scanIncomplete},
-		"no comparison":       {scanPolicy{FailOnNew: true}, `{"findingCount":0,"findings":[],"coverage":{"complete":true,` + served + `,"checks":[` + seo + `]}}`, scanIncomplete},
-		"comparison no array": {scanPolicy{FailOnNew: true}, `{"findingCount":0,"findings":[],"delta":{},"coverage":{"complete":true,` + served + `,"checks":[` + seo + `]}}`, scanIncomplete},
+// scanResult is a consistent result of the seo and links checks with one new
+// low finding. edit replaces text in it.
+func scanResult(t *testing.T, edit ...string) string {
+	t.Helper()
+	result := `{"url":"https://example.com/","score":96,"checks":["seo","links"],` +
+		`"coverage":{"complete":true,"page":{"served":true,"httpStatus":200,"loaded":true,"networkIdle":true},` +
+		`"checks":[{"check":"seo","status":"completed"},{"check":"links","status":"completed","total":2,"examined":2}]},` +
+		`"findingCount":1,"findings":[{"severity":"low","category":"seo","message":"m","id":"a1"}],` +
+		`"delta":{"fixed":[],"new":[{"severity":"low","category":"seo","message":"m","id":"a1"}],"unchanged":[],"verdict":"v"}}`
+	for i := 0; i < len(edit); i += 2 {
+		if strings.Count(result, edit[i]) == 0 {
+			t.Fatalf("%q is not in the result", edit[i])
+		}
+		result = strings.Replace(result, edit[i], edit[i+1], 1)
+	}
+	return result
+}
+
+const (
+	seoDone   = `{"check":"seo","status":"completed"}`
+	linksDone = `{"check":"links","status":"completed","total":2,"examined":2}`
+	pageDone  = `"served":true,"httpStatus":200,"loaded":true,"networkIdle":true`
+)
+
+// contradictions are results no scan can produce. None may give a verdict or
+// serve as a baseline.
+var contradictions = map[string][]string{
+	"incomplete check in complete coverage":  {seoDone, `{"check":"seo","status":"incomplete","reason":"the check timed out"}`},
+	"complete checks in incomplete coverage": {`"complete":true`, `"complete":false`},
+	"no completeness":                        {`"complete":true,`, ``},
+	"duplicate check":                        {linksDone, linksDone + `,` + linksDone},
+	"duplicate check with another state":     {linksDone, linksDone + `,{"check":"links","status":"incomplete"}`},
+	"check missing from coverage":            {`,` + linksDone, ``},
+	"no covered checks":                      {seoDone + `,` + linksDone, ``},
+	"no checks at all":                       {seoDone + `,` + linksDone, ``, `"checks":["seo","links"]`, `"checks":[]`},
+	"unrequested check":                      {linksDone, linksDone + `,{"check":"cookies","status":"completed"}`},
+	"requested check twice":                  {`["seo","links"]`, `["seo","links","seo"]`},
+	"unknown status":                         {`"seo","status":"completed"`, `"seo","status":"ok"`},
+	"no status":                              {`"seo","status":"completed"`, `"seo"`},
+	"seo excluded":                           {`"seo","status":"completed"`, `"seo","status":"not_run"`},
+	"completed with a failure reason":        {`"seo","status":"completed"`, `"seo","status":"completed","reason":"the check timed out"`},
+	"served with HTTP 503":                   {`"httpStatus":200`, `"httpStatus":503`},
+	"served without a status":                {`"httpStatus":200,`, ``},
+	"impossible status":                      {`"httpStatus":200`, `"httpStatus":0`},
+	"completed checks of an unserved page":   {pageDone, `"served":false,"httpStatus":503,"loaded":true,"networkIdle":true`},
+	"unserved with HTTP 200":                 {`"served":true`, `"served":false`},
+	"seo of a page that never loaded":        {`"loaded":true,"networkIdle":true`, `"loaded":false,"networkIdle":false`},
+	"idle but not loaded":                    {`"loaded":true`, `"loaded":false`},
+	"no load state":                          {`"loaded":true,`, ``},
+	"empty page":                             {pageDone, ``},
+	"links without counts":                   {`,"total":2,"examined":2`, ``},
+	"more links than exist":                  {`"examined":2`, `"examined":3`},
+	"counts on another check":                {seoDone, `{"check":"seo","status":"completed","total":1,"examined":1}`},
+	"finding count":                          {`"findingCount":1`, `"findingCount":0`},
+	"no finding count":                       {`"findingCount":1,`, ``},
+	"null finding count":                     {`"findingCount":1`, `"findingCount":null`},
+	"finding of a check that did not run":    {`"message":"m","id":"a1"}],"delta"`, `"message":"m","id":"a1"}],"delta"`, `"category":"seo"`, `"category":"cookies"`},
+	"unknown severity":                       {`"severity":"low"`, `"severity":"blocker"`},
+	"finding without an id":                  {`,"id":"a1"`, ``},
+	"finding without a message":              {`"message":"m",`, ``},
+	"repeated field":                         {`"findingCount":1`, `"findingCount":1,"findingCount":1`},
+	"repeated findings":                      {`"delta"`, `"findings":[],"delta"`},
+	"repeated nested field":                  {`"loaded":true`, `"loaded":false,"loaded":true`},
+	"field in another case":                  {`"complete":true`, `"complete":false,"Complete":true`},
+	"delta hides the new finding":            {`"new":[{"severity":"low","category":"seo","message":"m","id":"a1"}]`, `"new":[]`},
+	"delta about another finding":            {`"message":"m","id":"a1"}],"unchanged"`, `"message":"m","id":"b2"}],"unchanged"`},
+	"delta without new":                      {`"new":[{"severity":"low","category":"seo","message":"m","id":"a1"}],`, ``},
+	"finding both new and unchanged":         {`"unchanged":[]`, `"unchanged":[{"severity":"low","category":"seo","message":"m","id":"a1"}]`},
+}
+
+func TestDecideScanRefusesContradictoryEvidence(t *testing.T) {
+	decide := func(policy scanPolicy, linksExcluded bool, raw string) scanDecision {
+		return decideScan(policy, []string{"seo", "links"}, linksExcluded, json.RawMessage(raw))
+	}
+	if d := decide(scanPolicy{FailOn: "high"}, false, scanResult(t)); d.Verdict != scanPass || !d.complete {
+		t.Fatalf("consistent result: %+v", d)
+	}
+	// Neither a satisfied nor a violated policy can be judged on such a result.
+	for name, edit := range contradictions {
+		for _, policy := range []scanPolicy{{}, {FailOn: "high"}, {FailOn: "info", FailOnNew: true}} {
+			if d := decide(policy, false, scanResult(t, edit...)); d.Verdict != scanIncomplete || d.exitCode() != exitIncomplete || d.usable || d.complete {
+				t.Errorf("%s, %+v: %+v", name, policy, d)
+			}
+		}
+	}
+	for name, raw := range map[string]string{
+		"empty": ``, "null": `null`, "array": `[]`, "two documents": scanResult(t) + scanResult(t),
+		"own verdict":                      scanResult(t, `{"url"`, `{"verdict":"PASS","url"`),
+		"own policy":                       scanResult(t, `{"url"`, `{"policy":{},"url"`),
+		"own reasons":                      scanResult(t, `{"url"`, `{"verdictReasons":[],"url"`),
+		"verdict in a case":                scanResult(t, `{"url"`, `{"Verdict":"PASS","url"`),
+		"links not excluded by the caller": scanResult(t, linksDone, `{"check":"links","status":"not_run","reason":"max_links is 0"}`),
+		"no comparison":                    scanResult(t, `"delta":`, `"other":`),
+		"other checks than requested":      scanResult(t, `["seo","links"]`, `["seo"]`, `,`+linksDone, ``),
 	} {
-		if got := decideScan(tc.policy, []string{"seo"}, false, json.RawMessage(tc.raw)); got.Verdict != tc.want || (got.exitCode() == exitPassed) != (tc.want == scanPass) {
-			t.Errorf("%s: %+v", name, got)
+		if d := decide(scanPolicy{FailOnNew: true}, false, raw); d.Verdict != scanIncomplete || d.usable {
+			t.Errorf("%s: %+v", name, d)
+		}
+	}
+	excluded := scanResult(t, linksDone, `{"check":"links","status":"not_run","reason":"max_links is 0"}`)
+	if d := decide(scanPolicy{FailOn: "high"}, true, excluded); d.Verdict != scanPass {
+		t.Errorf("excluded links: %+v", d)
+	}
+}
+
+// The response headers are final before the page loads, so that check alone
+// can complete on a page that never does.
+func TestHeadersCanCompleteOnAPageThatNeverLoads(t *testing.T) {
+	result := scanResult(t, `["seo","links"]`, `["security_headers"]`, seoDone+`,`+linksDone, `{"check":"security_headers","status":"completed"}`,
+		`"loaded":true,"networkIdle":true`, `"loaded":false,"networkIdle":false`,
+		`"category":"seo"`, `"category":"security_headers"`, `"category":"seo"`, `"category":"security_headers"`)
+	if d := decideScan(scanPolicy{FailOn: "high"}, []string{"security_headers"}, false, json.RawMessage(result)); d.Verdict != scanPass {
+		t.Fatalf("%+v", d)
+	}
+	if err := checkBaseline([]byte(result)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestContradictoryBaselinesAreRefused(t *testing.T) {
+	if err := checkBaseline([]byte(scanResult(t))); err != nil {
+		t.Fatal(err)
+	}
+	for name, edit := range contradictions {
+		if checkBaseline([]byte(scanResult(t, edit...))) == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	for name, raw := range map[string]string{
+		"honestly incomplete":   scanResult(t, `"complete":true`, `"complete":false`, seoDone, `{"check":"seo","status":"incomplete","reason":"the check timed out"}`),
+		"null coverage":         `{"findings":[],"coverage":null}`,
+		"verdict, no coverage":  `{"verdict":"PASS","findings":[]}`,
+		"unknown verdict":       scanResult(t, `{"url"`, `{"verdict":"OK","url"`),
+		"null verdict":          scanResult(t, `{"url"`, `{"verdict":null,"url"`),
+		"null version":          `{"version":null,"findings":[]}`,
+		"null count":            `{"findingCount":null,"findings":[]}`,
+		"repeated findings":     `{"findings":[{"severity":"low","category":"seo","message":"m"}],"findings":[]}`,
+		"findings in two cases": `{"findings":[{"severity":"low","category":"seo","message":"m"}],"Findings":[]}`,
+		"empty id":              `{"findings":[{"severity":"low","category":"seo","message":"m","id":""}]}`,
+		"numeric id":            `{"findings":[{"severity":"low","category":"seo","message":"m","id":1}]}`,
+	} {
+		if checkBaseline([]byte(raw)) == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	for name, raw := range map[string]string{
+		"findings only":      `{"findings":[{"severity":"low","category":"seo","message":"m"}]}`,
+		"qmax-mcp scan":      `{"url":"https://example.com/","score":96,"checks":["seo"],"findingCount":1,"findings":[{"severity":"low","category":"seo","message":"m","id":"0123456789ab"}]}`,
+		"MCP scan_url":       `{"version":1,"url":"https://example.com/","score":100,"checks":["seo"],"findingCount":0,"findings":[]}`,
+		"FAIL, but complete": scanResult(t, `{"url"`, `{"verdict":"FAIL","verdictReasons":["x"],"policy":{"failOnNew":false},"url"`),
+	} {
+		if err := checkBaseline([]byte(raw)); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// A result saved by 9l 0.12.1 or qmax-mcp has the fields of today's result
+// except coverage and the verdict.
+func TestScanComparesWithAResultFromBeforeCoverage(t *testing.T) {
+	root := browserProject(t)
+	server := scanPolicyServer(t)
+	t.Chdir(root)
+	code, stdout, stderr := runScan(t, server+"/clean", "--allow-private-network", "--checks", "console,seo,security_headers", "--format", "json")
+	var result map[string]any
+	if err := json.Unmarshal([]byte(stdout), &result); err != nil || code != exitPassed {
+		t.Fatalf("exit %d, %v: %s", code, err, stderr)
+	}
+	for _, field := range []string{"coverage", "verdict", "policy", "scoring"} {
+		if result[field] == nil {
+			t.Fatalf("no %s", field)
+		}
+		delete(result, field)
+	}
+	legacy, _ := json.Marshal(result)
+	if err := os.WriteFile("legacy.json", legacy, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for page, want := range map[string]int{"/clean": exitPassed, "/broken": exitFailed} {
+		if code, _, stderr := runScan(t, server+page, "--allow-private-network", "--checks", "console,seo,security_headers", "--baseline", "legacy.json", "--fail-on-new"); code != want {
+			t.Errorf("%s: exit %d: %s", page, code, stderr)
+		}
+	}
+}
+
+func TestAnIncompleteScanNeverReplacesItsBaseline(t *testing.T) {
+	root := browserProject(t)
+	server := scanPolicyServer(t)
+	t.Chdir(root)
+	accept := func() []byte {
+		if code, _, stderr := runScan(t, server+"/clean", "--allow-private-network", "--checks", "accessibility,console", "--format", "json", "--out", "accepted.json"); code != exitPassed {
+			t.Fatalf("exit %d: %s", code, stderr)
+		}
+		data, err := os.ReadFile("accepted.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	accepted := accept()
+	if err := os.Symlink("accepted.json", "alias.json"); err != nil {
+		t.Skip("symlinks unavailable")
+	}
+	for _, out := range []string{"accepted.json", "./accepted.json", "alias.json"} {
+		code, _, stderr := runScan(t, server+"/partial-broken", "--allow-private-network", "--checks", "accessibility,console", "--fail-on", "high", "--baseline", "accepted.json", "--format", "json", "--out", out)
+		if after, _ := os.ReadFile("accepted.json"); code != exitFailed || !bytes.Equal(after, accepted) || !strings.Contains(stderr, "does not replace") || !strings.Contains(stderr, "FAIL") {
+			t.Fatalf("%s: exit %d, changed %v: %s", out, code, !bytes.Equal(after, accepted), stderr)
+		}
+	}
+	// A complete scan still updates it, whatever its verdict, and another
+	// file still receives the incomplete report.
+	if code, _, _ := runScan(t, server+"/broken", "--allow-private-network", "--checks", "accessibility,console", "--fail-on", "high", "--baseline", "accepted.json", "--format", "json", "--out", "accepted.json"); code != exitFailed {
+		t.Fatalf("exit %d", code)
+	}
+	if after, _ := os.ReadFile("accepted.json"); bytes.Equal(after, accepted) {
+		t.Fatal("a complete scan did not replace its output")
+	}
+	accept()
+	if code, _, _ := runScan(t, server+"/partial-broken", "--allow-private-network", "--checks", "accessibility,console", "--fail-on", "high", "--baseline", "accepted.json", "--format", "json", "--out", "report.json"); code != exitFailed {
+		t.Fatalf("exit %d", code)
+	}
+	if report, _ := os.ReadFile("report.json"); !strings.Contains(string(report), `"verdict": "FAIL"`) || !strings.Contains(string(report), `"complete": false`) {
+		t.Fatalf("report %s", report)
+	}
+}
+
+// fakeHelper answers every browser check with response instead of running node.
+func fakeHelper(t *testing.T, response, stderr string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake node is a shell script")
+	}
+	dir := t.TempDir()
+	for name, body := range map[string]string{"response": response, "stderr": stderr} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	script := "#!/bin/sh\n/bin/cat >/dev/null\n/bin/cat '" + dir + "/stderr' >&2\n/bin/cat '" + dir + "/response'\n"
+	if err := os.WriteFile(filepath.Join(dir, "node"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+// Whatever the helper returns, the report and the process agree on the
+// verdict, repeat none of the payload and leave the baseline alone.
+func TestScanReportsDoNotRepeatHelperPayloads(t *testing.T) {
+	const canary = "canary--><script>"
+	quoted, _ := json.Marshal(canary)
+	answer := func(result string) string {
+		return `{"version":1,"text":"# QA Scan\n\nreport\n","result":` + result + `}`
+	}
+	unfinished := scanResult(t, `"complete":true`, `"complete":false`, seoDone, `{"check":"seo","status":"incomplete","reason":`+string(quoted)+`}`)
+	for name, tc := range map[string]struct {
+		response, stderr, reason string
+		code                     int
+	}{
+		"own verdict":         {answer(scanResult(t, `"verdict":"v"}}`, `"verdict":"v"},"verdict":"PASS","verdictReasons":[`+string(quoted)+`]}`)), "", errScanEvidence.Error(), exitIncomplete},
+		"contradiction":       {answer(scanResult(t, `"message":"m"`, `"message":`+string(quoted), `"complete":true`, `"complete":false`)), "", errScanEvidence.Error(), exitIncomplete},
+		"unknown reason":      {answer(unfinished), "", "seo: did not complete", exitIncomplete},
+		"helper error":        {`{"version":1,"error":` + string(quoted) + `}`, "", "the browser check failed", exitIncomplete},
+		"error after a match": {`{"version":1,"error":"Target could not be reached. ` + strings.ReplaceAll(canary, `"`, ``) + `"}`, "", "the target could not be reached", exitIncomplete},
+		"helper crash":        {``, canary, "the browser check failed", exitIncomplete},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			fakeHelper(t, tc.response, tc.stderr)
+			accepted := []byte(scanResult(t))
+			if err := os.WriteFile("accepted.json", accepted, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			args := []string{"https://example.com/", "--checks", "seo,links", "--fail-on", "high", "--baseline", "accepted.json"}
+			for _, format := range []string{"markdown", "issue"} {
+				code, stdout, _ := runScan(t, append(args, "--format", format)...)
+				if code != tc.code || strings.Contains(stdout, "canary") || !strings.Contains(stdout, "INCOMPLETE") || !strings.Contains(stdout, tc.reason) {
+					t.Fatalf("%s: exit %d: %s", format, code, stdout)
+				}
+			}
+			code, stdout, stderr := runScan(t, append(args, "--format", "json")...)
+			fields, err := unambiguousJSON([]byte(stdout))
+			if err != nil || code != tc.code || string(fields["verdict"]) != `"INCOMPLETE"` || strings.Contains(string(fields["verdictReasons"]), "canary") || !strings.Contains(string(fields["verdictReasons"]), tc.reason) {
+				t.Fatalf("exit %d, %v: %s %s", code, err, stdout, stderr)
+			}
+			code, _, stderr = runScan(t, append(args, "--format", "json", "--out", "accepted.json")...)
+			if after, _ := os.ReadFile("accepted.json"); code != tc.code || !bytes.Equal(after, accepted) || !strings.Contains(stderr, "does not replace") {
+				t.Fatalf("exit %d, baseline %s: %s", code, after, stderr)
+			}
+		})
+	}
+}
+
+// The reasons the helper can give are the ones the report repeats.
+func TestCoverageReasonsMatchTheHelper(t *testing.T) {
+	for _, reason := range []string{
+		"the check timed out", "the page closed or crashed during the check", "the page navigated away during the check", "the check stopped with an error",
+		"the check never started", "the page load returned no response", "the page load returned no response headers", "the target answered HTTP 503",
+		"the page did not finish loading in 30 seconds", "3 failed requests were not examined",
+		"the browser reported no value for Largest Contentful Paint, First Contentful Paint",
+	} {
+		if safeCoverageReason(reason) != reason {
+			t.Errorf("%q is not repeated", reason)
+		}
+		if got := safeCoverageReason(reason + " token"); got != "did not complete" {
+			t.Errorf("%q", got)
 		}
 	}
 }
