@@ -5,7 +5,7 @@ const path=require('node:path');
 const {spawnSync}=require('node:child_process');
 const {iosAppDigest}=require('../packages/playwright/dist/ios');
 const root=path.resolve(__dirname,'..');
-const modes=['healthy','defect','missing','ambiguous','label-only','biometric','login','isolation','restart'];
+const modes=['healthy','defect','missing','ambiguous','label-only','biometric','login','isolation','restart','save-password'];
 function command(file,args) {
   const result=spawnSync(file,args,{cwd:root,encoding:'utf8',timeout:120000,maxBuffer:1<<20});
   assert.equal(result.status,0,`${path.basename(file)} fixture command failed`);return result.stdout.trim();
@@ -27,16 +27,24 @@ for(const mode of modes) {
 </dict></array></dict></dict>
 <key>UILaunchScreen</key><dict/>${mode==='biometric'?'<key>NSFaceIDUsageDescription</key><string>Sign in to the fixture</string>':''}</dict></plist>`);
   const linker = [];
-  if (mode === 'isolation') {
-    // The Simulator needs an application identifier for a private Keychain group.
+  if (mode === 'isolation' || mode === 'save-password') {
+    // Simulated entitlements, read from the binary by the Simulator only. The
+    // ad hoc signature carries no identity, team or profile. isolation needs an
+    // application identifier for a private Keychain group. save-password names
+    // an associated domain, for which iOS can offer to save a password: the
+    // reserved .invalid name is never registered publicly, and developer mode
+    // requests a direct lookup instead of Apple's association service.
     const entitlement = path.join(directory, 'fixture.plist');
     fs.writeFileSync(entitlement, `<plist version="1.0"><dict>
 <key>application-identifier</key><string>TEST9LIVES.${bundleId}</string>
-<key>keychain-access-groups</key><array><string>TEST9LIVES.${bundleId}</string></array>
+${mode === 'isolation' ? `<key>keychain-access-groups</key><array><string>TEST9LIVES.${bundleId}</string></array>`
+    : '<key>com.apple.developer.team-identifier</key><string>TEST9LIVES</string><key>com.apple.developer.associated-domains</key><array><string>webcredentials:ninelives-fixture.invalid?mode=developer</string></array>'}
 </dict></plist>`);
     linker.push('-Xlinker','-sectcreate','-Xlinker','__TEXT','-Xlinker','__entitlements','-Xlinker',entitlement);
   }
-  command('/usr/bin/xcrun',['--sdk','iphonesimulator','clang','-arch',process.arch==='arm64'?'arm64':'x86_64','-isysroot',sdk,'-mios-simulator-version-min=18.5','-fobjc-arc','-framework','UIKit','-framework','Foundation','-framework','LocalAuthentication','-framework','UserNotifications','-framework','Security',...linker,`-DFIXTURE_MODE=@"${mode}"`,'testdata/ios/Finance.m','-o',path.join(app,'Finance')]);
+  command('/usr/bin/xcrun',['--sdk','iphonesimulator','clang','-arch',process.arch==='arm64'?'arm64':'x86_64','-isysroot',sdk,'-mios-simulator-version-min=18.5','-fobjc-arc','-framework','UIKit','-framework','Foundation','-framework','LocalAuthentication','-framework','UserNotifications','-framework','Security',...linker,...(mode==='save-password'?['-DSYSTEM_SAVE_SHEET']:[]),`-DFIXTURE_MODE=@"${mode}"`,'testdata/ios/Finance.m','-o',path.join(app,'Finance')]);
+  // An answered sheet must come from iOS: this build cannot present one.
+  if (mode === 'save-password') assert(!fs.readFileSync(path.join(app,'Finance')).includes('Save Password'), 'fixture imitates the system sheet');
   command('/usr/bin/codesign',['--force','--sign','-',app]);
   fs.writeFileSync(path.join(directory,'build.json'),JSON.stringify({app,bundleId,appSHA256:iosAppDigest(app)}));
 }
