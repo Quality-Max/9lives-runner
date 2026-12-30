@@ -53,9 +53,11 @@ function tapFacts(frames, logs) {
   for (const frame of frames) {
     if (!frame || typeof frame.testId !== 'string') continue;
     if (!taps.has(frame.testId)) taps.set(frame.testId, 0);
-    if (frame.type !== 'step_end' || frame.status !== 'passed') continue;
+    if (frame.type !== 'step_end') continue;
+    // Reset may clear the log before the relaunched app fails to get focus.
+    // In either case earlier taps cannot be checked against the new log.
     if (frame.operation === 'reset') taps.set(frame.testId, 0);
-    if (frame.operation === 'tap') taps.set(frame.testId, taps.get(frame.testId) + 1);
+    if (frame.operation === 'tap' && frame.status === 'passed') taps.set(frame.testId, taps.get(frame.testId) + 1);
   }
   return [...taps.values()].map((reported, i) => {
     const app = logs[i];

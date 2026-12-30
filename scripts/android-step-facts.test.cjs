@@ -106,6 +106,20 @@ test('only completed taps since the last reset count, per test', () => {
   assert.equal(inputSignature({taps}), 'lost-tap-unfocused');
 });
 
+test('a failed reset can erase the evidence of a tap that already landed', () => {
+  const frames = [
+    ...traced('first', ['open', 'tap', 'assert-text']),
+    ...traced('second', ['open', 'tap', 'terminate', 'activate', 'reset'], {step: 'failed', reason: 'operation_failed', test: 'failed'}),
+  ];
+  const taps = tapFacts(frames, [
+    read('create', 'drawn out', 'focus in', ...touched('sign-in'), 'click sign-in'),
+    read('create', 'drawn out'),
+  ]);
+  assert.deepEqual(taps, [{reported: 1, handled: 1, outcome: 'handled'}, undefined]);
+  assert.equal(inputSignature({taps}), undefined);
+  assert.equal(inputSignature({taps, tests: {second: {driverReason: 'relaunch_focus_unknown'}}}), 'input-focus-unread');
+});
+
 test('observed focus, an unavailable reading and a lost tap have different signatures', () => {
   for (const cause of ['relaunch_focus_none', 'relaunch_focus_other']) {
     assert.equal(inputSignature({driverReason: cause}), 'no-input-focus');

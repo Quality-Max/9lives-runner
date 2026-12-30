@@ -270,7 +270,9 @@ for that case. The operations and focus tests read the log after a failure too.
 
 For the transfer, semantics and isolation tests, the result line compares the
 taps the driver reported done since the last reset with the click handlers
-the app logged (`taps`). A log that is missing, empty, cut, holds an
+the app logged (`taps`). Even a failed reset starts a new comparison because
+the app's log may have been cleared before relaunch failed.
+A log that is missing, empty, cut, holds an
 unexpected line or does not start with the activity being created and drawn
 counts as `unread`. A failed case can carry a #276 `signature`, which the
 pass-rate table repeats when the case did not qualify:
