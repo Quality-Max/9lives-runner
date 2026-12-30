@@ -62,7 +62,7 @@ function assertIsolationState(tests, layers, terminals, mode) {
     const {name, states, why} = expected[index];
     const app = tests?.[key]?.app;
     assert.equal(app?.log, 'read', `isolation: ${name} app log must be read`);
-    assert(!app.other && !app.truncated, `isolation: ${name} app log must be complete`);
+    assert(!app.other && !app.truncated && !app.partial, `isolation: ${name} app log must be complete`);
     const actual = app.events.filter(e => e.startsWith('drawn') || e === 'click sign-in')
       .filter((e, i, all) => !e.startsWith('drawn') || e !== all[i - 1]);
     // Only test 1 may also be recreated after its sign-in.

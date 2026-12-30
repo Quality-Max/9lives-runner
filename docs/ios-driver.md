@@ -399,15 +399,17 @@ await app.getByTestId('sign-in').toBeVisible();
 
 `terminate()` stops the app through XCTest and keeps its data. `activate()`
 asks XCTest to activate the app, which launches it when it is not running,
-then waits for its first frame: a Flutter debug build is in the foreground
-before it has drawn. Both waits run inside the operation's own bound (60
+then waits until it reports a frame: a Flutter debug build is in the
+foreground before it has one. A UIKit app reports its launch screen's frame,
+so its own first window can still be missing when `activate()` returns. Both waits run inside the operation's own bound (60
 seconds by default) and keep up to a quarter of it, at most 5 seconds, for a
 diagnosis, so a failure is named within the original deadline rather than
 after it. Nothing is retried and no second launch is made.
 
 The foreground is not an assertion. A restart that succeeds says only that
-the app is in front and has drawn; the following assertion decides whether it
-shows the expected screen.
+the app is in front and has a frame; the following assertion decides whether
+it shows the expected screen. Assert a control that only the signed-out screen
+has. `toBeHidden()` on a signed-in control also holds on a launch screen.
 
 When the restart does not finish, the driver reads the app's process on the
 Mac (see [the app's process](#the-apps-process)) within the kept share and
@@ -415,29 +417,43 @@ the operation fails with a local cause that names what was observed:
 
 | Cause | Observation |
 | --- | --- |
-| `restart_launch_failed` | XCTest never reported the app in front and no process of it is running: it did not launch, or exited before XCTest saw it. |
+| `restart_launch_failed` | XCTest never reported the app in front and no process of it is running: it did not launch, or exited before XCTest saw it. When XCTest gave no answer in time, the agent's own process was still working. |
 | `restart_exited` | XCTest reported the app in front, then its process was gone. |
 | `restart_background` | XCTest answered that the app is not in front while its process is alive. |
 | `restart_stopped` | The app's process is suspended. |
 | `restart_no_frame` | The app was in front and alive but drew no frame within the bound. |
-| `restart_observer_unavailable` | The agent gave no answer in time, so the foreground is unknown while the process is alive or unread. |
-| `restart_unknown` | The agent answered but the process could not be read. |
+| `restart_observer_unavailable` | The agent gave no answer in time, so the foreground is unknown while the process is alive or unread; or the app is not running, and the agent is gone, suspended or disconnected and may never have launched it. |
+| `restart_unknown` | The observations do not settle it, for example the agent answered but the app's process could not be read. |
+
+XCTest reports a launch that keeps failing only after about 60 seconds, so
+with the default bound the wait runs out first. The cause is the same, but
+an operation without an answer closes the agent's session. Give `activate()` a
+longer `timeoutMs` (120 seconds in the smoke) to keep the session usable.
 
 These causes stay local, like other driver causes; the receipt records the
 failed operation and, as usual, [which layer failed](#which-layer-failed).
 They carry no process ID, bundle ID, address, screen text or device log.
 
 Terminating the app outside the agent and relaunching it with
-`xcrun simctl launch` is not the supported path. The agent's later
-`browserState()` reads answer `other` for every state except the app or
-Safari in front, so a launch that failed, a process that stayed in the
-background and an observer that has lost track of the app all look the same.
-Whether XCTest can report a stale state after such an external relaunch has
-not been established. `reset()` still relaunches the reinstalled app with
-`simctl` and then waits for its first frame; it is unchanged.
+`xcrun simctl launch` is not the supported path. Up to 0.12.1, the agent's
+later `browserState()` reads could then answer `other` for as long as a test
+polled, with the app running in front, and `app` for one that had been
+terminated. XCTest delivers these changes through the agent's run loop, which
+did not run while the agent waited for its next request. The agent now lets it
+run before each request, so both changes arrive. `other` still covers every
+state except the app or Safari in front, and an external relaunch still gets
+no diagnosis when it fails; `activate()` does both. `reset()` relaunches the
+reinstalled app with `simctl` and then waits for its first frame.
 
-These diagnoses are covered by deterministic unit tests with a scripted agent
-and process reader. They have not yet been qualified on a Simulator.
+`npm run smoke:ios-restart` checks this on new Simulators with a synthetic
+app, and removes them. It covers a restart that keeps the session, sign-out, a
+late first window, a launch blocked for six seconds, an exit at launch and
+one in front, a frozen agent and external relaunches. A seeded defect claims
+to be signed out but keeps its session: the restart passes and the assertion
+after it fails. All five cases passed on 2026-12-30 with the iPhone 16
+Simulator on iOS 26.5 and 27.2 (Xcode 27.3, one Apple silicon Mac). The other
+causes are covered only by unit tests with a scripted agent. Hosted macOS
+runners and real iPhones are not qualified.
 
 ## Which layer failed
 

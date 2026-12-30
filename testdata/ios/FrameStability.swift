@@ -193,6 +193,26 @@ extension Agent {
         }
     }
 
+    // XCTest queues app state changes for the main run loop. A request must
+    // see one that arrived since the last, in both directions.
+    @MainActor static func exerciseStateDelivery() throws {
+        defer { XCUIApplication.configureSafari = nil }
+        XCUIApplication.configureSafari = { $0.state = .runningBackground }
+        let app = XCUIApplication(bundleIdentifier: "fixture")
+        app.state = .runningBackground
+        for (state, expected) in [(XCUIApplication.State.runningForeground, "app"), (.runningBackground, "other")] {
+            RunLoop.main.perform { app.state = state }
+            let seen = try Agent().perform("browser-state", [], app, "device", "fixture", {}, { 5 })
+            precondition(seen == [expected])
+        }
+        RunLoop.main.perform { app.state = .runningBackground }
+        app.state = .runningForeground
+        do {
+            _ = try Agent().perform("count", ["moving"], app, "device", "fixture", {}, { 5 })
+            preconditionFailure("an app that left the front cannot prove absence")
+        } catch Failure.missing {}
+    }
+
     @MainActor static func exerciseGuard() throws {
         ProcessInfo.processInfo.systemUptime = 0
         let app = XCUIApplication(bundleIdentifier: "fixture")
@@ -244,5 +264,6 @@ extension Agent {
         try Agent.exerciseToolbar()
         try Agent.exerciseSearchField()
         try Agent.exerciseViewport()
+        try Agent.exerciseStateDelivery()
     }
 }

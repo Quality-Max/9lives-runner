@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {spawnSync} = require('node:child_process');
 const {assertIsolationEvidence, assertIsolationState} = require('./android-isolation-evidence.cjs');
-const {stepFacts} = require('./android-step-facts.cjs');
+const {stepFacts, tapFacts, inputSignature} = require('./android-step-facts.cjs');
 const root = path.resolve(__dirname, '..');
 const {requireBranch, provenanceFailure} = require('./smoke-branch.cjs');
 const allModes = ['healthy','defect','state-defect','missing','ambiguous','cancel','blocked','disconnect','agent-lost','install-fail','unavailable','digest','version',
@@ -121,6 +121,11 @@ for (const mode of modes) {
   const frames=raw.trim().split('\n').filter(Boolean).map(JSON.parse);
   // Which step each test stopped at, before any case check can fail.
   facts.steps=stepFacts(frames);
+  // Whether the app handled every tap the driver reported done, and the #276
+  // signature of a failure, so a recurrence is named and not inferred.
+  const taps=tapFacts(frames,isolation?[facts.tests?.first?.app,facts.tests?.second?.app]:[facts.app]);
+  if (taps.some(Boolean)) facts.taps=taps.map(tap=>tap??null);
+  const signature=inputSignature(facts);if (signature) facts.signature=signature;
   // A case whose open never completed, in any of its tests, did not run: name
   // that stop before any case check reads its outcome or sequence, and before
   // the survivor check, since its probe had no session to check the emulator

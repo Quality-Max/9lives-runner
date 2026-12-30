@@ -219,7 +219,7 @@ for (const mode of ['isolation', 'isolation-defect']) {
       }
       const absent = state(mode); delete absent.tests[key];
       refusesState(absent, `isolation: ${name} app log must be read`);
-      for (const change of [{other: 1}, {truncated: true}]) {
+      for (const change of [{other: 1}, {truncated: true}, {partial: true}]) {
         const s = state(mode); Object.assign(s.tests[key].app, change);
         refusesState(s, `isolation: ${name} app log must be complete`);
       }

@@ -2,7 +2,7 @@ import {createTargetTest} from '@9l/playwright';
 import {androidDefaults, androidTargetDriver} from '@9l/playwright/android';
 import {existsSync, readFileSync, writeFileSync} from 'node:fs';
 import {resolve} from 'node:path';
-import {frontWindow, readAppLog} from './device-facts.cjs';
+import {dispatcherFocus, driverReasons, frontWindow, readAppLog} from './device-facts.cjs';
 
 // #244: a failed test must not donate its emulator or private app session to
 // the next test. Deliberately omit logout and explicit close in both bodies:
@@ -32,7 +32,8 @@ const test = createTargetTest({native: target => {
 // is still up (afterEach runs before fixture teardown), read the app's own
 // log of what it drew (signed in or out), which touches reached it and which
 // clicks it handled, how long each click request took to answer, and on a
-// failure which window had input focus. Fixed words, counts and durations
+// failure which window had input focus, what the input dispatcher focuses and
+// the driver's own reason (#276). Fixed words, counts and durations
 // only; the smoke prints them per test. It never fails a test.
 let serial = '';
 let clickMs: number[] = [];
@@ -57,7 +58,8 @@ test.afterEach(async ({}, testInfo) => {
   if (!probe || !serial) return;
   const adb = resolve(androidDefaults().sdkRoot ?? '', 'platform-tools/adb');
   const facts: Record<string, unknown> = {app: await readAppLog(adb, serial, fixture.appPackage), clickMs};
-  if (testInfo.status !== testInfo.expectedStatus) facts.front = await frontWindow(adb, serial, fixture.appPackage);
+  if (testInfo.status !== testInfo.expectedStatus) Object.assign(facts, driverReasons(testInfo.error), {
+    front: await frontWindow(adb, serial, fixture.appPackage), dispatcher: await dispatcherFocus(adb, serial, fixture.appPackage)});
   try {
     const recorded = existsSync(probe) ? JSON.parse(readFileSync(probe, 'utf8')) : {};
     const tests = {...recorded.tests, [testInfo.title.includes('reset after') ? 'second' : 'first']: facts};

@@ -43,3 +43,18 @@ test('keeps table cells on one line and ignores malformed case names', () => {
   assert.match(table, /\| state-defect \| 0\/1 \| 0% \| 1× a {3}b \|/);
   assert.doesNotMatch(table, /\.\.\/x/);
 });
+
+test('a named input signature separates failures that share a reason', () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'android-rate-'));
+  const failed = signature => ({mode: 'healthy', qualified: false, reason: 'not equal:', ...(signature ? {signature} : {})});
+  run(directory, 'a', [failed('no-input-focus')]);
+  run(directory, 'b', [failed('no-input-focus')]);
+  run(directory, 'c', [failed('lost-tap-missed')]);
+  run(directory, 'd', [failed()]);
+  run(directory, 'e', [failed('Sent $5 to Ada')]);
+  const table = markdown(passRates(resultFiles(directory)));
+  assert.match(table, /2× not equal: \(no-input-focus\)/);
+  assert.match(table, /1× not equal: \(lost-tap-missed\)/);
+  assert.match(table, /2× not equal:(;| \|)/);
+  assert.doesNotMatch(table, /Sent/);
+});

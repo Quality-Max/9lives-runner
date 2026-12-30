@@ -276,7 +276,42 @@ landed elsewhere, one whose handler did not run, a handler that ran with other
 field contents, or a read that did not see what the app drew. After an
 operation timeout the driver has already stopped the emulator, so the log
 reads `unreachable` there; `cancel` and `blocked` keep their in-flight marker
-for that case. These are counts, durations, lengths and fixed words; no screen
+for that case. The operations and focus tests read the log after a failure too.
+
+For the transfer, semantics and isolation tests, the result line compares the
+taps the driver reported done since the last reset with the click handlers
+the app logged (`taps`). Even a failed reset starts a new comparison because
+the app's log may have been cleared before relaunch failed.
+A log that is missing, empty, cut, holds an
+unexpected line or does not start with the activity being created and drawn
+counts as `unread`. A failed case can carry a #276 `signature`, which the
+pass-rate table repeats when the case did not qualify:
+
+- `no-input-focus`: open, reset or activate stopped after Android's input
+  dispatcher was read focusing no window, or another one.
+- `input-focus-unread`: one of them stopped in that wait because a read
+  failed, came late or could not be understood. It says nothing about focus.
+- `lost-tap-unfocused`, `lost-tap-missed`, `lost-tap-unhandled`: a tap was
+  reported done and a complete app log shows no focus and no touch, focus but
+  no touch, or a touch without its handler running.
+
+The transfer, operations, semantics, focus and isolation tests record the
+driver's own reason, and `dispatcher`: what the input dispatcher focuses after
+the failure and how it answered the app's focus request. The window manager's
+`front` can say `app` while the dispatcher focuses nothing. `cancel` and
+`blocked` skip `dispatcher` once their tap was sent, and an unreadable or cut
+answer is `unknown`. When open itself failed, or an operation timed out, the
+driver has already stopped the emulator, so these read `unknown` too.
+
+`secondLaunch` exists only for the transfer, operations, semantics and focus
+tests, and only after `relaunch_focus_none` from reset or activate while the
+dispatcher still focuses no window. It measures whether one more launch
+brings focus: `focused`, `unfocused`, `unread`, `not-launched` or
+`launch-unanswered`. It runs once the test has already failed and never
+changes its outcome. The biometric and attached-phone tests record none of
+these.
+
+These are counts, durations, lengths and fixed words; no screen
 text, device output or identifiers are kept. The negative controls `defect`, `state-defect`,
 `failure-capture` and `semantics-defect` qualify only when the log shows the
 tapped handler ran: a tap the driver reported done but the app never handled
@@ -402,8 +437,20 @@ when the launch was not reported, or as `relaunch_focus_other`,
 showed another window, no window, or a dump that could not be read. On a slow
 emulator a relaunch that never happened, or a window the dispatcher never
 focused, used to let reset pass while the app was not in front or every later
-tap went nowhere, though the driver reported the taps done (#276, #244). It
-clears private app data; it does not revoke server-side sessions or assign a
+tap went nowhere, though the driver reported the taps done (#276, #244).
+
+On an owned emulator `open()` and `activate()` check the same focus after
+Appium reports the app started. This phase lasts up to 60 seconds, within the
+operation's own bound, and each read gets only what is left of it. If no
+window has focus when it ends they fail as `relaunch_focus_none`, and if a
+read outlasts it as `relaunch_focus_unknown`; focus first reported after it
+does not count. An adb failure keeps its own reason. A failed open is named
+`open_failed_input_focus` with that reason as its cause. Another window that
+holds focus for two seconds, such as a permission dialog the test will answer,
+or a dump that is answered but cannot be understood, does not fail them. The
+launch is never repeated. An attached phone is not checked.
+
+Reset clears private app data; it does not revoke server-side sessions or assign a
 new device identity to an AVD. Apps that restore authentication from a server
 or device identity need an app-owned account/session cleanup contract.
 A successful reset command also does not establish that asynchronously loaded
