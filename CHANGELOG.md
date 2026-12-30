@@ -16,7 +16,8 @@ SDK versions.
   [measuring native startup](docs/native-startup.md) (#430). Startup behavior,
   receipts and defaults are unchanged.
 - A manual, opt-in [adoption scorecard](docs/adoption-scorecard.md) for
-  maintainers defines cohort denominators, consent and retention, and
+  maintainers defines cohort denominators and consent, proposes draft retention
+  limits for approval, and counts useful scans apart from useful runs.
   `scripts/adoption-scorecard.cjs` prints aggregate counts from a local file.
   It ships with invented demonstration data only. 9lives collects and sends
   nothing for it (#96).

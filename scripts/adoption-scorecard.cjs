@@ -15,6 +15,8 @@ const MAX_BYTES = 256 * 1024;
 const MAX_PROJECTS = 99;
 const MIN_PUBLISHED = 5;
 const MISSING = 'missing';
+// `9l scan` and `9l run` are measured apart: a useful run is not a useful scan.
+const FIRST = [['firstScan', 'scan'], ['firstRun', 'run']];
 const WEEKS = [['week1', 7, 'Week one'], ['week4', 28, 'Week four']];
 
 const SETUP_REASONS = ['install', 'browser', 'project-config', 'network-policy', 'authentication', 'app-start', 'unsupported-platform', 'other', MISSING];
@@ -45,9 +47,19 @@ function reason(value, at, allowed, applies) {
   else if (value !== null) refuse(`${at} must be null when it does not apply`);
 }
 
+function validateFirst(first, at) {
+  object(first, at, ['result', 'profile', 'minutes']);
+  choice(first.result, `${at}.result`, ['useful', 'not-useful', 'not-reached', MISSING]);
+  const useful = first.result === 'useful';
+  if (useful || first.result === 'not-useful') choice(first.profile, `${at}.profile`, ['clean', 'existing', MISSING]);
+  else if (first.profile !== null) refuse(`${at}.profile must be null without that result`);
+  minutes(first.minutes, `${at}.minutes`, useful);
+  if (useful && first.minutes === null) refuse(`${at}.minutes must be a time or "missing"`);
+}
+
 function validateProject(row, at) {
-  object(row, at, ['alias', 'consent', 'day', 'setup', 'firstValue', 'ci', 'week1', 'week4', 'findings', 'gate', 'dropout']);
-  if (typeof row.alias !== 'string' || !/^P[0-9]{2}$/.test(row.alias)) refuse(`${at}.alias must be P and two digits`);
+  object(row, at, ['alias', 'consent', 'day', 'setup', 'firstScan', 'firstRun', 'ci', 'week1', 'week4', 'findings', 'gate', 'dropout']);
+  if (typeof row.alias !== 'string' || !/^P(?!00)[0-9]{2}$/.test(row.alias)) refuse(`${at}.alias must be P01 to P99`);
   if (row.consent !== true) refuse(`${at}.consent must be true; remove a row without consent`);
   count(row.day, `${at}.day`, 366);
 
@@ -58,14 +70,7 @@ function validateProject(row, at) {
   if (ready && row.setup.minutes === null) refuse(`${at}.setup.minutes must be a time or "missing"`);
   reason(row.setup.reason, `${at}.setup.reason`, SETUP_REASONS, row.setup.result === 'failed');
 
-  object(row.firstValue, `${at}.firstValue`, ['result', 'profile', 'minutes']);
-  choice(row.firstValue.result, `${at}.firstValue.result`, ['useful', 'not-useful', 'not-reached', MISSING]);
-  const reached = ['useful', 'not-useful'].includes(row.firstValue.result);
-  const useful = row.firstValue.result === 'useful';
-  if (reached) choice(row.firstValue.profile, `${at}.firstValue.profile`, ['clean', 'existing', MISSING]);
-  else if (row.firstValue.profile !== null) refuse(`${at}.firstValue.profile must be null without that result`);
-  minutes(row.firstValue.minutes, `${at}.firstValue.minutes`, useful);
-  if (useful && row.firstValue.minutes === null) refuse(`${at}.firstValue.minutes must be a time or "missing"`);
+  for (const [field] of FIRST) validateFirst(row[field], `${at}.${field}`);
 
   choice(row.ci, `${at}.ci`, ['activated', 'failed', 'not-attempted', MISSING]);
 
@@ -85,7 +90,7 @@ function validateProject(row, at) {
     if (row.gate.state === 'enabled') refuse(`${at}.gate.state cannot be enabled after a dropout`);
   }
 
-  // A project cannot leave a denominator: once a week has ended its row needs
+  // A project cannot leave the retention denominators: once a week has ended its row needs
   // an answer, and a setup failure or a dropout is an answer of not-retained.
   for (const [field, last] of WEEKS) {
     const due = row.day >= last;
@@ -95,7 +100,7 @@ function validateProject(row, at) {
   }
   // Nothing can be observed in use before setup succeeded.
   if (!ready) {
-    const used = reached || ['activated', 'failed'].includes(row.ci) || ['enabled', 'disabled'].includes(row.gate.state)
+    const used = FIRST.some(([field]) => ['useful', 'not-useful'].includes(row[field].result)) || ['activated', 'failed'].includes(row.ci) || ['enabled', 'disabled'].includes(row.gate.state)
       || WEEKS.some(([field]) => row[field] === 'retained')
       || (row.findings !== MISSING && Object.values(row.findings).some(Boolean));
     if (used) refuse(`${at}.setup.result must be succeeded when use is recorded`);
@@ -138,7 +143,6 @@ function status(row) {
 
 function summarize(card) {
   const rows = card.projects;
-  const useful = rows.filter(row => row.firstValue.result === 'useful');
   const reported = rows.filter(row => row.findings !== MISSING);
   const sum = key => reported.reduce((total, row) => total + row.findings[key], 0);
   const findings = {actionable: sum('actionable'), false: sum('false'), noisy: sum('noisy'), unreviewed: sum('unreviewed')};
@@ -150,9 +154,15 @@ function summarize(card) {
     setup: tally(rows.map(row => row.setup.result)),
     setupMinutes: times(rows.filter(row => row.setup.result === 'succeeded').map(row => row.setup.minutes)),
     setupReasons: tally(rows.filter(row => row.setup.result === 'failed').map(row => row.setup.reason)),
-    firstValue: tally(rows.map(row => row.firstValue.result === 'useful' ? `useful-${row.firstValue.profile}` : row.firstValue.result)),
-    // Only clean-profile times: an existing install would flatter the median.
-    firstValueMinutes: times(useful.filter(row => row.firstValue.profile === 'clean').map(row => row.firstValue.minutes)),
+    first: FIRST.map(([field, command]) => {
+      const answers = rows.map(row => row[field]);
+      return {
+        command,
+        counts: tally(answers.map(first => first.result === 'useful' ? `useful-${first.profile}` : first.result)),
+        // Only clean-profile times: an existing install would flatter the median.
+        minutes: times(answers.filter(first => first.result === 'useful' && first.profile === 'clean').map(first => first.minutes)),
+      };
+    }),
     ci: tally(rows.map(row => row.ci)),
     weeks: WEEKS.map(([field, , label]) => ({label, ...tally(rows.map(row => row[field]))})),
     findings: {...findings, total: Object.values(findings).reduce((a, b) => a + b, 0), projects: reported.length,
@@ -167,37 +177,43 @@ function summarize(card) {
 function markdown(s) {
   const n = value => value ?? 0;
   const rate = (part, whole) => whole ? `${part}/${whole} (${Math.round(100 * part / whole)}%)` : 'not measured';
+  // `missing` is the part of the denominator without an answer.
+  const measure = (name, part, whole, denominator, missing) =>
+    `| ${name} | ${rate(part, whole)} | ${denominator} | ${whole - missing}/${whole} | ${missing} |`;
   const reasons = counts => Object.entries(counts).sort(([a, x], [b, y]) => y - x || a.localeCompare(b)).map(([key, value]) => `${value} ${key}`).join(', ') || 'none';
   const time = t => t.median === null ? `not measured (0 of ${t.of} timed)` : `${t.median} min median (${t.timed} of ${t.of} timed)`;
   const demo = s.kind === 'demonstration';
   const lines = [];
   if (demo) lines.push('# DEMONSTRATION DATA: adoption scorecard', '', '> Invented numbers that show the format. No project took part, and nothing here is observed adoption.');
   else {
-    lines.push('# Adoption scorecard', '', '> Reported by consenting participants and recorded by hand. Not independently verified.');
-    if (s.enrolled < MIN_PUBLISHED) lines.push('>', `> Do not publish: fewer than ${MIN_PUBLISHED} projects, so counts can identify a participant.`);
+    lines.push('# Adoption scorecard', '', '> Reported by consenting participants and recorded by hand. Not independently verified.', '>',
+      '> The retention, deletion and reporting limits are a draft. A maintainer must approve them before any pilot.');
+    if (s.enrolled < MIN_PUBLISHED) lines.push('>', `> Do not publish: fewer than ${MIN_PUBLISHED} projects, the draft limit, so counts can identify a participant.`);
   }
-  lines.push('', `${s.enrolled} enrolled project(s). ${s.withdrawn} withdrew consent; their data was deleted and is in no count below.`, '',
+  lines.push('', `${s.enrolled} enrolled project(s). ${s.withdrawn} withdrew consent and are excluded from every count below. Deleting their data is a manual task that this script cannot check.`, '',
     '## Where the enrolled projects are', '', '| Status (one per project) | Projects |', '| --- | --- |',
     `| Set up and participating | ${n(s.status.participating)} |`,
     `| Still setting up | ${n(s.status.settingUp)} |`,
     `| Setup failed | ${n(s.status.setupFailed)} |`,
     `| Dropped out, setup not failed | ${n(s.status.droppedOut)} |`,
     `| Missing data | ${n(s.status.missing)} |`, '',
-    '## Measures', '', '| Measure | Result | Denominator | Missing |', '| --- | --- | --- | --- |',
-    `| Setup succeeded | ${rate(n(s.setup.succeeded), s.enrolled)} | enrolled | ${n(s.setup.missing)} |`,
-    `| Useful first result, clean profile | ${rate(n(s.firstValue['useful-clean']), s.enrolled)} | enrolled | ${n(s.firstValue.missing) + n(s.firstValue['useful-missing'])} |`,
-    `| CI activated | ${rate(n(s.ci.activated), s.enrolled)} | enrolled | ${n(s.ci.missing)} |`);
+    '## Measures', '', '| Measure | Result | Denominator | Answers recorded | Missing |', '| --- | --- | --- | --- | --- |',
+    measure('Setup succeeded', n(s.setup.succeeded), s.enrolled, 'enrolled', n(s.setup.missing)),
+    ...s.first.map(({command, counts}) => measure(`First useful \`9l ${command}\`, clean profile`, n(counts['useful-clean']), s.enrolled, 'enrolled', n(counts.missing) + n(counts['useful-missing']))),
+    measure('CI activated', n(s.ci.activated), s.enrolled, 'enrolled', n(s.ci.missing)));
   for (const week of s.weeks) {
     const due = n(week.retained) + n(week['not-retained']) + n(week.missing);
-    lines.push(`| ${week.label} retained | ${rate(n(week.retained), due)} | enrolled, week ended; ${n(week['not-due'])} not due | ${n(week.missing)} |`);
+    lines.push(measure(`${week.label} retained`, n(week.retained), due, `enrolled, week ended; ${n(week['not-due'])} not due`, n(week.missing)));
   }
   const f = s.findings;
   const unreported = s.enrolled - f.projects;
   const everEnabled = n(s.gate.enabled) + n(s.gate.disabled);
   lines.push(
-    `| Projects with an actionable finding | ${rate(f.projectsWithActionable, s.enrolled)} | enrolled | ${unreported} |`,
-    `| Gate disabled | ${rate(n(s.gate.disabled), everEnabled)} | projects that enabled a gate | ${n(s.gate.missing)} |`, '',
-    'A project with missing data stays in the denominator and is never counted as a success.', '',
+    measure('Projects with an actionable finding', f.projectsWithActionable, s.enrolled, 'enrolled', unreported),
+    measure('Gate ever enabled', everEnabled, s.enrolled, 'enrolled', n(s.gate.missing)),
+    measure('Gate disabled', n(s.gate.disabled), everEnabled, 'known to have enabled a gate', 0), '',
+    'A missing answer is never counted as a success. It stays in every denominator of enrolled projects.',
+    `The gate disabled rate is the exception: ${n(s.gate.missing)} project(s) with unknown gate history are left out, because nobody knows whether they had a gate to disable.`, '',
     '## Findings', '', `${f.total} finding(s) from ${f.projects} project(s); ${unreported} project(s) have no findings data.`, '',
     '| Finding | Share of all findings |', '| --- | --- |',
     `| Actionable | ${rate(f.actionable, f.total)} |`,
@@ -206,9 +222,10 @@ function markdown(s) {
     `| Unreviewed | ${rate(f.unreviewed, f.total)} |`, '',
     '## Times and reasons', '',
     `- Setup: ${time(s.setupMinutes)}`,
-    `- First command to useful result, clean profile: ${time(s.firstValueMinutes)}`,
-    `- Useful first result outside a clean profile: ${n(s.firstValue['useful-existing'])}; profile not recorded: ${n(s.firstValue['useful-missing'])}`,
-    `- First result not useful: ${n(s.firstValue['not-useful'])}; not reached: ${n(s.firstValue['not-reached'])}`,
+    ...s.first.flatMap(({command, counts, minutes: spent}) => [
+      `- First command to useful \`9l ${command}\`, clean profile: ${time(spent)}`,
+      `- Other first \`9l ${command}\` answers: ${n(counts['useful-existing'])} useful outside a clean profile, ${n(counts['useful-missing'])} useful with no profile recorded, ${n(counts['not-useful'])} not useful, ${n(counts['not-reached'])} not reached, ${n(counts.missing)} missing`,
+    ]),
     `- CI tried without a complete result: ${n(s.ci.failed)}; not tried: ${n(s.ci['not-attempted'])}`,
     `- Setup failures: ${n(s.setup.failed)} (${reasons(s.setupReasons)})`,
     `- Dropouts, including after a failed setup: ${s.dropouts} (${reasons(s.dropoutReasons)})`,
@@ -217,13 +234,28 @@ function markdown(s) {
   return lines.join('\n') + '\n';
 }
 
+// Reads at most one byte over the cap from the one file it opened, so a file
+// that grows or is replaced meanwhile cannot get past the limit.
+function readBounded(file) {
+  // Without O_NONBLOCK, opening a named pipe would wait for a writer.
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
+  try {
+    if (!fs.fstatSync(fd).isFile()) refuse('the scorecard must be a regular file');
+    const buffer = Buffer.alloc(MAX_BYTES + 1);
+    let length = 0;
+    while (length < buffer.length) {
+      const got = fs.readSync(fd, buffer, length, buffer.length - length, null);
+      if (got === 0) break;
+      length += got;
+    }
+    if (length > MAX_BYTES) refuse(`the scorecard must be at most ${MAX_BYTES} bytes`);
+    return buffer.toString('utf8', 0, length);
+  } finally { fs.closeSync(fd); }
+}
+
 function read(file) {
   let text;
-  try {
-    const info = fs.statSync(file);
-    if (!info.isFile() || info.size > MAX_BYTES) refuse(`the scorecard must be a regular file of at most ${MAX_BYTES} bytes`);
-    text = fs.readFileSync(file, 'utf8');
-  } catch (error) {
+  try { text = readBounded(file); } catch (error) {
     if (error instanceof ScorecardError) throw error;
     refuse('the scorecard cannot be read');
   }
@@ -246,4 +278,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = {validate, summarize, markdown, read};
+module.exports = {validate, summarize, markdown, read, MAX_BYTES};

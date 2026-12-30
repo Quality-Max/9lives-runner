@@ -11,13 +11,19 @@ The scorecard is a local JSON file that a maintainer fills in from what
 participants choose to tell them. 9lives does not collect or send any of these
 fields, and the summary script opens no network connection.
 
+**Draft policy.** The [retention and deletion](#retention-and-deletion) periods
+and the five-project publication limit are proposals. A maintainer must approve
+or change them before any pilot starts. Until then, do not enrol anyone or
+record any participant's data.
+
 ## Use it
 
-1. Get [consent](#consent) before you create a row.
-2. Copy the [template](adoption/scorecard-template.json) to a private place
+1. Check that a maintainer has approved the draft policy above.
+2. Get [consent](#consent) before you create a row.
+3. Copy the [template](adoption/scorecard-template.json) to a private place
    outside any repository. In this checkout, use the ignored `.context/`
    directory. Add one row per project and set `consent` to `true`.
-3. Update the rows once a week, then print the aggregate summary:
+4. Update the rows once a week, then print the aggregate summary:
 
 ```sh
 node scripts/adoption-scorecard.cjs .context/scorecard.json
@@ -32,8 +38,9 @@ scorecard and 2 for wrong usage. See the
 ## Cohort
 
 **Enrolled** means every project whose owner consented. Setup failures,
-dropouts and projects that stop answering stay enrolled, so they stay in the
-denominators. Always report the number enrolled beside the target of 10.
+dropouts and projects that stop answering stay enrolled, so they stay in every
+denominator of enrolled projects. Always report the number enrolled beside the
+target of 10.
 
 - `alias`: `P01` to `P99`, assigned in order. Never a project or person's name.
 - `day`: full days from enrolment (day 0) to the summary date. Keep counting
@@ -57,17 +64,26 @@ withdraws consent is neither: see [retention](#retention-and-deletion).
 | Measure | Counts as a success | Denominator |
 | --- | --- | --- |
 | Setup | The published CLI is installed and can start its first command | Enrolled |
-| Useful first result, clean profile | On a machine or profile without an earlier 9lives install, the first `9l scan` or `9l run` result that told the participant something they wanted to know | Enrolled |
+| First useful scan, clean profile (`firstScan`) | On a machine or profile without an earlier 9lives install, at least one `9l scan` finished and its report was useful to the participant | Enrolled |
+| First useful run, clean profile (`firstRun`) | The same for a `9l run` that ended with a complete result | Enrolled |
 | CI activated | A `9l` command in the project's own CI ended with a complete result. A failed test counts; an incomplete run does not | Enrolled |
 | Week one retained | `9l` ran on at least one of the project's own changes on days 1 to 7, and the project had not left by day 7 | Enrolled projects at day 7 or later |
 | Week four retained | The same for days 22 to 28 | Enrolled projects at day 28 or later |
 | Actionable finding | The project recorded at least one finding it fixed or plans to fix | Enrolled |
-| Gate disabled | A check the project had enabled on its changes, in CI or before merge, is now off | Projects that ever enabled a gate |
+| Gate ever enabled | The project enabled a `9l` check on its changes, in CI or before merge | Enrolled |
+| Gate disabled | A check the project had enabled on its changes, in CI or before merge, is now off | Projects known to have enabled a gate |
 
-A useful first result can be a pass or a failure; the participant decides. The
-median time runs from the first command after the prerequisites to that result.
-It covers clean profiles only, and the summary says how many were timed. Setup
-time includes downloads and is separate.
+The scan measure is the pilot's first-value measure. A useful run never counts
+towards it, even when the project has no scan; the run measure stands beside
+it. A useful report or result can be good or bad news; the participant decides.
+Use `not-useful` when reports or results came back but none has been useful so
+far, and `not-reached` when the project has not run that command or it has not
+finished.
+
+For each command, the median time runs from the first command after the
+prerequisites to the first useful scan or run. It covers clean profiles only, and
+the summary says how many were timed. Setup time includes downloads and is
+separate.
 
 Findings have their own denominator, all findings recorded. Count a finding
 once, however often it is reported:
@@ -84,10 +100,22 @@ number of projects that had an actionable one.
 
 ### Missing data
 
-Write `"missing"` when you do not know. A missing answer stays in the
-denominator, is shown in its own column and never counts as a success or as
-zero. A week that has not ended is `"not-due"` and joins the denominator when
-it ends. With an empty denominator the summary prints `not measured`.
+Write `"missing"` when you do not know. A missing answer never counts as a
+success or as zero, and it stays in every denominator of enrolled projects. The
+summary shows how many answers were recorded for each measure and how many are
+missing. A useful scan or run with no recorded profile counts as missing. A
+week that has not ended is `"not-due"` and joins the denominator when it ends.
+With an empty denominator the summary prints `not measured`.
+
+Two denominators cannot include missing projects:
+
+- **Gate disabled** covers projects known to have enabled a gate. When the gate
+  history is unknown, nobody knows whether there was a gate to disable, so
+  including the project would make the rate look better than it is. The
+  summary reports the unknown projects separately, and they do stay in the
+  denominator of "Gate ever enabled".
+- **Finding shares** cover recorded findings. The summary says how many
+  projects have no findings data.
 
 ### Reasons
 
@@ -118,18 +146,23 @@ name. If a participant sends any of these, do not copy it into the scorecard.
 
 ## Retention and deletion
 
+These periods are a draft for maintainer approval. Deletion is a manual task
+for the maintainer who keeps the file: the script cannot delete data or check
+that it was deleted.
+
 - Keep the rows, and the separate list that links an alias to a contact, only
   where the people named in the consent can read them. Never commit either one.
 - Delete both within 30 days of the final summary, and at the latest 90 days
   after the last enrolment. Include copies and backups you control.
 - When a project withdraws consent, delete its row and contact within 7 days
-  and add one to `withdrawn`. The summary reports that number beside the
-  enrolled count, because the withdrawal makes every denominator smaller.
+  and add one to `withdrawn`. The summary says only that these projects are
+  excluded. It shows the number because each withdrawal makes the denominators smaller.
 - A published aggregate cannot be taken back for one project. Say so when you
   ask for consent.
 
 Before you publish a summary, check that it cannot point to one project. The
-script marks a pilot with fewer than five projects as not publishable. In a
+script marks a pilot with fewer than five projects, a draft limit, as not
+publishable. In a
 larger one, a single unusual reason, or the difference between two weekly
 summaries, can still identify a participant to people who know the cohort.
 
@@ -138,7 +171,8 @@ summaries, can still identify a participant to people who know the cohort.
 | Result | Decision it informs |
 | --- | --- |
 | Setup failures by reason | Which setup problem to fix first |
-| Few useful first results, or slow ones | Whether to change the first command and its output |
+| Few useful first scans, or slow ones | Whether to change `9l scan` and its output |
+| Useful first runs without useful scans | Whether to lead with `9l run` instead |
 | CI not activated | Whether the CI examples need work |
 | Many false or noisy findings, or gates disabled for them | Which checks to correct or make optional before adding any |
 | Useful at first, but not retained | Whether 9lives fits the project's routine at all |

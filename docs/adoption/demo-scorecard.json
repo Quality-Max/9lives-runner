@@ -12,10 +12,15 @@
         "minutes": 12,
         "reason": null
       },
-      "firstValue": {
+      "firstScan": {
         "result": "useful",
         "profile": "clean",
         "minutes": 3
+      },
+      "firstRun": {
+        "result": "useful",
+        "profile": "clean",
+        "minutes": 9
       },
       "ci": "activated",
       "week1": "retained",
@@ -41,7 +46,12 @@
         "minutes": 25,
         "reason": null
       },
-      "firstValue": {
+      "firstScan": {
+        "result": "not-reached",
+        "profile": null,
+        "minutes": null
+      },
+      "firstRun": {
         "result": "useful",
         "profile": "clean",
         "minutes": 6
@@ -70,10 +80,15 @@
         "minutes": 18,
         "reason": null
       },
-      "firstValue": {
+      "firstScan": {
         "result": "useful",
         "profile": "clean",
         "minutes": 4
+      },
+      "firstRun": {
+        "result": "not-reached",
+        "profile": null,
+        "minutes": null
       },
       "ci": "activated",
       "week1": "retained",
@@ -99,7 +114,12 @@
         "minutes": null,
         "reason": "browser"
       },
-      "firstValue": {
+      "firstScan": {
+        "result": "not-reached",
+        "profile": null,
+        "minutes": null
+      },
+      "firstRun": {
         "result": "not-reached",
         "profile": null,
         "minutes": null
@@ -131,9 +151,14 @@
         "minutes": 40,
         "reason": null
       },
-      "firstValue": {
+      "firstScan": {
         "result": "not-useful",
         "profile": "clean",
+        "minutes": null
+      },
+      "firstRun": {
+        "result": "not-reached",
+        "profile": null,
         "minutes": null
       },
       "ci": "not-attempted",
@@ -163,10 +188,15 @@
         "minutes": "missing",
         "reason": null
       },
-      "firstValue": {
+      "firstScan": {
         "result": "useful",
         "profile": "existing",
         "minutes": 2
+      },
+      "firstRun": {
+        "result": "useful",
+        "profile": "existing",
+        "minutes": 5
       },
       "ci": "failed",
       "week1": "retained",
@@ -187,7 +217,12 @@
         "minutes": null,
         "reason": null
       },
-      "firstValue": {
+      "firstScan": {
+        "result": "missing",
+        "profile": null,
+        "minutes": null
+      },
+      "firstRun": {
         "result": "missing",
         "profile": null,
         "minutes": null
@@ -211,10 +246,15 @@
         "minutes": 15,
         "reason": null
       },
-      "firstValue": {
+      "firstScan": {
         "result": "useful",
         "profile": "clean",
         "minutes": "missing"
+      },
+      "firstRun": {
+        "result": "missing",
+        "profile": null,
+        "minutes": null
       },
       "ci": "activated",
       "week1": "retained",
@@ -240,7 +280,12 @@
         "minutes": null,
         "reason": "network-policy"
       },
-      "firstValue": {
+      "firstScan": {
+        "result": "not-reached",
+        "profile": null,
+        "minutes": null
+      },
+      "firstRun": {
         "result": "not-reached",
         "profile": null,
         "minutes": null
@@ -269,7 +314,12 @@
         "minutes": null,
         "reason": null
       },
-      "firstValue": {
+      "firstScan": {
+        "result": "not-reached",
+        "profile": null,
+        "minutes": null
+      },
+      "firstRun": {
         "result": "not-reached",
         "profile": null,
         "minutes": null

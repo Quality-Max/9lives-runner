@@ -12,7 +12,12 @@
         "minutes": null,
         "reason": null
       },
-      "firstValue": {
+      "firstScan": {
+        "result": "not-reached",
+        "profile": null,
+        "minutes": null
+      },
+      "firstRun": {
         "result": "not-reached",
         "profile": null,
         "minutes": null
