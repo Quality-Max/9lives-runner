@@ -72,6 +72,10 @@ SDK versions.
 
 ### Fixed
 
+- `9l assess` with `--baseline` or `--write-baseline` prints how many files
+  failed per error code, such as `timeout: 2`, when an incomplete assessment
+  stops it. It printed no cause before. Exit codes, budgets and retries are
+  unchanged (#232).
 - Native iOS `browserState()` no longer keeps answering `other` after the app
   was relaunched outside the agent, or `app` after it was terminated there.
   The agent never let XCTest deliver the change while it waited for requests
