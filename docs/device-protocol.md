@@ -371,11 +371,14 @@ why before merging a change it covers.
 
 Hosted runners sometimes spend minutes in startup and stop at the open's
 deadline ([#443](https://github.com/Quality-Max/9lives-runner/issues/443)).
-The cause is not known. Diagnose first, from the smoke's own lines only. They
-hold fixed names and milliseconds; do not copy the raw job log anywhere. Take
-the job ID from the failed attempt, not from a later one:
+The cause is unknown. Diagnose first, using only the smoke's fixed names and
+milliseconds. Keep raw logs out of the evidence. Set `RUN_ID` and `ATTEMPT`
+to the failed workflow run and attempt number. Use the job's `databaseId`
+as `JOB_ID` for both diagnosis and any permitted rerun.
 
 ```sh
+gh run view "$RUN_ID" --attempt "$ATTEMPT" --json jobs \
+  --jq '.jobs[] | select(.name == "ios native driver") | {name, databaseId, conclusion}'
 gh api --allow-escape-sequences "repos/Quality-Max/9lives-runner/actions/jobs/$JOB_ID/logs" |
   grep -oE 'ios driver install, list and doctor passed|iOS [a-z-]+ startup open:[ a-z0-9@=+,():-]*|[a-z-]+ did not reach a live session \([a-z _/-]*, [0-9]+ ms\)|[a-z-]+ passed smoke checks'
 ```
