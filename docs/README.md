@@ -58,6 +58,7 @@ platform to distinguish an assertion failure from a missing report.
 | [Architecture](architecture.md) | You need package boundaries and design decisions |
 | [Development](development.md) | You are validating a contribution |
 | [Release runbook](releases.md) | You are qualifying and publishing a distribution |
+| [Blocked terms check](blocked-terms.md) | You maintain the required check or need to recheck a missed pull request |
 | [Website and installer](website.md) | You are changing 9lives.run or the `install.sh` it serves |
 
 Dated benchmark and validation records document their own source and limits.

@@ -326,6 +326,19 @@ expiry subject to GitLab retention settings. Reports can include assertion
 details. Review project visibility, retention and output before adapting the
 job to other applications.
 
+### Blocked terms workflows
+
+Two workflows read the `BLOCKED_TERMS` secret. One runs on
+`pull_request_target`, the other is started by hand from `main` for a pull
+request the first one missed. Both run the base branch's script with a
+read-only token and treat the pull request as data. The step that reads the
+secret receives no token. Output names where a match is, never the term.
+[Failure tests](../scripts/check-blocked-terms.test.cjs) cover both paths.
+
+The checks do not contain someone with write access: a workflow on their own
+branch can read repository secrets or report a job under the required name.
+See the [maintainer steps](blocked-terms.md).
+
 ## Review trigger
 
 Update this model in the same PR that adds persistence, an MCP tool, an
