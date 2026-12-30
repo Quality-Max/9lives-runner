@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const {spawnSync} = require('node:child_process');
-const {assertIsolationEvidence} = require('./android-isolation-evidence.cjs');
+const {assertIsolationEvidence, assertIsolationState} = require('./android-isolation-evidence.cjs');
 const {stepFacts, tapFacts, inputSignature} = require('./android-step-facts.cjs');
 const root = path.resolve(__dirname, '..');
 const {requireBranch, provenanceFailure} = require('./smoke-branch.cjs');
@@ -110,8 +110,8 @@ for (const mode of modes) {
   const run = JSON.parse(r.stdout), receipt=run.receipts[0];
   assert.equal(run.receipts.length,1,mode);assert.equal(receipt.attempt,1,`${mode}: mutations must never retry`);
   assert.equal(receipt.agentProvenance.status,'matched',mode);
-  // The isolation spec's hooks write per-test facts only when they could
-  // read the device; the other cases always write theirs.
+  // The isolation spec's hooks write per-test facts only once a session was
+  // requested; the isolation checks below refuse a run without them.
   const facts=isolation ? (fs.existsSync(probe) ? JSON.parse(fs.readFileSync(probe,'utf8')) : {}) : JSON.parse(fs.readFileSync(probe,'utf8'));
   // Both isolation tests share the attempt, each within the config's test budget.
   facts.durationMs=run.durationMs;measured=facts;
@@ -141,6 +141,7 @@ for (const mode of modes) {
     assert.equal(receipt.androidRuntimes.length,2,'isolation: both tests must open an emulator');
     assert.equal(new Set(receipt.androidRuntimes.map(rt=>rt.worker)).size,2,'isolation: separate owned runtimes');
     const terminals=assertIsolationEvidence(frames,mode);
+    assertIsolationState(facts.tests,receipt.targetLayers,terminals,mode);
     assert.equal(receipt.failureCount,mode==='isolation'?1:2);
     const result={mode,qualified:true,outcome:run.outcome,validated:true,executedTests:2,terminalStatuses:terminals.map(f=>f.status),distinctWorkers:true,...facts};
     results.push(result);fs.writeFileSync(path.join(work,'results.json'),JSON.stringify({version:1,cases:results},null,2));
