@@ -107,13 +107,17 @@ export function deviceAgentActions(current: () => DeviceChannel, appProcess: Pro
   };
   // A transition can invalidate a lookup between count and visibility. Only a
   // fresh successful read can establish absence. Never replay any input.
+  // An Android screen that keeps redrawing gets the two seconds that a tap
+  // gets in the agent: the read before a tap must not give up earlier.
   const read = async (c: TargetContext, ...request: DeviceRequest) => {
+    const settled = Date.now() + 2000;
     for (let i = 0; ; i++) {
       try { return await call(c, ...request); }
       catch (error) {
-        if (i >= 3 || !(error instanceof DeviceReplyError) ||
-            !(error.code === 'changed' || (platform === 'android' && error.code === 'missing')) ||
-            c.deadlineMs - Date.now() <= 150) throw error;
+        if (!(error instanceof DeviceReplyError) || c.deadlineMs - Date.now() <= 150) throw error;
+        const changed = error.code === 'changed', android = platform === 'android';
+        if (!(changed || (android && error.code === 'missing')) ||
+            (i >= 3 && !(android && changed && Date.now() < settled))) throw error;
         await delay(100, undefined, {signal: c.signal});
       }
     }
@@ -251,7 +255,7 @@ export function deviceAgentActions(current: () => DeviceChannel, appProcess: Pro
         async visible(ctx) { return await read(ctx, `${label.kind}-visible`, label.value) === 'true'; },
         async state(name, ctx) {
           if (name !== 'enabled' || (label.kind === 'contains' || label.kind === 'prefix')) throw fail('unsupported_state');
-          return await call(ctx, `${label.kind}-enabled`, label.value) === 'true';
+          return await read(ctx, `${label.kind}-enabled`, label.value) === 'true';
         },
         async text() { throw fail('unsupported_operation'); },
         async fill() { throw fail('unsupported_operation'); },
@@ -267,7 +271,7 @@ export function deviceAgentActions(current: () => DeviceChannel, appProcess: Pro
         async text(ctx) { return call(ctx, 'text', id); },
         async state(name, ctx) {
           if (name !== 'enabled' && name !== 'checked') throw fail('unsupported_state');
-          return await call(ctx, name, id) === 'true';
+          return await read(ctx, name, id) === 'true';
         },
       }));
     },

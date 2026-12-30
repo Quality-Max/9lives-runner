@@ -45,3 +45,6 @@ next-env.d.ts
 /.docs/
 /public/docs-search.json
 /public/docs-source/
+
+# Built from the public paired results
+/app/research/cedar-v2/pairs.json

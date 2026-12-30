@@ -3,6 +3,7 @@ export const catalog = {
   'Start here': [
     ['testing-workflows', 'Core features', 'Choose a 9lives workflow for an existing Playwright project, a native mobile app or a coding agent. See what each result can establish.'],
     ['quickstart', 'First Playwright run', 'Run an existing Playwright spec in Chromium with the 9lives CLI. Read the result and find evidence files without adding an SDK or account.', 'docs/run-existing-project.md'],
+    ['qualitymax-cloud', 'Local or hosted Playwright?', 'Choose between 9lives, QualityMax Cloud and a connected local agent. Investigate a checkout failure from Codex or Claude Code and keep each run’s evidence separate.'],
     ['install', 'Installation', 'Install the 9lives CLI on macOS, Linux or Windows, add it to your PATH and check that your Playwright SDK and CLI versions match.'],
     ['read-results', 'Reading results', 'Read a 9lives test receipt, locate failed assertions and distinguish a failed test from an incomplete run or an invalid report.'],
     ['setup-diagnostics', 'Troubleshooting', 'Use 9l doctor to diagnose a missing browser, project configuration errors and missing Android or iOS driver prerequisites before running tests.'],
@@ -31,6 +32,14 @@ export const catalog = {
   'Coding agents': [
     ['mcp', 'MCP server', 'Connect a coding agent to the 9lives MCP server, inspect a page, run a trusted test and decide which operations require explicit approval.'],
     ['agent-setup', 'Agent setup', 'Set up a trusted workspace for a coding agent, connect the 9lives MCP server and install the QA skill to run and review Playwright tests.'],
+    ['agent-results', 'Agent-ready Playwright results', 'Compare Playwright JSON, CTRF, Smart Reporter, Report MCP and 9lives. Read pass, failure and timeout results in CI or fetch one failure over MCP.'],
+    ['run-one-playwright-spec', 'Run one Playwright spec', 'Run one Chromium spec with a coding agent, locate the failed assertion and explain why checkout showed $20 while the shop saved $25.'],
+    ['which-playwright-tests-ran', 'Which tests actually ran?', 'Check test titles, statuses and skips against the planned Playwright selection. Reproduce two green runs that cover different amounts of work.'],
+    ['playwright-mcp-options', 'Local MCP options', 'Compare 9lives MCP, Microsoft Playwright MCP and Chrome DevTools MCP for running existing TypeScript specs, browsing a page or debugging Chrome.'],
+    ['missing-playwright-report', 'Missing CI reports', 'Reproduce a failed assertion and a timeout in a local Playwright job. Read 9lives exit codes and receipt fields before deciding what CI should report.'],
+    ['checkout-total-assertion', 'Checkout total assertion', 'Review a Playwright checkout test for a missing final amount check. Prove what the existing assertion catches with a controlled discount defect.'],
+    ['local-browser-regression', 'Local browser regression', 'Run the same Chromium regression tests from Codex and Claude Code with Playwright or 9lives. Compare local CLI and MCP workflows without a testing account.'],
+    ['ai-browser-test-benchmarks', 'AI test benchmarks', 'Compare Cedar v2, WebTestBench and SWEeper-Bench. See how seeded business defects, real bug fixes and browser exploration change what each score means.'],
     ['agent-prompts', 'Example prompts', 'Give your coding agent a scoped task for a browser or mobile test. Use example prompts to request a reproduction and review execution evidence.'],
     ['meter', 'Token meter', 'Estimate the tokens a coding agent writes and reads through 9l, its MCP server or another tool. Compare one task across tools and check the limits.'],
     ['goals', 'Bounded goals', 'Use bounded natural-language goals in a Playwright test. Learn how the agent chooses observed controls and where to add explicit assertions.'],

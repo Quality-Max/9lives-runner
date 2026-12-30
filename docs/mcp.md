@@ -90,6 +90,7 @@ list (`tools/list`). Go runner releases from 0.4.0 expose these seven tools:
 `run_test`, `heal_test`, `assess_test`, `confirm_finding`, `scan_url`,
 `inspect_page`, `generate_playwright_repro`. Releases from 0.7.2 add an eighth,
 `inspect_screen`, and releases from 0.8.4 a ninth, `prove_wrong_target`.
+Releases from 0.12.0 also expose `list_failures` and `get_failure`.
 
 If only four appear, the host may still be running a Go release from before
 0.4.0 or displaying cached discovery. Recheck the configured absolute path,
@@ -100,11 +101,28 @@ local prerequisites and warns when the `9l` first on PATH is not the
 executable it runs from; it cannot inspect the binary a running host
 selected or its tool cache.
 
+## Inspect one failure
+
+1. Call `run_test` with `{"spec":"tests/booking.spec.ts","summary_only":true}`.
+   Check `status` and `reason` first. This option omits inline failures and
+   page context for ordinary specs. SDK targets keep their existing summary.
+2. Call `list_failures` with `{"runId":"<returned runId>"}`. An incomplete
+   run can have an empty list. When `truncated` is true the list is partial.
+3. For an ID of 1, send `{"runId":"<returned runId>","id":1}` to `get_failure`.
+   Ordinary failures include the error and test status. Target diagnostics
+   come from the target failure summary. No attachment contents are returned.
+
+Reuse the same server process. It remembers the last eight `run_test` results
+with a run ID in memory. An unknown or expired ID returns a tool error. These
+tools cannot open a saved report. [Compare reporting options](agent-results.md).
+
 ## Tools
 
 | Tool | Arguments | Result |
 | --- | --- | --- |
-| `run_test` | `spec`, optional `target`, `config` (requires `target`), `env` and `run_timeout` (seconds) | The [run result](#the-run_test-result), `version: 2`: `status` `passed`, `failed` or `incomplete`; `runId`, test counts and `reason`. [Target runs](#run-one-sdk-target) add `validated`, `targetAssertions` and a `failureSummary`. Ordinary runs add `failures` (each failed test's title, failing line, error start, `expectedStatus`, last `status` and attachments; a `test.fail()` test that passed has `status` `passed` and the message `Expected to fail, but passed.`) and `failureContext` (the first failure's Playwright `error-context.md`, redacted, at most 8 KiB) |
+| `list_failures` | `runId` from `run_test` | Run status, failure count, `truncated` and a compact list of failure IDs |
+| `get_failure` | `runId` and integer `id` from the list | The corresponding `failure` diagnostic |
+| `run_test` | `spec`, optional `summary_only`, `target`, `config` (requires `target`), `env` and `run_timeout` (seconds) | The [run result](#the-run_test-result), `version: 2`: `status` `passed`, `failed` or `incomplete`; `runId`, test counts and `reason`. [Target runs](#run-one-sdk-target) add `validated`, `targetAssertions` and a `failureSummary`. Ordinary runs add `failures` (each failed test's title, failing line, error start, `expectedStatus`, last `status` and attachments; a `test.fail()` test that passed has `status` `passed` and the message `Expected to fail, but passed.`) and `failureContext` (the first failure's Playwright `error-context.md`, redacted, at most 8 KiB) |
 | `heal_test` | `spec`, optional `env`, `apply` (default false), `max_proposals` (1–5, default 1), `run_timeout`, `review_trace` (default false), [`check_competition`](healing-review.md#checking-for-a-competing-passing-repair) (default false) | Native healing session: `state`, run results (`original`, `tier1`, `verified`), `attemptHistory`, `attemptHistoryTruncated`, `acceptedAttempt` when verified, [target review evidence](healing-review.md), `savedPath` or `applied`, `diff`, a `note` for `needs_human`, and `passEnv` |
 | `assess_test` | `path` (spec or directory), optional `requirements`, `screens` (saved inspect results to [check test IDs against](test-assessment.md#test-ids-against-inspected-screens)) | The [assessment](test-assessment.md) report under `report`; a suite with unassessed files also carries `error` |
 | `confirm_finding` | `spec`, either `unfixed` (Git revision) with optional `fixed` (default the working tree), or both `unfixed_env` and `fixed_env` (allowlisted objects), plus optional `finding_id`, `finding`, `run_timeout` (seconds, per run) | The [confirmation](confirm.md) report under `report` and its `reportPath`; only `verdict` `confirmed` means the reproduction failed before and passed after |

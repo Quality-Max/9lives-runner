@@ -12,10 +12,10 @@
     "start": "vinext start",
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
     "test": "vitest run",
-    "prebuild": "node scripts/docs.mjs && node ../scripts/sync-demo.cjs && node ../scripts/sync-hunt.cjs && node scripts/indexnow.mjs prepare",
-    "prebuild:vercel": "node scripts/docs.mjs && node scripts/indexnow.mjs prepare",
-    "predev": "node scripts/docs.mjs",
-    "pretest": "node scripts/docs.mjs"
+    "prebuild": "node scripts/docs.mjs && node scripts/cedar.mjs && node ../scripts/sync-demo.cjs && node ../scripts/sync-hunt.cjs && node scripts/indexnow.mjs prepare",
+    "prebuild:vercel": "node scripts/docs.mjs && node scripts/cedar.mjs && node scripts/indexnow.mjs prepare",
+    "predev": "node scripts/docs.mjs && node scripts/cedar.mjs",
+    "pretest": "node scripts/docs.mjs && node scripts/cedar.mjs"
   },
   "dependencies": {
     "@vercel/blob": "2.9.0",

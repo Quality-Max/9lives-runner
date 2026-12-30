@@ -518,8 +518,12 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
   };
   const adbRun = (args: string[], c: TargetContext) => command(adb, ['-s', serial, ...args], c, env);
   const requireGateway = (c: TargetContext, stage: 'open' | 'reset') => waitForHostGateway(c, async budget => {
+    // Ends the wait when the emulator itself is gone.
     check(budget);
-    return adbRun(shell(hostGatewayProbe), budget);
+    try { return await adbRun(shell(hostGatewayProbe), budget); } catch (error) {
+      if (interrupted(budget)) throw error;
+      return 'adb-failed';
+    }
   }, stage);
   // For the layer probe: how the last lookup and the last command ended, and
   // the class and bounds each control last had. Driver memory only.

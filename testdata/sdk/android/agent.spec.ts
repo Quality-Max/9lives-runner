@@ -6,7 +6,7 @@ import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 
 const scenario = process.env.NINELIVES_ANDROID_CASE ?? 'healthy';
-const mode = scenario === 'late-frame' ? 'healthy' : scenario;
+const mode = scenario === 'late-frame' || scenario === 'late-label' ? 'healthy' : scenario;
 const fault = mode === 'agent-lost' || mode === 'app-gone';
 if (!fault && !['healthy', 'defect', 'state-defect', 'ambiguous', 'missing'].includes(mode)) throw new Error('invalid fixture');
 const base = resolve(__dirname, '../../../.context');
@@ -41,7 +41,11 @@ test('instrumentation transfers the requested amount to the specified recipient'
     execFileSync(resolve(process.env.ANDROID_HOME!, 'platform-tools/adb'), ['-s', serial, 'shell', 'am', 'force-stop',
       mode === 'agent-lost' ? 'dev.ninelives.agent' : 'dev.ninelives.fixture'], {timeout: 10000, stdio: 'ignore'});
   }
-  if (mode === 'healthy' || mode === 'defect') await steps.tapTextWhenEnabled(buttonLabels.transferButton, 15_000);
+  if (scenario === 'late-label') {
+    // The label is on screen before its button can be tapped.
+    await app.getByTestId('open').tap();
+    await app.getByTestId('transferButton').tap({timeoutMs: 15000});
+  } else if (mode === 'healthy' || mode === 'defect') await steps.tapTextWhenEnabled(buttonLabels.transferButton, 15_000);
   else await app.getByTestId('send').tap({timeoutMs: 15000});
   // @9l-outcome visible-native-receipt
   await app.getByTestId('receipt').toBeVisible();

@@ -1,13 +1,63 @@
 # 9lives
 
-**One Playwright Test spec for Chromium, native Android and iOS Simulator.**
+**One TypeScript test for web, Android and iOS.**
 
-9lives is an open-source Playwright E2E testing framework for developers and coding agents.
-Run tests locally without an account or an Appium server. Both native drivers are experimental.
-Get a result for each platform through the CLI or MCP.
-A missing required report makes the run `incomplete`. It can’t pass.
+Write a test once. Run it in Chromium and native mobile apps.
+Get structured results your AI agents can act on.
+
+**Native mobile — Experimental** · [Android emulators and iOS Simulator](docs/compatibility.md#mobile-drivers)
+
+9lives is an open-source Playwright E2E testing framework. Use the
+[shared `app` fixture](#one-spec-three-targets) and matching test IDs to
+run the same scenario locally without an account or an Appium server.
+
+The CLI and MCP server return a result for each platform. Your agent can
+tell a failed assertion from a device that never started. A missing
+required report makes the run `incomplete`.
 
 [Run your first test](#install-and-run) · [Connect your agent](docs/agent-setup.md) · [Try the $5 demo](https://9lives.run/transfer-demo)
+
+## Agent-ready Playwright results
+
+Can a coding agent tell the difference between three passing tests and zero
+tests run? [Install 9lives](docs/install.md) and try this in the
+[ticket shop](examples/ticket-shop/README.md#run-the-ticket-shop) or substitute your own spec.
+
+```sh
+9l run tests/booking.spec.ts --retries 0 --format json
+```
+
+Here are selected fields from three Chromium runs, in order — a clean shop,
+a broken discount and a timeout. Check `outcome` first. Both the first and
+last runs have zero failures.
+
+```json
+{"outcome":"passed","complete":true,"receipts":[{"validated":true,"executedTests":3,"failureCount":0}]}
+```
+
+```json
+{"outcome":"failed","complete":false,"receipts":[{"validated":true,"executedTests":3,"failureCount":1}]}
+```
+
+```json
+{"outcome":"incomplete","complete":false,"receipts":[{"validated":false,"executedTests":0,"failureCount":0}]}
+```
+
+[Reproduce all three runs and compare reporters](docs/agent-results.md).
+Already using `npx playwright test`? Install `@9l/playwright` and add
+`--reporter=@9l/playwright/agent-reporter` for compact JSON without a CLI.
+With [MCP](docs/mcp.md), use `run_test`, `list_failures` and `get_failure`
+to inspect one failure at a time.
+
+### Need shared runs?
+
+[QualityMax Cloud](https://docs.qualitymax.io/qualitymax-cloud/) can generate
+a Playwright test from a staging URL, run it in a managed sandbox and keep
+results in a team project. Connect [Codex or Claude Code](https://docs.qualitymax.io/quickstart-mcp/)
+to investigate a specific execution. Local 9lives works without an account.
+[Compare the workflows](docs/qualitymax-cloud.md). Or [try the three checkout controls](https://github.com/Quality-Max/qualitymax/tree/main/examples/checkout) with Playwright and inspect the assertion that catches a lost discount.
+
+## Mobile performance
 
 In our Android tests, median cold-run time was **23.94 s** with 9lives and
 **42.56 s** with [Maestro](#how-did-9lives-compare-with-maestro) over 19 complete pairs.
@@ -30,6 +80,8 @@ valid even when the assertion fails. If the device never starts, the amount stay
 | --- | --- |
 | Run a Chromium spec I already have | [Install the CLI](#install-and-run) and use your existing Playwright project. |
 | Let Codex or Claude Code check a change | [Connect the MCP server](#give-it-to-your-coding-agent) and inspect the result for each target. |
+| Give Codex or Claude Code structured results from existing Playwright specs | [Compare Playwright JSON and 9lives on the same checkout](docs/agent-setup.md#compare-playwright-json-and-9lives). |
+| Find out what a green run covered | [Check the executed tests](docs/which-playwright-tests-ran.md), [review the checkout total](docs/checkout-total-assertion.md) or [browse all seven agent guides](docs/agent-setup.md#playwright-guides-for-coding-agents). |
 | Catch a duplicate order after a retry | [Run the ticket shop](examples/ticket-shop/README.md) with [GitHub Actions](.github/workflows/ticket-shop.yml), [GitLab CI](examples/ticket-shop/.gitlab-ci.yml) or [VS Code](examples/ticket-shop/.vscode/tasks.json). |
 | Share checks across web and mobile | [Use the shared fixture](#one-spec-three-targets) with matching controls in each app. |
 | Port an Appium flow written in WebdriverIO | [Try the experimental NativeSteps adapter](docs/native-steps.md) to reuse supported calls such as `setValue()` and `click()` with mapped test IDs. |
@@ -247,6 +299,17 @@ before moving any existing tests.
 
 Compare [9lives and Appium](https://9lives.run/compare/appium) for device support.
 Check the [device and platform limits](#compatibility) before choosing a runner.
+
+## Which business logic bugs did the browser tests catch?
+
+In [QualityMax’s Cedar v2 benchmark](https://9lives.run/research/cedar-v2),
+two separate Codex sessions each wrote one local test suite for five synthetic
+apps. The 9lives suite caught **97 of 100** hidden bugs and the e2e.com suite
+caught **96**. Both missed the same three. Leave out the shop and both scored
+77/80. One suite per tool gives us no estimate of how often that gap repeats.
+
+[Explore the 100 cases](https://9lives.run/research/cedar-v2#results) ·
+[Read the scoring rules](https://9lives.run/research/cedar-v2#scoring)
 
 ## How did 9lives compare with Maestro?
 
@@ -498,8 +561,8 @@ shows recorded before/after receipts on one synthetic app.
 
 | Component | Qualified |
 | --- | --- |
-| CLI and `@9l/playwright` | 0.11.1, released together. Install matching versions |
-| `@playwright/test` | 1.61.1 through 1.66.0 with 0.11.1 |
+| CLI and `@9l/playwright` | 0.12.1, released together. Install matching versions |
+| `@playwright/test` | 1.61.1 through 1.66.0 with 0.12.1 |
 | Browser | Chromium only |
 | Node | 24 tested, 22 minimum |
 | CLI platforms | macOS, Linux and Windows on amd64 and arm64 |

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import AndroidStability from './android-stability/page';
+import Cedar from './cedar-v2/page';
 import AndroidGpu from './android-gpu/page';
 import AndroidVisibility from './android-visibility/page';
 import { blocks as visibilityBlocks } from './android-visibility/blocks';
@@ -14,7 +15,7 @@ import { results as paired, confirmation, scheduled as planned, matched, wins as
 import Research from './page';
 import AndroidComparison from './react-native-typescript/page';
 import { results, scheduled, pairs, wins } from './react-native-typescript/results';
-import { timings, transfer, nativeTS, stability, visibility, androidGpu } from './studies';
+import { timings, transfer, nativeTS, stability, visibility, androidGpu, cedar } from './studies';
 import FlutterTimings from './flutter-driver-timings/page';
 import { comparisons } from './flutter-driver-timings/timings';
 import TransferDefect from './transfer-defect/page';
@@ -28,10 +29,73 @@ function data(file: string) {
 
 it('links to all case studies from the index and sitemap', () => {
   render(<Research />);
-  for (const study of [timings, transfer, nativeTS, stability, visibility, androidGpu]) {
+  for (const study of [timings, transfer, nativeTS, stability, visibility, androidGpu, cedar]) {
     expect(screen.getByText(study.title).closest('a')?.getAttribute('href')).toBe(study.path);
     expect(readFileSync('public/sitemap.xml', 'utf8')).toContain('https://9lives.run' + study.path + '</loc>');
   }
+});
+
+it('reports totals that match the five apps and states the model limitation', () => {
+  render(<Cedar />);
+  const rows = within(screen.getByRole('table', { name: /Defects detected/ })).getAllByRole('row');
+  expect(rows).toHaveLength(7);
+  for (const column of [0, 1]) {
+    const cells = rows.slice(1).map(row => within(row).getAllByRole('cell')[column].textContent);
+    expect(cells.at(-1)).toBe(cells.slice(0, 5).reduce((sum, n) => sum + Number(n), 0) + '/100');
+  }
+  expect(screen.getByText(/did not record exact Codex builds/)).toBeTruthy();
+});
+
+it('connects agent discovery to visible setup instructions and the published evidence', () => {
+  const { container } = render(<Cedar />);
+  const url = 'https://9lives.run' + cedar.path;
+  const index = readFileSync('public/llms.txt', 'utf8');
+  expect(index).toContain('(' + url + ')');
+  expect(index).toContain('(' + url + '#agent-setup)');
+  for (const link of within(screen.getByRole('navigation', { name: 'Cedar v2' })).getAllByRole('link')) {
+    expect(container.querySelector(link.getAttribute('href')!)?.querySelector('h2')).toBeTruthy();
+  }
+  const guide = within(container.querySelector<HTMLElement>('#agent-setup')!);
+  const docs = readFileSync('../docs/agent-setup.md', 'utf8');
+  for (const agent of ['codex', 'claude']) {
+    const command = agent + ' mcp add 9lives -- 9l mcp';
+    expect(docs).toContain(command);
+    expect(guide.getByText(command)).toBeTruthy();
+    expect(guide.getByRole('button', { name: 'Copy ' + command })).toBeTruthy();
+  }
+  const comparison = new URL(guide.getByRole<HTMLAnchorElement>('link', { name: /Compare Playwright JSON/ }).href);
+  expect(comparison.origin).toBe('https://docs.9lives.run');
+  const { pages } = JSON.parse(readFileSync('.docs/content.json', 'utf8'));
+  expect(pages[comparison.pathname].ids).toContain(comparison.hash.slice(1));
+  expect(guide.getByText(/without a separate prompt/)).toBeTruthy();
+  expect(guide.getByText(/didn’t benchmark Claude Code/)).toBeTruthy();
+  const schemas = Array.from(container.querySelectorAll('script[type="application/ld+json"]'), node => JSON.parse(node.textContent!));
+  const dataset = schemas.find(item => item['@type'] === 'Dataset');
+  expect(dataset.creator.name).toBe('QualityMax');
+  expect(dataset.url).toBe(url);
+  expect(dataset['@id']).toBe(url + '#data');
+  const csv = screen.getByRole('link', { name: /Download the paired results/ });
+  expect(dataset.distribution.contentUrl).toBe('https://9lives.run' + csv.getAttribute('href'));
+});
+
+it('reconstructs the paired Cedar outcomes from both layouts and the controls', () => {
+  const rows = data('cedar-v2-pairs');
+  expect(rows).toHaveLength(220);
+  const controls = rows.filter(row => row[1] === 'control');
+  expect(controls).toHaveLength(20);
+  expect(controls.every(row => row[4] === '0' && row[8] === '0')).toBe(true);
+  const cases = new Set(rows.map(row => row[1]));
+  cases.delete('control');
+  expect(cases.size).toBe(100);
+  const outcomes = [0, 0, 0, 0];
+  for (const id of cases) {
+    const pair = rows.filter(row => row[1] === id);
+    expect(pair.map(row => row[2]).sort()).toEqual(['changed', 'original']);
+    expect(pair[0][0]).toBe(pair[1][0]);
+    const hit = (index: number) => Number(pair.every(row => Number(row[index]) > 0));
+    outcomes[hit(5) + 2 * hit(9)]++;
+  }
+  expect(outcomes).toEqual([3, 1, 0, 96]);
 });
 
 it('publishes the full GPU benchmark schedule and counts only matched sessions for timing', () => {
@@ -402,4 +466,42 @@ it('reports no timing rather than NaN when every block is excluded', () => {
   const totals = summarize([synthetic[1], { ...synthetic[0], sdk: [1, 'incomplete', 'not_run', 'not_run'] }]);
   expect(totals).toMatchObject({ matched: 0, timedBlocks: 0, blockWins: 0, pairGap: null, blockGap: null });
   expect(totals.counts).toEqual({ sdk: 0, wdio: 0, tie: 0, excluded: 8 });
+});
+
+it('shows both layouts and clean controls in the Cedar map', () => {
+  render(<Cedar />);
+  const map = within(screen.getByRole('group', {name: 'Bug map'}));
+  expect(map.getAllByRole('radio')).toHaveLength(100);
+  const csv = data('cedar-v2-pairs');
+  function compare(app: string, id: string) {
+    const rows = csv.filter(r => r[0] === app && r[1] === id);
+    if (id !== 'control') rows.sort((a, b) => b[2].localeCompare(a[2]));
+    const cells = map.getAllByRole('cell').map(cell => cell.textContent);
+    expect(cells).toEqual([3, 7].flatMap(offset => rows.flatMap(r => r.slice(offset, offset + 4))));
+  }
+  compare('shop', 'D058');
+  fireEvent.click(map.getByRole('radio', { name: 'Claims, D023, Both missed' }));
+  compare('claims', 'D023');
+  fireEvent.change(map.getByLabelText('Inspect'), { target: { value: 'Rooms' } });
+  compare('rooms', 'control');
+  fireEvent.change(map.getByLabelText('Inspect'), { target: { value: 'D001' } });
+  compare('claims', 'D001');
+});
+
+it('recounts every app exclusion and switches workload measures', () => {
+  render(<Cedar />);
+  const select = screen.getByLabelText('Leave out');
+  for (const app of ['Rooms', 'Stock', 'Plans', 'Claims']) {
+    fireEvent.change(select, { target: { value: app } });
+    expect(screen.getByText('+1.25 percentage points')).toBeTruthy();
+  }
+  fireEvent.change(select, { target: { value: 'Shop' } });
+  expect(screen.getAllByText('77/80 · 96.25%')).toHaveLength(2);
+  fireEvent.change(select, { target: { value: '' } });
+  expect(screen.getByText('97/100 · 97%')).toBeTruthy();
+  expect(screen.getByText('96/100 · 96%')).toBeTruthy();
+  expect(screen.getByText('1340')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Median time' }));
+  expect(screen.getByText('12.26 s')).toBeTruthy();
+  expect(screen.queryByText('1340')).toBeNull();
 });

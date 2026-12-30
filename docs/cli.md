@@ -567,7 +567,8 @@
   `.9lives/diagnoses/` (`--receipt-dir`).
   See [Jev](jev.md#diagnose-a-failed-step).
 - `9l mcp`: serve `run_test`, `heal_test`, `assess_test`,
-  `confirm_finding`, `scan_url`, `inspect_page` and
+  `list_failures`, `get_failure`, `confirm_finding`, `prove_wrong_target`,
+  `scan_url`, `inspect_page`, `inspect_screen` and
   `generate_playwright_repro` to coding agents over MCP stdio. See
   [MCP server](mcp.md).
 - `9l scan <url>`: load the page once in Chromium and report console errors

@@ -5,7 +5,7 @@ import { TransferDemo } from './transfer-demo';
 import { SiteFooter } from './site-footer';
 import Image from 'next/image';
 import { Brand } from './brand';
-import { CopyButton } from './copy-button';
+import { Command } from './command';
 import { ThemeToggle } from './theme-toggle';
 
 const installCommand = 'curl -fsSL https://9lives.run/install.sh | sh';
@@ -43,15 +43,11 @@ const pageChecks = [
   ['weight', 'Transfer bytes, requests, and oversized assets'],
 ];
 const ecosystem = [
-  { title: 'QualityMax Cloud', copy: 'Hosted test management, execution, and quality intelligence.', href: 'https://qualitymax.io' },
+  { title: 'QualityMax Cloud', copy: 'Generate Playwright tests from a URL and review managed runs with your team.', href: 'https://qualitymax.io' },
   { title: 'qmax-code', copy: 'A QA terminal that can run standalone or connect to QualityMax.', href: 'https://github.com/Quality-Max/qmax-code' },
   { title: 'QualityMax Grader', copy: 'An offline A–F quality grade for Playwright specs.', href: 'https://github.com/Quality-Max/qualitymax-grader' },
   { title: 'Free QA Skills', copy: 'Open skills for test quality, accessibility, security, and more.', href: 'https://github.com/Quality-Max/free-qa-skills' },
 ];
-
-function Command({ label, value }: { label: string; value: string }) {
-  return <div className="command-card"><span className="command-label">{label}</span><div><code>{value}</code><CopyButton value={value} /></div></div>;
-}
 
 const transferGuide = `${repository}/blob/main/demo/transfer/README.md`;
 
@@ -81,16 +77,20 @@ export default function Home() {
     <main id="main">
       <section className="hero wrap" aria-labelledby="hero-title">
         <div className="hero-content">
+          <p className="christmas-greeting"><span aria-hidden="true">✦</span> Merry Christmas from 9lives</p>
           <p className="eyebrow">Open-source Playwright testing for coding agents</p>
           <h1 id="hero-title">One TypeScript test for <span>web, Android and iOS.</span></h1>
-          <p className="hero-copy">Run Playwright tests locally. Give your coding agent a result for each platform. Was the amount wrong, or did the device fail to start?</p>
+          <p className="hero-copy">Write a test once. Run it in Chromium and native mobile apps. Get structured results your AI agents can act on.</p>
+          <p className="small-note hero-platforms">
+            <span className="badge">Native mobile — Experimental</span>
+            <a href={docsUrl('/docs/compatibility')}>Android emulators and iOS Simulator</a>
+          </p>
           <div className="actions">
             <a className="button primary" href="/transfer-demo">Try the $5 demo <span aria-hidden="true">→</span></a>
             <a className="button secondary" href={docsUrl('/docs/agent-setup')}>Connect your agent</a>
             <a className="text-link" href="#start">Run your first test <span aria-hidden="true">↓</span></a>
           </div>
           <p className="small-note">CLI and MCP · No account required · Apache-2.0</p>
-          <p className="small-note">Experimental native drivers for Android emulators and iOS Simulator.</p>
         </div>
         <TransferDemo />
       </section>
@@ -126,9 +126,9 @@ export default function Home() {
       </section>
 
       <section className="section wrap start-section" id="start" aria-labelledby="start-heading">
-        <div className="section-heading"><p className="eyebrow">Start locally</p><h2 id="start-heading">Start with a Playwright spec.</h2><p>The CLI uses your local Playwright installation. The SDK is optional for browser tests. For a shared test, install the matching <code>@9l/playwright</code> version and configure each native target. Ordinary specs run without an AI model.</p><p><a className="text-link" href="/examples">Try checkout, retries and mobile examples →</a></p><p><a className="text-link" href={transferGuide}>Set up the shared TypeScript test →</a></p><p className="small-note">Native CLI · x64 &amp; ARM64 · Chromium qualified · Experimental Android &amp; iOS Simulator</p></div>
+        <div className="section-heading"><p className="eyebrow">Start locally</p><h2 id="start-heading">Start with a Playwright spec.</h2><p>The CLI uses your local Playwright installation. The SDK is optional for browser tests. For a shared test, install the matching <code>@9l/playwright</code> version and configure each native target. Ordinary specs run without an AI model.</p><p><a className="text-link" href="/examples">Try checkout, retries and mobile examples →</a></p><p><a className="text-link" href={transferGuide}>Set up the shared TypeScript test →</a></p><p><a className="text-link" href="#cloud">Need shared runs? Explore QualityMax Cloud →</a></p><p className="small-note">Native CLI · x64 &amp; ARM64 · Chromium qualified · Experimental Android &amp; iOS Simulator</p></div>
         <div className="command-stack"><Command label="01 / Install the CLI on macOS or Linux" value={installCommand} /><Command label="02 / Add the binary to PATH" value={pathCommand} /><Command label="03 / Run one existing Playwright spec" value={runCommand} /><p className="small-note">Replace the spec path with your own. Your project needs Playwright dependencies and browsers. <a href={docsUrl('/docs/install#windows')}>Windows ZIP installation</a> · <a href={docsUrl('/docs/quickstart')}>Quickstart</a> · <a href={`${repository}/blob/main/demo/first-run/README.md`}>Runnable example</a></p></div>
-        <div className="agent-card"><div><p className="eyebrow">Inside your coding agent</p><h3>Connect the tools through MCP.</h3><p>Ask Codex or Claude Code to assess a trusted spec and run it. On a shared test, check <code>status</code> for each target. A report with <code>validated: true</code> can still describe a failed assertion.</p><a className="text-link" href={docsUrl('/docs/agent-setup')}>Set up your agent →</a> · <a className="text-link" href={docsUrl('/docs/mcp')}>Read MCP results →</a></div><div><Command label="Codex" value="codex mcp add 9lives -- 9l mcp" /><Command label="Claude Code" value={mcpCommand} /><p className="small-note">The SDK adds named steps and bounded goals. Keep explicit assertions because goal completion is unverified.</p><a className="text-link" href={docsUrl('/docs/goals')}>Read goal contracts →</a></div></div>
+        <div className="agent-card"><div><p className="eyebrow">Inside your coding agent</p><h3>Connect the tools through MCP.</h3><p>Ask Codex or Claude Code to assess a trusted spec and run it. On a shared test, check <code>status</code> for each target. A report with <code>validated: true</code> can still describe a failed assertion.</p><a className="text-link" href={docsUrl('/docs/agent-setup')}>Set up your agent →</a> · <a className="text-link" href={docsUrl('/docs/mcp')}>Read MCP results →</a><p><a className="text-link" href="/research/cedar-v2">9lives vs e2e.com · Which of 100 hidden bugs did the tests catch? →</a></p></div><div><Command label="Codex" value="codex mcp add 9lives -- 9l mcp" /><Command label="Claude Code" value={mcpCommand} /><p className="small-note">The SDK adds named steps and bounded goals. Keep explicit assertions because goal completion is unverified.</p><a className="text-link" href={docsUrl('/docs/goals')}>Read goal contracts →</a></div></div>
       </section>
 
       <section className="section wrap sdk-results" aria-labelledby="sdk-heading">
@@ -262,8 +262,8 @@ export default function Home() {
       </section>
 
       <section className="section wrap" id="cloud" aria-labelledby="cloud-heading">
-        <div className="section-heading"><p className="eyebrow">9lives + QualityMax Cloud</p><h2 id="cloud-heading">Bring the framework into a hosted workflow.</h2><p>QualityMax runs 9lives in hosted coding-agent sessions and reads its execution receipts alongside QualityMax-managed test results. Use the platform for hosted test management, execution, and team workflows.</p><p>Local execution stays available without an account. Local passing results and cloud-verified results are reported separately; hosted sessions use their own qualified runner version.</p></div>
-        <div className="actions"><a className="button primary" href="https://qualitymax.io">Explore QualityMax Cloud ↗</a><a className="text-link" href={docsUrl('/docs/qualitymax-coding-sessions')}>Read the integration contract →</a></div>
+        <div className="section-heading"><p className="eyebrow">9lives + QualityMax Cloud</p><h2 id="cloud-heading">Run Playwright tests with your team.</h2><p>Give QualityMax Cloud a staging URL, review the generated Playwright test and run it in a managed sandbox. Your team can open the same execution and inspect the assertion, trace or screenshots when available.</p><p>Hosted coding sessions use their own qualified 9lives version and show local receipts separately from managed results. Local execution stays available without an account.</p><p>Try the <a href="https://github.com/Quality-Max/qualitymax/tree/main/examples/checkout">runnable checkout example</a>. A $5 discount appears at checkout but disappears from order history when you switch on the bug. <a href="https://docs.qualitymax.io/execution/#inspect-a-saved-run-with-mcp">Inspect a saved Cloud run</a> to see which assertion failed.</p></div>
+        <div className="actions"><a className="button primary" href="https://docs.qualitymax.io/qualitymax-cloud/">Start with QualityMax Cloud ↗</a><a className="text-link" href={docsUrl('/docs/qualitymax-cloud')}>Compare local and hosted runs →</a><a className="text-link" href={docsUrl('/docs/qualitymax-coding-sessions')}>Read the integration contract →</a></div>
       </section>
 
       <section className="section wrap" id="ecosystem" aria-labelledby="ecosystem-heading"><div className="section-heading"><p className="eyebrow">Built by QualityMax</p><h2 id="ecosystem-heading">Open source, with room to contribute.</h2><p>9lives is part of the QualityMax ecosystem. Help improve tests, qualify more devices, or contribute to the framework. Choose the companion tools for hosted management, a QA terminal, and separate quality reviews.</p></div><div className="ecosystem-grid">{ecosystem.map(item => <a href={item.href} key={item.title}><h3>{item.title}<span aria-hidden="true">↗</span></h3><p>{item.copy}</p></a>)}</div><p className="section-note">Featured in <a href="https://aiinqa.com/ai-in-qa-issue-18/" target="_blank" rel="noreferrer">AI in QA — Issue #18</a>. Read <a href="/research">9lives Research</a> for native driver case studies. Find community <a href="/memes">memes</a> and examples in the repository. The original Python package is listed in <a href="https://github.com/cleder/awesome-python-testing" target="_blank" rel="noreferrer">awesome-python-testing</a>.</p></section>

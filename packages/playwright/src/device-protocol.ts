@@ -6,7 +6,7 @@ import type {TargetContext} from './targets';
 export const deviceProtocol = '9l.device/1';
 export const maxDeviceRequestMs = 300_000;
 const maxBytes = 32_768;
-const failures = ['invalid', 'expired', 'missing', 'ambiguous', 'unsupported', 'notHittable', 'changed',
+const failures = ['invalid', 'expired', 'missing', 'ambiguous', 'unsupported', 'notHittable', 'changed', 'clickRefused',
   'focusRefused', 'focusLost', 'focusDetached', 'fieldChanged', 'windowChanged', 'fieldReplaced', 'writeRefused', 'readChanged', 'notPersisted'];
 const fail = (code: string) => new Error(`9lives device: ${code}`);
 

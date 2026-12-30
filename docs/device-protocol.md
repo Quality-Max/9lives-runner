@@ -31,7 +31,7 @@ The receipt records one `open` step under the usual open timeout. This option
 covers app data only. It does not erase the entire device or guarantee a
 Keychain reset. Regular `open()` and explicit `reset()` keep their behavior.
 
-## Android taps by test ID
+## Android taps by test ID or label
 
 A visible control may still be disabled or lack its clickable child. Before
 sending a click, the Android agent can refresh a partial lookup, a missing
@@ -40,8 +40,12 @@ up to two seconds within the operation deadline. An immediately actionable
 control needs no delay. Every refresh requires the same app window and
 one unambiguous target. A change between a bare and a package-qualified
 identifier stops the lookup. The agent sends at most one click, even when
-Android cannot confirm its result. Label, notification and coordinate taps
-use separate paths.
+Android cannot confirm its result. If Android refuses the click, the code is
+`clickRefused`. A `changed` reply to one of these taps means that nothing was sent.
+
+Taps on an exact [button or text label](#buttons-without-identifiers) follow
+the same rules. The matching node itself must take the click. Notification
+and coordinate taps use separate paths.
 
 ## Text operations
 
@@ -455,7 +459,7 @@ npm ci
 "$ANDROID_HOME/emulator/emulator" -list-avds
 export NINELIVES_ANDROID_AVD=NineLivesAgent35
 npm run smoke:android-agent
-npm run smoke:android-agent -- late-frame ambiguous missing agent-lost app-gone
+npm run smoke:android-agent -- late-frame late-label ambiguous missing agent-lost app-gone
 ```
 
 The [transfer spec](../testdata/sdk/android/agent.spec.ts) opens and
@@ -474,6 +478,7 @@ one attempt even when three are requested.
 | Optional case | What the smoke requires |
 | --- | --- |
 | `late-frame` | The responsive fixture defers drawing for 12.5 seconds and must pass all six healthy transfer assertions. |
+| `late-label` | A button addressed by its label is disabled for 1.2 seconds while the screen rebuilds. One tap must wait for it, and the healthy transfer assertions must pass. |
 | `ambiguous` | A duplicate resource ID stops the tap before input. The test needs a unique target. |
 | `missing` | An absent ID stops the tap. Without independent evidence of the intended control, the cause stays unknown. |
 | `agent-lost` | The spec stops the agent before the tap. The worker reports an unreachable agent and an automation failure. |
@@ -507,10 +512,21 @@ and before starting the agent or launching the app, the driver requires
 two consecutive ICMP echo replies one second apart from the emulator's
 fixed host alias `10.0.2.2`. It repeats this check before clearing app
 data on reset. Each check gets up to 30 seconds within its caller's deadline.
-A completed series of negative probes blocks setup with
+While the network settles, every answer except those two replies is asked
+again. The last answer decides how an unsuccessful check ends. A completed
+negative probe blocks setup with
 `host-gateway-unreachable` in phase `gateway`. The engine also accepts
 `boot` from earlier SDKs. An interrupted probe, ADB failure or unsupported
-ping result cannot establish an unreachable host.
+ping result cannot establish an unreachable host. An ADB failure or
+unsupported result leaves the classification `unknown` and one of these reasons:
+
+| Reason | Last answer |
+| --- | --- |
+| `gateway-ping-error` | `ping` printed a local error, such as a packet the emulator refused to send. |
+| `gateway-route-changed` | `ping` found no route, and the lookup right after it found one. |
+| `gateway-adb-failed` | The adb command failed. |
+| `gateway-reply-unrecognized` | Anything else, such as cut output. |
+
 A local read error can share the exit code for a missing reply. The worker
 checks bounded diagnostics on the emulator and receives only the outcome.
 The probe does not test DNS, a service port, the Internet or continued
@@ -794,7 +810,8 @@ single code.
 | `label id`, `snapshot` | Diagnostic booleans. A label match never authorizes an action. The tree stays on the device. |
 
 Error codes are `invalid`, `expired`, `missing`, `ambiguous`, `unsupported`,
-`notHittable` and `changed`. Android fill can also distinguish `focusRefused`,
+`notHittable` and `changed`. An Android click can also end in
+`clickRefused`. Android fill can also distinguish `focusRefused`,
 `focusLost`, `focusDetached`, `fieldChanged`, `windowChanged`, `fieldReplaced`,
 `writeRefused`, `readChanged` and `notPersisted`. There is no version downgrade, reconnect or
 mutation retry. A malformed response, wrong sequence, wrong operation or
@@ -802,9 +819,10 @@ interrupted frame closes the channel. The worker closes an in-flight call
 on cancellation or deadline. Each agent checks the deadline and peer before
 each input. Input already delivered to the app cannot be undone.
 
-For count and visibility only, a `changed` reply or an Android `missing`
+For count, visibility, enabled and checked state only, a `changed` reply or an Android `missing`
 reply allows up to three further reads, 100 ms apart, within the original
-deadline. No input, ambiguity or transport failure is retried.
+deadline. On Android, `changed` allows further reads for up to two seconds,
+the same limit as a tap. No input, ambiguity or transport failure is retried.
 Native Android uses one `visible` read per observation for `toBeVisible`,
 `toBeHidden` and `isVisible`, including declared label aliases. The agent
 checks the active app window, uniqueness and visibility in that read.

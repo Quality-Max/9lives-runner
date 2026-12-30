@@ -16,7 +16,10 @@ it('introduces the framework and keeps recorded evidence and limits accessible',
   expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('One TypeScript test for web, Android and iOS.');
   const hero = document.querySelector('.hero')!;
   expect(hero.textContent).toContain('coding agent');
-  expect(hero.textContent).toContain('Experimental native drivers');
+  expect(hero.textContent).toContain('Get structured results your AI agents can act on.');
+  expect(hero.textContent).toContain('Native mobile — Experimental');
+  expect(screen.getByRole('link', { name: 'Android emulators and iOS Simulator' }).getAttribute('href'))
+    .toBe('https://docs.9lives.run/docs/compatibility');
   expect([...hero.querySelectorAll('.actions a')].map(link => link.getAttribute('href')))
     .toEqual(['/transfer-demo', 'https://docs.9lives.run/docs/agent-setup', '#start']);
   const outcomes = screen.getByLabelText('How an agent reads the transfer result');
@@ -123,4 +126,13 @@ it('links the experimental QTML example to the contract and the runnable experim
     'https://github.com/Quality-Max/qtml/tree/master/examples/9lives',
     'https://github.com/Quality-Max/9lives-runner/blob/main/docs/prove.md#wrong-target-fixture-experiment',
   ]);
+});
+
+it('links the hosted workflow to setup and an execution comparison', () => {
+  render(<Home />);
+  expect(screen.getByRole('link', { name: /Need shared runs/ }).getAttribute('href')).toBe('#cloud');
+  expect(screen.getByRole('link', { name: /Start with QualityMax Cloud/ }).getAttribute('href')).toBe('https://docs.qualitymax.io/qualitymax-cloud/');
+  expect(screen.getByRole('link', { name: /runnable checkout example/ }).getAttribute('href')).toBe('https://github.com/Quality-Max/qualitymax/tree/main/examples/checkout');
+  expect(screen.getByRole('link', { name: /Inspect a saved Cloud run/ }).getAttribute('href')).toBe('https://docs.qualitymax.io/execution/#inspect-a-saved-run-with-mcp');
+  expect(screen.getByRole('link', { name: /Compare local and hosted runs/ }).getAttribute('href')).toBe('https://docs.9lives.run/docs/qualitymax-cloud');
 });

@@ -888,7 +888,8 @@ var setupReasons = map[string][]string{
 		"build-installed", "build-tree", "build-platform", "runtime-metadata"},
 	runner.SetupObserver: {"window-gone-element-displayed"},
 	runner.SetupUnknown: {"device-state-unknown", "launch-command-failed", "launch-rejected", "launch-invalid-report",
-		"launch-activity-mismatch", "launch-am-timeout", "launch-activity-unverified", "launch-window-unverified", "launch-configuration-unsettled"},
+		"launch-activity-mismatch", "launch-am-timeout", "launch-activity-unverified", "launch-window-unverified", "launch-configuration-unsettled",
+		"gateway-ping-error", "gateway-route-changed", "gateway-adb-failed", "gateway-reply-unrecognized"},
 }
 
 var stopReason = regexp.MustCompile(`^[a-z_]{1,64}$`)
@@ -931,6 +932,9 @@ func validTargetSetup(s runner.TargetSetup) bool {
 		return false
 	}
 	if strings.HasPrefix(s.Reason, "launch-") && s.Phase != "launch" {
+		return false
+	}
+	if strings.HasPrefix(s.Reason, "gateway-") && s.Phase != "gateway" {
 		return false
 	}
 	if s.Reason == "host-gateway-unreachable" && (s.Stage != runner.SetupStageOpen || (s.Phase != "gateway" && s.Phase != "boot")) {

@@ -19,6 +19,53 @@ SDK versions.
 - The Android agent source changed. Run `9l driver install android` after
   upgrading.
 
+## 0.12.1 — 2026-12-30
+
+Update the CLI and `@9l/playwright` to 0.12.1 together, then run
+`9l driver install android` again: the Android agent changed. This patch
+stops Android runs from failing while the emulator or the screen is still
+settling. It adds four setup reasons to the
+[host-gateway check](docs/device-protocol.md#android-instrumentation) and
+the device failure code `clickRefused`.
+
+### Fixed
+
+- With `requireHostGateway`, one unclear answer while the emulator's network
+  settles no longer fails `open`. The driver asks again within the check's
+  30 seconds. If the check still fails without a clear answer, the receipt
+  names the last one: `gateway-ping-error`, `gateway-route-changed`,
+  `gateway-adb-failed` or `gateway-reply-unrecognized` (#500). The step's stop
+  reason is then `setup_unknown` instead of `operation_failed`.
+- A native Android tap by button or text label waits up to two seconds for
+  its control while the screen changes, as a tap by test ID does. It still
+  sends at most one click. Count, visibility, enabled and checked reads keep
+  reading for the same two seconds while the screen changes. Before, they
+  gave up after three more reads, and enabled and checked reads were not
+  repeated at all (#501).
+- A click that Android refuses is reported as `clickRefused`. Before, it was
+  `changed`, the same as a control that moved before the click (#501).
+
+### Documentation
+
+- [Local Playwright or QualityMax Cloud?](docs/qualitymax-cloud.md) explains
+  when to run a spec with local 9lives and when to use the hosted service,
+  with one checkout failure followed through both (#498, #499).
+
+## 0.12.0 — 2026-12-25
+
+Update the CLI and `@9l/playwright` to 0.12.0 together. The standalone
+[Playwright reporter](docs/agent-results.md) also works without the CLI.
+It writes version 1 JSON with outcome counts and up to 100 test records.
+
+- [MCP](docs/mcp.md) adds `summary_only` to `run_test` and two read-only
+  tools, `list_failures` and `get_failure`. Existing callers keep the
+  default version 2 run result. The lookup tools return version 1.
+- Added a CI example and a packed-package check for passing and failing
+  Playwright specs using the standalone reporter.
+- Updated the mobile quickstart, native timing setup and shared transfer
+  examples. Added coding agent guides, checkout setup, a seasonal homepage
+  and the interactive Cedar V2 local comparison.
+
 ## 0.11.1 — 2026-12-21
 
 Upgrade the 9lives CLI and `@9l/playwright` to 0.11.1 together. This patch
