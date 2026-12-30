@@ -132,9 +132,9 @@ function checkedProbe(receipt, mode, operation, expected) {
 // in the order they began, with the attempt's elapsed time at each, and the
 // driver's per-phase totals when open settled. A trace that ends without a
 // settled open names the phase it stopped in. A native iOS open ends with the
-// steps seen inside its server phase, timed from the start of that phase;
-// `checked` is the last completed host check. Only known names and
-// integer milliseconds are printed; any other line is skipped.
+// observations made inside its server phase, timed from entering that phase:
+// first the steps in order, then when the host last looked, completely or not.
+// Only known names and integer milliseconds are printed; any other line is skipped.
 function startupTrace(text) {
   const lines = [];
   let current, agent = [];
@@ -146,7 +146,7 @@ function startupTrace(text) {
   };
   // An open with no opened or failed entry was interrupted, even when another open follows it.
   const interrupted = () => { if (current) { current.push('not settled'); finish(); } };
-  for (const raw of String(text).split('\n').slice(0, 1000)) {
+  for (const raw of String(text).split('\n').slice(0, 2000)) {
     let entry;
     try { entry = JSON.parse(raw); } catch { continue; }
     const ms = count(entry?.ms);
@@ -155,9 +155,10 @@ function startupTrace(text) {
     if (!current) continue;
     if (entry.event === 'phase' && setupPhases.includes(entry.phase)) current.push(`${entry.phase}@${ms}ms`);
     else if (entry.event === 'agent' && entry.at && typeof entry.at === 'object') {
-      // Each entry repeats the steps so far; the last one stands. In time order, `checked` last.
+      // Each entry repeats the observations so far; the last one stands.
+      const look = step => /-(checked|incomplete)$/.test(step);
       agent = Object.entries(entry.at).filter(([step, value]) => agentMilestones.includes(step) && count(value) !== 'unknown')
-        .sort(([a, x], [b, y]) => (a === 'checked') - (b === 'checked') || x - y).map(([step, value]) => `${step}+${value}ms`);
+        .sort(([a, x], [b, y]) => look(a) - look(b) || x - y).map(([step, value]) => `${step}+${value}ms`);
     } else if ((entry.event === 'opened' || entry.event === 'failed') && entry.phases && typeof entry.phases === 'object') {
       const totals = Object.entries(entry.phases).filter(([phase, value]) => setupPhases.includes(phase) && count(value) !== 'unknown')
         .map(([phase, value]) => `${phase}=${value}`);

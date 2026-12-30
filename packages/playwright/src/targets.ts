@@ -169,8 +169,9 @@ export interface TargetDriver extends TargetIdentity {
   setup?(): TargetSetupRecord | undefined;
   /** Local elapsed milliseconds per phase after native open settles. Excludes teardown. */
   openTimings?(): Readonly<Partial<Record<SetupPhase, number>>>;
-  /** Native iOS: local elapsed milliseconds of each step seen inside the
-   * `server` phase, from the start of that phase. Readable while open runs. */
+  /** Native iOS: local elapsed milliseconds of each observation inside the
+   * `server` phase, from entering that phase. Readable while open runs. A
+   * missing one was not observed, which alone does not mean it did not happen. */
   agentTimings?(): Readonly<Partial<Record<AgentMilestone, number>>>;
   /** After a completed assertion failure, while the driver is still open:
    * classify the device state (a locked phone, for example) so the failure

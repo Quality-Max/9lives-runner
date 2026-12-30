@@ -32,7 +32,7 @@ function traceOpen(native: typeof driver) {
       write({event: 'open'});
       const totals = () => { try { return native.openTimings?.() ?? {}; } catch { return {}; } };
       let last: string | undefined, seen = '{}';
-      // The steps inside the server phase, whenever one is added or rechecked.
+      // The observations inside the server phase, whenever one is added or updated.
       const agent = () => {
         try {
           const at = native.agentTimings?.() ?? {}, next = JSON.stringify(at);

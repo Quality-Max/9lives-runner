@@ -726,6 +726,7 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
             deviceType: options.deviceType, os: runtime[0].version, architecture, xcode, worker: createHash('sha256').update(owner).digest('hex')};
           if (agentProducts) {
             enter('server');
+            startup.begin();
             const derived = join(directory, 'derived');
             await mkdir(derived);
             agent = await connectIOSAgent(socket, plan, derived, udid, options.bundleId, env, c, child => { server = child; }, startup);

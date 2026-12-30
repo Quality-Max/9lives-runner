@@ -187,16 +187,16 @@ test('a startup trace names the phase an unsettled open stopped in', () => {
   ['open: server@100ms not settled', 'open: opened after 7ms (session=7)']);
 });
 
-test('a startup trace ends with the last known steps inside the iOS server phase', () => {
+test('a startup trace ends with the last observations inside the iOS server phase', () => {
   const lines = entries => entries.map(e => JSON.stringify(e)).join('\n');
   const open = [{ms: 0, event: 'open'}, {ms: 134235, event: 'phase', phase: 'server'},
     {ms: 134300, event: 'agent', at: {xcodebuild: 8}},
-    {ms: 140300, event: 'agent', at: {xcodebuild: 8, checked: 6010, installed: 6009}}];
-  // Installed, but no runner process when last checked; then the settled and interrupted forms.
+    {ms: 140300, event: 'agent', at: {'install-incomplete': 2004, xcodebuild: 8, 'runner-checked': 6010, 'install-checked': 6009, installed: 6009}}];
+  // Installed, but no runner process in the last completed look; the settled and interrupted forms.
   assert.deepEqual(startupTrace(lines([...open, {ms: 602513, event: 'failed', phases: {server: 468257}}])),
-    ['open: server@134235ms failed after 602513ms (server=468257) agent: xcodebuild+8ms installed+6009ms checked+6010ms']);
+    ['open: server@134235ms failed after 602513ms (server=468257) agent: xcodebuild+8ms installed+6009ms install-incomplete+2004ms install-checked+6009ms runner-checked+6010ms']);
   assert.deepEqual(startupTrace(lines(open)),
-    ['open: server@134235ms not settled agent: xcodebuild+8ms installed+6009ms checked+6010ms']);
+    ['open: server@134235ms not settled agent: xcodebuild+8ms installed+6009ms install-incomplete+2004ms install-checked+6009ms runner-checked+6010ms']);
   // The steps belong to their own open, and unknown names or values are dropped.
   assert.deepEqual(startupTrace(lines([...open, {ms: 0, event: 'open'},
     {ms: 5, event: 'agent', at: {xcodebuild: 5, '/Users/someone': 1, runner: 'pid 77', connected: -1}}])).at(-1),
