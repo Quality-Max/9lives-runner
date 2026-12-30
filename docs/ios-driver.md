@@ -261,8 +261,8 @@ node scripts/ios-smoke.cjs login login-covered login-hide
 
 ### The Save Password sheet
 
-iOS offers to save a password after a login in an app with an associated
-domain. The `save-password` case reproduces that offer with a synthetic app:
+iOS can offer to save a password after login in an app with an associated
+domain. To check for this offer with the synthetic app on iOS 27.2, run
 
 ```sh
 NINELIVES_IOS_OS=27.2 node scripts/ios-smoke.cjs save-password        # Appium
@@ -270,7 +270,7 @@ NINELIVES_IOS_OS=27.2 npm run smoke:ios-agent -- save-password        # native a
 ```
 
 The fixture is signed ad hoc, without a team, identity or profile. It carries
-simulated entitlements in its binary: a made-up application identifier and the
+simulated entitlements in its binary with a made-up application identifier and the
 domain `ninelives-fixture.invalid`, a reserved name that is never registered
 publicly. iOS may still try to look it up. Code
 that could present a similar sheet is compiled out, and the build fails if the
@@ -279,7 +279,7 @@ case first names a button the sheet does not offer (`Not now`), which must be
 refused, then declines with `Not Now` and taps a button behind the sheet.
 It never presses the save button, and the account and password are synthetic.
 After every outcome the script searches the case's evidence for the typed
-values, sheet text and images; on a hit it deletes that evidence and fails.
+values, sheet text and images. On a hit it deletes that evidence and fails.
 Each run uses a new Simulator, never a template. See the
 [threat model](security-threat-model.md#assets-and-trust-boundaries) for the
 limits.
@@ -288,15 +288,18 @@ limits.
 | --- | --- | --- |
 | iOS 27.2 | declined | declined |
 | iOS 26.5 | declined | not run |
-| iOS 26.0 | iOS showed no sheet; nothing to answer | not run |
-| iOS 18.6 | iOS showed no sheet; nothing to answer | not run |
+| iOS 26.0 | no sheet shown | not run |
+| iOS 18.6 | no sheet shown | not run |
 
 These are runs on one Mac with Xcode 27.3, in English on an iPhone 16
-Simulator. They predate the agent change that delivers foreground changes
-before each request, and were not repeated with it. The case runs only by name, because whether iOS makes the offer for
-a domain it cannot verify depends on the runtime. On 18.6 and 26.0 the case
-therefore fails, and the sheet there remains unverified. A team-signed app with a
-verified domain, other languages and real iPhones were not checked.
+Simulator. Both drivers passed again on iOS 27.2 after the agent change
+that delivers foreground changes before each request (#515). The other
+rows predate that change.
+
+The case runs only by name because the offer for an unverified domain
+depends on the runtime. Without a sheet the case fails, so the behavior on
+18.6 and 26.0 remains unverified. A team-signed app with a verified domain,
+other languages and real iPhones were not checked.
 
 ## A switch that keeps moving after a scroll
 
