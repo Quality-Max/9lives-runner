@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -358,6 +359,10 @@ func assessSuite(ctx context.Context, inputs []string, contract []byte, options 
 	status, comparisonErr := comparison.apply(ctx, inputs, nil, &suite)
 	if comparisonErr != nil {
 		fmt.Fprintln(errOut, "9l:", comparisonErr)
+		// No report follows, so this is the only place that says why.
+		if suite.Summary.Failed > 0 {
+			fmt.Fprintf(errOut, "9l: %d of %d files could not be assessed (%s)\n", suite.Summary.Failed, suite.Summary.Files, failureCodes(suite.Files))
+		}
 		return status
 	}
 	if format == "json" {
@@ -372,6 +377,21 @@ func assessSuite(ctx context.Context, inputs []string, contract []byte, options 
 		return 2
 	}
 	return status
+}
+
+// failureCodes counts the files of a suite per error code, in code order.
+func failureCodes(files []assessment.SuiteFile) string {
+	counts := map[string]int{}
+	for _, file := range files {
+		if file.Error != "" {
+			counts[file.Error]++
+		}
+	}
+	var parts []string
+	for _, code := range slices.Sorted(maps.Keys(counts)) {
+		parts = append(parts, fmt.Sprintf("%s: %d", code, counts[code]))
+	}
+	return strings.Join(parts, ", ")
 }
 
 // writeSuiteText writes the combined report. limits lists every

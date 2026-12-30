@@ -90,6 +90,8 @@ The inventory counts a shared helper finding once across callers and counts
 identical spans at distinct locations separately. Its checksum detects
 accidental edits and truncation. Baseline writing and comparison require
 all selected files to be assessed and the finding inventory to be complete.
+Otherwise no report or baseline is written, and stderr counts the files that
+failed per error code, such as `timeout: 2`.
 
 `--baseline` marks current findings `new` or `persisting` and lists baseline
 entries no longer found as `resolved`. Adding `--fail-on-new` makes new
