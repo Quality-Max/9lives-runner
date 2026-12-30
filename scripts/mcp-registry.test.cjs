@@ -62,6 +62,12 @@ test('missing and mismatched declarations are refused', t => {
     [server(doc => { doc.remotes = [{type: 'sse', url: 'https://example.com'}]; }), /server\.json remotes/],
     [server(doc => { doc.name = 'io.github.quality-max/9lives'; }), /server\.json name must be/],
     [server(doc => { doc.repository.url = 'https://github.com/example/other'; }), /server\.json repository url must be/],
+    [server(doc => { doc.repository.id = '123'; }), /repository id/],
+    [server(doc => { doc.repository.source = 'gitlab'; }), /repository source/],
+    [json => {
+      json('packages/cli/package.json', doc => { doc.name = '@9l/other'; });
+      json('server.json', doc => { doc.packages[0].identifier = '@9l/other'; });
+    }, /launcher package name/],
     [json => json('packages/cli/package.json', doc => { delete doc.mcpName; }), /mcpName must be/],
     [json => json('packages/cli/package.json', doc => { doc.version = '0.0.1'; }), /server\.json version must be "0\.0\.1"/],
     [(json, copy) => declare(json, copy, '0.0.1'), /later than the declared 0\.0\.1/],
@@ -143,6 +149,7 @@ test('every other npm or registry state is refused', async () => {
     [{version: listed({version: '0.0.1'})}, /different contents/],
     [{version: listed({}, 'deleted')}, /status "deleted"/],
     [{version: listed({}, 'deprecated')}, /status "deprecated"/],
+    [{version: listed({}, 'unrecognized status')}, /unexpected document/],
     [{version: listed({name: 'io.github.example/9lives'})}, /unexpected document/],
     [{version: {server: entry}}, /unexpected document/],
     [{version: 500}, /MCP Registry answered HTTP 500/],
@@ -154,6 +161,10 @@ test('every other npm or registry state is refused', async () => {
     [{latest: listed({version: '99.0.0'})}, /already lists 99\.0\.0/],
     [{latest: listed()}, /not earlier than/],
     [{latest: listed({version: 'next'})}, /unsupported latest version/],
+    [{latest: listed({version: '1'.repeat(129)})}, /unexpected document/],
+    [{latest: listed({version: '0.0.1'}, 'deprecated')}, /status "deprecated"/],
+    [{latest: listed({version: '0.0.1'}, 'unrecognized status')}, /unexpected document/],
+    [{latest: listed({version: '0.0.1'}, 'deleted')}, /status "deleted"/],
     [{latest: 502}, /MCP Registry answered HTTP 502/],
   ]) {
     await assert.rejects(state(answers).result, error => {

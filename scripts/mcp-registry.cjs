@@ -39,9 +39,12 @@ function checkContract({root = path.resolve(__dirname, '..'), release = false} =
   const version = manifest.version, declared = releaseVersion(root);
   same(entry.$schema, schemaURL, 'server.json $schema');
   same(entry.name, serverName, 'server.json name');
+  same(manifest.name, '@9l/cli', 'launcher package name');
   // The registry proves ownership by reading mcpName from the npm package.
   same(manifest.mcpName, entry.name, 'packages/cli/package.json mcpName');
   same(entry.version, version, 'server.json version');
+  same(entry.repository?.source, 'github', 'server.json repository source');
+  same(entry.repository?.id, '1410483034', 'server.json repository id');
   same(entry.repository?.url, manifest.repository.url.replace(/^git\+/, '').replace(/\.git$/, ''), 'server.json repository url');
   same(entry.repository.subfolder, manifest.repository.directory, 'server.json repository subfolder');
   same(entry.packages, [{
@@ -100,7 +103,8 @@ async function lookup(url, what, fetcher) {
 // A registry answer's entry and status, with the identity it must have.
 function registered(document, entry, what) {
   const {server, _meta} = document, meta = _meta?.[official];
-  if (server?.name !== entry.name || typeof server.version !== 'string' || typeof meta?.status !== 'string') {
+  if (server?.name !== entry.name || typeof server.version !== 'string' || server.version.length > 128 ||
+      !['active', 'deprecated', 'deleted'].includes(meta?.status)) {
     refuse(`${what} answered with an unexpected document`);
   }
   return {server, status: meta.status};
@@ -128,7 +132,8 @@ async function publicationState(entry, {fetcher = fetch} = {}) {
   }
   const newest = await lookup(`${versions}/latest`, 'the MCP Registry', fetcher);
   if (newest) {
-    const {server} = registered(newest, entry, 'the MCP Registry');
+    const {server, status} = registered(newest, entry, 'the MCP Registry');
+    if (status !== 'active') refuse(`the MCP Registry has latest status ${JSON.stringify(status)}`);
     let order;
     try { order = compareVersions(server.version, entry.version); } catch { refuse('the MCP Registry names an unsupported latest version'); }
     if (order >= 0) refuse(`the MCP Registry already lists ${server.version}, not earlier than ${entry.version}`);

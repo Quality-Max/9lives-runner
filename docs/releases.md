@@ -443,7 +443,8 @@ launcher is on npm. These checks need no account and publish nothing:
 `--state` answers `skip` only when the registry holds the same entry and it
 is active. It refuses a version npm does not serve, a published package
 without the matching `mcpName`, an entry with other contents, an older
-version than the registry's latest, and any answer it cannot read.
+version than the registry's latest, an inactive latest entry when the
+requested version is absent, and any answer it cannot read.
 
 `npm test` runs the first check, so a pull request or release fails when
 the entry and the launcher differ. The entry may be behind the declared
