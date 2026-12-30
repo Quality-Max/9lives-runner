@@ -366,7 +366,8 @@
   `reason` (such as `assertion_failed`, `operation_timeout`, `deadline`,
   `operation_failed`, `setup_blocked`), an unrecovered `setup` classification,
   the last observed [`setupPhase`](device-protocol.md#native-startup-diagnostics)
-  when `open` failed, the `layer` a native driver probed for that step, and the
+  when `open` failed, the `layer` a native driver probed for that step, the
+  [`agentCode`](targets.md#why-the-agent-refused-a-fill) of a refused Android fill, and the
   `failedSteps` and Playwright `attempts` of the test. The class is derived
   from those facts alone: a stop reason `assertion_failed` or a failed
   `expect` is `assertion`, `operation_timeout` (the operation's own bound)

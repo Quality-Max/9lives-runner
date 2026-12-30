@@ -345,7 +345,16 @@ type TargetLayer struct {
 	// watched ("running"), stayed in one call ("blocked") or ran the whole
 	// time ("busy"), or the process is suspended ("stopped") or gone.
 	AppProcess string `json:"appProcess"`
+	// AgentCode is the code the native Android agent refused a failed fill
+	// with, one of AgentFailureCodes. Absent when the agent sent no such
+	// reply and for every other operation. It never decides the layer.
+	AgentCode string `json:"agentCode,omitempty"`
 }
+
+// AgentFailureCodes lists the closed codes a 9lives device agent answers a
+// refused request with.
+var AgentFailureCodes = []string{"invalid", "expired", "missing", "ambiguous", "unsupported", "notHittable", "changed", "clickRefused",
+	"focusRefused", "focusLost", "focusDetached", "fieldChanged", "windowChanged", "fieldReplaced", "writeRefused", "readChanged", "notPersisted"}
 
 // Failure layers; see TargetLayer.
 const (
@@ -650,6 +659,9 @@ type FailedTestSummary struct {
 	// unknown); the receipt's targetLayers entry for the test has the
 	// evidence. Absent when no probe ran.
 	Layer string `json:"layer,omitempty"`
+	// AgentCode is that entry's code from the native Android agent for a
+	// refused fill.
+	AgentCode string `json:"agentCode,omitempty"`
 	// FailedSteps counts the failed steps of the last completed attempt and
 	// Attempts the test's Playwright attempts in this receipt's attempt.
 	FailedSteps int `json:"failedSteps,omitempty"`

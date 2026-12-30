@@ -252,7 +252,7 @@ public final class Agent extends Instrumentation {
                     result = read();
                 } catch (Failure e) {
                     String code = e.getMessage();
-                    if (!"changed".equals(code) && !"missing".equals(code) && !"notHittable".equals(code)) throw e;
+                    if (!"changed".equals(code) && !"missing".equals(code) && !"notHittable".equals(code) && !"focusLost".equals(code)) throw e;
                     if (attempt >= 19 || end - now() <= 100) throw e;
                     pause(100);
                     continue;
@@ -339,7 +339,9 @@ public final class Agent extends Instrumentation {
                 AccessibilityWindowInfo active = field.getWindow();
                 if (active == null || !active.isFocused() || !active.isActive() ||
                         !field.isVisibleToUser() || !field.isEnabled() ||
-                        (!field.isFocused() && (requireFocus || !field.isFocusable()))) throw new Failure("notHittable");
+                        (!requireFocus && !field.isFocused() && !field.isFocusable())) throw new Failure("notHittable");
+                // The field is still actionable. Only its input focus is gone.
+                if (requireFocus && !field.isFocused()) throw new Failure("focusLost");
                 return field;
             }
         }.resolve();

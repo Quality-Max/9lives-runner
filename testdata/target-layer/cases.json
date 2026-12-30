@@ -784,6 +784,213 @@
     "snapshot": "ok",
     "appTree": "unread"
    }
+  },
+  {
+   "name": "an agent code outside the closed set",
+   "record": {
+    "operation": "fill",
+    "reason": "operation_failed",
+    "layer": "unknown",
+    "probeMs": 420,
+    "server": "unread",
+    "agent": "alive",
+    "command": "failed",
+    "lookupBefore": "ok",
+    "control": "present",
+    "twin": "unread",
+    "snapshot": "ok",
+    "appTree": "unread",
+    "appProcess": "unread",
+    "agentCode": "keyboardLost"
+   }
+  },
+  {
+   "name": "text in the agent code",
+   "record": {
+    "operation": "fill",
+    "reason": "operation_failed",
+    "layer": "unknown",
+    "probeMs": 420,
+    "server": "unread",
+    "agent": "alive",
+    "command": "failed",
+    "lookupBefore": "ok",
+    "control": "present",
+    "twin": "unread",
+    "snapshot": "ok",
+    "appTree": "unread",
+    "appProcess": "unread",
+    "agentCode": "private field value"
+   }
+  },
+  {
+   "name": "an empty agent code",
+   "record": {
+    "operation": "fill",
+    "reason": "operation_failed",
+    "layer": "unknown",
+    "probeMs": 420,
+    "server": "unread",
+    "agent": "alive",
+    "command": "failed",
+    "lookupBefore": "ok",
+    "control": "present",
+    "twin": "unread",
+    "snapshot": "ok",
+    "appTree": "unread",
+    "appProcess": "unread",
+    "agentCode": ""
+   }
+  },
+  {
+   "name": "a null agent code",
+   "record": {
+    "operation": "fill",
+    "reason": "operation_failed",
+    "layer": "unknown",
+    "probeMs": 420,
+    "server": "unread",
+    "agent": "alive",
+    "command": "failed",
+    "lookupBefore": "ok",
+    "control": "present",
+    "twin": "unread",
+    "snapshot": "ok",
+    "appTree": "unread",
+    "appProcess": "unread",
+    "agentCode": null
+   }
+  },
+  {
+   "name": "an agent code that is not a string",
+   "record": {
+    "operation": "fill",
+    "reason": "operation_failed",
+    "layer": "unknown",
+    "probeMs": 420,
+    "server": "unread",
+    "agent": "alive",
+    "command": "failed",
+    "lookupBefore": "ok",
+    "control": "present",
+    "twin": "unread",
+    "snapshot": "ok",
+    "appTree": "unread",
+    "appProcess": "unread",
+    "agentCode": 7
+   }
+  },
+  {
+   "name": "an agent code for another operation",
+   "record": {
+    "operation": "tap",
+    "reason": "operation_failed",
+    "layer": "unknown",
+    "probeMs": 420,
+    "server": "unread",
+    "agent": "alive",
+    "command": "failed",
+    "lookupBefore": "ok",
+    "control": "present",
+    "twin": "unread",
+    "snapshot": "ok",
+    "appTree": "unread",
+    "appProcess": "unread",
+    "agentCode": "focusLost"
+   }
+  },
+  {
+   "name": "an agent code for a missing control",
+   "record": {
+    "operation": "fill",
+    "reason": "missing_test_id",
+    "layer": "unknown",
+    "probeMs": 420,
+    "server": "unread",
+    "agent": "alive",
+    "command": "failed",
+    "lookupBefore": "ok",
+    "control": "present",
+    "twin": "unread",
+    "snapshot": "ok",
+    "appTree": "unread",
+    "appProcess": "unread",
+    "agentCode": "focusLost"
+   }
+  },
+  {
+   "name": "an agent code for an expired operation",
+   "record": {
+    "operation": "fill",
+    "reason": "operation_timeout",
+    "layer": "unknown",
+    "probeMs": 420,
+    "server": "unread",
+    "agent": "alive",
+    "command": "failed",
+    "lookupBefore": "ok",
+    "control": "present",
+    "twin": "unread",
+    "snapshot": "ok",
+    "appTree": "unread",
+    "appProcess": "unread",
+    "agentCode": "focusLost"
+   }
+  },
+  {
+   "name": "an agent code without a failed command",
+   "record": {
+    "operation": "fill",
+    "reason": "operation_failed",
+    "layer": "app",
+    "probeMs": 420,
+    "server": "unread",
+    "agent": "alive",
+    "command": "none",
+    "lookupBefore": "ok",
+    "control": "present",
+    "twin": "unread",
+    "snapshot": "ok",
+    "appTree": "unread",
+    "appProcess": "unread",
+    "agentCode": "focusLost"
+   }
   }
- ]
+ ],
+ "agentCodes": {
+  "record": {
+   "operation": "fill",
+   "reason": "operation_failed",
+   "layer": "unknown",
+   "probeMs": 420,
+   "server": "unread",
+   "agent": "alive",
+   "command": "failed",
+   "lookupBefore": "ok",
+   "control": "present",
+   "twin": "unread",
+   "snapshot": "ok",
+   "appTree": "unread",
+   "appProcess": "unread"
+  },
+  "codes": [
+   "invalid",
+   "expired",
+   "missing",
+   "ambiguous",
+   "unsupported",
+   "notHittable",
+   "changed",
+   "clickRefused",
+   "focusRefused",
+   "focusLost",
+   "focusDetached",
+   "fieldChanged",
+   "windowChanged",
+   "fieldReplaced",
+   "writeRefused",
+   "readChanged",
+   "notPersisted"
+  ]
+ }
 }

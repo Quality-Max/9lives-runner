@@ -92,8 +92,9 @@ type testState struct {
 	diagnostic       bool
 	// layer is the layer a driver's probes named for the test's failed
 	// operation; at most one record per test. layerOperation and
-	// layerReason are the operation and stop reason it was probed for.
-	layer, layerOperation, layerReason string
+	// layerReason are the operation and stop reason it was probed for;
+	// agentCode is its code for a refused Android fill.
+	layer, layerOperation, layerReason, agentCode string
 	// reportedAttempt counts the assertion steps the worker reported as passed
 	// in the attempt in progress; reportedFinal and finalStatus keep the last
 	// completed attempt's count and status.
@@ -306,10 +307,11 @@ func validate(raw []byte, identity runner.AttemptIdentity, skipPins map[string]b
 			frame.Diagnostic.TestID = frame.TestID
 			validation.TargetDiagnostics = append(validation.TargetDiagnostics, *frame.Diagnostic)
 		case "target_layer":
-			if !nativeTarget(identity.Target) || summarizing || state == nil || !state.active || frame.Retry != state.retry || state.layer != "" || frame.Layer == nil || !validTargetLayer(*frame.Layer) {
+			if !nativeTarget(identity.Target) || summarizing || state == nil || !state.active || frame.Retry != state.retry || state.layer != "" || frame.Layer == nil || !validTargetLayer(*frame.Layer) ||
+				(frame.Layer.AgentCode != "" && !strings.HasPrefix(identity.Target, "android:")) {
 				return invalid("missing, foreign, repeated or malformed target layer record")
 			}
-			state.layer, state.layerOperation, state.layerReason = frame.Layer.Layer, frame.Layer.Operation, frame.Layer.Reason
+			state.layer, state.layerOperation, state.layerReason, state.agentCode = frame.Layer.Layer, frame.Layer.Operation, frame.Layer.Reason, frame.Layer.AgentCode
 			frame.Layer.TestID = frame.TestID
 			validation.TargetLayers = append(validation.TargetLayers, *frame.Layer)
 		case "step_end":
@@ -578,25 +580,26 @@ func failedTest(id string, state *testState) runner.FailedTestSummary {
 	if step.operation == "open" {
 		phase = state.setupPhase
 	}
+	layer, agentCode := failedLayer(step, state)
 	return runner.FailedTestSummary{
 		TestID: id, Status: state.finalStatus,
 		Class: runner.EngineFailureClass(state.finalStatus, step.category, step.reason, state.setupClass),
 		Step:  step.category, Operation: step.operation, Control: step.control, Reason: step.reason,
 		Setup: state.setupClass, SetupPhase: phase,
-		Layer:       failedLayer(step, state),
+		Layer: layer, AgentCode: agentCode,
 		FailedSteps: min(step.count, runner.MaxFailureSummaryCount), Attempts: len(state.statuses),
 	}
 }
 
-// failedLayer names the probed layer beside the step it was probed for: the
+// failedLayer names the probed layer and agent code beside the step it was probed for: the
 // probe follows one failed target operation, so a failure attributed to
 // another step, or to that operation for another reason, carries none. The
 // record itself stays in the receipt either way.
-func failedLayer(step failedStep, state *testState) string {
+func failedLayer(step failedStep, state *testState) (layer, agentCode string) {
 	if step.operation == "" || step.operation != state.layerOperation || step.reason != state.layerReason {
-		return ""
+		return "", ""
 	}
-	return state.layer
+	return state.layer, state.agentCode
 }
 
 // Match Playwright test.outcome(): an expected attempt after an unexpected
@@ -852,11 +855,22 @@ func decodeEvent(raw []byte) (event, error) {
 		}
 	}
 	if value := values["layer"]; value != nil {
-		// Every field is required and nothing else is allowed: an omitted
-		// token must not read as an empty one.
+		// Every field but agentCode is required and nothing else is allowed:
+		// an omitted token must not read as an empty one.
 		var layer map[string]json.RawMessage
 		keys := []string{"operation", "reason", "layer", "probeMs", "server", "agent", "command", "lookupBefore", "control", "twin", "snapshot", "appTree", "appProcess"}
-		if json.Unmarshal(value, &layer) != nil || len(layer) != len(keys) {
+		if json.Unmarshal(value, &layer) != nil {
+			return frame, fmt.Errorf("invalid layer")
+		}
+		if raw, ok := layer["agentCode"]; ok {
+			// Present means named: an empty code is not the same as none.
+			var code string
+			if json.Unmarshal(raw, &code) != nil || code == "" {
+				return frame, fmt.Errorf("invalid layer")
+			}
+			keys = append(keys, "agentCode")
+		}
+		if len(layer) != len(keys) {
 			return frame, fmt.Errorf("invalid layer")
 		}
 		for _, key := range keys {
@@ -913,6 +927,9 @@ func validTargetLayer(l runner.TargetLayer) bool {
 		if !oneOf(value, runner.LayerEvidence[field]...) {
 			return false
 		}
+	}
+	if l.AgentCode != "" && (!oneOf(l.AgentCode, runner.AgentFailureCodes...) || l.Operation != "fill" || l.Reason != "operation_failed" || l.Command != "failed") {
+		return false
 	}
 	return l.TestID == "" && (oneOf(l.Operation, targetActions...) || oneOf(l.Operation, targetAssertions...)) && stopReason.MatchString(l.Reason) &&
 		l.ProbeMS >= 0 && l.ProbeMS <= 8_000 && l.Layer == runner.ClassifyLayer(l) &&

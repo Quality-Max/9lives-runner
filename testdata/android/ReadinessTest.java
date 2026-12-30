@@ -82,6 +82,8 @@ public final class ReadinessTest {
         expect("ready", 1, "ready");
         expect("ready", 4, "changed", "missing", "notHittable", "ready");
         expect("notHittable", 20, "notHittable");
+        expect("ready", 3, "focusLost", "focusLost", "ready");
+        expect("focusLost", 20, "focusLost");
         Agent.Readiness<String> slow = new Agent.Readiness<String>() {
             long time;
             @Override long now() { return time; }

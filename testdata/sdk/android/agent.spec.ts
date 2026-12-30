@@ -8,7 +8,7 @@ import {resolve} from 'node:path';
 const scenario = process.env.NINELIVES_ANDROID_CASE ?? 'healthy';
 const mode = scenario === 'late-frame' || scenario === 'late-label' ? 'healthy' : scenario;
 const fault = mode === 'agent-lost' || mode === 'app-gone';
-if (!fault && !['healthy', 'defect', 'state-defect', 'ambiguous', 'missing'].includes(mode)) throw new Error('invalid fixture');
+if (!fault && !['healthy', 'defect', 'state-defect', 'ambiguous', 'missing', 'focus-lost', 'recreated'].includes(mode)) throw new Error('invalid fixture');
 const base = resolve(__dirname, '../../../.context');
 const fixture = JSON.parse(readFileSync(resolve(base, 'android-fixture', fault ? 'healthy' : scenario, 'build.json'), 'utf8'));
 const buttonLabels = {transferButton: 'SEND SYNTHETIC TRANSFER'};

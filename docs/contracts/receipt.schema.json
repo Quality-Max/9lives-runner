@@ -294,6 +294,9 @@
     },
     "FailedTestSummary": {
       "properties": {
+        "agentCode": {
+          "type": "string"
+        },
         "attempts": {
           "type": "integer"
         },
@@ -697,6 +700,9 @@
     "TargetLayer": {
       "properties": {
         "agent": {
+          "type": "string"
+        },
+        "agentCode": {
           "type": "string"
         },
         "appProcess": {

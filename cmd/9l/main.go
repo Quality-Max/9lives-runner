@@ -1905,7 +1905,11 @@ func printFailureSummary(w io.Writer, summary runner.FailureSummary) {
 			}
 		}
 		if test.Layer != "" {
-			line += " (layer " + test.Layer + ")"
+			line += " (layer " + test.Layer
+			if test.AgentCode != "" {
+				line += ", agent code " + test.AgentCode
+			}
+			line += ")"
 		}
 		fmt.Fprintf(w, "           ✗ %s\n", receiptReason(line))
 	}
@@ -2128,6 +2132,9 @@ func layerSummary(l runner.TargetLayer) string {
 	}
 	if l.AppProcess != "unread" {
 		observed = append(observed, "app's process "+l.AppProcess)
+	}
+	if l.AgentCode != "" {
+		observed = append(observed, "agent code "+l.AgentCode)
 	}
 	return fmt.Sprintf("layer %s (%s %s): %s; %s", l.Layer, l.Operation, l.Reason, meaning, strings.Join(observed, ", "))
 }

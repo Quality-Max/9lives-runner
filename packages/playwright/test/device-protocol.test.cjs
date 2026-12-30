@@ -524,6 +524,58 @@ test('Android single-read visibility rejects ambiguity, disconnection and invali
   }
 });
 
+test('a refused Android fill keeps the agent code and is sent once', async t => {
+  const {test: base} = require('@playwright/test');
+  const {TargetApp, targetCapabilities} = require('../dist/targets');
+  const {targetVersion} = require('../dist/protocol');
+  const {validTargetLayer, targetLayerType} = require('../dist/target-setup');
+  const attached = [];
+  t.mock.method(base, 'step', (_, body) => body());
+  t.mock.method(base, 'info', () => ({attach: async (name, value) => { attached.push([name, value]); }}));
+  // kind, operation, reply to the operation -> stop reason, code, layer
+  for (const [platform, operation, reply, reason, code, layer] of [
+    ['android', 'fill', ['error', 'focusLost'], 'operation_failed', 'focusLost', 'unknown'],
+    ['android', 'fill', ['error', 'windowChanged'], 'operation_failed', 'windowChanged', 'unknown'],
+    ['android', 'fill', ['error', 'notPersisted'], 'operation_failed', 'notPersisted', 'unknown'],
+    ['android', 'fill', 'close', 'operation_failed', undefined, 'automation'],
+    ['android', 'fill', ['error', 'private field value'], 'operation_failed', undefined, 'unknown'],
+    ['android', 'fill', 'absent', 'missing_test_id', undefined, 'unknown'],
+    ['android', 'tap', ['error', 'clickRefused'], 'operation_failed', undefined, 'unknown'],
+    ['ios', 'fill', ['error', 'changed'], 'operation_failed', undefined, 'unknown'],
+  ]) {
+    const name = [platform, operation, reply].join(' ');
+    const {peer, channel} = await connected();
+    const actions = deviceAgentActions(() => channel, async () => 'running', platform);
+    const driver = {version: targetVersion, kind: platform, appId: 'test', capabilities: targetCapabilities,
+      observeTestId: actions.observeTestId, probe: actions.probe, async close() { channel.close(); }};
+    const app = new TargetApp(driver, driver, {deadlineMs: Date.now() + 5000});
+    attached.length = 0;
+    peer.write = line => {
+      Peer.prototype.write.call(peer, line);
+      const op = peer.sent.at(-1)[2];
+      if (op === 'count') peer.answer('ok', reply === 'absent' ? '0' : '1');
+      else if (op === 'ping') peer.answer('ok');
+      else if (op === 'snapshot') peer.answer('ok', 'true');
+      else if (op === 'label') peer.answer('ok', 'false');
+      else if (reply === 'close') peer.emit('close');
+      else peer.answer(...reply);
+    };
+    try {
+      const control = app.getByTestId('recipient');
+      const options = {timeoutMs: 1000};
+      await assert.rejects(operation === 'fill' ? control.fill('Ada', options) : control.tap(options), new RegExp(reason), name);
+      assert.equal(peer.sent.filter(frame => frame[2] === operation).length, reply === 'absent' ? 0 : 1, name);
+      const layers = attached.filter(([type]) => type === '9l.target-layer');
+      assert.equal(layers.length, 1, name);
+      assert.equal(layers[0][1].contentType, targetLayerType);
+      const record = JSON.parse(layers[0][1].body);
+      assert.ok(validTargetLayer(record), name);
+      assert.deepEqual([record.operation, record.reason, record.agentCode, record.layer], [operation, reason, code, layer], name);
+      assert.ok(!String(layers[0][1].body).includes('private') && !String(layers[0][1].body).includes('Ada'), name);
+    } finally { await app.close(); }
+  }
+});
+
 test('hidden assertions stop on a disconnected device but retry stale snapshots on a live session', async t => {
   const {test: base} = require('@playwright/test');
   const {TargetApp, targetCapabilities} = require('../dist/targets');
