@@ -298,7 +298,15 @@ and run a checkout spec through the downloaded binary with
 `9l run <spec> --sdk --format json`. It must pass with a validated receipt,
 and a deliberately broken copy of the spec must fail.
 
-**7. Report** the tag and commit, the release run ID (with any rerun and its
+**7. Move the launcher pin** after a stable release, in a follow-up pull
+request. `node scripts/release-version.cjs --launcher` sets the version in
+`packages/cli/package.json` and the `@9l/cli` pins in `docs/install.md` and
+`docs/mcp.md` to the declared release. It cannot be part of step 2: the
+`Verified CLI launcher` workflow downloads the release that the package names,
+and that release does not exist yet. The pull request does not publish
+`@9l/cli`; see [Publish the launcher](#publish-the-launcher).
+
+**8. Report** the tag and commit, the release run ID (with any rerun and its
 reason), and each step 6 check as passed, failed or not run.
 
 ### Release-day README checklist
@@ -402,6 +410,23 @@ gh secret delete SDK_RELEASE_TAG_KEY
 Never push a `v<version>` tag for a version npm already has from other source:
 npm rejects republishing a version, so the `npm` job fails after the CLI was
 released. Binary archives include the root LICENSE and NOTICE.
+
+## Publish the launcher
+
+No workflow publishes `@9l/cli`. A maintainer has to:
+
+1. Approve the first publication, and choose whether later versions are
+   published by hand or by a workflow. A workflow must publish after the
+   GitHub Release exists, because the package runs that release.
+2. Check the package that would be published. It must name a published stable
+   release, and the `Verified CLI launcher` workflow must have passed on all
+   six platforms for the commit it is packed from.
+3. Publish that tarball with two-factor authentication. A trusted publisher
+   needs an existing package, so it can be configured only after this. Local
+   publication has no npm provenance.
+4. Run the pinned `npx` command from an empty directory with an empty npm
+   cache, then remove "proposed" from [the MCP guide](mcp.md#use-an-exact-npm-launcher-version)
+   and the approval note from [the installation guide](install.md#version-pinned-launcher).
 
 ## Repository rename checklist
 

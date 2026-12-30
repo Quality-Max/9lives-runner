@@ -5,7 +5,7 @@ const path = require('node:path');
 const test = require('node:test');
 const crypto = require('node:crypto');
 const {spawnSync} = require('node:child_process');
-const {semver, declaredVersions, releaseVersion, releaseChannel, compareVersions, setReleaseVersion, documentation, documentedVersions, documentationDrift, syncDocumentation} = require('./release-version.cjs');
+const {semver, declaredVersions, releaseVersion, releaseChannel, compareVersions, setReleaseVersion, documentation, documentedVersions, documentationDrift, syncDocumentation, launcherPins, syncLauncher} = require('./release-version.cjs');
 
 const root = path.resolve(__dirname, '..');
 
@@ -361,6 +361,47 @@ test('--set refuses reworded, repeated or later documentation before writing any
   // Later than the release being set: the documentation would move backwards.
   refuse((copy, v) => edit(copy, 'README.md', `| CLI and \`@9l/playwright\` | ${v}, released`, '| CLI and `@9l/playwright` | 99.0.0, released'),
     /README\.md: the release mention .* names 99\.0\.0, later than /);
+});
+
+test('the launcher examples pin the launcher version, which is no later than the release', () => {
+  const {version, drift} = launcherPins();
+  assert.deepEqual(drift, []);
+  assert.equal(releaseChannel(version), 'latest');
+  assert.ok(compareVersions(version, releaseVersion()) <= 0, `launcher ${version} names an unprepared release`);
+});
+
+test('--launcher moves the manifest and every pin to the declared release, and refuses otherwise without writing', () => {
+  const files = ['packages/cli/package.json', 'docs/install.md', 'docs/mcp.md'];
+  const tree = (declared, pinned, mcp = `npx @9l/cli@${pinned} mcp\n@9l/cli@${pinned}\n`) => versionTree(declared, {
+    [files[0]]: `{\n  "name": "@9l/cli",\n  "version": "${pinned}"\n}\n`,
+    [files[1]]: `9l-cli-${pinned}.tgz since 0.6.0\n`,
+    [files[2]]: mcp,
+  });
+  const check = (copy, run) => {
+    try { run(copy); } finally { fs.rmSync(copy, {recursive: true, force: true}); }
+  };
+  check(tree('0.7.1', '0.6.9'), copy => {
+    // Preparing a release leaves the pin on the published one.
+    const pinned = readAll(copy, files);
+    setReleaseVersion('0.8.0', {root: copy, refreshLockfile: fakeNpm([]), docs: noDocs});
+    assert.deepEqual(readAll(copy, files), pinned);
+
+    assert.deepEqual(syncLauncher(copy), {from: '0.6.9', to: '0.8.0', files});
+    assert.deepEqual(launcherPins(copy), {version: '0.8.0', drift: []});
+    assert.equal(fs.readFileSync(path.join(copy, files[1]), 'utf8'), '9l-cli-0.8.0.tgz since 0.6.0\n');
+    assert.deepEqual(syncLauncher(copy).files, []);
+    fs.appendFileSync(path.join(copy, files[2]), '@9l/cli@0.7.1\n');
+    assert.deepEqual(launcherPins(copy).drift, ['docs/mcp.md: @9l/cli@0.7.1, not 0.8.0']);
+  });
+  for (const [args, reason] of [
+    [['0.8.0-beta.1', '0.7.1'], /pins stable releases/],
+    [['0.7.1', '0.8.0'], /names 0\.8\.0, later than 0\.7\.1/],
+    [['0.8.0', '0.7.1', 'no example\n'], /docs\/mcp\.md: expected an @9l\/cli pin/],
+  ]) check(tree(...args), copy => {
+    const before = readAll(copy, files);
+    assert.throws(() => syncLauncher(copy), reason);
+    assert.deepEqual(readAll(copy, files), before);
+  });
 });
 
 test('a stable mention does not take the first part of a beta or of a longer version, and * stays on its line', () => {
