@@ -10,6 +10,7 @@ exports.validateHttpUrl = validateHttpUrl;
 exports.loadPlaywright = loadPlaywright;
 exports.browserType = browserType;
 exports.missingBrowserError = missingBrowserError;
+exports.navigationError = navigationError;
 exports.browserContextOptions = browserContextOptions;
 exports.withPage = withPage;
 exports.resolveWorkspaceStorageStatePath = resolveWorkspaceStorageStatePath;
@@ -177,6 +178,13 @@ function missingBrowserError(error, browserName) {
         `Install the matching build with: ${(0, doctor_1.browserInstallCommand)(browserName)}. ` +
         `On Linux, if system libraries are missing, rerun the same command with --with-deps.`);
 }
+/** A failed navigation as one message that echoes no target URL, query parameter or Playwright call log. */
+function navigationError(error) {
+    if (error instanceof Error && (error.name === 'TimeoutError' || /net::ERR_|NS_ERROR_|Navigation failed/.test(error.message))) {
+        return new Error('Target could not be reached. Start the application and check its URL and published port. For an explicit loopback URL, opt in with --allow-private-network (MCP: allow_private_network:true).');
+    }
+    return error;
+}
 function browserContextOptions(viewport) {
     return { viewport: viewport ?? exports.DEFAULT_VIEWPORT, serviceWorkers: 'block' };
 }
@@ -225,11 +233,7 @@ async function withPage(options, fn) {
             await page.goto(validateHttpUrl(options.url), { waitUntil: 'domcontentloaded', timeout: 30_000 });
         }
         catch (error) {
-            // Do not echo target URLs, query parameters or Playwright call logs.
-            if (error instanceof Error && (error.name === 'TimeoutError' || /net::ERR_|NS_ERROR_|Navigation failed/.test(error.message))) {
-                throw new Error('Target could not be reached. Start the application and check its URL and published port. For an explicit loopback URL, opt in with --allow-private-network (MCP: allow_private_network:true).');
-            }
-            throw error;
+            throw navigationError(error);
         }
         return await fn(page, browser);
     }
@@ -433,18 +437,25 @@ function withFingerprints(findings) {
  * makes "did my change introduce anything new?" depend on the reader's
  * diligence. It also blocks CI: a pipeline can gate on "new findings since
  * baseline" but not on "findingCount > 0" once known-benign findings exist.
+ *
+ * `covered` says whether this scan fully ran the check behind a baseline
+ * finding. Without that, a check that was skipped or stopped would report all
+ * of its earlier findings as fixed.
  */
-function diffFindings(current, baseline) {
+function diffFindings(current, baseline, covered = () => true) {
     const currentById = new Map(withFingerprints(current).map((finding) => [finding.id, finding]));
     const baselineById = new Map(withFingerprints(baseline).map((finding) => [finding.id, finding]));
     const fresh = [...currentById].filter(([id]) => !baselineById.has(id)).map(([, finding]) => finding);
     const unchanged = [...currentById].filter(([id]) => baselineById.has(id)).map(([, finding]) => finding);
-    const fixed = [...baselineById].filter(([id]) => !currentById.has(id)).map(([, finding]) => finding);
+    const absent = [...baselineById].filter(([id]) => !currentById.has(id)).map(([, finding]) => finding);
+    const fixed = absent.filter(covered);
+    const notCompared = absent.filter((finding) => !covered(finding));
     const count = (items, noun) => `${items.length} ${noun}${items.length === 1 ? '' : 's'}`;
-    const verdict = fresh.length === 0
+    const unknown = notCompared.length > 0 ? ` ${count(notCompared, 'baseline finding')} not compared: the check did not fully run.` : '';
+    const verdict = (fresh.length === 0
         ? `No new findings since baseline${fixed.length > 0 ? `; ${count(fixed, 'finding')} fixed` : ''}.`
-        : `${count(fresh, 'new finding')} since baseline${fixed.length > 0 ? `, ${count(fixed, 'finding')} fixed` : ''}.`;
-    return { fixed, new: fresh, unchanged, verdict };
+        : `${count(fresh, 'new finding')} since baseline${fixed.length > 0 ? `, ${count(fixed, 'finding')} fixed` : ''}.`) + unknown;
+    return { fixed, new: fresh, unchanged, ...(notCompared.length > 0 ? { notCompared } : {}), verdict };
 }
 function scoreFromFindings(findings) {
     const penalty = findings.reduce((sum, finding) => sum + exports.SEVERITY_WEIGHTS[finding.severity], 0);

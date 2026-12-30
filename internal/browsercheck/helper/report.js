@@ -51,6 +51,20 @@ function scoringLine(scoring) {
     const grades = ['A', 'B', 'C', 'D'].map((grade) => `${grade} ≥ ${scoring.grades[grade]}`).join(', ');
     return `Score: ${scoring.scale.max} minus ${weights} finding, floored at ${scoring.scale.min}. Grades: ${grades}, else F.`;
 }
+/** Whether every requested check ran, then each one that did not or ran within a limit. */
+function coverageLines(coverage) {
+    if (!coverage)
+        return [];
+    const completed = coverage.checks.filter((entry) => entry.status === 'completed').length;
+    const lines = [`**Coverage:** ${coverage.complete ? '' : '⚠️ incomplete, '}${completed} of ${coverage.checks.length} checks completed`, ''];
+    const details = coverage.checks.flatMap((entry) => {
+        const status = entry.status === 'completed' ? [] : [`${entry.status === 'not_run' ? 'not run' : 'incomplete'}: ${entry.reason ?? 'no reason recorded'}`];
+        return [...status, ...(entry.limits ?? [])].map((detail) => `- ${entry.check}: ${detail}`);
+    });
+    if (details.length > 0)
+        lines.push(...details, '');
+    return lines;
+}
 /** A finding's URL lines: the one URL it has, or the list a grouped finding carries. */
 function urlLines(finding) {
     if (finding.url)
@@ -150,13 +164,15 @@ function measurementLines(metrics) {
  */
 function renderIssues(result, opts = {}) {
     const date = (opts.now ?? new Date()).toISOString().slice(0, 10);
+    const unfinished = (result.coverage?.checks ?? []).filter((entry) => entry.status === 'incomplete').map((entry) => entry.check);
+    const preamble = unfinished.length > 0 ? `<!-- 9lives: scan incomplete; not fully checked: ${unfinished.join(', ')} -->\n` : '';
     const floor = opts.minSeverity ? common_1.SEVERITY_RANK[opts.minSeverity] : common_1.SEVERITY_RANK.info;
     const selected = [...result.findings]
         .filter((finding) => common_1.SEVERITY_RANK[finding.severity] <= floor)
         .sort((a, b) => common_1.SEVERITY_RANK[a.severity] - common_1.SEVERITY_RANK[b.severity] || a.category.localeCompare(b.category));
     if (selected.length === 0) {
         const qualifier = opts.minSeverity ? ` at or above ${opts.minSeverity}` : '';
-        return `<!-- 9lives: no findings${qualifier} for ${result.url} on ${date} -->\n`;
+        return `${preamble}<!-- 9lives: no findings${qualifier} for ${result.url} on ${date} -->\n`;
     }
     const blocks = selected.map((finding, index) => {
         // Where the problem is: a selector when the finding has one, the URL when it
@@ -201,7 +217,7 @@ function renderIssues(result, opts = {}) {
             `Severity ${finding.severity}, category ${finding.category}.`);
         return lines.join('\n');
     });
-    return `${blocks.join('\n\n---\n\n')}\n`;
+    return `${preamble}${blocks.join('\n\n---\n\n')}\n`;
 }
 /** Render a scan result as a shareable Markdown report. */
 function renderReport(result, opts = {}) {
@@ -219,6 +235,7 @@ function renderReport(result, opts = {}) {
     lines.push('');
     lines.push(`_${scoringLine(scoring)}_`);
     lines.push('');
+    lines.push(...coverageLines(result.coverage));
     // The verdict goes above the tables: when a baseline was supplied, "did this
     // change introduce anything?" is the question the reader came with.
     if (result.delta) {
@@ -247,8 +264,10 @@ function renderReport(result, opts = {}) {
     const busiest = Math.max(0, ...counts.map((entry) => entry.matched.length));
     const rows = counts.map(({ meta, matched }) => {
         const worst = worstSeverity(matched);
+        const status = result.coverage?.checks.find((entry) => entry.check === meta.check)?.status ?? 'completed';
+        const note = status === 'completed' ? '' : status === 'not_run' ? ' (not run)' : ' (incomplete)';
         const bar = busiest > 0 ? ` \`${meter(matched.length, busiest, 10)}\`` : '';
-        return `| ${meta.label} |${bar} ${matched.length} | ${worst ? `${SEVERITY_EMOJI[worst]} ${worst}` : '—'} |`;
+        return `| ${meta.label} |${bar} ${matched.length} | ${worst ? `${SEVERITY_EMOJI[worst]} ${worst}` : '—'}${note} |`;
     });
     if (rows.length) {
         lines.push('| Category | Issues | Worst |');
@@ -260,7 +279,7 @@ function renderReport(result, opts = {}) {
     if (result.findings.length === 0) {
         lines.push('---');
         lines.push('');
-        lines.push('✅ No issues found in the checks that ran.');
+        lines.push(result.coverage?.complete === false ? '⚠️ No issues found, but the scan is incomplete.' : '✅ No issues found in the checks that ran.');
     }
     else {
         const sorted = [...result.findings].sort((a, b) => common_1.SEVERITY_RANK[a.severity] - common_1.SEVERITY_RANK[b.severity] || a.category.localeCompare(b.category));

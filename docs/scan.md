@@ -8,6 +8,7 @@ fixes:
 ```sh
 9l scan https://your-app.dev --format markdown
 9l scan http://localhost:3000/ --allow-private-network --format json --out scan.json
+9l scan http://localhost:3000/ --allow-private-network --fail-on high
 9l scan http://localhost:3000/ --allow-private-network --baseline scan.json --fail-on-new
 9l inspect http://localhost:3000/login --allow-private-network
 ```
@@ -42,6 +43,74 @@ verdict. A page behind a login is checked with a Playwright storage-state
 file and `--acknowledge-private-content`. Loopback targets need
 `--allow-private-network`; other private addresses stay blocked. Scans are
 observations from one cold page load, not test results.
+
+## Gate a pipeline
+
+Two opt-in policies decide whether findings fail the scan. Without either,
+findings are reported and not judged.
+
+```sh
+# No baseline yet: fail on any high or critical finding.
+9l scan http://localhost:3000/ --allow-private-network --fail-on high
+
+# Fail only on regressions against an accepted scan.
+9l scan http://localhost:3000/ --allow-private-network --baseline baseline.json --fail-on-new
+
+# Both: no regression of any severity, and nothing high or critical at all.
+9l scan http://localhost:3000/ --allow-private-network --baseline baseline.json --fail-on-new --fail-on high
+```
+
+- `--fail-on <severity>` is absolute. It counts every finding at or above
+  `critical`, `high`, `medium`, `low` or `info`, including findings already
+  in `--baseline`. Accepting a finding in a baseline does not exempt it.
+- `--fail-on-new` is regression-only. It counts every finding absent from
+  `--baseline`, whatever its severity. A finding keeps its identity when its
+  severity changes, so a finding that became more severe is not new; add
+  `--fail-on` to catch it.
+- Together they are independent, and violating either one fails the scan.
+  There is no "new and at least high" rule.
+- Scans have no suppressions. `--min-severity` only filters what
+  `--format issue` prints and never changes the verdict.
+
+Every report states one verdict, and the exit code follows it:
+
+| Verdict | Exit | Meaning |
+| --- | --- | --- |
+| `PASS` | 0 | Every requested check completed and no policy was violated |
+| `FAIL` | 1 | A policy was violated, even if another check did not finish |
+| none | 2 | Invalid arguments, including an unknown severity or an unusable baseline; no browser started |
+| `INCOMPLETE` | 3 | No policy violation was found, but a requested check did not finish, or there is no result |
+
+Every check that runs is required: all nine by default, or those named by
+`--checks`. `INCOMPLETE` applies with or without a policy, when:
+
+- the target is unreachable or refused, the browser is missing, or
+  `--timeout` passed. The report then has no findings or score;
+- the target answered with HTTP 400 or above. The findings describe an error
+  page, so this is `INCOMPLETE` even when they would violate a policy;
+- the page did not finish loading in 30 seconds. A page that keeps polling
+  but has loaded is checked normally;
+- a check stopped, or the browser gave no value for LCP, CLS, TTFB or FCP.
+  The other checks still run and are reported. A page that never paints
+  text or an image has no such values; leave `performance` out of
+  `--checks` for it.
+
+The JSON result has `verdict`, `verdictReasons`, `policy` with the violating
+counts, and `coverage`: whether the page was `served` and `loaded`, and the
+`status` of each check (`completed`, `incomplete` with a `reason`, or
+`not_run` for `links` with `--max-links 0`). `limits` lists declared bounds
+that do not change the verdict, such as links beyond `--max-links`, links
+that gave no HTTP answer (reported as medium findings) or responses that hid
+their size. Read them before treating `PASS` as full coverage.
+
+A baseline must be a complete scan result. A file that is not one, is
+truncated, comes from an unsupported version or records an incomplete scan is
+refused with exit 2. Baseline findings of a check that did not fully run this
+time are listed in `delta.notCompared`, not as fixed. The page URL is not
+compared, so check that the baseline belongs to the same page. With `--out`
+naming the baseline file, an incomplete scan leaves that file unchanged.
+
+## Screenshots
 
 `9l scan --screenshot` saves a PNG in a private temporary directory and
 reports its path. On macOS and Linux, `9l gc` can reclaim that temporary

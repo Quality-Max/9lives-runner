@@ -209,6 +209,14 @@ export function missingBrowserError(error: unknown, browserName: string): Error 
   );
 }
 
+/** A failed navigation as one message that echoes no target URL, query parameter or Playwright call log. */
+export function navigationError(error: unknown): unknown {
+  if (error instanceof Error && (error.name === 'TimeoutError' || /net::ERR_|NS_ERROR_|Navigation failed/.test(error.message))) {
+    return new Error('Target could not be reached. Start the application and check its URL and published port. For an explicit loopback URL, opt in with --allow-private-network (MCP: allow_private_network:true).');
+  }
+  return error;
+}
+
 export function browserContextOptions(viewport?: Viewport) {
   return { viewport: viewport ?? DEFAULT_VIEWPORT, serviceWorkers: 'block' as const };
 }
@@ -268,11 +276,7 @@ export async function withPage<T>(
     try {
       await page.goto(validateHttpUrl(options.url), { waitUntil: 'domcontentloaded', timeout: 30_000 });
     } catch (error) {
-      // Do not echo target URLs, query parameters or Playwright call logs.
-      if (error instanceof Error && (error.name === 'TimeoutError' || /net::ERR_|NS_ERROR_|Navigation failed/.test(error.message))) {
-        throw new Error('Target could not be reached. Start the application and check its URL and published port. For an explicit loopback URL, opt in with --allow-private-network (MCP: allow_private_network:true).');
-      }
-      throw error;
+      throw navigationError(error);
     }
     return await fn(page, browser);
   } finally {
@@ -491,6 +495,11 @@ export type FindingDelta = {
   fixed: Finding[];
   new: Finding[];
   unchanged: Finding[];
+  /**
+   * Baseline findings absent from this scan whose check did not fully run this
+   * time. They are neither fixed nor unchanged. Absent means none.
+   */
+  notCompared?: Finding[];
   /** One line a human or a CI log can read without opening the arrays. */
   verdict: string;
 };
@@ -503,22 +512,33 @@ export type FindingDelta = {
  * makes "did my change introduce anything new?" depend on the reader's
  * diligence. It also blocks CI: a pipeline can gate on "new findings since
  * baseline" but not on "findingCount > 0" once known-benign findings exist.
+ *
+ * `covered` says whether this scan fully ran the check behind a baseline
+ * finding. Without that, a check that was skipped or stopped would report all
+ * of its earlier findings as fixed.
  */
-export function diffFindings(current: Finding[], baseline: Finding[]): FindingDelta {
+export function diffFindings(
+  current: Finding[],
+  baseline: Finding[],
+  covered: (finding: Finding) => boolean = () => true
+): FindingDelta {
   const currentById = new Map(withFingerprints(current).map((finding) => [finding.id as string, finding]));
   const baselineById = new Map(withFingerprints(baseline).map((finding) => [finding.id as string, finding]));
 
   const fresh = [...currentById].filter(([id]) => !baselineById.has(id)).map(([, finding]) => finding);
   const unchanged = [...currentById].filter(([id]) => baselineById.has(id)).map(([, finding]) => finding);
-  const fixed = [...baselineById].filter(([id]) => !currentById.has(id)).map(([, finding]) => finding);
+  const absent = [...baselineById].filter(([id]) => !currentById.has(id)).map(([, finding]) => finding);
+  const fixed = absent.filter(covered);
+  const notCompared = absent.filter((finding) => !covered(finding));
 
   const count = (items: Finding[], noun: string) => `${items.length} ${noun}${items.length === 1 ? '' : 's'}`;
+  const unknown = notCompared.length > 0 ? ` ${count(notCompared, 'baseline finding')} not compared: the check did not fully run.` : '';
   const verdict =
-    fresh.length === 0
+    (fresh.length === 0
       ? `No new findings since baseline${fixed.length > 0 ? `; ${count(fixed, 'finding')} fixed` : ''}.`
-      : `${count(fresh, 'new finding')} since baseline${fixed.length > 0 ? `, ${count(fixed, 'finding')} fixed` : ''}.`;
+      : `${count(fresh, 'new finding')} since baseline${fixed.length > 0 ? `, ${count(fixed, 'finding')} fixed` : ''}.`) + unknown;
 
-  return { fixed, new: fresh, unchanged, verdict };
+  return { fixed, new: fresh, unchanged, ...(notCompared.length > 0 ? { notCompared } : {}), verdict };
 }
 
 export function scoreFromFindings(findings: Finding[]): number {

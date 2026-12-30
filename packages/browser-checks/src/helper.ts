@@ -6,6 +6,7 @@ import { inspectPage, type InspectPageArgs } from './inspect-page';
 import { type InspectResult, renderInspectReport, renderIssues, renderReport, type ScanResult } from './report';
 import { scanUrl, type ScanUrlArgs } from './scan-url';
 import type { Severity } from './common';
+import { redactSensitiveText } from './redact';
 import { diagnose } from './doctor';
 import { androidChecks } from './android';
 import { inspectAndroid, renderAndroidInspectReport, type InspectAndroidArgs } from './inspect-android';
@@ -55,7 +56,7 @@ export async function handleRequest(request: HelperRequest): Promise<HelperRespo
     }
     return { version: HELPER_PROTOCOL_VERSION, error: 'unknown browser check' };
   } catch (error) {
-    return { version: HELPER_PROTOCOL_VERSION, error: error instanceof Error ? error.message : String(error) };
+    return { version: HELPER_PROTOCOL_VERSION, error: redactSensitiveText(error instanceof Error ? error.message : String(error)) };
   }
 }
 

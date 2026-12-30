@@ -631,6 +631,10 @@
   finding, filtered by `--min-severity`), and `--out` writes the report to a
   file. `--baseline <previous.json>` adds the new, fixed and unchanged
   findings, and `--fail-on-new` exits 1 when there is a new one.
+  `--fail-on <severity>` exits 1 when any finding, accepted in the baseline
+  or not, is at or above that severity. The two policies are independent.
+  Each report states `PASS`, `FAIL` or `INCOMPLETE` and what each check
+  covered; see [gate a pipeline](scan.md#gate-a-pipeline).
   `--weight-budget total_bytes=500000,request_count=40` scans against your
   own page-weight budget (also `render_blocking`, `image_bytes`,
   `script_bytes`).
@@ -683,14 +687,18 @@ only the variables it needs to find Node and the browser; credentials and
 loopback addresses are refused, including through DNS, redirects and page
 subrequests; `--allow-private-network` permits a loopback target such as a
 local dev server, and only its origin. A `--baseline` file must be inside the
-working directory. Both exit 0 with a result, 1 for new findings under
-`--fail-on-new`, 2 for invalid arguments and 3 when no result was produced,
-such as a refused or unreachable target, a missing browser or `--timeout`
-(default 300 s, or `NINELIVES_RUN_TIMEOUT`).
+working directory. `inspect` exits 0 with a result. `scan` exits 0 when every
+requested check completed and no policy was violated, and 1 for a finding
+that `--fail-on` or `--fail-on-new` refuses. Both exit 2 for invalid
+arguments and 3 when no result was produced, such as a refused or unreachable
+target, a missing browser or `--timeout` (default 300 s, or
+`NINELIVES_RUN_TIMEOUT`). `scan` also exits 3 when a requested check did not
+finish or the target answered with an HTTP error.
 
 ```bash
 9l scan https://example.com --format markdown
 9l scan http://localhost:3000/ --allow-private-network --format json --out scan.json
+9l scan http://localhost:3000/ --allow-private-network --fail-on high
 9l scan http://localhost:3000/ --allow-private-network --baseline scan.json --fail-on-new
 9l inspect http://localhost:3000/login --allow-private-network
 9l inspect http://localhost:3000/account --allow-private-network \
