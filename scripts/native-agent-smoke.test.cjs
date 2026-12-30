@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {test} = require('node:test');
-const {smokeCases, installDriver, checkedReceipt, checkedProbe, startupTrace} = require('./native-agent-smoke.cjs');
+const {discardContent, smokeCases, installDriver, checkedReceipt, checkedProbe, startupTrace} = require('./native-agent-smoke.cjs');
 
 test('nightly selection includes every declared fault and rejects mixed or unknown cases', () => {
   const cases = args => smokeCases(args, ['healthy', 'defect'], {defect: [], 'agent-lost': []});
@@ -210,4 +210,32 @@ test('a startup trace prints only known phases and integer milliseconds', () => 
     JSON.stringify({ms: 4, event: 'opened', phases: {boot: 3, secret: 9, server: 'slow', session: 1.5}})].join('\n');
   assert.deepEqual(startupTrace(text), ['open: boot@3ms opened after 4ms (boot=3)']);
   assert.deepEqual(startupTrace(''), []);
+});
+
+test('save-password evidence with login or screen content is removed whatever the outcome', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), '9l-save-password-'));
+  t.after(() => fs.rmSync(root, {recursive: true, force: true}));
+  const evidence = path.join(root, 'case'), log = path.join(evidence, 'run/stdout.log'), report = path.join(root, 'case.json');
+  const write = (file, body) => {
+    fs.mkdirSync(path.dirname(log), {recursive: true});
+    fs.writeFileSync(log, '{"operation":"answer-alert","status":"failed"}\n');
+    fs.writeFileSync(report, '{"outcome":"failed"}');
+    fs.writeFileSync(file, body);
+  };
+  discardContent([evidence, report]); // nothing was written before the run stopped
+  write(report, '{"outcome":"failed"}');
+  discardContent([evidence, report]);
+  assert.ok(fs.existsSync(log) && fs.existsSync(report), 'clean evidence of a failed run is kept');
+  const png = Buffer.from('\x89PNG\r\n\x1a\n', 'latin1');
+  for (const [file, body] of [[log, 'typed ada@example.com'], [log, 'typed synthetic-only'], [report, 'label Not Now'],
+    [log, 'title Save Password?'], [path.join(evidence, 'run/capture.bin'), png], [path.join(evidence, 'run/screen.png'), ''],
+    [path.join(evidence, 'run/video.webm'), '']]) {
+    write(file, body);
+    assert.throws(() => discardContent([evidence, report]), /the evidence was removed/);
+    assert.ok(!fs.existsSync(evidence) && !fs.existsSync(report), file);
+  }
+  write(report, '{}');
+  fs.symlinkSync(__filename, path.join(evidence, 'link'));
+  assert.throws(() => discardContent([evidence, report]), /the evidence was removed/);
+  assert.ok(fs.existsSync(__filename), 'a link is removed, never its target');
 });

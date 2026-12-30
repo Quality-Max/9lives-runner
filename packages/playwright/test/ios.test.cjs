@@ -572,7 +572,7 @@ test('owned iOS transport checks build/session identity, rejects ambiguous actio
     alert=false;await field.tap(c());assert.equal(clicks,1);
     hittable='true';keyboard=1;elementRect={x:30,y:100,width:300,height:50};await field.tap(c());assert.equal(clicks,2);keyboard=0;
     alert=true;await driver.answerAlert('Allow',c());assert.equal(alert,false);
-    alert=true;await assert.rejects(driver.answerAlert('Allow now',c()),/missing_alert_button/);
+    alert=true;await assert.rejects(driver.answerAlert('Allow now',c()),/missing_alert_button/);assert.equal(alert,true,'a refused answer presses nothing');
     alertSticks=true;await assert.rejects(driver.answerAlert('Allow',short()),/alert_not_answered/);alertSticks=false;alert=false;
     await assert.rejects(driver.answerAlert('Allow',short()),/missing_alert/);
     for (const bad of ['', 'x'.repeat(65), 'Allow\n', 7]) await assert.rejects(driver.answerAlert(bad,c()),/invalid_value/);
