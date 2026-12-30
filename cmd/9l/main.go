@@ -136,7 +136,7 @@ Usage:
           # verified locator healing: offline Tier 1, then an agent CLI (its own login) or API (heal-native is an alias)
   9l diagnose <spec> [--jev [--jev-model MODEL] [--jev-images off|synthetic]] [--run-timeout D] [--pass-env NAME]... [--receipt-dir DIR] [--format text|json]
           # experimental: run once; on failure report observed facts and, with --jev, one bounded Jev diagnosis; never changes the result
-  9l mcp [--pass-env NAME]... [--allow-env NAME]... [--allow-origin ORIGIN]... [--execution-approval MODE] [--provider NAME|none]  # MCP server on stdio: run_test, heal_test, assess_test, confirm_finding, prove_wrong_target,
+  9l mcp [--pass-env NAME]... [--allow-env NAME]... [--allow-origin ORIGIN]... [--execution-approval MODE [--approval-reuse inputs]] [--provider NAME|none]  # MCP server on stdio: run_test, heal_test, assess_test, confirm_finding, prove_wrong_target,
           # scan_url, inspect_page, inspect_screen, generate_playwright_repro, list_failures, get_failure
   9l scan <url> [--checks LIST] [--format markdown|json|issue] [--baseline FILE [--fail-on-new]] [--allow-private-network]
           # one Chromium page load: console, links, accessibility, vitals, SEO, headers, cookies, mixed content, weight

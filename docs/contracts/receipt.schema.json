@@ -277,6 +277,10 @@
     },
     "ExecutionApproval": {
       "properties": {
+        "approvedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
         "client": {
           "type": "string"
         },
@@ -285,6 +289,9 @@
         },
         "mechanism": {
           "type": "string"
+        },
+        "reused": {
+          "type": "boolean"
         }
       },
       "required": [

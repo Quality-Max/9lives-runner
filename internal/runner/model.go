@@ -77,6 +77,12 @@ type ExecutionApproval struct {
 	Mechanism string `json:"mechanism"`
 	Digest    string `json:"digest,omitempty"`
 	Client    string `json:"client,omitempty"`
+	// ApprovedAt is when the client accepted the form for Digest. It is set
+	// only by a server started with approval reuse.
+	ApprovedAt *time.Time `json:"approvedAt,omitempty"`
+	// Reused means this launch ran on the consent given at ApprovedAt for the
+	// same digest; nobody was asked again.
+	Reused bool `json:"reused,omitempty"`
 }
 
 // Receipt is one job's immutable execution record. Executed and Validated are

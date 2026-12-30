@@ -349,6 +349,7 @@ func mcpCommand(args []string, in io.Reader, out, errOut io.Writer) int {
 	receiptDir := fs.String("receipt-dir", defaultReceipts, "run_test receipts")
 	healReceipts := fs.String("heal-receipt-dir", ".9lives/healing-receipts", "heal_test verification receipts")
 	approvalMode := fs.String("execution-approval", "", "authorization for execution tools: elicit or unattended (omitted: legacy)")
+	approvalReuse := fs.String("approval-reuse", "", "with --execution-approval=elicit, reuse an accepted approval while its inputs are unchanged: inputs (omitted: ask for every execution)")
 	var passEnv, allowEnv envNames
 	var originFlags browserOriginFlags
 	fs.Var(&originFlags, "allow-origin", "run SDK specs with this browser origin allowed (repeatable)")
@@ -379,16 +380,25 @@ func mcpCommand(args []string, in io.Reader, out, errOut io.Writer) int {
 		}
 	}
 	approval := mcpApproval{mode: *approvalMode}
+	reuseSet := false
 	fs.Visit(func(f *flag.Flag) {
 		if f.Name == "execution-approval" && approval.mode == "" {
 			approval.mode = "invalid"
 		}
+		reuseSet = reuseSet || f.Name == "approval-reuse"
 	})
 	switch approval.mode {
 	case "", approvalElicit, approvalUnattended:
 	default:
 		fmt.Fprintln(errOut, "9l: --execution-approval must be elicit or unattended")
 		return exitUsage
+	}
+	if reuseSet {
+		if *approvalReuse != approvalReuseInput || approval.mode != approvalElicit {
+			fmt.Fprintln(errOut, "9l: --approval-reuse must be inputs and requires --execution-approval=elicit")
+			return exitUsage
+		}
+		approval.reuse = true
 	}
 	if approval.mode != "" {
 		if _, err := rand.Read(approval.key[:]); err != nil {
@@ -1024,7 +1034,7 @@ func (s *mcpServer) runTest(ctx context.Context, args mcpRunArgs) (any, error) {
 		PassEnv: env.Names, PassEnvValues: env.Values, ReceiptDir: s.receiptDir, Adapters: opts.Adapters,
 		OmitWorkerStartupErrors: len(opts.Targets) > 0,
 	}
-	approved, err := s.approveExecution(ctx, "run_test", spec, "", nil, []approvalExecution{{Job: plan.Jobs[0], Timeout: options.Timeout, PassEnv: options.PassEnv, PassEnvValues: options.PassEnvValues, BrowserOrigins: s.allowedOrigins}}, nil)
+	approved, err := s.approveExecution(ctx, "run_test", spec, "", nil, []approvalExecution{{Job: plan.Jobs[0], Timeout: options.Timeout, PassEnv: options.PassEnv, PassEnvValues: options.PassEnvValues, BrowserOrigins: s.allowedOrigins}}, true, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -1122,7 +1132,7 @@ func (s *mcpServer) healTest(ctx context.Context, spec string, apply bool, propo
 			effects = "May run isolated selector-repair candidates and write a verified repair to the original spec."
 		}
 		details := []any{label, apply, proposals, reviewTrace, checkCompetition, tier2.Describe(s.provider), s.model}
-		approved, err := s.approveExecution(ctx, "heal_test", spec, effects, details, []approvalExecution{{Job: job, Timeout: execution.Timeout, PassEnv: execution.PassEnv, PassEnvValues: execution.PassEnvValues, ExpectedSpecSHA256: expectedSHA}}, nil)
+		approved, err := s.approveExecution(ctx, "heal_test", spec, effects, details, []approvalExecution{{Job: job, Timeout: execution.Timeout, PassEnv: execution.PassEnv, PassEnvValues: execution.PassEnvValues, ExpectedSpecSHA256: expectedSHA}}, label == "original", nil)
 		if err != nil {
 			approvalErr = err
 			cancel()
