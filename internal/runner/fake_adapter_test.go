@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Quality-Max/9lives-runner/internal/contracttest"
@@ -596,12 +597,14 @@ type reclaimingAdapter struct {
 	channelAdapter
 	outcome string
 	seen    *string
-	until   time.Time
+	wait    func() // holds removal, when set
 }
 
 func (adapter reclaimingAdapter) ReclaimTarget(scratch string, env map[string]string) []TargetCleanup {
 	*adapter.seen = scratch
-	time.Sleep(time.Until(adapter.until))
+	if adapter.wait != nil {
+		adapter.wait()
+	}
 	if _, err := os.Stat(scratch); err != nil || env["NINELIVES_TARGET_SCRATCH_DIR"] != scratch {
 		return []TargetCleanup{{Kind: "fake-device", Outcome: "scratch was gone before reclaim"}}
 	}
@@ -661,25 +664,64 @@ func TestUnreleasedNativeTargetCannotPass(t *testing.T) {
 	}
 }
 
+// finishedExecutor stands in for a worker that reported a pass through the
+// private channel and stopped before its attempt's deadline.
+type finishedExecutor struct {
+	t   *testing.T
+	ctx context.Context
+}
+
+func (e *finishedExecutor) Run(ctx context.Context, job Job, _ int) ProcessOutput {
+	e.ctx = ctx
+	deadline, ok := ctx.Deadline()
+	if !ok || job.Env["NINELIVES_TARGET_DEADLINE_MS"] != fmt.Sprint(deadline.UnixMilli()) {
+		e.t.Errorf("worker was told deadline %q, attempt has %v", job.Env["NINELIVES_TARGET_DEADLINE_MS"], deadline)
+	}
+	if err := os.WriteFile(job.Env[channelAdapter{}.EvidenceEnv()], []byte(`{"outcome":"passed","assertions":1,"artifact":true}`), 0o600); err != nil {
+		e.t.Error(err)
+	}
+	if err := ctx.Err(); err != nil {
+		e.t.Errorf("the worker did not finish before the deadline: %v", err)
+	}
+	return ProcessOutput{Executed: true}
+}
+
 // Removal can take long enough to cross the attempt deadline. An attempt whose
 // worker finished in time keeps its validated result instead of becoming a
 // timeout, and the time spent removing is still recorded.
+//
+// The bubble's clock stands still while anything in it runs, so a slow host
+// cannot move the deadline before the worker's end (#232). No process starts
+// here; the executor's own handling of real workers is tested elsewhere.
 func TestSlowReclaimDoesNotTimeOutAFinishedAttempt(t *testing.T) {
-	job := fakeJob("job-001", "channel", 0)
-	job.Target = "ios:finance"
-	timeout, seen := 3*time.Second, ""
-	start := time.Now()
-	plan := Plan{Version: 1, RunID: "run-slow-reclaim", Jobs: []Job{job}}
-	summary, _ := Execute(context.Background(), plan, ExecuteOptions{Workers: 1, Timeout: timeout, ReceiptDir: t.TempDir(),
-		Adapters: []Adapter{reclaimingAdapter{outcome: "removed", seen: &seen, until: start.Add(timeout + 500*time.Millisecond)}}})
-	receipt := summary.Receipts[0]
-	if !receipt.FinishedAt.After(start.Add(timeout)) {
-		t.Fatal("removal did not outlast the attempt deadline; the test proves nothing")
-	}
-	if receipt.Status != StatusPassed || !receipt.Validated || receipt.Termination != nil {
-		t.Fatalf("finished attempt reclassified: status %s validated %v termination %+v error %q", receipt.Status, receipt.Validated, receipt.Termination, receipt.Error)
-	}
-	if !reflect.DeepEqual(receipt.TargetCleanup, []TargetCleanup{{Kind: "fake-device", Outcome: "removed"}}) {
-		t.Fatalf("receipt cleanup %+v", receipt.TargetCleanup)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		const timeout, overrun = 3 * time.Second, 500 * time.Millisecond
+		job, seen := fakeJob("job-001", "channel", 0), ""
+		job.Target = "ios:finance"
+		executor := &finishedExecutor{t: t}
+		pastDeadline := func() {
+			<-executor.ctx.Done()
+			if err := executor.ctx.Err(); !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("attempt ended by %v, not its deadline", err)
+			}
+			time.Sleep(overrun)
+		}
+		plan := Plan{Version: 1, RunID: "run-slow-reclaim", Jobs: []Job{job}}
+		summary, err := Execute(context.Background(), plan, ExecuteOptions{Workers: 1, Timeout: timeout, ReceiptDir: t.TempDir(), Executor: executor,
+			Adapters: []Adapter{reclaimingAdapter{outcome: "removed", seen: &seen, wait: pastDeadline}}})
+		if err != nil || len(summary.Receipts) != 1 || seen == "" {
+			t.Fatalf("run: %v, %d receipts, reclaimed %q", err, len(summary.Receipts), seen)
+		}
+		receipt := summary.Receipts[0]
+		if receipt.Status != StatusPassed || !receipt.Validated || receipt.VerifiedAssertions != 1 || receipt.Termination != nil || receipt.Error != "" || summary.Outcome != OutcomePassed {
+			t.Fatalf("finished attempt reclassified: status %s validated %v termination %+v error %q", receipt.Status, receipt.Validated, receipt.Termination, receipt.Error)
+		}
+		if !reflect.DeepEqual(receipt.TargetCleanup, []TargetCleanup{{Kind: "fake-device", Outcome: "removed"}}) {
+			t.Fatalf("receipt cleanup %+v", receipt.TargetCleanup)
+		}
+		deadline, _ := executor.ctx.Deadline()
+		if receipt.FinishedAt.Before(deadline.Add(overrun)) || receipt.DurationMS < (timeout+overrun).Milliseconds() {
+			t.Fatalf("receipt leaves out the removal: finished %s, %d ms, deadline %s", receipt.FinishedAt, receipt.DurationMS, deadline)
+		}
+	})
 }
