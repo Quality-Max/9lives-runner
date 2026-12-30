@@ -32,6 +32,12 @@ SDK versions.
 
 ### Changed
 
+- The `@9l/cli` launcher source and its MCP client examples now pin 0.12.1
+  instead of 0.8.3. The package also carries its license, notice and README,
+  and the metadata a public npm package needs. It is still not published to
+  npm. `node scripts/release-version.cjs --launcher` moves the pin after each
+  stable release, and `npm test` fails when the examples and the package
+  differ (#101).
 - A refused native Android `fill` still fails as `operation_failed`. Receipts
   now include the agent's reason in `targetLayers` and `failureSummary` as
   `agentCode`. A field that loses focus before the write now reports
