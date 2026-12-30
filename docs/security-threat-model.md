@@ -253,6 +253,31 @@ scrollback. Anyone who can reach the listener and has that URL can see the
 reports and download the kept attachments while the dashboard runs.
 [Dashboard tests](../cmd/9l/dashboard_test.go)
 
+## Application environment contract
+
+The [application-environment contract](app-environments.md) is a library, its
+schemas and a test kit. It adds no command, MCP tool, stored file, outbound
+connection or credential source. Its only processes are the local Git
+listings of a capture, which receive `PATH` and no other caller variable. A
+recipe holds references to environment variables; nothing resolves them yet.
+The controls below bind whoever implements a provider. Update this section
+when one is added.
+
+Recipes, Compose files, Dockerfiles and stored records are untrusted input.
+An approved recipe is executable input: its build, services and smoke spec
+run repository code.
+
+| Abuse case | Control and regression evidence | Residual risk |
+| --- | --- | --- |
+| Repository content or configuration injects behavior into preparation | Documents are bounded, closed and decoded strictly. Commands are argument lists and `$` is rejected everywhere, so nothing is left to expand. A capture runs no hook, filter, file-system monitor or package script. [Recipe cases](../testdata/app-environment/recipe-cases.json), [Capture tests](../internal/appenv/capture_test.go) | An approved command can still start a shell inside its container. Review the Dockerfile and commands as code. |
+| A Compose file includes, extends or interpolates something the reviewer did not see | A Compose file is never executed. The subset check rejects includes, `extends`, `env_file`, valueless variables, `$`, bind mounts, volume driver options, host namespaces and unlisted members. [Compose cases](../testdata/app-environment/compose-cases.json) | The check takes JSON. A YAML reader must refuse anchors, merge keys, duplicate keys and tags first, and none exists here. |
+| A symlink or path leads outside the build context | Paths must be clean and relative. Links, submodules and embedded repositories in a context are refused, and files are read below an opened root without following links. [Capture tests](../internal/appenv/capture_test.go) | A same-user process can change files after the capture. A provider must send the bytes it hashed, not the directory. |
+| An approval is reused for other source, artifacts, provider or tenant | The approval digest covers engine, platform, commit, recipe, contexts, lockfiles, fixtures, smoke inputs, images and uncommitted files. Target and expiry are checked again at build and start. Artifacts are bound to that approval. [Approval tests](../internal/appenv/approval_test.go) | Records are not signed. Whoever can write the store can forge one, so a hosted service must authenticate reviewers and keep approvals outside the repository. An approval in a repository authorizes nothing. |
+| A tag resolves to another image after approval | Service images, Dockerfile bases, `COPY --from` images and the BuildKit frontend need a digest. [Dockerfile cases](../testdata/app-environment/dockerfile-cases.json) | `RUN` can download mutable content. The build egress list and the artifact digest bound it; they do not make a build reproducible. |
+| A secret reaches a recipe, image, receipt or the wrong workload | Recipes name secrets with a purpose and an exact consumer list. Build arguments cannot take one. Credential-shaped literals, engine and provider credential names, and conventional `.env`, key and session files are refused. Rejections never repeat a value. [Recipe cases](../testdata/app-environment/recipe-cases.json) | Detection covers known names and shapes. A secret in an ordinary source file is not found. Fixtures are declared synthetic by their author; the engine cannot recognize production data. |
+| Another environment's evidence or a timeout is taken for success | Events carry the environment and generation. Ready needs every service, step and endpoint and a passing smoke. Stopped needs a complete, empty provider listing after a stop request; anything else is `cleanup_unknown`. [Lifecycle cases](../testdata/app-environment/lifecycle-cases.json) | The record is as honest as the provider adapter that reports events. Adapters need their own tests. |
+| A hostile repository escapes local Docker | Out of scope. Local Docker orchestration is not a security sandbox. | Run untrusted repositories in a disposable virtual machine or hosted isolation, away from credentials. |
+
 ## SDK origin policy and environment confirmation
 
 - SDK workers record bounded per-test HTTP(S) and WS(S) origins. An optional

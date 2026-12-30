@@ -37,6 +37,12 @@ SDK versions.
   the whole group, and `9l plan` prints that bound. The default stays one
   invocation per spec. See the [CLI reference](docs/cli.md) (#384).
 
+- Contract only: a versioned recipe for preparing an application under test,
+  with approval, preparation and lifecycle records, published schemas and a
+  data-only compatibility kit. No `9l` command uses it yet, and nothing
+  builds or starts an application. See
+  [application environments](docs/app-environments.md) (#153).
+
 ### Changed
 
 - The `@9l/cli` launcher source and its MCP client examples now pin 0.12.1

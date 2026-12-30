@@ -1,0 +1,238 @@
+{
+  "version": 1,
+  "name": "shop",
+  "platforms": [
+    "linux/amd64",
+    "linux/arm64"
+  ],
+  "services": [
+    {
+      "name": "db",
+      "image": "docker.io/library/postgres:17@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "environment": [
+        {
+          "name": "POSTGRES_DB",
+          "value": "shop"
+        },
+        {
+          "name": "POSTGRES_PASSWORD",
+          "secret": "db-password"
+        }
+      ],
+      "ports": [
+        {
+          "name": "sql",
+          "port": 5432
+        }
+      ],
+      "dependsOn": [],
+      "health": {
+        "command": {
+          "args": [
+            "pg_isready",
+            "-d",
+            "shop"
+          ]
+        },
+        "intervalSeconds": 2,
+        "timeoutSeconds": 60
+      },
+      "volumes": [
+        {
+          "name": "db-data",
+          "path": "/var/lib/postgresql/data"
+        }
+      ],
+      "resources": {
+        "cpuMillis": 500,
+        "memoryMiB": 512,
+        "diskMiB": 1024
+      }
+    },
+    {
+      "name": "app",
+      "build": {
+        "context": "app",
+        "dockerfile": "app/Dockerfile",
+        "target": "runtime",
+        "args": [
+          {
+            "name": "APP_MODE",
+            "value": "test"
+          }
+        ],
+        "lockfiles": [
+          "app/package-lock.json"
+        ]
+      },
+      "start": {
+        "args": [
+          "node",
+          "server.js"
+        ],
+        "workdir": "/srv/app"
+      },
+      "environment": [
+        {
+          "name": "DATABASE_HOST",
+          "value": "db"
+        },
+        {
+          "name": "DATABASE_PASSWORD",
+          "secret": "db-password"
+        },
+        {
+          "name": "PUBLIC_ORIGIN",
+          "endpoint": "web"
+        }
+      ],
+      "ports": [
+        {
+          "name": "http",
+          "port": 3000
+        }
+      ],
+      "dependsOn": [
+        "db",
+        "migrate",
+        "seed"
+      ],
+      "health": {
+        "http": {
+          "port": "http",
+          "path": "/healthz",
+          "status": 200
+        },
+        "intervalSeconds": 1,
+        "timeoutSeconds": 60
+      },
+      "volumes": [],
+      "resources": {
+        "cpuMillis": 1000,
+        "memoryMiB": 1024,
+        "diskMiB": 1024
+      }
+    }
+  ],
+  "steps": [
+    {
+      "name": "migrate",
+      "kind": "migrate",
+      "service": "app",
+      "command": {
+        "args": [
+          "node",
+          "migrate.js"
+        ]
+      },
+      "environment": [
+        {
+          "name": "DATABASE_PASSWORD",
+          "secret": "db-password"
+        }
+      ],
+      "dependsOn": [
+        "db"
+      ],
+      "fixtures": [],
+      "timeoutSeconds": 120
+    },
+    {
+      "name": "seed",
+      "kind": "seed",
+      "service": "app",
+      "command": {
+        "args": [
+          "node",
+          "seed.js",
+          "fixtures/seed.json"
+        ]
+      },
+      "environment": [
+        {
+          "name": "DATABASE_PASSWORD",
+          "secret": "db-password"
+        },
+        {
+          "name": "SHOPPER_PASSWORD",
+          "secret": "shopper-password"
+        }
+      ],
+      "dependsOn": [
+        "migrate"
+      ],
+      "fixtures": [
+        "shoppers"
+      ],
+      "timeoutSeconds": 120
+    }
+  ],
+  "fixtures": [
+    {
+      "name": "shoppers",
+      "revision": "2026-12-01",
+      "files": [
+        "app/fixtures/seed.json"
+      ],
+      "synthetic": true
+    }
+  ],
+  "secrets": [
+    {
+      "name": "db-password",
+      "purpose": "Password of the disposable database",
+      "reference": "env:SHOP_DB_PASSWORD",
+      "consumers": [
+        "db",
+        "app",
+        "migrate",
+        "seed"
+      ]
+    },
+    {
+      "name": "shopper-password",
+      "purpose": "Password of the synthetic shopper the smoke signs in as",
+      "reference": "env:SHOP_SHOPPER_PASSWORD",
+      "consumers": [
+        "seed",
+        "smoke"
+      ]
+    }
+  ],
+  "endpoints": [
+    {
+      "name": "web",
+      "service": "app",
+      "port": "http"
+    }
+  ],
+  "smoke": {
+    "endpoint": "web",
+    "spec": "tests/signed-in.spec.ts",
+    "config": "playwright.config.ts",
+    "environment": [
+      {
+        "name": "BASE_URL",
+        "endpoint": "web"
+      },
+      {
+        "name": "SHOPPER_PASSWORD",
+        "secret": "shopper-password"
+      }
+    ],
+    "timeoutSeconds": 120
+  },
+  "egress": {
+    "build": [
+      "https://registry.npmjs.org"
+    ],
+    "runtime": []
+  },
+  "limits": {
+    "buildSeconds": 900,
+    "startSeconds": 300,
+    "stopSeconds": 60,
+    "lifetimeSeconds": 3600,
+    "diagnosticBytes": 65536
+  }
+}
