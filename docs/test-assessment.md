@@ -263,7 +263,7 @@ prevent complete analysis. Every report is explicitly partial. Test locations
 identify recognized syntax; this inventory is not authoritative runtime
 discovery. Limit findings carry one bounded code and location per reason:
 `dynamic-callback`, `declaration-generation`, `nested-function`,
-`conditional-flow`, `loop`, `shadowed-binding`, `runtime-skip`,
+`conditional-flow`, `loop`, `poll-exit`, `shadowed-binding`, `runtime-skip`,
 `unresolved-helper`, `unknown-matcher` and `possibly-soft`. `conditional-flow` marks a branch
 that can skip an assertion: every `if` and `switch`; a `try` with a `catch`
 clause, or one whose `finally` block holds a `return`, `break`, `continue` or
@@ -307,7 +307,8 @@ that repeats a fixed wait in its body or in a condition or update, directly
 or through an inlined helper, gives the `loop` limit; a wait in a `for`
 initializer or a `for…of` or `for…in` input runs once and is read in order
 without that limit. The limit is given because the order of waits and
-assertions across iterations, which `absence-after-wait` depends on, is not analyzed. A nested function, such as a callback, is a
+assertions across iterations, which `absence-after-wait` depends on, is not
+analyzed; it stays on a [recognized polling loop](#polling-loops) too. A nested function, such as a callback, is a
 `nested-function` limit only when it holds a recognized assertion or wait,
 directly or through an inlined helper, because how often and when it runs is
 unknown; it is reported once, at the outermost such function. Calls, branches
@@ -450,6 +451,7 @@ stays `unknown` because nothing is executed.
 | Async matcher neither directly awaited nor returned | suspected | Inspect how its promise is consumed. |
 | Matcher whose failure is caught (`caught-assertion`) | informational | A conditional probe that cannot fail the test; it is not counted as an assertion. |
 | `waitForTimeout` or `test.only` syntax | demonstrated | That syntax exists; runtime effect still needs context. |
+| `waitForTimeout` that is the step of a bounded polling loop (`fixed-wait/poll-step`) | informational | Not a sleep before a check; see [polling loops](#polling-loops). |
 | Absence assertion first after a fixed wait (`absence-after-wait`) | suspected | A slow application also passes it; assert a positive completion signal first. |
 | `test.skip`/`test.fixme` declaration, unconditional suite modifier or enclosing suite | demonstrated | Disabled syntax is present; review before relying on this test. |
 | Conditional or after-hook `test.skip(condition, reason)`/`test.fixme(...)` suite modifier | informational | Whether it skips this test is not evaluated; no concern is raised. |
@@ -490,7 +492,8 @@ unsupported; their conditions are not evaluated. A modifier whose condition
 argument, or an enclosing `if`, conditional or logical expression, reads
 `process.env` gives `environment-skip` instead of `conditional-skip`; values
 copied out of `process.env` first are not traced.
-Every `waitForTimeout` gives `fixed-wait`. When the first recognized assertion
+Every `waitForTimeout` gives `fixed-wait`, or the informational
+`fixed-wait/poll-step` in a [polling loop](#polling-loops). When the first recognized assertion
 after a wait, in execution order through resolved helpers, checks that something is absent or did not happen, the test also
 gets `absence-after-wait` at that assertion, which raises an assertion adequacy
 concern: if the application is merely slow, the check still passes. Absence
@@ -613,7 +616,11 @@ failure, not a finding.
 
 Findings carry locations, requirement/outcome IDs, rationale and suggested
 action. Reports bind source, contract, TypeScript and policy versions; changed
-inputs invalidate prior assessments. Policy `assessment-source-v23` reports
+inputs invalidate prior assessments. Policy `assessment-source-v24` adds the
+informational `fixed-wait/poll-step` code and the `poll-exit` limit for
+[polling loops](#polling-loops); helper version 21 adds `poll` to each wait,
+and report version 3 and suite version 1 are unchanged. Save a new baseline
+after upgrading. Policy `assessment-source-v23` reports
 a `&&=`, `||=` or `??=` whose right side holds a call, `new`, tagged
 template, `await` or `yield` as `conditional-flow`, as it does for `&&`,
 `||` and `??`; helper version 20, report version 3 and suite version 1 are
@@ -681,7 +688,7 @@ version to 7 for after-hook attribution; report version 3 is unchanged. Policy
 Consumers must also accept the `informational` classification, the
 `conditional-skip`, `environment-skip`, `after-hook-fail`, `absence-after-wait`,
 `debugging-leftover`, `fragile-selector` and `caught-assertion` rules, the
-`unknown-matcher`, `loop` and `possibly-soft` limit codes, an absent `requirementsSHA256`, an
+`unknown-matcher`, `loop`, `poll-exit` and `possibly-soft` limit codes, an absent `requirementsSHA256`, an
 optional test `title`, an optional finding `site`, the test `assertions`
 summary and the suite summary's `noTests` count before upgrading. The requirement
 contract version remains 1. Agent provenance snapshots are version 2, which
@@ -690,6 +697,47 @@ report's `agentProvenance` may carry the optional `dependencies` and
 `dependencyChanges` fields (see
 [agent provenance](#agent-creation-and-execution-provenance)). Reports omit source, requirement prose and raw diagnostic
 payloads, and omit titles unless `--titles` is given.
+
+### Polling loops
+
+A `waitForTimeout` gives the informational `fixed-wait/poll-step` instead of
+`fixed-wait` when it only advances a bounded poll. All of this must be
+readable in the function that holds the loop:
+
+- A deadline ends the loop. Either the loop condition cannot hold once it has
+  passed, or a statement in the loop body always throws, returns or breaks
+  then, with no earlier `continue`. The deadline compares `Date.now()`, read
+  in the loop, with a value set before it: `Date.now() < deadline`, where
+  `deadline` is `Date.now() + ms`, or `Date.now() - start > ms`.
+- Something else can end it too: a call, or state that a call result or an
+  event handler changes. `while (Date.now() < deadline)` alone is a sleep.
+- The wait is a directly awaited statement of that loop and the loop can go on
+  after it. Only the last such wait is the step; another one is a sleep.
+
+Any other loop keeps `fixed-wait`, including one bounded by an attempt count, a
+deadline passed in as a parameter or moved in the loop, a deadline tested in a
+helper, and a wait inside a helper that the loop calls.
+
+How the loop ends decides what an absence check after it gets:
+
+| Ways out of the loop, other than a throw | First assertion after it checks an absence |
+| --- | --- |
+| Each follows a page read that found something | No finding. |
+| The deadline alone can end it | `absence-after-wait`, suspected: the loop may only have waited. |
+| Anything else | `analysis-limit/poll-exit`: review the loop. |
+
+A page read is an awaited `isVisible`, `isEnabled`, `isDisabled`, `isEditable`,
+`isChecked`, `isHidden`, `count`, `textContent`, `innerText` or `inputValue` on
+a browser fixture chain, used directly or through a `const` of the same
+iteration. It must have found something: visible, a count of at least one, a
+given text. A zero count or a hidden element is also what a slow application
+gives. `every` over `await Promise.all(list.map(...))` counts only when the list
+is known to have an element, as an array literal in the call does. No action may
+run between the read and the exit. A poll whose failure is caught, or that is
+not directly awaited, gives `poll-exit`, since the test can go on without the
+observation. So does a timed-out poll followed by an `if` that throws and tests
+a name the loop uses, because that check is not evaluated. A fixed wait before
+the loop, or a second one in it, keeps `absence-after-wait`.
 
 ## Maintaining the bundled parser
 
