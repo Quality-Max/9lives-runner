@@ -95,10 +95,10 @@ SDK versions.
   Before, it was `operation_failed`, or `assertion_failed` if the control
   appeared late. A custom driver's answer that is not a boolean is now
   `invalid_property`; it could count as a failed comparison before (#392).
-- A native operation that runs out of time during a device request always
-  reports `deadline` or `operation_timeout`. The request's timer could fire
-  just before the clock reached the deadline, and the step then read
-  `operation_failed`, as if the agent had been lost. No bound changed (#392).
+- When an assertion, tap or fill shares its deadline with a native device
+  request, it now reports `deadline` or `operation_timeout` even if the request
+  timer fires a tick early. This used to look like a lost connection and give
+  `operation_failed`. The time limits are unchanged (#392).
 - Agent provenance starts Git once per capture instead of three times, so a
   heavily loaded machine is less likely to use up the capture's five seconds
   and report a valid checkout as unavailable (#232).
