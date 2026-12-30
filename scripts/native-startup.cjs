@@ -18,6 +18,7 @@ const path = require('node:path');
 const {setTimeout: delay} = require('node:timers/promises');
 const {setupPhases} = require('../packages/playwright/dist/target-setup');
 const {agentMilestones} = require('../packages/playwright/dist/ios-agent');
+const {iosAppDigest} = require('../packages/playwright/dist/ios');
 const {launchParts} = require('../packages/playwright/dist/open-timings');
 
 // What each driver phase is spent on. Android splits its launch phase with
@@ -46,49 +47,111 @@ const groups = {
   },
 };
 const modes = {android: ['cold', 'snapshot'], ios: ['create', 'clone']};
-const statuses = ['passed', 'control-failed', 'open-failed', 'invalid-evidence'];
+const statuses = ['passed', 'failed-after-control', 'control-failed', 'open-failed', 'invalid-evidence'];
 // The fields fixed before a run starts. Runs that differ in any never share a row.
-const settings = ['platform', 'mode', 'source', 'fixture', 'agent', 'os', 'gateway', 'quiet'];
-const runtimeFields = {
-  android: ['api', 'abi', 'emulator', 'apkSHA256', 'agentSHA256'],
-  ios: ['os', 'architecture', 'xcode', 'deviceType', 'appSHA256', 'agentSHA256'],
-};
+const settings = ['platform', 'mode', 'source', 'fixture', 'agent', 'agentBundle', 'os', 'gateway', 'quiet'];
 
-const duration = value => Number.isSafeInteger(value) && value >= 0 && value <= 3_600_000;
+const sha256 = /^[a-f0-9]{64}$/, version = /^[0-9]{1,3}(\.[0-9]{1,12}){0,3}$/;
+const text = pattern => value => typeof value === 'string' && value.length <= 128 && pattern.test(value);
+const number = (value, max) => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= max;
+// A week: a run that spans a night's sleep still has to be recorded.
+const maxMs = 604_800_000;
+const duration = value => Number.isSafeInteger(value) && value >= 0 && value <= maxMs;
 const sum = values => values.reduce((total, value) => total + value, 0);
-function durations(value, allowed) {
-  return !!value && typeof value === 'object' && !Array.isArray(value) &&
-    Object.entries(value).every(([key, ms]) => allowed.includes(key) && duration(ms));
-}
+// Every stored value is copied or printed by these names, never by iterating
+// over whatever a record happens to contain.
+const runtimeFields = {
+  android: {api: text(/^[0-9]{1,3}$/), abi: text(/^(arm64-v8a|x86_64)$/), emulator: text(version), apkSHA256: text(sha256), agentSHA256: text(sha256)},
+  ios: {os: text(version), architecture: text(/^(arm64|x86_64)$/), xcode: text(version),
+    deviceType: text(/^com\.apple\.CoreSimulator\.SimDeviceType\.[A-Za-z0-9-]{1,80}$/), appSHA256: text(sha256), agentSHA256: text(sha256)},
+};
+const appDigest = {android: 'apkSHA256', ios: 'appSHA256'};
+const hostFields = {loadPerCore: value => number(value, 100_000), memoryPressure: value => value === null || [1, 2, 4].includes(value),
+  diskMBs: value => value === null || number(value, 1_000_000), devices: value => Number.isSafeInteger(value) && value >= 0 && value <= 100_000,
+  wakeTime: value => value === null || (Number.isSafeInteger(value) && value >= 0)};
+const runFields = ['version', 'platform', 'mode', 'order', 'source', 'fixture', 'agent', 'os', 'gateway', 'quiet', 'host', 'wallMs', 'status',
+  'phases', 'launch', 'milestones'];
+const optionalFields = ['agentBundle', 'fixtureMs', 'preparationMs', 'openMs', 'controlMs', 'failedPhase', 'runtime'];
+const platformPhases = Object.fromEntries(Object.entries(groups).map(([platform, parts]) =>
+  [platform, new Set(Object.values(parts).flat().map(name => name.startsWith('launch:') ? 'launch' : name))]));
+
+const object = value => !!value && typeof value === 'object' && !Array.isArray(value);
+// Own fields only: all of `required`, and nothing outside both lists.
+const closed = (value, required, optional = []) => object(value) && required.every(key => Object.hasOwn(value, key)) &&
+  Object.keys(value).every(key => required.includes(key) || optional.includes(key));
+const matches = (value, fields, optional) => closed(value, Object.keys(fields).filter(key => !optional?.includes(key)), optional) &&
+  Object.keys(value).every(key => fields[key](value[key]));
+const durations = (value, allowed) => closed(value, [], allowed) && Object.values(value).every(duration);
 // A phase total can round up once per boundary, never by more.
 const slackMs = 50;
 
 function validRun(run) {
-  if (!run || typeof run !== 'object' || run.version !== 1 || !Object.hasOwn(modes, run.platform) ||
-      !modes[run.platform].includes(run.mode) || !statuses.includes(run.status) ||
-      typeof run.quiet !== 'boolean' || typeof run.gateway !== 'boolean' || !duration(run.wallMs)) return false;
-  if (!/^[a-f0-9]{12}(-dirty)?$/.test(run.source) || ![run.fixture, run.agent].every(v => /^[a-f0-9]{64}$/.test(v)) ||
-      !/^[0-9.]{0,16}$/.test(run.os ?? '-')) return false;
-  for (const key of ['preparationMs', 'fixtureMs', 'openMs', 'controlMs']) if (run[key] !== undefined && !duration(run[key])) return false;
-  if (run.failedPhase !== undefined && !setupPhases.includes(run.failedPhase)) return false;
-  if (!durations(run.phases, setupPhases) || !durations(run.launch, launchParts) || !durations(run.milestones, agentMilestones)) return false;
-  if (run.status !== 'passed') return true;
-  const runtime = run.runtime;
-  return run.openMs !== undefined && run.controlMs !== undefined && run.controlMs >= run.openMs && run.openMs <= run.wallMs &&
-    !!runtime && typeof runtime === 'object' && runtimeFields[run.platform].every(key => /^[A-Za-z0-9_.-]{1,128}$/.test(runtime[key])) &&
-    Object.keys(run.phases).length > 0 && sum(Object.values(run.phases)) <= run.openMs + slackMs &&
-    (run.platform === 'android' ? Math.abs(sum(Object.values(run.launch)) - (run.phases.launch ?? 0)) <= slackMs
-      : Object.keys(run.launch).length === 0);
+  if (!closed(run, runFields, optionalFields) || run.version !== 1 || typeof run.platform !== 'string' || !Object.hasOwn(modes, run.platform)) return false;
+  const {platform, status, host, phases, launch, milestones, openMs, controlMs, wallMs, runtime} = run;
+  const android = platform === 'android', has = key => Object.hasOwn(run, key);
+  if (!modes[platform].includes(run.mode) || !statuses.includes(status) || typeof run.quiet !== 'boolean' || typeof run.gateway !== 'boolean' ||
+      !Number.isSafeInteger(run.order) || run.order < 1 || run.order > 100 || !text(/^[a-f0-9]{12}(-dirty)?$/)(run.source) ||
+      !text(sha256)(run.fixture) || !text(sha256)(run.agent) || (has('agentBundle') && (android || !text(sha256)(run.agentBundle))) ||
+      (android ? run.os !== '' : !text(version)(run.os) || run.gateway)) return false;
+  if (!duration(wallMs) || !['fixtureMs', 'preparationMs', 'openMs', 'controlMs'].every(key => !has(key) || duration(run[key])) ||
+      (has('preparationMs') && run.mode !== modes[platform][1])) return false;
+  // Early failed records have no wake time. Without one a run is not quiet.
+  if (!closed(host, ['before', 'after']) || !Object.values(host).every(state => matches(state, hostFields, ['wakeTime'])) ||
+      run.quiet !== quietRun(host.before, host.after)) return false;
+  if (!durations(phases, [...platformPhases[platform]]) || !durations(launch, android ? launchParts : []) ||
+      !durations(milestones, android ? [] : agentMilestones)) return false;
+  // Time inside the open, the open inside the run. This holds for failures too.
+  if ((has('openMs') ? openMs > wallMs || sum(Object.values(phases)) > openMs + slackMs : Object.keys(phases).length > 0) ||
+      (has('controlMs') && (!has('openMs') || controlMs < openMs || controlMs > wallMs)) ||
+      Math.abs(sum(Object.values(launch)) - (android ? phases.launch ?? 0 : 0)) > slackMs ||
+      Object.values(milestones).some(ms => ms > (phases.server ?? 0) + slackMs)) return false;
+  if (has('failedPhase') && (status !== 'open-failed' || !platformPhases[platform].has(run.failedPhase))) return false;
+  if (status === 'control-failed' ? !has('openMs') || has('controlMs') : status === 'open-failed' ? has('controlMs')
+    : status === 'failed-after-control' && !has('controlMs')) return false;
+  if (status !== 'passed') return !has('runtime');
+  return has('controlMs') && Object.keys(phases).length > 0 && matches(runtime, runtimeFields[platform]) &&
+    // The receipt's app is the one this series built.
+    runtime[appDigest[platform]] === run.fixture &&
+    // The Android driver digest is the agent APK's, as in the receipt. On iOS
+    // it covers the whole Products directory and the receipt's covers the
+    // XCTest bundle inside it, so only `agentBundle` can be compared.
+    (android ? runtime.agentSHA256 === run.agent : runtime.os === run.os && (!has('agentBundle') || runtime.agentSHA256 === run.agentBundle));
+}
+
+// A series is at most 100 short lines. Anything far beyond that is not one.
+const limits = {files: 20, fileBytes: 4 << 20, lineBytes: 16 << 10, records: 1000, rows: 100, timingBytes: 16 << 10};
+function readBounded(file, max) {
+  // O_NONBLOCK: opening a pipe must not wait for a writer.
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
+  try {
+    assert(fs.fstatSync(fd).isFile(), 'not a regular file');
+    const buffer = Buffer.alloc(max + 1);
+    let size = 0;
+    for (let count; size <= max && (count = fs.readSync(fd, buffer, size, max + 1 - size, null)) > 0;) size += count;
+    assert(size <= max, `larger than ${max} bytes`);
+    return buffer.toString('utf8', 0, size);
+  } finally { fs.closeSync(fd); }
 }
 
 function readRuns(files) {
-  const runs = [];
-  let invalid = 0;
-  for (const file of files) for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
-    if (!line.trim()) continue;
-    let run;
-    try { run = JSON.parse(line); } catch { /* counted below */ }
-    if (validRun(run)) runs.push(run); else invalid++;
+  assert(files.length <= limits.files, `at most ${limits.files} files`);
+  const runs = [], seen = new Set();
+  let invalid = 0, records = 0;
+  for (const [index, file] of files.entries()) {
+    let content;
+    // Name the argument by position: a path can be private.
+    try { content = readBounded(file, limits.fileBytes); } catch (error) {
+      throw new Error(`cannot read input ${index + 1}: ${error.syscall ? error.code : error.message}`);
+    }
+    for (const line of content.split('\n')) {
+      if (!line.trim()) continue;
+      assert(++records <= limits.records, `more than ${limits.records} records`);
+      let run;
+      if (Buffer.byteLength(line) <= limits.lineBytes) try { run = JSON.parse(line); } catch { /* counted below */ }
+      // The same record twice would count one run as two.
+      const key = validRun(run) ? JSON.stringify(run) : undefined;
+      if (key && !seen.has(key)) { seen.add(key); runs.push(run); } else invalid++;
+    }
   }
   return {runs, invalid};
 }
@@ -114,22 +177,29 @@ function summarize(runs) {
     if (!rows.has(key)) rows.set(key, []);
     rows.get(key).push(run);
   }
+  assert(rows.size <= limits.rows, `more than ${limits.rows} different settings`);
   return [...rows.values()].map(all => {
     const [first] = all, passed = all.filter(run => run.status === 'passed');
     const row = {...Object.fromEntries(settings.map(name => [name, first[name]])), runs: all.length, passed: passed.length,
-      failed: all.filter(run => run.status !== 'passed').map(run => run.failedPhase ? `${run.status} in ${run.failedPhase}` : run.status),
-      preparationMs: [...new Set(all.map(run => run.preparationMs).filter(ms => ms !== undefined))],
-      fixtureMs: [...new Set(all.map(run => run.fixtureMs).filter(ms => ms !== undefined))]};
+      failed: {}};
+    for (const run of all) if (run.status !== 'passed') {
+      const name = run.failedPhase ? `${run.status} in ${run.failedPhase}` : run.status;
+      row.failed[name] = (row.failed[name] ?? 0) + 1;
+    }
+    const spread = values => ({median: median(values), min: Math.min(...values), max: Math.max(...values)});
+    for (const name of ['preparationMs', 'fixtureMs']) {
+      const values = all.map(run => run[name]).filter(ms => ms !== undefined);
+      if (values.length) row[name] = spread(values);
+    }
     if (!passed.length) return row;
     const {platform} = first;
     // Settings are what was requested. The runtime is what the receipts saw.
-    const runtime = run => JSON.stringify(runtimeFields[platform].map(key => run.runtime[key]));
+    const runtime = run => JSON.stringify(Object.keys(runtimeFields[platform]).map(key => run.runtime[key]));
     assert(passed.every(run => runtime(run) === runtime(passed[0])), `${platform} ${first.mode}: runs on different builds or devices cannot share a row`);
-    const spread = values => ({median: median(values), min: Math.min(...values), max: Math.max(...values)});
     const costs = passed.map(attribution);
     const phase = names => names.map(name => [name, passed.map(run => run.phases[name]).filter(ms => ms !== undefined)])
       .filter(([, values]) => values.length).map(([name, values]) => [name, {...spread(values), seen: values.length}]);
-    row.runtime = passed[0].runtime;
+    row.runtime = Object.fromEntries(Object.keys(runtimeFields[platform]).map(key => [key, passed[0].runtime[key]]));
     row.open = spread(passed.map(run => run.openMs));
     row.control = spread(passed.map(run => run.controlMs - run.openMs));
     row.total = spread(passed.map(run => run.controlMs));
@@ -154,14 +224,16 @@ const range = value => seconds(value.median) + (value.min === value.max ? '' : `
 function markdown(rows, invalid) {
   const lines = ['## Native startup by phase', '',
     'Seconds, as median (minimum–maximum) of passed runs. Group medians need not add up to the open median.', ''];
-  if (invalid) lines.push(`**${invalid} malformed record(s) were not counted.**`, '');
+  if (invalid) lines.push(`**${invalid} malformed or repeated record(s) were not counted.**`, '');
   for (const row of rows) {
     lines.push(`### ${row.platform} ${row.mode}${row.quiet ? '' : ' — BUSY OR SLEEPING HOST, not comparable'}`, '',
       `${row.passed}/${row.runs} runs passed. Source ${row.source}, fixture ${row.fixture.slice(0, 12)}, driver ${row.agent.slice(0, 12)}` +
       `${row.gateway ? ', host gateway required' : ''}.`);
-    if (row.failed.length) lines.push(`Not in the times below: ${row.failed.join('; ')}.`);
-    lines.push(`Before the runs, not included: fixture build ${row.fixtureMs.map(seconds).join(', ') || 'reused'}; ` +
-      `${row.mode === 'cold' || row.mode === 'create' ? 'no template' : `template ${row.preparationMs.map(seconds).join(', ') || 'not measured'}`}.`, '');
+    if (row.platform === 'ios' && !row.agentBundle) lines.push('These records did not pin the XCTest bundle.');
+    const failed = Object.entries(row.failed).map(([name, count]) => `${count}× ${name}`);
+    if (failed.length) lines.push(`Not in the times below: ${failed.join('; ')}.`);
+    lines.push(`Before the runs, not included: fixture build ${row.fixtureMs ? range(row.fixtureMs) : 'reused'}; ` +
+      `${row.mode === 'cold' || row.mode === 'create' ? 'no template' : `template ${row.preparationMs ? range(row.preparationMs) : 'not measured'}`}.`, '');
     if (!row.open) continue;
     const runtime = Object.entries(row.runtime).filter(([key]) => !key.endsWith('SHA256')).map(([key, value]) => `${key} ${value}`);
     lines.push(`Runtime: ${runtime.join(', ')}.`, '', '| Part | Seconds |', '| --- | ---: |', `| **Clean open** | ${range(row.open)} |`,
@@ -201,25 +273,49 @@ function hostState() {
     devices: processes.split('\n').filter(line => /qemu-system|launchd_sim/.test(line)).length};
 }
 const maxLoadPerCore = 0.5;
-const quietRun = (before, after) => quietHost(before) && after.devices === 0 && (after.memoryPressure ?? 1) === 1 && before.wakeTime === after.wakeTime;
+// The load afterwards is not a criterion: most of it is our own device's.
+const quietRun = (before, after) => quietHost(before) && after.devices === 0 && (after.memoryPressure ?? 1) === 1 &&
+  before.wakeTime !== undefined && before.wakeTime === after.wakeTime;
 const quietHost = state => state.loadPerCore <= maxLoadPerCore && state.devices === 0 && (state.memoryPressure === null || state.memoryPressure === 1);
 
 // One attempt's status from the engine's own result. A timing file alone
-// never makes a run count: the receipt has to be complete and validated.
+// never makes a run count, and every field that states the result has to agree.
 function outcome(platform, result, timing) {
-  const receipt = result?.receipts?.length === 1 ? result.receipts[0] : undefined;
-  if (!receipt || receipt.attempt !== 1) return {status: 'invalid-evidence'};
-  const failedPhase = receipt.targetSetup?.map(setup => setup.phase).find(phase => setupPhases.includes(phase));
-  const runtimes = receipt[platform + 'Runtimes'] ?? [];
+  const invalid = {status: 'invalid-evidence'};
+  const receipts = Array.isArray(result?.receipts) ? result.receipts : [], [receipt] = receipts;
+  if (receipts.length !== 1 || !object(receipt) || result.version !== 2 || receipt.version !== 2 || receipt.attempt !== 1 ||
+      result.plannedJobs !== 1 || result.skippedInputs !== 0 || typeof result.runId !== 'string' || receipt.runId !== result.runId ||
+      receipt.target !== `${platform}:finance`) return invalid;
+  const list = key => receipt[key] === undefined ? [] : Array.isArray(receipt[key]) ? receipt[key] : [undefined];
+  const setups = list('targetSetup'), none = value => value === undefined || value === 0;
   if (result.outcome === 'passed') {
-    if (result.complete !== true || receipt.validated !== true || receipt.targetAssertions !== 1 || runtimes.length !== 1 ||
-        !timing?.opened || timing.controlMs === undefined) return {status: 'invalid-evidence'};
-    return {status: 'passed', runtime: Object.fromEntries(runtimeFields[platform].map(key => [key, runtimes[0][key]]))};
+    const runtimes = list(platform + 'Runtimes'), other = list((platform === 'android' ? 'ios' : 'android') + 'Runtimes');
+    const consistent = result.complete === true && result.passed === 1 &&
+      ['failed', 'canceled', 'timedOut', 'errors', 'partial'].every(key => none(result[key])) &&
+      receipt.status === 'passed' && receipt.exitCode === 0 && receipt.executed === true && receipt.validated === true &&
+      receipt.executedTests === 1 && ['failureCount', 'skippedTests', 'partialTests', 'flakyTests'].every(key => none(receipt[key])) &&
+      receipt.targetAssertions === 1 && receipt.failureSummary === undefined && !receipt.error &&
+      !setups.length && !list('targetCleanup').length && runtimes.length === 1 && object(runtimes[0]) && !other.length;
+    if (!consistent || timing?.opened !== true || timing.controlMs === undefined) return invalid;
+    return {status: 'passed', runtime: Object.fromEntries(Object.keys(runtimeFields[platform]).map(key => [key, runtimes[0][key]]))};
   }
-  if (timing?.opened) return {status: 'control-failed'};
+  if (receipt.status === 'passed' || !none(result.passed)) return invalid;
+  const failedPhase = setups.map(setup => setup?.phase).find(phase => platformPhases[platform].has(phase));
+  if (timing?.opened === true) return failedPhase ? invalid : {status: timing.controlMs === undefined ? 'control-failed' : 'failed-after-control'};
   // With neither a timing nor a phase, nothing shows that an open began.
-  if (!timing && !failedPhase) return {status: 'invalid-evidence'};
+  if (!timing && !failedPhase) return invalid;
   return {status: 'open-failed', ...(failedPhase ? {failedPhase} : {})};
+}
+
+// `base` holds what this script itself knows. Whatever the worker and engine
+// wrote is copied by name and has to validate. Otherwise the run is still
+// recorded, as invalid evidence and without its times.
+function record(base, result, timing) {
+  const timed = closed(timing, ['opened', 'openMs', 'phases', 'launch', 'agent'], ['controlMs']) && typeof timing.opened === 'boolean' ? timing : undefined;
+  const run = JSON.parse(JSON.stringify({...base, openMs: timed?.openMs, controlMs: timed?.controlMs,
+    phases: timed?.phases ?? {}, launch: timed?.launch ?? {}, milestones: timed?.agent ?? {},
+    ...(timing !== undefined && !timed ? {status: 'invalid-evidence'} : outcome(base.platform, result, timed))}));
+  return validRun(run) ? run : JSON.parse(JSON.stringify({...base, status: 'invalid-evidence', phases: {}, launch: {}, milestones: {}}));
 }
 
 async function measure(platform, options) {
@@ -253,8 +349,12 @@ async function measure(platform, options) {
   const engine = path.join(out, '9l'), env = {...process.env, NINELIVES_DRIVER_DIR: path.join(options.reuseBuilds ?? out, 'drivers'), NINELIVES_IOS_OS: iosVersion || '27.0'};
   const source = prepare('git', ['rev-parse', 'HEAD']).trim().slice(0, 12) + (prepare('git', ['status', '--porcelain']).trim() ? '-dirty' : '');
   prepare('go', ['build', '-o', engine, './cmd/9l']);
-  const driver = JSON.parse(prepare(engine, ['driver', options.reuseBuilds ? 'list' : 'install', platform, '--format', 'json'], {env})).drivers[0].sha256;
-  assert.match(driver || '', /^[a-f0-9]{64}$/, 'no installed driver to measure');
+  const installed = JSON.parse(prepare(engine, ['driver', options.reuseBuilds ? 'list' : 'install', platform, '--paths', '--format', 'json'], {env})).drivers[0];
+  const driver = installed.sha256;
+  assert.match(driver || '', sha256, 'no installed driver to measure');
+  // What an iOS receipt calls agentSHA256, see validRun.
+  const agentBundle = platform === 'ios'
+    ? iosAppDigest(path.join(installed.path, 'Debug-iphonesimulator/NineLives-Runner.app/PlugIns/NineLives.xctest')) : undefined;
   let fixtureMs;
   if (!options.reuseBuilds) {
     const started = performance.now();
@@ -285,23 +385,24 @@ async function measure(platform, options) {
     const result = command(engine, ['run', 'testdata/sdk/startup/open.spec.ts', '--sdk', '--config', 'testdata/sdk/startup.config.ts',
       '--target', `${platform}:finance`, '--attempts', '1', '--workers', '1', '--timeout', '13m', '--deadline', '14m',
       '--receipt-dir', scratch, '--format', 'json', '--pass-env', names.join(',')], {env: child});
-    const wallMs = Math.round(performance.now() - started);
+    const wallMs = Math.min(maxMs, Math.round(performance.now() - started));
     let parsed, timing;
-    try { parsed = JSON.parse(result.stdout); } catch { /* invalid evidence */ }
-    try { timing = JSON.parse(fs.readFileSync(timingFile, 'utf8')); } catch { /* the worker was stopped */ }
+    try { if (!result.error) parsed = JSON.parse(result.stdout); } catch { /* invalid evidence */ }
+    if (fs.existsSync(timingFile)) {
+      // A file that cannot be read as a timing is not the same as none.
+      try { timing = JSON.parse(readBounded(timingFile, limits.timingBytes)); } catch { timing = null; }
+    }
     const after = hostState();
-    const run = {version: 1, platform, mode, order: index + 1, source, fixture: digest, agent: driver, os: iosVersion,
+    const run = record({version: 1, platform, mode, order: index + 1, source, fixture: digest, agent: driver, agentBundle, os: iosVersion,
       gateway: platform === 'android' && process.env.NINELIVES_ANDROID_REQUIRE_HOST_GATEWAY === '1',
       quiet: quietRun(before, after), host: {before, after}, fixtureMs,
-      preparationMs: mode === modes[platform][1] ? options.preparationMs : undefined, wallMs,
-      openMs: timing?.openMs, controlMs: timing?.controlMs, phases: timing?.phases ?? {}, launch: timing?.launch ?? {},
-      milestones: timing?.agent ?? {}, ...outcome(platform, parsed, timing)};
-    assert(validRun(run), `run ${index + 1} produced a malformed record`);
+      preparationMs: mode === modes[platform][1] ? options.preparationMs : undefined, wallMs}, parsed, timing);
     fs.appendFileSync(file, JSON.stringify(run) + '\n', {mode: 0o600});
     console.error(`${index + 1}/${order.length} ${platform} ${mode}: ${run.status}${run.failedPhase ? ` in ${run.failedPhase}` : ''}` +
       `${run.openMs === undefined ? '' : `, open ${seconds(run.openMs)} s`}${run.quiet ? '' : before.wakeTime === after.wakeTime ? ' (busy host)' : ' (the host slept)'}`);
     // Another open next to an abandoned device would measure that device too.
-    assert(!result.error && parsed?.receipts?.every(receipt => receipt.targetCleanup === undefined), 'the worker did not remove its device; the series stops');
+    assert(Array.isArray(parsed?.receipts) && parsed.receipts.length === 1 && parsed.receipts[0]?.targetCleanup === undefined,
+      'nothing shows that the worker removed its device; the series stops');
   }
   return file;
 }
@@ -336,10 +437,10 @@ async function main() {
   const options = parse(process.argv.slice(2));
   const files = options.action === 'summary' ? options.files : [await measure(options.platform, options)];
   const {runs, invalid} = readRuns(files);
-  assert(runs.length, 'no valid records');
+  assert(runs.length, `no valid records${invalid ? `, ${invalid} malformed` : ''}`);
   process.stdout.write(markdown(summarize(runs), invalid));
   if (invalid) process.exitCode = 1;
 }
 if (require.main === module) main().catch(error => { console.error(error.message); process.exitCode = 1; });
 
-module.exports = {groups, validRun, readRuns, attribution, summarize, markdown, schedule, quietHost, quietRun, outcome, parse};
+module.exports = {groups, limits, validRun, record, readRuns, attribution, summarize, markdown, schedule, quietHost, quietRun, outcome, parse};

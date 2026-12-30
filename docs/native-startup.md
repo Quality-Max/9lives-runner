@@ -91,10 +91,16 @@ The script pins one engine, driver and fixture for the series and records their
 digests. It starts only on a quiet host: a 1-minute load of at most 0.5 per
 core, no other emulator or Simulator, and normal memory pressure. Between runs
 it waits up to five minutes for that state. On macOS it also prevents sleep
-while on AC power and notices one that happened anyway. A run
-that began or ended on a busy host, or during which the Mac slept, is kept and
-labeled `BUSY OR SLEEPING HOST, not comparable`. Another job that starts and
-ends within one run can go unnoticed.
+while on AC power and notices one that happened anyway.
+
+A run counts as quiet if the host met all of these conditions before it, and
+afterwards no other device was running, memory pressure was normal and the Mac
+had not slept. Any other run is kept and labeled `BUSY OR SLEEPING HOST, not
+comparable`. The load after a run is recorded but does not decide this, because
+most of it comes from the measured device itself. So a build or another job
+that started during a run and is still going does not mark that run. It can
+only delay the next one or mark it busy. Check the recorded load before
+trusting a slow run.
 
 On 2026-12-30 one Android 35 cold run and one iOS 26.5 fresh run passed through
 this script on a heavily loaded Mac. That checked the script, not the drivers'
@@ -106,6 +112,13 @@ through it yet.
 The summary separates every combination of platform, mode, source commit,
 fixture, driver, iOS version, gateway setting and host state. Runs whose
 receipts name different runtimes cannot share a row.
+
+A passed run needs one validated receipt for one attempt, with one passed test
+and one assertion, and no field that contradicts it. The receipt's app digest
+has to be the fixture's. Its agent digest has to be the Android driver's or, on
+iOS, that of the XCTest bundle inside the driver. The iOS driver's own digest
+covers more files and is always different. If the evidence is incomplete or
+contradictory, the run is recorded as `invalid-evidence` without its times.
 
 | Part | Android | iOS |
 | --- | --- | --- |
@@ -119,10 +132,10 @@ receipts name different runtimes cannot share a row.
 | Unattributed | open time outside any phase | same |
 
 Fixture builds, template preparation, worker startup and teardown have their
-own entries. Medians cover passed runs only, and every other run is listed with
-the phase it stopped in. With three or more passed runs, the summary names the
-part in which the slowest open exceeded the median most. That locates a delay.
-It does not explain it.
+own entries. Medians cover passed runs only. Every other run is counted by how
+it ended, with the phase if one is known. With three or more passed runs, the
+summary names the part in which the slowest open exceeded the median most. That
+locates a delay. It does not explain it.
 
 Summarize again, or combine series, from the records:
 
@@ -130,8 +143,14 @@ Summarize again, or combine series, from the records:
 node scripts/native-startup.cjs summary .context/startup-android/runs.jsonl
 ```
 
+The summary accepts regular files only: at most 20 of 4 MiB, 1,000 records and
+100 different settings. It reads known fields and prints nothing else. Records
+with a missing, unknown or impossible value, and repeated records, are counted
+as malformed, and the command then exits with 1.
+
 `runs.jsonl` holds fixed names, digests, versions, durations, and the host's
-load, disk throughput, memory pressure, device count and last wake time. The other files in the
-directory include receipts and local paths. Publish the summary only, with the
-number of runs and the host. Do not state a speedup from a busy host, from
+load, disk throughput, memory pressure, device count and last wake time. The
+other files in the directory include receipts and local paths. All of it stays
+on your machine until you delete the directory. Publish the summary only, with
+the number of runs and the host. Do not state a speedup from a busy host, from
 different sources, or from a few runs on one Mac.
