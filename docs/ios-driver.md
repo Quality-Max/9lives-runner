@@ -259,11 +259,37 @@ iPhone keyboard fails as `keyboard_not_hidden` with no click sent):
 node scripts/ios-smoke.cjs login login-covered login-hide
 ```
 
-The save-password sheet itself was not reproduced: a synthetic app signed
-without a team does not get it, and one carrying the Associated Domains
-entitlement does not launch on the simulator. It is answered through the same
-alert interface when WebDriverAgent reports it as an alert; that is
-unverified.
+### The Save Password sheet
+
+iOS offers to save a password after a login in an app with an associated
+domain. The `save-password` case reproduces that offer with a synthetic app:
+
+```sh
+NINELIVES_IOS_OS=27.2 node scripts/ios-smoke.cjs save-password        # Appium
+NINELIVES_IOS_OS=27.2 npm run smoke:ios-agent -- save-password        # native agent
+```
+
+The fixture is signed ad hoc, without a team, identity or profile. It carries
+simulated entitlements in its binary: a made-up application identifier and the
+domain `ninelives-fixture.invalid`, a reserved name that cannot resolve. Code
+that could present a similar sheet is compiled out, and the build fails if the
+text "Save Password" is in the binary, so an answered sheet came from iOS. The
+case first names a button the sheet does not offer (`Not now`), which must be
+refused, then declines with `Not Now` and taps a button behind the sheet.
+It never presses the save button, and the account and password are synthetic.
+
+| Simulator | Native agent, `declineSavePassword()` | Appium, `answerAlert('Not Now')` |
+| --- | --- | --- |
+| iOS 27.2 | declined | declined |
+| iOS 26.5 | declined | not run |
+| iOS 26.0 | iOS showed no sheet; nothing to answer | not run |
+| iOS 18.6 | iOS showed no sheet; nothing to answer | not run |
+
+These are runs on one Mac with Xcode 27.3, in English on an iPhone 16
+Simulator. The case runs only by name, because whether iOS makes the offer for
+a domain it cannot verify depends on the runtime. On 18.6 and 26.0 the case
+therefore fails, and the sheet there remains unverified. A team-signed app with a
+verified domain, other languages and real iPhones were not checked.
 
 ## A switch that keeps moving after a scroll
 

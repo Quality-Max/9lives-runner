@@ -8,6 +8,11 @@ SDK versions.
 
 ### Added
 
+- iOS smokes can check the Save Password sheet that iOS itself presents, by
+  name: `npm run smoke:ios-agent -- save-password` and
+  `node scripts/ios-smoke.cjs save-password`. `declineSavePassword()` and
+  Appium's `answerAlert('Not Now')` declined it on an iOS 27.2 Simulator
+  in a synthetic app (#292). See [what was checked](docs/ios-driver.md#the-save-password-sheet).
 - Native iOS drivers expose `agentTimings()` for the start of `xcodebuild`,
   runner installation and launch observations, connection and identification.
   The iOS smoke prints these milestones to show how far startup progressed

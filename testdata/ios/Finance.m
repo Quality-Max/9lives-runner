@@ -24,6 +24,7 @@
   [notify setTitle:@"Turn on notifications" forState:UIControlStateNormal];
   [notify addTarget:self action:@selector(notify:) forControlEvents:UIControlEventTouchUpInside];
   [self.view addSubview:notify];
+#ifndef SYSTEM_SAVE_SHEET
   for (NSString *name in @[@"offer", @"unrelated"]) {
     UIButton *sheet = [UIButton buttonWithType:UIButtonTypeSystem];
     sheet.frame = CGRectMake(30, [name isEqual:@"offer"] ? 330 : 390, 300, 50);
@@ -32,6 +33,7 @@
     [sheet addTarget:self action:@selector(showSheet:) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:sheet];
   }
+#endif
   CGFloat bottom = UIScreen.mainScreen.bounds.size.height;
   UIButton *next = [UIButton buttonWithType:UIButtonTypeSystem];
   next.frame = CGRectMake(30,bottom-140,300,50); next.accessibilityIdentifier = @"continue";
@@ -44,7 +46,9 @@
 // Return keeps the keyboard up, as many real forms do.
 - (BOOL)textFieldShouldReturn:(UITextField *)field { self.status.text = [@"Noted " stringByAppendingString:field.text]; return NO; }
 - (void)next:(id)sender { self.status.text = @"Continued"; }
+#ifndef SYSTEM_SAVE_SHEET
 // Same buttons, different titles. Only the password sheet may be declined.
+// Compiled out where only a sheet presented by iOS may be answered.
 - (void)showSheet:(UIButton *)sender {
   BOOL offer = [sender.accessibilityIdentifier isEqual:@"offer"];
   NSString *title = offer ? @"Save Password?" : @"Save changes?";
@@ -57,6 +61,7 @@
   }]];
   [self presentViewController:sheet animated:YES completion:nil];
 }
+#endif
 - (void)notify:(id)sender {
   [UNUserNotificationCenter.currentNotificationCenter requestAuthorizationWithOptions:UNAuthorizationOptionAlert completionHandler:^(BOOL granted, NSError *error) {
     dispatch_async(dispatch_get_main_queue(), ^{ self.status.text = granted ? @"Notifications on" : @"Notifications off"; });
@@ -119,7 +124,7 @@
     prefilled.placeholder = @"Amount"; prefilled.text = @"Amount";
     [self.view addSubview:prefilled];
   }
-  if ([FIXTURE_MODE isEqual:@"login"]) {
+  if ([@[@"login", @"save-password"] containsObject:FIXTURE_MODE]) {
     // A password login with AutoFill content types, which is what makes iOS
     // offer to save the password once the login screen goes away.
     self.username = [[UITextField alloc] initWithFrame:CGRectMake(30,340,300,44)];

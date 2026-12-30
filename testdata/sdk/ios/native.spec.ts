@@ -9,7 +9,7 @@ import {resolve, join} from 'node:path';
 const mode = process.env.NINELIVES_IOS_CASE ?? 'healthy';
 const biometric = ['biometric', 'biometric-nomatch', 'biometric-unenrolled'].includes(mode);
 const login = ['login', 'login-covered', 'login-hide'].includes(mode);
-const variant = ['defect', 'missing', 'ambiguous', 'label-only'].includes(mode) ? mode : biometric ? 'biometric' : login ? 'login' : 'healthy';
+const variant = ['defect', 'missing', 'ambiguous', 'label-only'].includes(mode) ? mode : biometric ? 'biometric' : login ? 'login' : mode === 'save-password' ? mode : 'healthy';
 const fixture = JSON.parse(readFileSync(resolve(__dirname, `../../../.context/ios-fixture/${variant}/build.json`), 'utf8'));
 const wda = JSON.parse(readFileSync(resolve(__dirname, '../../../.context/ios-wda/build.json'), 'utf8'));
 // The smoke names one installed runtime explicitly; nothing selects "latest".
@@ -21,8 +21,9 @@ const facts = {driverReason: '', clickDispatches: 0, started: false, deviceStopp
 const persistProbe = () => {
   if (process.env.NINELIVES_IOS_PROBE) writeFileSync(process.env.NINELIVES_IOS_PROBE, JSON.stringify(facts));
 };
+let driver: ReturnType<typeof iosTargetDriver>;
 const test = createTargetTest({native: target => {
-  const driver = iosTargetDriver({
+  driver = iosTargetDriver({
     appId: target.appId, app: fixture.app, bundleId: fixture.bundleId,
     appSHA256: mode === 'digest' ? '0'.repeat(64) : fixture.appSHA256,
     runtime: mode === 'unavailable' ? 'com.apple.CoreSimulator.SimRuntime.iOS-0-0' : `com.apple.CoreSimulator.SimRuntime.iOS-${os.replaceAll('.', '-')}`,
@@ -226,6 +227,31 @@ test('iOS login: submit, keyboard and a system alert', async ({app}) => {
     throw error;
   } finally {
     globalThis.fetch = originalFetch;
+    try { await app.close(); } finally { persistProbe(); }
+  }
+});
+
+// The Save Password sheet that iOS presents after a password login, answered
+// through WebDriverAgent's alert interface. The fixture cannot present one.
+test('iOS save password: the system sheet is declined by name', async ({app}) => {
+  try {
+    await app.open({timeoutMs: 300000});
+    await app.getByTestId('username').fill('ada@example.com');
+    await app.getByTestId('password').fill('synthetic-only', {submit: true});
+    // Waits for the sheet, finds no such button and presses nothing.
+    let refused = '';
+    try { await driver.answerAlert!('Not now', {signal: AbortSignal.timeout(20000), deadlineMs: Date.now() + 20000}); }
+    catch (error) { refused = (error as Error).message; }
+    if (refused !== '9lives iOS: missing_alert_button') {
+      facts.driverReason = /^9lives iOS: ([a-z_]{1,80})$/.exec(refused)?.[1] ?? 'other';
+      throw new Error('the system sheet was not refused by its buttons');
+    }
+    await app.answerAlert('Not Now', {timeoutMs: 15000});
+    // While the sheet is up, this button behind it cannot be used.
+    await app.getByTestId('continue').tap();
+    // @9l-outcome save-offer-declined
+    await app.getByTestId('home.status').toHaveText('Continued', 10000);
+  } finally {
     try { await app.close(); } finally { persistProbe(); }
   }
 });

@@ -42,10 +42,13 @@ const layers={
   'login-covered':{operation:'tap',reason:'operation_failed',layer:'app',...healthyLayers,control:'present'},
   'login-hide':{operation:'hide-keyboard',reason:'operation_failed',layer:'unknown',...healthyLayers,control:'none'},
 };
+// Runs only by name: whether iOS offers to save a password for an unverified
+// domain depends on the runtime (docs/ios-driver.md).
+const named=['save-password'];
 const modes=['healthy','defect','missing','ambiguous','label-only','agent-lost','app-stopped','digest','unavailable','cancel','blocked',...biometricModes,...loginModes,...stopped];
-if(process.argv[2]==='--list') {console.log(modes.join('\n'));process.exit(0);}
+if(process.argv[2]==='--list') {console.log([...modes,...named].join('\n'));process.exit(0);}
 const selected=process.argv.slice(2).length?process.argv.slice(2):modes;
-assert(selected.every(mode=>modes.includes(mode)),'unknown iOS case');
+assert(selected.every(mode=>modes.includes(mode)||named.includes(mode)),'unknown iOS case');
 assert.equal(process.platform,'darwin','iOS smoke requires Xcode and an installed iOS Simulator runtime');
 // One explicit runtime, never "latest". The default is the qualified target;
 // NINELIVES_IOS_OS names another installed runtime for a comparison run.
@@ -93,7 +96,7 @@ assert.equal(sentinel.status,0,'create unrelated sentinel');
 const sentinelId=sentinel.stdout.trim();assert.match(sentinelId,/^[A-Fa-f0-9-]{36}$/);
 const results=[];
 const engineArgs=(mode,timeout)=>['run',spec,'--sdk','--config',path.join(root,'testdata/sdk/ios.config.ts'),'--target','ios:finance',
-  '--grep',biometricModes.includes(mode)?'iOS biometrics':loginModes.includes(mode)?'iOS login':'iOS transfer',
+  '--grep',biometricModes.includes(mode)?'iOS biometrics':loginModes.includes(mode)?'iOS login':mode==='save-password'?'iOS save password':'iOS transfer',
   '--agent-provenance',provenance,'--timeout',timeout,'--deadline','9m','--attempts','3','--receipt-dir',path.join(work,mode),'--format','json',
   '--pass-env','NINELIVES_IOS_CASE,NINELIVES_IOS_PROBE,NINELIVES_IOS_OS,DEVELOPER_DIR'];
 const record=result=>{
@@ -185,8 +188,15 @@ try {
       const fixture=JSON.parse(fs.readFileSync(path.join(root,'.context/ios-fixture/healthy/build.json'),'utf8'));
       assert.equal(rt.appSHA256,fixture.appSHA256);assert.equal(rt.bundleId,fixture.bundleId);
       assert.equal(rt.os,os);assert.equal(rt.runtime,runtime);assert.equal(rt.xcode,hostXcode);assert.equal(rt.deviceType,'com.apple.CoreSimulator.SimDeviceType.iPhone-16');
-    } else if(!['biometric','login'].includes(mode)) {assert.notEqual(run.status,0,mode);assert.notEqual(data.outcome,'passed',mode);}
-    if(!['digest','unavailable',...biometricModes,...loginModes].includes(mode)) assert.equal(facts.deviceStopped,true,`${mode} could not confirm removal of the owned device`);
+    } else if(!['biometric','login','save-password'].includes(mode)) {assert.notEqual(run.status,0,mode);assert.notEqual(data.outcome,'passed',mode);}
+    if(!['digest','unavailable',...biometricModes,...loginModes,...named].includes(mode)) assert.equal(facts.deviceStopped,true,`${mode} could not confirm removal of the owned device`);
+    if(mode==='save-password') {
+      assert.equal(run.status,0,`save-password: the system sheet; driver reason: ${facts.driverReason||'none'}`);assert.equal(data.outcome,'passed');
+      assert.equal(receipt.targetAssertions,1,'save-password: the button behind the sheet works again');
+      assert.deepEqual(frames.filter(f=>f.type==='step_end'&&f.operation).map(f=>`${f.operation} ${f.status}`),
+        ['open','fill','fill','answer-alert','tap','assert-text'].map(operation=>`${operation} passed`),'save-password: steps');
+      assert(!['Save Password','Not Now','ada@example.com','synthetic-only'].some(value=>raw.includes(value)||run.stdout.includes(value)),'save-password: content leaked');
+    }
     if(loginModes.includes(mode)) {
       assert(frames.some(f=>f.operation==='fill'&&f.status==='passed'),`${mode}: the password was submitted`);
       if(mode==='login') {

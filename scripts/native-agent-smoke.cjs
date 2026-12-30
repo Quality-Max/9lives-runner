@@ -104,7 +104,7 @@ function checkedReceipt(run, platform, mode) {
   // Both platforms seed a wrong receipt. Report an early stop with its
   // cause here, before the step sequence check can obscure it.
   const probes = receipt.targetLayers?.length ?? 0;
-  const expected = mode === 'healthy' || mode === 'login' ? run.status === 0 && data.outcome === 'passed' && data.complete === true && probes === 0
+  const expected = ['healthy', 'login', 'save-password'].includes(mode) ? run.status === 0 && data.outcome === 'passed' && data.complete === true && probes === 0
     : run.status === 1 && data.outcome === 'failed' && probes === 1 && (mode !== 'defect' || failure?.operation === 'assert-text');
   if (!expected) {
     const layer = field(failure?.layer, ['test', 'automation', 'app', 'app-accessibility']);
