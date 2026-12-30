@@ -13,19 +13,17 @@ SDK versions.
   trusted APK as a process on an Apple silicon Mac. Receipts record
   `device: "apksim"` and never an emulator. See the
   [guide](docs/apksim.md) for its limits.
-- When the native Android agent refuses a `fill`, the receipt names its reason
-  as `agentCode`, for example `focusLost` or `windowChanged`, in `targetLayers`
-  and `failureSummary`. The step still fails as `operation_failed`. See
-  [why the agent refused a fill](docs/targets.md#why-the-agent-refused-a-fill)
-  (#477).
 
 ### Changed
 
-- The Android agent source changed. Update the CLI and `@9l/playwright`
-  together, then run `9l driver install android` again.
-- A native Android fill whose field loses focus before the write ends as
-  `focusLost` in the agent. Before, it was `notHittable`, the same as a field
-  that could not take input (#477).
+- A refused native Android `fill` still fails as `operation_failed`. Receipts
+  now include the agent's reason in `targetLayers` and `failureSummary` as
+  `agentCode`. A field that loses focus before the write now reports
+  `focusLost`. Update the CLI and `@9l/playwright` together. See
+  [why the agent refused a fill](docs/targets.md#why-the-agent-refused-a-fill)
+  (#477).
+- The Android agent source changed. Run `9l driver install android` after
+  upgrading.
 
 ## 0.12.1 — 2026-12-30
 
