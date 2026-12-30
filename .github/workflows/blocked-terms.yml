@@ -16,6 +16,9 @@ concurrency:
 
 jobs:
   check:
+    # The name to require on main. A generic name could be satisfied by an
+    # unrelated job, and a renamed job would leave the requirement unmet.
+    name: Blocked terms
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
