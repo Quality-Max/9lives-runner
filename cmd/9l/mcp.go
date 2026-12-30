@@ -881,6 +881,7 @@ type mcpFailedTest struct {
 	Setup      string `json:"setup,omitempty"`
 	SetupPhase string `json:"setupPhase,omitempty"`
 	Layer      string `json:"layer,omitempty"`
+	AgentCode  string `json:"agentCode,omitempty"`
 	Attempts   int    `json:"attempts,omitempty"`
 }
 
@@ -893,7 +894,7 @@ func mcpSummary(summary *runner.FailureSummary) *mcpFailureSummary {
 	for _, test := range summary.Tests {
 		entry := mcpFailedTest{
 			Class: test.Class, Operation: test.Operation, Control: test.Control, Reason: test.Reason,
-			Setup: test.Setup, SetupPhase: test.SetupPhase, Layer: test.Layer,
+			Setup: test.Setup, SetupPhase: test.SetupPhase, Layer: test.Layer, AgentCode: test.AgentCode,
 		}
 		if len(summary.Tests) > 1 {
 			entry.Test = test.TestID[:min(12, len(test.TestID))]

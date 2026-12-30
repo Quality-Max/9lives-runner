@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -258,6 +259,24 @@ func unixDetachedHelper(mode, dir string) *exec.Cmd {
 	return cmd
 }
 
+// expiringContext reports an exceeded deadline when done closes, so a test
+// chooses the moment a deadline passes instead of racing a timer.
+type expiringContext struct {
+	context.Context
+	done chan struct{}
+}
+
+func (c *expiringContext) Done() <-chan struct{} { return c.done }
+
+func (c *expiringContext) Err() error {
+	select {
+	case <-c.done:
+		return context.DeadlineExceeded
+	default:
+		return nil
+	}
+}
+
 func TestUnixOwnedDetachedServer(t *testing.T) {
 	for _, mode := range []string{"cancel", "timeout", "normal-exit", "cancel-during-cleanup"} {
 		t.Run(mode, func(t *testing.T) {
@@ -270,10 +289,13 @@ func TestUnixOwnedDetachedServer(t *testing.T) {
 			defer sentinel.Close()
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
+			expire := func() {}
 			if mode == "timeout" {
-				var deadlineCancel context.CancelFunc
-				ctx, deadlineCancel = context.WithTimeout(ctx, 4*time.Second)
-				defer deadlineCancel()
+				// The deadline passes once the server is ready, so a slow
+				// start cannot use it up first (#232).
+				expiring := &expiringContext{Context: ctx, done: make(chan struct{})}
+				ctx, expire = expiring, sync.OnceFunc(func() { close(expiring.done) })
+				defer expire()
 			}
 			leader := "leader"
 			if mode == "normal-exit" || mode == "cancel-during-cleanup" {
@@ -292,7 +314,7 @@ func TestUnixOwnedDetachedServer(t *testing.T) {
 				PID     int
 				Address string
 			}
-			readyBy := time.Now().Add(3 * time.Second)
+			readyBy := time.Now().Add(30 * time.Second)
 			for server.PID == 0 {
 				if data, err := os.ReadFile(filepath.Join(dir, "server.json")); err == nil {
 					_ = json.Unmarshal(data, &server)
@@ -312,6 +334,8 @@ func TestUnixOwnedDetachedServer(t *testing.T) {
 			time.Sleep(750 * time.Millisecond)
 			if mode == "cancel" {
 				cancel()
+			} else if mode == "timeout" {
+				expire()
 			} else if mode == "normal-exit" || mode == "cancel-during-cleanup" {
 				if err := os.WriteFile(filepath.Join(dir, "exit"), nil, 0600); err != nil {
 					t.Fatal(err)

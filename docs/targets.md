@@ -432,6 +432,9 @@ web target.
 | `appTree` | `present`, `absent`, `unavailable`, `unread` | Only with the control absent, for an app that declares its own tree: the same identifier in that tree (Flutter semantics). |
 | `appProcess` | `running`, `blocked`, `busy`, `stopped`, `gone`, `unread` | The app's own process, read beside the automation and not through it. `gone`: it has no process. `stopped`: the process is suspended. Where the driver can watch the main thread for a second: `running` if it waited for events in that time, `blocked` if it stayed in one call, `busy` if it worked throughout and never waited. |
 
+A record can also carry an `agentCode`; see
+[why the agent refused a fill](#why-the-agent-refused-a-fill).
+
 `unread` means the probe was not made: a later probe is skipped when an
 earlier one already decides, or when the bound ran out. The layer follows
 from the evidence by one rule, applied by the SDK and again by Go, which
@@ -511,3 +514,29 @@ The experimental [iOS Simulator driver](ios-driver.md), since 0.7.0, uses this s
 from a source checkout on one Mac only, and
 only its declared deterministic operations are implemented. Its `iosRuntimes` receipt metadata
 is worker-reported attribution and does not count as independent verification.
+
+### Why the agent refused a fill
+
+When the native Android driver's agent answers a `fill` with an error, the
+step still stops as `operation_failed`. Its `targetLayers` record and its
+`failureSummary` entry then name the agent's code as `agentCode`:
+
+```text
+✗ test 3fa9c1d2e07b [other] in fill on recipient: operation_failed (layer unknown, agent code focusLost)
+```
+
+| `agentCode` | What the agent found |
+| --- | --- |
+| `missing`, `ambiguous`, `changed` | The app's window or the field was gone, matched twice or changed under the lookup. With `lookupBefore: failed`, the lookup before the fill was refused and no fill was sent. |
+| `notHittable`, `unsupported` | The field or its window could not take input, or the field cannot take this text. |
+| `focusRefused`, `focusLost`, `focusDetached` | The field refused focus, did not have it when checked, or lost it while the keyboard attached. |
+| `windowChanged`, `fieldReplaced`, `fieldChanged` | Another window was active, or the field was no longer the one the fill began with. An activity that is recreated during the fill ends this way. |
+| `writeRefused`, `readChanged`, `notPersisted` | The one write was sent. Android refused it, the field changed before it could be read back, or it did not show the text. |
+| `expired`, `invalid` | A bound inside the agent ran out, or the request was not valid. An `expired` fill may have been written. |
+
+It is one word from the agent's closed list, never text from the screen or the
+value. It explains the failure and changes neither the layer nor the outcome,
+and the fill is not repeated. A fill has no code when the agent did not refuse
+it: a lost connection reads `agent: unreachable`, a control that was never
+found stops as `missing_test_id`, and an operation out of time stops as
+`operation_timeout`. Other operations, iOS, Appium and web targets have none.

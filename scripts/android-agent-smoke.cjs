@@ -15,7 +15,11 @@ const failures = {
   missing: ['missing_test_id', 'unknown', 'absent'],
   'agent-lost': ['operation_failed', 'automation', 'unread'],
   'app-gone': ['operation_failed', 'app', 'failed'],
+  'focus-lost': ['operation_failed', 'unknown', 'present'],
+  recreated: ['operation_failed', 'unknown', 'present'],
 };
+// The agent's own code for a fill it refused. No other failure has one.
+const agentCodes = {'focus-lost': 'focusLost', recreated: 'fieldReplaced'};
 const cases = smokeCases(process.argv.slice(2), ['healthy', 'defect', 'state-defect'], failures, ['late-frame', 'late-label']);
 assert(process.env.ANDROID_HOME && process.env.JAVA_HOME, 'set ANDROID_HOME and JAVA_HOME');
 assert.match(process.env.NINELIVES_ANDROID_AVD || '', /^[a-zA-Z0-9_.-]{1,100}$/, 'set NINELIVES_ANDROID_AVD to an installed AVD');
@@ -113,9 +117,11 @@ async function main() {
     }
     if (mode === 'healthy' || mode === 'state-defect') expected.push('assert-state');
     if (mode === 'healthy') expected.push('screen-digest');
+    // A refused first fill is the last step: nothing is typed or tapped after it.
+    if (agentCodes[mode]) expected.length = 2;
     assert.deepEqual(steps.map(f => f.operation), expected);
     assert(steps.slice(0, -1).every(f => f.status === 'passed'));
-    assert.equal(receipt.targetAssertions, {'late-label': 5, healthy: 6, defect: 4, 'state-defect': 3}[scenario === 'late-label' ? scenario : mode] ?? 1);
+    assert.equal(receipt.targetAssertions ?? 0, agentCodes[mode] ? 0 : {'late-label': 5, healthy: 6, defect: 4, 'state-defect': 3}[scenario === 'late-label' ? scenario : mode] ?? 1);
     if (mode === 'healthy') {
       assert.equal(steps.at(-1).status, 'passed');
     } else {
@@ -124,6 +130,8 @@ async function main() {
       assert.equal(layer.agent, mode === 'agent-lost' ? 'unreachable' : 'alive');
       assert.equal(layer.snapshot, mode === 'app-gone' ? 'failed' : fault ? 'unread' : 'ok');
       assert.equal(layer.server, 'unread');
+      assert.equal(layer.agentCode, agentCodes[mode]);
+      assert.equal(receipt.failureSummary.tests[0].agentCode, agentCodes[mode]);
       if (mode === 'app-gone') assert.equal(layer.appProcess, 'gone');
     }
     console.log(`${scenario} passed smoke checks on Android API ${runtime.api} (${steps.at(-1).operation} ${steps.at(-1).status})`);

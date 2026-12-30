@@ -96,6 +96,7 @@ func (test FailedTestSummary) Validate() error {
 		(test.Setup == "" || slices.Contains(failureSetups, test.Setup)) &&
 		(test.SetupPhase == "" || (test.Setup != "" && test.Operation == "open" && slices.Contains(SetupPhases, test.SetupPhase))) &&
 		(test.Layer == "" || (slices.Contains(FailureLayers, test.Layer) && test.Operation != "")) &&
+		(test.AgentCode == "" || (slices.Contains(AgentFailureCodes, test.AgentCode) && test.Layer != "" && test.Operation == "fill" && test.Reason == "operation_failed")) &&
 		test.FailedSteps >= 0 && test.FailedSteps <= MaxFailureSummaryCount &&
 		test.Attempts >= 0 && test.Attempts <= MaxFailureSummaryCount
 	if !valid {

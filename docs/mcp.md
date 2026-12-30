@@ -208,7 +208,8 @@ does not already know and leaves the rest to the files the run saved.
   unattended flag. A call accepted without either has none; its receipt
   records `mechanism: legacy`.
 - `failureSummary.tests` holds for each failed test its `class` and, when
-  known, `operation`, `control`, `reason`, `setup`, `setupPhase` and `layer`.
+  known, `operation`, `control`, `reason`, `setup`, `setupPhase`, `layer` and
+  `agentCode`.
   `step` appears when no target operation was named, `status` when it is
   not `failed`, `attempts` when there was more than one, and `test` (the
   first twelve characters of the test digest the receipt uses) when several

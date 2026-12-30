@@ -53,7 +53,10 @@ Android fill checks that a package-qualified field is in an active,
 focused window before requesting input focus. The original field must
 still be focused, unique and editable before the single write. Each
 readiness check allows up to two seconds inside the caller’s deadline.
-A replaced field or a different window stops the operation. Moving focus
+A replaced field or a different window stops the operation. A field that
+loses focus and does not regain it within that time ends as `focusLost`.
+No text is written in any of these cases. The receipt keeps the
+[agent's code](targets.md#why-the-agent-refused-a-fill). Moving focus
 can trigger validation on the previous field. Fill does not simulate
 individual keystrokes or guarantee that the keyboard opens.
 
@@ -548,7 +551,7 @@ npm ci
 "$ANDROID_HOME/emulator/emulator" -list-avds
 export NINELIVES_ANDROID_AVD=NineLivesAgent35
 npm run smoke:android-agent
-npm run smoke:android-agent -- late-frame late-label ambiguous missing agent-lost app-gone
+npm run smoke:android-agent -- late-frame late-label ambiguous missing agent-lost app-gone focus-lost recreated
 ```
 
 The [transfer spec](../testdata/sdk/android/agent.spec.ts) opens and
@@ -570,6 +573,8 @@ one attempt even when three are requested.
 | `late-label` | A button addressed by its label is disabled for 1.2 seconds while the screen rebuilds. One tap must wait for it, and the healthy transfer assertions must pass. |
 | `ambiguous` | A duplicate resource ID stops the tap before input. The test needs a unique target. |
 | `missing` | An absent ID stops the tap. Without independent evidence of the intended control, the cause stays unknown. |
+| `focus-lost` | The recipient field hands its focus to the next field. The first fill is refused as `focusLost` and nothing is typed. |
+| `recreated` | The app recreates its activity when the recipient gets focus, as a system configuration change does. The first fill is refused as `fieldReplaced` and nothing is typed. |
 | `agent-lost` | The spec stops the agent before the tap. The worker reports an unreachable agent and an automation failure. |
 | `app-gone` | The spec stops the app. A live agent and a missing app process together point to the app. |
 

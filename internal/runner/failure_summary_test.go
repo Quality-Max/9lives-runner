@@ -178,9 +178,18 @@ func TestFailureSummaryValidationIsClosed(t *testing.T) {
 		"unbounded phase":       func(t *FailedTestSummary) { t.Operation, t.SetupPhase = "open", "install_failed_untrusted" },
 		"unknown layer":         func(t *FailedTestSummary) { t.Layer = "driver" },
 		"layer with text":       func(t *FailedTestSummary) { t.Layer = "the agent did not answer" },
-		"layer alone":           func(t *FailedTestSummary) { t.Layer, t.Operation, t.Reason, t.Control = LayerAutomation, "", "", "" },
-		"negative steps":        func(t *FailedTestSummary) { t.FailedSteps = -1 },
-		"huge attempts":         func(t *FailedTestSummary) { t.Attempts = MaxFailureSummaryCount + 1 },
+		"unknown agent code": func(t *FailedTestSummary) {
+			t.Layer, t.Operation, t.Reason, t.AgentCode = LayerUnknown, "fill", "operation_failed", "private"
+		},
+		"agent code, no layer": func(t *FailedTestSummary) {
+			t.Layer, t.Operation, t.Reason, t.AgentCode = "", "fill", "operation_failed", "focusLost"
+		},
+		"agent code of a tap": func(t *FailedTestSummary) {
+			t.Layer, t.Operation, t.Reason, t.AgentCode = LayerUnknown, "tap", "operation_failed", "focusLost"
+		},
+		"layer alone":    func(t *FailedTestSummary) { t.Layer, t.Operation, t.Reason, t.Control = LayerAutomation, "", "", "" },
+		"negative steps": func(t *FailedTestSummary) { t.FailedSteps = -1 },
+		"huge attempts":  func(t *FailedTestSummary) { t.Attempts = MaxFailureSummaryCount + 1 },
 	} {
 		test := valid
 		mutate(&test)

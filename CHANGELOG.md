@@ -20,11 +20,23 @@ SDK versions.
 
 ### Changed
 
+- A refused native Android `fill` still fails as `operation_failed`. Receipts
+  now include the agent's reason in `targetLayers` and `failureSummary` as
+  `agentCode`. A field that loses focus before the write now reports
+  `focusLost`. Update the CLI and `@9l/playwright` together. See
+  [why the agent refused a fill](docs/targets.md#why-the-agent-refused-a-fill)
+  (#477).
 - The Android agent source changed. Run `9l driver install android` after
   upgrading.
 
 ### Fixed
 
+- Agent provenance starts Git once per capture instead of three times, so a
+  heavily loaded machine is less likely to use up the capture's five seconds
+  and report a valid checkout as unavailable (#232).
+- `9l mcp` verifies and unpacks the bundled assessment parser once per process
+  instead of on every assessment. It keeps about 9 MB in memory after the
+  first one.
 - On an owned emulator, the Appium driver's `open()` and `activate()` now wait
   until Android can deliver a tap, as `reset()` does. They could return while
   no window had input focus: the next tap was reported done but never reached
