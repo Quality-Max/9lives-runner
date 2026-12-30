@@ -50,6 +50,8 @@ const test = createTargetTest({
 
 Give controls unique test identifiers. For Flutter, check [semantics and text entry](device-protocol.md#flutter-semantics). For app restarts, navigation and notification flows, check [lifecycle operations](device-protocol.md#android-restart-and-back) and query `app.supports(name)` before relying on an operation.
 
+For quicker local feedback without a virtual device, see the experimental [simulator target](apksim.md).
+
 ## Diagnose a launch failure
 
 Find the setup phase in `targetSetup`. On a clean launch, Android can report a timeout while the first frame is still drawing. The driver can verify the resumed activity, focus and app window within the remaining deadline. It sends the launch intent once. See [launch diagnostics](device-protocol.md#android-launch-diagnostics) for the exact reasons.

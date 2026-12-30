@@ -25,14 +25,18 @@ const (
 	// connects to on macOS: it fails at 103 bytes although sockaddr_un holds
 	// 103 and Node binds it (#389). The driver refuses longer paths.
 	MaxNativeSocketBytes = 102
-	// nativeSocketName is the longest name the Android driver creates in a
-	// NativeSocket directory: a private directory and the socket in it.
-	nativeSocketName = "android-000000/c"
+	// nativeSocketName is the longest socket name a driver needs in a
+	// NativeSocket directory: the apksim simulator's control socket, whose
+	// path below its private home is fixed by the simulator.
+	nativeSocketName = "sim-000000/.apksim/run/9l/control.sock"
 )
 
 var (
 	entryName = regexp.MustCompile(`^r-[0-9a-f]{16}$`)
 	runID     = regexp.MustCompile(`^run-[A-Za-z0-9][A-Za-z0-9._-]{0,155}$`)
+	// apksim passes its agent socket through adb shell as one unquoted
+	// argument. Keep the path within the Android agent's ASCII allowlist.
+	nativeSocketTemp = regexp.MustCompile(`^/[A-Za-z0-9_./-]*$`)
 )
 
 func namespaceName(prefix string) string { return fmt.Sprintf("%s-%d", prefix, os.Geteuid()) }
@@ -68,7 +72,8 @@ func newScratch(kind Kind, id string) (*Scratch, error) {
 	// AF_UNIX needs an absolute socket path that fits in sockaddr_un. The
 	// ownership envelope adds path components beyond the socket itself.
 	if kind == GoalSocket && len(filepath.Join(temp, scope, "r-0000000000000000", "d", "s")) >= len(unix.RawSockaddrUnix{}.Path) ||
-		kind == NativeSocket && len(filepath.Join(temp, scope, "r-0000000000000000", "d", nativeSocketName)) > MaxNativeSocketBytes {
+		kind == NativeSocket && (!nativeSocketTemp.MatchString(temp) ||
+			len(filepath.Join(temp, scope, "r-0000000000000000", "d", nativeSocketName)) > MaxNativeSocketBytes) {
 		temp, scope = shortSocketTemp, namespaceName("9l-gs")
 	}
 	root, path, err := namespace(temp, scope, true)
