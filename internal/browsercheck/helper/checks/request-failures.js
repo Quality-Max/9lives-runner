@@ -34,18 +34,21 @@ function normalizeRequestUrl(raw) {
  * at whitespace. Text glued to the end of a removed query goes with it, which
  * is the safe side when the message does not say where the URL stops.
  */
-function stripUrlQueries(text) {
-    return text.replace(/(["'`])((?:https?|wss?):\/\/)([\s\S]*?)\1|((?:https?|wss?):\/\/)(\S+)/gi, (_match, quote, quotedScheme, quoted, scheme, bare) => quote ? `${quote}${quotedScheme}${stripUrlRest(quoted)}${quote}` : `${scheme}${stripUrlRest(bare)}`);
+function stripUrlQueries(text, depth = 0) {
+    // Page text can nest schemes thousands of times inside one word.
+    if (depth >= 8)
+        return '[REDACTED]';
+    return text.replace(/(["'`])((?:https?|wss?):\/\/)([\s\S]*?)\1|((?:https?|wss?):\/\/)(\S+)/gi, (_match, quote, quotedScheme, quoted, scheme, bare) => quote ? `${quote}${quotedScheme}${stripUrlRest(quoted, depth + 1)}${quote}` : `${scheme}${stripUrlRest(bare, depth + 1)}`);
 }
 /** `rest` is what follows a URL's scheme, up to where its quotes or the word end. */
-function stripUrlRest(rest) {
+function stripUrlRest(rest, depth) {
     const authority = /^[^\s/?#]*/.exec(rest)[0];
     const url = rest.slice(authority.lastIndexOf('@') + 1);
     const cut = url.search(/[\s?#]/);
     if (cut === -1)
-        return stripUrlQueries(url);
+        return stripUrlQueries(url, depth);
     // Whitespace first: the URL is over and what follows is more message.
-    return stripUrlQueries(url.slice(0, cut)) + (/\s/.test(url[cut]) ? stripUrlQueries(url.slice(cut)) : '');
+    return stripUrlQueries(url.slice(0, cut), depth) + (/\s/.test(url[cut]) ? stripUrlQueries(url.slice(cut), depth) : '');
 }
 /** Console text as a finding may carry it, whether the browser or the page wrote it. */
 function consoleText(message) {

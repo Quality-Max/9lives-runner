@@ -158,6 +158,25 @@ test('a credential in a telemetry path is removed wherever the URL appears', () 
   assert.doesNotMatch(JSON.stringify(mixed), /9aB8cD7eF6gH5/);
 });
 
+test('deeply nested URL text is safely shortened without aborting the scan', () => {
+  const text = stripUrlQueries('http://'.repeat(2200) + 'example.test/?q=BLUE_MARKER');
+  assert.match(text, /\[REDACTED\]/);
+  assert.doesNotMatch(text, /BLUE_MARKER/);
+});
+
+test('a placeholder word cannot make adjacent telemetry data safe to display', () => {
+  for (const url of [
+    'https://t.test/array/test_BLUE_MARKER/config.js',
+    'https://t.test/api/1/envelope/?sentry_key=test_BLUE_MARKER',
+    'https://t.test/array/%ZZ_BLUE_MARKER/config.js',
+  ]) {
+    const { findings } = findingsOf([], [failure(url, 0)]);
+    assert.equal(findings.length, 1);
+    assert.equal(findings[0].category, 'telemetry');
+    assert.equal(JSON.stringify(findings).includes('BLUE_MARKER'), false);
+  }
+});
+
 test('telemetry events count as one problem per endpoint and credential', () => {
   const event = (key, seq, order) => failure(`https://t.test/api/1/envelope/?sentry_key=${key}&seq=${seq}`, order);
   const { findings } = findingsOf([], [event('0a1b2c3d', 1, 0), event('0a1b2c3d', 2, 1), event('9f8e7d6c', 1, 2)]);

@@ -60,8 +60,16 @@ const MATCHERS = [
         },
         credential: (path, params) => {
             const array = /\/array\/([^/]+)\/config(?:\.js)?$/.exec(path);
-            if (array)
-                return { param: 'project token', value: decodeURIComponent(array[1]) };
+            if (array) {
+                // A malformed escape still identifies the same kind of endpoint.
+                // Keep its opaque segment for grouping only.
+                let value = array[1];
+                try {
+                    value = decodeURIComponent(value);
+                }
+                catch { /* use the encoded form */ }
+                return { param: 'project token', value };
+            }
             const token = params.get('token') || params.get('api_key');
             return token ? { param: 'token', value: token } : undefined;
         },
@@ -137,13 +145,11 @@ function isPlaceholderCredential(value) {
 /**
  * May this credential be quoted in a finding?
  *
- * A placeholder is worth quoting, because it is what the reader searches for.
- * One placeholder word is not proof, though: `test_` can prefix a real key, so
- * any part that looks generated keeps the whole value out.
+ * Only a fixed placeholder on its own can be shown. A word like `test` can
+ * occur inside an arbitrary value, even a short one.
  */
 function isQuotable(value) {
-    return (isPlaceholderCredential(value) &&
-        !value.split(/[^A-Za-z0-9]+/).some((part) => part.length > 12 || (part.length >= 8 && /\d/.test(part) && /[a-z]/i.test(part))));
+    return PLACEHOLDER_WORDS.has(value);
 }
 /**
  * Remove the credentials that telemetry SDKs put in a URL path, where dropping
