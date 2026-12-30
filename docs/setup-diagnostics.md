@@ -63,7 +63,11 @@ lists the prove fault kinds the SDK applies and any this CLI can request that
 it does not.
 Browser-file checks use Playwright's registry only for qualified versions
 1.61.1, 1.62.0, 1.62.1, 1.63.0, 1.64.0, 1.64.1, 1.65.0, 1.65.1, 1.65.2 and
-1.66.0 in this checkout. An unknown registry cannot report ready.
+1.66.0 in this checkout. An unknown registry cannot report ready. An older
+Playwright gets the upgrade as its next step; a newer one is never told to
+downgrade. When Node is older than the installed Playwright supports, or
+`playwright` and `playwright-core` have different versions, doctor says so
+instead of loading the registry.
 
 Doctor does not download anything, make network requests (under `--android`
 it only asks a running adb server on loopback), launch a browser,
@@ -245,8 +249,27 @@ published port below; this command deliberately permits that loopback origin:
 
 For Docker Compose, publish the application port and use `localhost:<port>`.
 The opt-in does not permit Compose service names or arbitrary private hosts.
-If the target is unreachable, the CLI and MCP tools ask you to start the app
-and check its URL/port without echoing navigation logs or query parameters.
+
+When the first scan does not start, the CLI and MCP tools give the same
+message, with a next step and without echoing navigation logs, launch logs or
+query parameters:
+
+| Cause | Next step in the message |
+| --- | --- |
+| Node missing, or too old for the installed Playwright | Install Node 24 LTS and restart the terminal and MCP host. `9l run` says the same |
+| Playwright not installed | Run `9l doctor` for the install commands |
+| Browser build missing | The version-pinned `install chromium` command |
+| Browser installed but not starting | `--with-deps` for missing Linux libraries, file permissions or policy for a denied start, otherwise `install --force` |
+| Loopback without consent | `--allow-private-network` (MCP: `allow_private_network: true`) |
+| Unknown or private host | Check the spelling, or use `http://localhost:<port>`. The two cases read the same on purpose |
+| Nothing answers, a timeout, a TLS failure or a refused redirect | Start the app and check its URL and port, or fix the certificate or scheme |
+| HTTP 401 or 403 for the page itself | Save a session with `playwright open --save-storage` and pass it, or renew an expired one |
+
+A page that answers 401 or 403 produces no report: `9l scan` and `9l inspect`
+exit 3. A site that redirects to a login page answering 200 is still scanned,
+because 9l cannot tell that page from the one you wanted. Check the title in
+the report.
+
 For authenticated pages, use an explicitly selected workspace-relative
 `--storage-state` with `--acknowledge-private-content`; MCP uses
 `storage_state_path` and `acknowledge_private_content:true`. See
@@ -261,9 +284,12 @@ that a spec's assertions passed. Use the execution receipt for that.
 Automated checks cover an empty workspace, missing Node, package/config
 non-disclosure, installed and absent Chromium/headless-shell builds, a stale
 `9l` on PATH that is reported but never run, spec checks for the import,
-fixture and `testDir` forms the tests name, and shared CLI/MCP
-unreachable-target guidance. CI requires real browser checks
-on Linux and native Windows, and checks the registry across every qualified
+fixture and `testDir` forms the tests name, and shared CLI/MCP guidance for
+each cause in the table above. A first scan of a local fixture runs with an
+empty home directory and must leave the project unchanged; with an empty
+browser directory, `doctor`, `scan`, `inspect` and `run` must leave it empty.
+The old Node is simulated by a real Node that reports version 18. CI requires
+real browser checks on Linux and native Windows, and checks the registry across every qualified
 Playwright version. Treat a CI configuration as planned coverage until its
 run succeeds. Local execution evidence and its actual platform are recorded
 in the implementing PR; this is not a clean-machine qualification of all

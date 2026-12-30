@@ -40,7 +40,9 @@ and unchanged findings, so a pipeline can fail only on regressions.
 before text and position), each control's stability and a testability
 verdict. A page behind a login is checked with a Playwright storage-state
 file and `--acknowledge-private-content`. Loopback targets need
-`--allow-private-network`; other private addresses stay blocked. Scans are
+`--allow-private-network`; other private addresses stay blocked. A page that
+answers 401 or 403 is not graded: the command exits 3 and names the
+[next step](setup-diagnostics.md#get-a-useful-result-without-an-account). Scans are
 observations from one cold page load, not test results.
 
 `9l scan --screenshot` saves a PNG in a private temporary directory and

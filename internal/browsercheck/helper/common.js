@@ -10,6 +10,8 @@ exports.validateHttpUrl = validateHttpUrl;
 exports.loadPlaywright = loadPlaywright;
 exports.browserType = browserType;
 exports.missingBrowserError = missingBrowserError;
+exports.browserLaunchError = browserLaunchError;
+exports.deniedAccessError = deniedAccessError;
 exports.browserContextOptions = browserContextOptions;
 exports.withPage = withPage;
 exports.resolveWorkspaceStorageStatePath = resolveWorkspaceStorageStatePath;
@@ -89,6 +91,7 @@ function validateHttpUrl(url) {
  * re-exports the browser types for projects that only install the test runner.
  */
 function loadPlaywright(root = process.cwd()) {
+    (0, doctor_1.assertNodeRunsPlaywright)(root);
     // The package's own installation is the fallback for its tests and other
     // callers in this repository.
     for (const load of [(0, node_module_1.createRequire)(node_path_1.default.join(root, 'package.json')), require]) {
@@ -103,7 +106,7 @@ function loadPlaywright(root = process.cwd()) {
             return load(resolved);
         }
     }
-    throw new Error('Playwright is not installed in this project; install @playwright/test and its Chromium browser.');
+    throw new Error('Playwright is not installed in this project. Run 9l doctor in the project directory for the exact install commands.');
 }
 function browserType(name = 'chromium') {
     const playwright = loadPlaywright();
@@ -177,11 +180,74 @@ function missingBrowserError(error, browserName) {
         `Install the matching build with: ${(0, doctor_1.browserInstallCommand)(browserName)}. ` +
         `On Linux, if system libraries are missing, rerun the same command with --with-deps.`);
 }
+/**
+ * Say why an installed browser did not start, without Playwright's launch log.
+ *
+ * That log holds local paths and a page of launch arguments, and names no next
+ * step. The cause is read from it and only a shared-library file name is kept.
+ */
+function browserLaunchError(error, browserName) {
+    const message = error instanceof Error ? error.message : String(error);
+    const install = (0, doctor_1.browserInstallCommand)(browserName);
+    const library = /error while loading shared libraries: (lib[\w.+-]{1,80})/.exec(message)?.[1];
+    if (library || /missing dependencies to run browsers/i.test(message)) {
+        return new Error(`The installed ${browserName} cannot start because system libraries are missing${library ? ` (${library})` : ''}. ` +
+            `On Linux, install them with: ${install.replace(' install ', ' install --with-deps ')}.`);
+    }
+    if (/\bspawn [^\n]*\b(?:EACCES|EPERM)\b/.test(message)) {
+        return new Error(`The operating system denied starting the installed ${browserName}. ` +
+            'Check that its files are executable and that no sandbox or security policy blocks it, then run 9l doctor.');
+    }
+    return new Error(`The installed ${browserName} did not start; its files may be damaged or built for another system. ` +
+        `Reinstall the matching build with: ${install.replace(' install ', ' install --force ')}.`);
+}
+/** A page that answered 401 or 403: nothing about the requested page was observed. */
+function deniedAccessError(status, authenticated) {
+    const denied = `The target denied access (HTTP ${status}), so the requested page was not checked.`;
+    const save = (0, doctor_1.playwrightCommand)('open --save-storage=<file> <url>');
+    return new Error(authenticated
+        ? `${denied} The supplied storage state may have expired or lack permission for this page. Sign in again and save a new one: ${save}.`
+        : `${denied} If it needs a login, sign in once and save the session inside the working directory: ${save}. ` +
+            'Then pass --storage-state <file> --acknowledge-private-content (MCP: storage_state_path and acknowledge_private_content:true). Keep that file out of version control.');
+}
+/** Why the first navigation got no page. Never echoes the URL, its query or Playwright's call log. */
+function unreachableError(error) {
+    if (!(error instanceof Error))
+        return undefined;
+    const unreachable = 'Target could not be reached.';
+    if (error.name === 'TimeoutError') {
+        return new Error(`${unreachable} It did not answer within 30 seconds. Check that the application has finished starting and responds at this URL.`);
+    }
+    if (/net::ERR_CERT_/.test(error.message)) {
+        return new Error(`${unreachable} Its TLS certificate is not trusted. Use a certificate this machine trusts, or the application's http:// URL for local development.`);
+    }
+    if (/net::ERR_SSL_/.test(error.message)) {
+        return new Error(`${unreachable} The TLS handshake failed. Check whether this port serves http:// rather than https://.`);
+    }
+    if (/net::ERR_|NS_ERROR_|Navigation failed/.test(error.message)) {
+        return new Error(`${unreachable} Start the application and check its URL and published port. ` +
+            'A redirect to a private address, or to another local origin or port, is also refused; open that address directly.');
+    }
+    return undefined;
+}
+/**
+ * The bare refusal names no next step. It covers both a name that did not
+ * resolve and one that resolved privately, and has to keep reading the same
+ * for both, so the advice covers both too and discloses neither.
+ */
+function withDestinationAdvice(error) {
+    if (!(error instanceof Error) || error.message !== network_policy_1.SAFE_REJECTION)
+        return error;
+    return new Error(`${network_policy_1.SAFE_REJECTION} The host did not resolve, or it is a private or reserved address. Check its spelling. ` +
+        'For an application on this machine use http://localhost:<port> with --allow-private-network (MCP: allow_private_network:true).');
+}
 function browserContextOptions(viewport) {
     return { viewport: viewport ?? exports.DEFAULT_VIEWPORT, serviceWorkers: 'block' };
 }
 async function withPage(options, fn) {
-    const initialUrl = await (0, network_policy_1.assertSafeNetworkUrl)(options.url, { allowPrivateNetwork: options.allowPrivateNetwork });
+    const initialUrl = await (0, network_policy_1.assertSafeNetworkUrl)(options.url, { allowPrivateNetwork: options.allowPrivateNetwork }).catch((error) => {
+        throw withDestinationAdvice(error);
+    });
     if (options.storageStatePath && options.acknowledgePrivateContent !== true) {
         throw new Error('Authenticated inspection requires acknowledgePrivateContent:true because the result may contain private page content.');
     }
@@ -189,20 +255,21 @@ async function withPage(options, fn) {
         ? await resolveWorkspaceStorageStatePath(options.storageStatePath)
         : undefined;
     const browserName = options.browser ?? 'chromium';
+    const launcher = browserType(browserName);
     const policy = { allowPrivateNetwork: options.allowPrivateNetwork, privateNetworkOrigin: initialUrl.origin };
     // Every connection the browser makes, redirects included, goes through the
     // policy proxy; `<-loopback>` keeps loopback destinations from bypassing it.
     const proxy = await (0, policy_proxy_1.startPolicyProxy)(policy);
     let browser;
     try {
-        browser = await browserType(browserName).launch({
+        browser = await launcher.launch({
             headless: !options.headed,
             proxy: { server: proxy.server, bypass: '<-loopback>' },
         });
     }
     catch (error) {
         await proxy.close();
-        throw missingBrowserError(error, browserName) ?? error;
+        throw missingBrowserError(error, browserName) ?? browserLaunchError(error, browserName);
     }
     try {
         let context;
@@ -214,23 +281,23 @@ async function withPage(options, fn) {
         }
         catch (error) {
             if (storageStatePath) {
-                throw new Error('storageStatePath must contain valid Playwright storage-state JSON.');
+                throw new Error('storageStatePath must contain valid Playwright storage-state JSON. ' +
+                    `Sign in and save a new one: ${(0, doctor_1.playwrightCommand)('open --save-storage=<file> <url>')}.`);
             }
             throw error;
         }
         await enforceBrowserNetworkPolicy(context, policy);
         const page = await context.newPage();
         page.setDefaultTimeout(15_000);
+        let status;
         try {
-            await page.goto(validateHttpUrl(options.url), { waitUntil: 'domcontentloaded', timeout: 30_000 });
+            status = (await page.goto(validateHttpUrl(options.url), { waitUntil: 'domcontentloaded', timeout: 30_000 }))?.status();
         }
         catch (error) {
-            // Do not echo target URLs, query parameters or Playwright call logs.
-            if (error instanceof Error && (error.name === 'TimeoutError' || /net::ERR_|NS_ERROR_|Navigation failed/.test(error.message))) {
-                throw new Error('Target could not be reached. Start the application and check its URL and published port. For an explicit loopback URL, opt in with --allow-private-network (MCP: allow_private_network:true).');
-            }
-            throw error;
+            throw unreachableError(error) ?? error;
         }
+        if (status === 401 || status === 403)
+            throw deniedAccessError(status, storageStatePath !== undefined);
         return await fn(page, browser);
     }
     finally {
