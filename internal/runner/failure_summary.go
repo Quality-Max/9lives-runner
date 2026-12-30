@@ -96,6 +96,7 @@ func (test FailedTestSummary) Validate() error {
 		(test.Setup == "" || slices.Contains(failureSetups, test.Setup)) &&
 		(test.SetupPhase == "" || (test.Setup != "" && test.Operation == "open" && slices.Contains(SetupPhases, test.SetupPhase))) &&
 		(test.Layer == "" || (slices.Contains(FailureLayers, test.Layer) && test.Operation != "")) &&
+		(test.AgentCode == "" || (slices.Contains(AgentFailureCodes, test.AgentCode) && test.Layer != "" && test.Operation == "fill" && test.Reason == "operation_failed")) &&
 		test.FailedSteps >= 0 && test.FailedSteps <= MaxFailureSummaryCount &&
 		test.Attempts >= 0 && test.Attempts <= MaxFailureSummaryCount
 	if !valid {
@@ -165,6 +166,8 @@ func failureStop(receipt Receipt) string {
 		return StopInvalidEvidence
 	case receipt.Validated && receipt.ExitCode != 0 && receipt.FailureCount == 0:
 		return StopExitWithoutFailure
+	case receipt.Validated && receipt.UnaccountedSpecs() > 0:
+		return StopInvalidEvidence // for at least one requested spec
 	}
 	// An attempt whose own evidence passed and whose independent checks did
 	// not all hold: the checks, not the infrastructure, stopped the pass.

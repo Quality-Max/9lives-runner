@@ -56,7 +56,7 @@ func (test TestOutcome) Validate() error {
 	valid := ((test.AttemptID == "" && test.DeviceReuse == "" && test.TargetAssertions == 0) ||
 		(failureTestID.MatchString(test.AttemptID) && test.TestID != "" && ValidDeviceReuse(test.DeviceReuse) && test.TargetAssertions >= 0 && test.TargetAssertions <= 10000)) &&
 		(test.TestID == "" || failureTestID.MatchString(test.TestID)) &&
-		slices.Contains(testStatuses, test.Status) &&
+		slices.Contains(testStatuses, test.Status) && (!test.NotRun || test.Status == TestSkipped) &&
 		((test.Status == TestFailed && slices.Contains(failureClasses, test.Class)) || (test.Status != TestFailed && test.Class == "")) &&
 		test.DurationMS >= 0 && test.DurationMS <= MaxTestDurationMS &&
 		len(test.Title) <= MaxTestTitleBytes && utf8.ValidString(test.Title) && !strings.ContainsFunc(test.Title, unicode.IsControl)

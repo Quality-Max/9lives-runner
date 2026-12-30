@@ -329,6 +329,10 @@
     },
     "ExecutionApproval": {
       "properties": {
+        "approvedAt": {
+          "format": "date-time",
+          "type": "string"
+        },
         "client": {
           "type": "string"
         },
@@ -337,6 +341,9 @@
         },
         "mechanism": {
           "type": "string"
+        },
+        "reused": {
+          "type": "boolean"
         }
       },
       "required": [
@@ -346,6 +353,9 @@
     },
     "FailedTestSummary": {
       "properties": {
+        "agentCode": {
+          "type": "string"
+        },
         "attempts": {
           "type": "integer"
         },
@@ -647,6 +657,9 @@
             }
           ]
         },
+        "group": {
+          "type": "string"
+        },
         "id": {
           "type": "string"
         },
@@ -659,11 +672,20 @@
         "spec": {
           "type": "string"
         },
+        "specs": {
+          "items": {
+            "$ref": "#/$defs/PlannedSpec"
+          },
+          "type": "array"
+        },
         "target": {
           "type": "string"
         },
         "testFiltered": {
           "type": "boolean"
+        },
+        "timeoutMs": {
+          "type": "integer"
         },
         "workDir": {
           "type": "string"
@@ -834,6 +856,27 @@
         "jobs",
         "skipped",
         "limits"
+      ],
+      "type": "object"
+    },
+    "PlannedSpec": {
+      "properties": {
+        "input": {
+          "type": "string"
+        },
+        "lines": {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "spec": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "spec",
+        "input"
       ],
       "type": "object"
     },
@@ -1119,6 +1162,12 @@
         "spec": {
           "type": "string"
         },
+        "specs": {
+          "items": {
+            "$ref": "#/$defs/SpecOutcome"
+          },
+          "type": "array"
+        },
         "startedAt": {
           "format": "date-time",
           "type": "string"
@@ -1375,6 +1424,60 @@
       ],
       "type": "object"
     },
+    "SpecOutcome": {
+      "properties": {
+        "executedTests": {
+          "type": "integer"
+        },
+        "failureCount": {
+          "type": "integer"
+        },
+        "flakyTests": {
+          "type": "integer"
+        },
+        "incomplete": {
+          "type": "boolean"
+        },
+        "notRunTests": {
+          "type": "integer"
+        },
+        "partialTests": {
+          "type": "integer"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "skippedTests": {
+          "type": "integer"
+        },
+        "spec": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "passed",
+            "failed",
+            "canceled",
+            "timed_out",
+            "error",
+            "partial",
+            "not_selected"
+          ],
+          "type": "string"
+        },
+        "unrequested": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "spec",
+        "status",
+        "executedTests",
+        "skippedTests",
+        "failureCount"
+      ],
+      "type": "object"
+    },
     "Summary": {
       "properties": {
         "inputRateEstimate": {
@@ -1471,6 +1574,9 @@
     "TargetLayer": {
       "properties": {
         "agent": {
+          "type": "string"
+        },
+        "agentCode": {
           "type": "string"
         },
         "appProcess": {
@@ -1655,6 +1761,9 @@
         "message": {
           "type": "string"
         },
+        "spec": {
+          "type": "string"
+        },
         "status": {
           "type": "string"
         },
@@ -1680,6 +1789,12 @@
         },
         "durationMs": {
           "type": "integer"
+        },
+        "notRun": {
+          "type": "boolean"
+        },
+        "spec": {
+          "type": "string"
         },
         "status": {
           "type": "string"

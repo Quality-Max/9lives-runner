@@ -162,7 +162,9 @@ type Validation struct {
 	// evidence order: ExecutedTests+SkippedTests entries, or none from an
 	// adapter that does not list them. The runner bounds the list before it
 	// reaches a receipt.
-	Tests       []TestOutcome
+	Tests []TestOutcome
+	// Specs is a grouped job's outcome per spec file; see GroupAdapter.
+	Specs       []SpecOutcome
 	Description string
 }
 

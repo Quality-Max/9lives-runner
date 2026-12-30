@@ -200,7 +200,9 @@ without changing the expected amount.
 For clients that support MCP form elicitation, start the server with
 `9l mcp --execution-approval=elicit` to require approval before `run_test`,
 `heal_test`, or `confirm_finding` launches a worker. See
-[MCP execution approval](docs/mcp.md#execution-approval).
+[MCP execution approval](docs/mcp.md#execution-approval). Add
+`--approval-reuse=inputs` to be asked once per set of
+[unchanged inputs](docs/mcp.md#approval-reuse).
 
 Try this prompt for the [shared example](demo/transfer/README.md).
 

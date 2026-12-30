@@ -34,6 +34,9 @@
             }
           ]
         },
+        "group": {
+          "type": "string"
+        },
         "id": {
           "type": "string"
         },
@@ -46,11 +49,20 @@
         "spec": {
           "type": "string"
         },
+        "specs": {
+          "items": {
+            "$ref": "#/$defs/PlannedSpec"
+          },
+          "type": "array"
+        },
         "target": {
           "type": "string"
         },
         "testFiltered": {
           "type": "boolean"
+        },
+        "timeoutMs": {
+          "type": "integer"
         },
         "workDir": {
           "type": "string"
@@ -91,6 +103,27 @@
         "maxAttempts",
         "maxOutputBytes",
         "deadlineMs"
+      ],
+      "type": "object"
+    },
+    "PlannedSpec": {
+      "properties": {
+        "input": {
+          "type": "string"
+        },
+        "lines": {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "spec": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "spec",
+        "input"
       ],
       "type": "object"
     },

@@ -118,6 +118,23 @@ public class MainActivity extends Activity {
         }
       });
     }
+    if (FixtureMode.VALUE.equals("focus-lost")) {
+      // Accepts focus, then hands it to the next field before any text arrives.
+      recipient.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+        @Override public void onFocusChange(View view, boolean hasFocus) {
+          if (hasFocus) view.post(new Runnable() { @Override public void run() { amount.requestFocus(); } });
+        }
+      });
+    }
+    if (FixtureMode.VALUE.equals("recreated") && state == null) {
+      // What a configuration change does to an activity: its first focused
+      // field belongs to an instance that is replaced during the fill.
+      recipient.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+        @Override public void onFocusChange(View view, boolean hasFocus) {
+          if (hasFocus) recreate();
+        }
+      });
+    }
     Button send = new Button(this);
     send.setText("Send synthetic transfer");
     if (!FixtureMode.VALUE.equals("missing")) send.setId(R.id.send);

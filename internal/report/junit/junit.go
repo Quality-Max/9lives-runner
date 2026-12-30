@@ -13,6 +13,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -88,13 +89,15 @@ func Incomplete(summary runner.RunSummary) bool {
 }
 
 // Render builds the JUnit XML document of a run result: one testsuite per
-// job, from the final attempt's receipt, one for the inputs the plan
+// job, or per spec file of a grouped job, from the final attempt's receipt, one for the inputs the plan
 // skipped, and one for a run that is incomplete for a reason no receipt
 // shows.
 func Render(summary runner.RunSummary) ([]byte, error) {
 	doc := document{Name: "9l " + oneLine(summary.RunID, maxNameBytes), Time: seconds(summary.DurationMS)}
 	for _, receipt := range finalAttempts(summary.Receipts) {
-		doc.Suites = append(doc.Suites, receiptSuite(receipt))
+		for _, part := range receipt.PerSpec() {
+			doc.Suites = append(doc.Suites, receiptSuite(part))
+		}
 	}
 	if len(summary.Skipped) > 0 || summary.SkippedInputs > 0 {
 		doc.Suites = append(doc.Suites, skippedInputs(summary))
@@ -245,9 +248,19 @@ func receiptSuite(receipt runner.Receipt) suite {
 	failed := max(receipt.FailureCount, 0)
 	passed := max(receipt.ExecutedTests-failed, 0)
 	skippedTests := max(receipt.SkippedTests, 0)
+	// Of the skipped tests, those no skip explains. Each is an error, listed
+	// or not, and never a <skipped>.
+	notRun := 0
+	for _, each := range receipt.Specs {
+		notRun += max(each.NotRunTests, 0)
+	}
+	notRun = min(notRun, skippedTests)
 	items = append(items,
 		property{"executedTests", strconv.Itoa(receipt.ExecutedTests)}, property{"failedTests", strconv.Itoa(failed)},
 		property{"skippedTests", strconv.Itoa(skippedTests)}, property{"flakyTests", strconv.Itoa(max(receipt.FlakyTests, 0))})
+	if notRun > 0 {
+		items = append(items, property{"notRunTests", strconv.Itoa(notRun)})
+	}
 	// Every failed test of an attempt whose only failures belong to a goal
 	// that did not complete is unproven, not a defect, as in the run outcome.
 	goalOnly := receipt.Status == runner.StatusFailed && receipt.GoalFailed && receipt.NonGoalFailureCount == 0
@@ -278,6 +291,10 @@ func receiptSuite(receipt runner.Receipt) suite {
 				passed--
 			case runner.TestSkipped:
 				each.Skipped = &skipped{}
+				if test.NotRun {
+					each.Skipped, each.Error = nil, &problem{Type: "not_run", Message: "the selected test did not run or finish, and nothing skipped it"}
+					notRun--
+				}
 				skippedTests--
 			case runner.TestFailed:
 				failed--
@@ -340,6 +357,12 @@ func receiptSuite(receipt runner.Receipt) suite {
 		result.Cases = append(result.Cases, testcase{Classname: spec, Name: fmt.Sprintf("%d passed test(s), not listed individually", passed),
 			Properties: cleanProperties([]property{{"tests", strconv.Itoa(passed)}})})
 	}
+	if notRun = max(min(notRun, skippedTests), 0); notRun > 0 {
+		skippedTests -= notRun
+		result.Cases = append(result.Cases, testcase{Classname: spec, Name: fmt.Sprintf("%d more test(s) that did not run, not listed individually", notRun),
+			Error:      &problem{Type: "not_run", Message: fmt.Sprintf("%d selected test(s) did not run or finish, and nothing skipped them", notRun)},
+			Properties: cleanProperties([]property{{"tests", strconv.Itoa(notRun)}})})
+	}
 	if skippedTests > 0 {
 		result.Cases = append(result.Cases, testcase{Classname: spec, Name: fmt.Sprintf("%d skipped test(s), not listed individually", skippedTests),
 			Skipped: &skipped{}, Properties: cleanProperties([]property{{"tests", strconv.Itoa(skippedTests)}})})
@@ -354,6 +377,12 @@ func receiptSuite(receipt runner.Receipt) suite {
 	if unexplained {
 		result.Cases = append(result.Cases, testcase{Name: spec, Classname: spec,
 			Error: &problem{Type: stop, Message: "the attempt did not pass (" + stop + ")", Body: text(receipt.Error, maxBodyBytes)}})
+	}
+	// A requested line without a test, or tests beyond the list, have no case
+	// of their own that says the spec is incomplete.
+	if receipt.UnaccountedSpecs() > 0 && !slices.ContainsFunc(result.Cases, func(each testcase) bool { return each.Error != nil && each.Error.Type == "not_run" }) {
+		result.Cases = append(result.Cases, testcase{Name: "incomplete spec", Classname: spec,
+			Error: &problem{Type: "not_run", Message: "a requested test has no outcome: " + oneLine(receipt.Error, maxMessageBytes-32)}})
 	}
 	if receipt.PartialTests > 0 {
 		result.Cases = append(result.Cases, testcase{Name: "authored partial results", Classname: spec,
@@ -557,7 +586,9 @@ func notSelectedInputs(summary runner.RunSummary) suite {
 	result := suite{Name: "9l not selected", Time: seconds(0)}
 	ran := map[string]bool{}
 	for _, receipt := range summary.Receipts {
-		ran[receipt.Spec] = true
+		for _, part := range receipt.PerSpec() {
+			ran[part.Spec] = true
+		}
 	}
 	for _, input := range summary.NotSelected {
 		if ran[input.Input] {

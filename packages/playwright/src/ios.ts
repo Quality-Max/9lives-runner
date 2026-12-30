@@ -4,7 +4,7 @@ import {execFile, spawn, type ChildProcess} from 'node:child_process';
 import {createHash, randomUUID} from 'node:crypto';
 import {closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readSync} from 'node:fs';
 import {stat, mkdir, mkdtemp, readFile, writeFile, symlink, copyFile, chmod, rm} from 'node:fs/promises';
-import {join, resolve, isAbsolute} from 'node:path';
+import {dirname, join, resolve, isAbsolute} from 'node:path';
 import {homedir} from 'node:os';
 import {createServer} from 'node:net';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -12,7 +12,7 @@ import {targetVersion} from './protocol';
 import {failureCaptureLimits, TargetSetupError, targetCapabilities, type SetupPhase, controlPattern, type TargetContext, type TargetDriver, type TargetHandle, type BiometricOutcome, type TargetLayerEvidence} from './targets';
 import {vmServiceAddress, flutterHasIdentifier} from './flutter-semantics';
 import {deviceProtocol, deviceRequestContext, DeviceReplyError, type DeviceChannel} from './device-protocol';
-import {connectIOSAgent} from './ios-agent';
+import {AgentStartup, connectIOSAgent} from './ios-agent';
 import {installedDriver} from './installed-driver';
 import {deviceAgentActions, processState, type ProcessProbe, type TextLabels} from './device-agent';
 import {iosVersions, validIOSRuntime, type IOSRuntime} from './ios-runtime';
@@ -350,6 +350,10 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
   let opening: Promise<void> | undefined, closing: Promise<void> | undefined, closed = false;
   let phase: SetupPhase = 'tools';
   const timings = new OpenTimings();
+  // The app was just installed into the same directory of containers that
+  // will receive the agent's runner.
+  let bundles = '';
+  const startup = new AgentStartup(() => bundles);
   const enter = (next: SetupPhase) => {
     phase = next;
     if (agentProducts) timings.enter(next);
@@ -543,6 +547,7 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
     await simctl(['install', udid, app], c);
     const installed = await simctl(['get_app_container', udid, options.bundleId, 'app'], c);
     if (!isAbsolute(installed) || iosInstalledDigest(installed) !== frozen.content) throw fail('installed_build_mismatch');
+    bundles = dirname(dirname(installed));
     installedExecutable = executable ? join(installed, executable) : '';
     check(c);
   };
@@ -745,9 +750,10 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
             deviceType: options.deviceType, os: runtime[0].version, architecture, xcode, worker: createHash('sha256').update(owner).digest('hex')};
           if (agentProducts) {
             enter('server');
+            startup.begin();
             const derived = join(directory, 'derived');
             await mkdir(derived);
-            agent = await connectIOSAgent(socket, plan, derived, udid, options.bundleId, env, c, child => { server = child; });
+            agent = await connectIOSAgent(socket, plan, derived, udid, options.bundleId, env, c, child => { server = child; }, startup);
             enter('session');
             await launchNative(c);
             enter('metadata');
@@ -1021,6 +1027,7 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
     // Native open already installs into a new Simulator or a system-only clone.
     const owned: TargetDriver = {kind, appId, version, capabilities, open, openClean: open, close, runtime, setup, reset,
       openTimings: () => timings.snapshot(),
+      agentTimings: () => startup.snapshot(),
       ...actions,
       get screenDigest() { return digestSupported ? readDigest : undefined; },
       async viewport(c) {

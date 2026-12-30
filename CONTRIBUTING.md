@@ -36,6 +36,7 @@ Describe the concrete before/after behavior and actual validation in your PR.
 Keep private evidence in `.context/`. The `Blocked terms` check fails a PR whose
 branch name, title, description, commit messages or added lines contain a
 name on the maintainers' private list (the `BLOCKED_TERMS` secret); it reports
-only where the match is. Do not publish npm packages as part of
+only where the match is. [Maintainer steps](docs/blocked-terms.md) cover a PR
+that the check missed. Do not publish npm packages as part of
 routine contributions; releases follow the [release runbook](docs/releases.md).
 Contributions use this repository's [Apache-2.0 license](LICENSE).

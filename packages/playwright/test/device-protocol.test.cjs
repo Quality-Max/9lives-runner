@@ -524,6 +524,58 @@ test('Android single-read visibility rejects ambiguity, disconnection and invali
   }
 });
 
+test('a refused Android fill keeps the agent code and is sent once', async t => {
+  const {test: base} = require('@playwright/test');
+  const {TargetApp, targetCapabilities} = require('../dist/targets');
+  const {targetVersion} = require('../dist/protocol');
+  const {validTargetLayer, targetLayerType} = require('../dist/target-setup');
+  const attached = [];
+  t.mock.method(base, 'step', (_, body) => body());
+  t.mock.method(base, 'info', () => ({attach: async (name, value) => { attached.push([name, value]); }}));
+  // kind, operation, reply to the operation -> stop reason, code, layer
+  for (const [platform, operation, reply, reason, code, layer] of [
+    ['android', 'fill', ['error', 'focusLost'], 'operation_failed', 'focusLost', 'unknown'],
+    ['android', 'fill', ['error', 'windowChanged'], 'operation_failed', 'windowChanged', 'unknown'],
+    ['android', 'fill', ['error', 'notPersisted'], 'operation_failed', 'notPersisted', 'unknown'],
+    ['android', 'fill', 'close', 'operation_failed', undefined, 'automation'],
+    ['android', 'fill', ['error', 'private field value'], 'operation_failed', undefined, 'unknown'],
+    ['android', 'fill', 'absent', 'missing_test_id', undefined, 'unknown'],
+    ['android', 'tap', ['error', 'clickRefused'], 'operation_failed', undefined, 'unknown'],
+    ['ios', 'fill', ['error', 'changed'], 'operation_failed', undefined, 'unknown'],
+  ]) {
+    const name = [platform, operation, reply].join(' ');
+    const {peer, channel} = await connected();
+    const actions = deviceAgentActions(() => channel, async () => 'running', platform);
+    const driver = {version: targetVersion, kind: platform, appId: 'test', capabilities: targetCapabilities,
+      observeTestId: actions.observeTestId, probe: actions.probe, async close() { channel.close(); }};
+    const app = new TargetApp(driver, driver, {deadlineMs: Date.now() + 5000});
+    attached.length = 0;
+    peer.write = line => {
+      Peer.prototype.write.call(peer, line);
+      const op = peer.sent.at(-1)[2];
+      if (op === 'count') peer.answer('ok', reply === 'absent' ? '0' : '1');
+      else if (op === 'ping') peer.answer('ok');
+      else if (op === 'snapshot') peer.answer('ok', 'true');
+      else if (op === 'label') peer.answer('ok', 'false');
+      else if (reply === 'close') peer.emit('close');
+      else peer.answer(...reply);
+    };
+    try {
+      const control = app.getByTestId('recipient');
+      const options = {timeoutMs: 1000};
+      await assert.rejects(operation === 'fill' ? control.fill('Ada', options) : control.tap(options), new RegExp(reason), name);
+      assert.equal(peer.sent.filter(frame => frame[2] === operation).length, reply === 'absent' ? 0 : 1, name);
+      const layers = attached.filter(([type]) => type === '9l.target-layer');
+      assert.equal(layers.length, 1, name);
+      assert.equal(layers[0][1].contentType, targetLayerType);
+      const record = JSON.parse(layers[0][1].body);
+      assert.ok(validTargetLayer(record), name);
+      assert.deepEqual([record.operation, record.reason, record.agentCode, record.layer], [operation, reason, code, layer], name);
+      assert.ok(!String(layers[0][1].body).includes('private') && !String(layers[0][1].body).includes('Ada'), name);
+    } finally { await app.close(); }
+  }
+});
+
 test('hidden assertions stop on a disconnected device but retry stale snapshots on a live session', async t => {
   const {test: base} = require('@playwright/test');
   const {TargetApp, targetCapabilities} = require('../dist/targets');
@@ -648,6 +700,288 @@ test('the first connection must identify the owned Simulator and app before any 
       await assert.rejects(channel.call(context(), 'tap', 'send'), /unavailable/);
     }
     assert.deepEqual(seen, ['hello', 'hello', 'hello', 'hello']);
+  });
+
+// A private directory of app containers and a scripted process search. Only
+// the search is a double: every directory read is real.
+function startupHost(t) {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const {AgentStartup} = require('../dist/ios-agent');
+  const dir = fs.mkdtempSync('/tmp/9l-agent-');
+  const bundles = path.join(dir, 'Application (1)');
+  fs.mkdirSync(bundles);
+  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  const host = {dir, bundles, search: () => '', patterns: []};
+  t.mock.method(require('node:child_process'), 'execFile', (file, args, options, done) => {
+    assert.equal(file, '/usr/bin/pgrep');
+    assert.equal(args[0], '-f');
+    host.patterns.push(new RegExp(args[1]));
+    const found = host.search(options);
+    if (found === '') done(Object.assign(Error('no match'), {code: 1}), '');
+    else if (typeof found === 'string') done(null, found);
+    else if (found) done(found, '');
+  });
+  host.add = (container, app = 'Finance.app') => fs.mkdirSync(path.join(bundles, container, app), {recursive: true});
+  host.start = options => { const startup = new AgentStartup(() => bundles, options); startup.begin(); return startup; };
+  host.look = async () => { const startup = host.start(); await startup.check({}); return startup; };
+  host.seen = async () => Object.keys((await host.look()).snapshot()).sort();
+  return host;
+}
+const unixOnly = {skip: process.platform === 'win32' ? 'requires Unix sockets, modes and links' : false};
+
+test('the runner inventory reports absence only after reading every container', unixOnly, async t => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const host = startupHost(t);
+  assert.deepEqual(await host.seen(), ['install-checked', 'runner-checked'], 'an empty Simulator was read');
+  for (let i = 0; i < 65; i++) host.add(`C${i}`);
+  assert.deepEqual(await host.seen(), ['install-checked', 'runner-checked']);
+  // Wherever the file system lists it, the runner is found among 65 containers.
+  const last = fs.readdirSync(host.bundles).at(-1);
+  host.add(last, 'NineLives-Runner.app');
+  assert.deepEqual(await host.seen(), ['install-checked', 'installed', 'runner-checked']);
+  fs.rmSync(path.join(host.bundles, last, 'NineLives-Runner.app'), {recursive: true});
+  // A link is not an installed app, whether to the app or to its container.
+  const elsewhere = path.join(host.dir, 'elsewhere');
+  fs.mkdirSync(path.join(elsewhere, 'NineLives-Runner.app'), {recursive: true});
+  fs.symlinkSync(elsewhere, path.join(host.bundles, 'LINK'));
+  fs.symlinkSync(path.join(elsewhere, 'NineLives-Runner.app'), path.join(host.bundles, last, 'NineLives-Runner.app'));
+  assert.deepEqual(await host.seen(), ['install-checked', 'runner-checked']);
+  fs.rmSync(path.join(host.bundles, last, 'NineLives-Runner.app'));
+  fs.rmSync(path.join(host.bundles, 'LINK'));
+  // At the bound the inventory is complete. One more container truncates it,
+  // and the independent process observation survives.
+  for (let i = 65; i < 256; i++) host.add(`C${i}`);
+  assert.deepEqual(await host.seen(), ['install-checked', 'runner-checked']);
+  host.add('C256');
+  host.search = () => '77\n';
+  assert.deepEqual(await host.seen(), ['install-incomplete', 'runner', 'runner-checked']);
+});
+
+test('an unreadable container or directory is incomplete, never an absent runner',
+  {skip: unixOnly.skip || (process.getuid?.() === 0 ? 'root can read every mode' : false)}, async t => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const host = startupHost(t);
+    host.add('AAAA');
+    host.add('BBBB', 'NineLives-Runner.app');
+    const locked = path.join(host.bundles, 'BBBB');
+    t.after(() => { for (const p of [host.bundles, locked]) try { fs.chmodSync(p, 0o700); } catch {} });
+    fs.chmodSync(locked, 0);
+    host.search = () => '77\n';
+    assert.deepEqual(await host.seen(), ['install-incomplete', 'runner', 'runner-checked']);
+    // A runner found elsewhere is still a fact.
+    host.add('CCCC', 'NineLives-Runner.app');
+    assert.deepEqual(await host.seen(), ['install-checked', 'installed', 'runner', 'runner-checked']);
+    fs.rmSync(path.join(host.bundles, 'CCCC'), {recursive: true});
+    // A later complete look keeps the earlier incomplete one visible.
+    const startup = await host.look();
+    fs.chmodSync(locked, 0o700);
+    await startup.check({});
+    const at = startup.snapshot();
+    assert.ok(at.installed !== undefined && at['install-checked'] >= at['install-incomplete']);
+    fs.chmodSync(host.bundles, 0);
+    assert.deepEqual(await host.seen(), ['install-incomplete', 'runner', 'runner-checked']);
+    fs.chmodSync(host.bundles, 0o700);
+    fs.renameSync(host.bundles, host.bundles + '-moved');
+    fs.symlinkSync(host.bundles + '-moved', host.bundles);
+    assert.deepEqual(await host.seen(), ['install-incomplete', 'runner', 'runner-checked'], 'linked directory');
+    fs.unlinkSync(host.bundles);
+    assert.deepEqual(await host.seen(), ['install-incomplete', 'runner', 'runner-checked'], 'missing directory');
+  });
+
+test('runner processes keep failed searches apart from an exit or replacement', unixOnly, async t => {
+  const path = require('node:path');
+  const host = startupHost(t);
+  host.add('BBBB', 'NineLives-Runner.app');
+  for (const failure of [Object.assign(Error('private path'), {code: 2}), Object.assign(Error('killed'), {code: null, killed: true}),
+    Object.assign(Error('missing'), {code: 'ENOENT'})]) {
+    host.search = () => failure;
+    assert.deepEqual(await host.seen(), ['install-checked', 'installed', 'runner-incomplete']);
+  }
+  host.search = () => 'private output\n';
+  assert.deepEqual(await host.seen(), ['install-checked', 'installed', 'runner-incomplete']);
+  // Each look adds what it saw. A failed one is not an exit.
+  const startup = host.start(), added = [];
+  for (const found of ['77\n', Error('failed'), '', '78\n']) {
+    const before = Object.keys(startup.snapshot());
+    host.search = () => found;
+    await startup.check({});
+    added.push(Object.keys(startup.snapshot()).filter(key => !before.includes(key) && !key.startsWith('install')).join());
+  }
+  assert.deepEqual(added, ['runner,runner-checked', 'runner-incomplete', 'runner-exited', 'runner-restarted']);
+  assert.ok(Object.values(startup.snapshot()).every(Number.isInteger), 'milliseconds only');
+  const [pattern] = host.patterns, runner = path.join(host.bundles, 'BBBB-01', 'NineLives-Runner.app/NineLives-Runner');
+  for (const line of [runner, runner + ' -flag value']) assert.ok(pattern.test(line), line);
+  for (const line of [runner + '-old', runner + '2', runner + '/child', '/bin/sh ' + runner, runner.replace('.app/', 'xapp/'),
+    path.join(host.bundles, 'BBBB/Finance.app/Finance'), runner.replace('Application (1)', 'Application 1')]) assert.ok(!pattern.test(line), line);
+});
+
+test('the real process search finds the exact runner executable and not its lookalikes',
+  {skip: process.platform === 'darwin' ? false : 'requires the macOS pgrep'}, async t => {
+    const {spawn} = require('node:child_process');
+    const {once} = require('node:events');
+    const {AgentStartup} = require('../dist/ios-agent');
+    const bundles = `/tmp/9l-agent-${process.pid} (1)`;
+    const run = async name => {
+      const child = spawn(process.execPath, ['-e', 'console.log(1); setInterval(() => {}, 1000)'],
+        {argv0: `${bundles}/0A-1/NineLives-Runner.app/${name}`, stdio: ['ignore', 'pipe', 'ignore']});
+      t.after(() => child.kill('SIGKILL'));
+      await once(child.stdout, 'data');
+      return child;
+    };
+    const startup = new AgentStartup(() => bundles);
+    startup.begin();
+    await run('NineLives-Runner-old');
+    await startup.check(process.env);
+    assert.deepEqual(Object.keys(startup.snapshot()).sort(), ['install-incomplete', 'runner-checked']);
+    const runner = await run('NineLives-Runner');
+    await startup.check(process.env);
+    assert.ok('runner' in startup.snapshot());
+    runner.kill('SIGKILL');
+    await once(runner, 'exit');
+    await startup.check(process.env);
+    assert.ok('runner-exited' in startup.snapshot());
+  });
+
+test('a stuck observation is bounded, not repeated and never reported as complete', unixOnly, async t => {
+  const host = startupHost(t);
+  host.add('BBBB', 'NineLives-Runner.app');
+  let reads = 0, searches = 0, finish;
+  const opendir = t.mock.method(require('node:fs/promises'), 'opendir', () => { reads++; return new Promise(() => {}); });
+  host.search = () => '77\n';
+  const startup = host.start({checkMs: 30});
+  await startup.check({});
+  await startup.check({});
+  assert.equal(reads, 1, 'one outstanding read');
+  assert.deepEqual(Object.keys(startup.snapshot()).sort(), ['install-incomplete', 'runner', 'runner-checked']);
+  opendir.mock.restore();
+  // The same for a process search that outlives its own limit.
+  t.mock.method(require('node:child_process'), 'execFile', (file, args, options, done) => {
+    searches++;
+    assert.equal(options.timeout, 30);
+    finish = () => done(null, '78\n');
+  });
+  const other = host.start({checkMs: 30});
+  await other.check({});
+  await other.check({});
+  assert.equal(searches, 1, 'one outstanding search');
+  const before = other.snapshot();
+  assert.deepEqual(Object.keys(before).sort(), ['install-checked', 'installed', 'runner-incomplete']);
+  finish();
+  await new Promise(setImmediate);
+  assert.deepEqual(other.snapshot(), before, 'a late answer is not an observation');
+  await Promise.all([other.check({}), Promise.resolve().then(() => finish())]);
+  assert.equal(searches, 2, 'searched again once the first had ended');
+  assert.ok('runner' in other.snapshot());
+});
+
+// Each case stops at a different step, keeps the original deadline and
+// failure, and starts xcodebuild once.
+test('a stalled XCTest startup fails at its own deadline and cancels an observation in progress', unixOnly, async t => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const {once} = require('node:events');
+  const host = startupHost(t), socket = path.join(host.dir, 'agent');
+  host.add('AAAA');
+  let spawned = 0, onStart;
+  t.mock.method(require('node:child_process'), 'spawn', () => {
+    spawned++;
+    const child = Object.assign(new EventEmitter(), {pid: 4242});
+    onStart?.(child);
+    return child;
+  });
+  const connect = async (c, startup) => {
+    spawned = 0;
+    await assert.rejects(connectIOSAgent(socket, 'plan', host.dir, 'owned', 'app', {}, c, () => {}, startup), {name: 'AbortError'});
+    assert.equal(spawned, 1, 'no retry');
+    assert.equal(fs.existsSync(socket), false);
+    return Object.keys(startup.snapshot()).sort();
+  };
+  // Observations run until the deadline and do not extend it.
+  let startup = host.start({everyMs: 10}), c = context(400);
+  assert.deepEqual(await connect(c, startup), ['install-checked', 'runner-checked', 'xcodebuild']);
+  assert.ok(Date.now() >= c.deadlineMs - 5, 'not before the deadline');
+  // They end with the attempt.
+  const searches = host.patterns.length, at = startup.snapshot();
+  await new Promise(resolve => setTimeout(resolve, 50));
+  await startup.check({});
+  startup.mark('runner');
+  assert.equal(host.patterns.length, searches);
+  assert.deepEqual(startup.snapshot(), at);
+  // The caller cancels while both looks are stuck, long before their own
+  // limit or the deadline. Neither is waited for.
+  const caller = new AbortController(), looking = new EventEmitter();
+  let signal, late;
+  t.mock.method(require('node:fs/promises'), 'opendir', () => new Promise(() => {}));
+  t.mock.method(require('node:child_process'), 'execFile', (file, args, options, done) => {
+    signal = options.signal;
+    late = () => done(null, '77\n');
+    looking.emit('search');
+  });
+  startup = host.start({everyMs: 1, checkMs: 10000});
+  const started = once(looking, 'search');
+  const connecting = connect(context(10000, caller.signal), startup);
+  await started;
+  assert.equal(signal.aborted, false);
+  const canceled = Date.now();
+  caller.abort();
+  assert.deepEqual(await connecting, ['xcodebuild'], 'an interrupted look claims nothing');
+  assert.ok(Date.now() - canceled < 5000, 'ended by cancellation');
+  assert.equal(signal.aborted, true);
+  late();
+  await new Promise(setImmediate);
+  assert.deepEqual(Object.keys(startup.snapshot()), ['xcodebuild']);
+  // xcodebuild itself gave up: fail at once, whatever the deadline.
+  onStart = child => process.nextTick(() => child.emit('exit', 65));
+  assert.deepEqual(await connect(context(10000), host.start()), ['xcodebuild', 'xcodebuild-exited']);
+});
+
+test('a connection that is not identified stays apart from one that never came', unixOnly, async t => {
+  const host = startupHost(t), socket = host.dir + '/agent';
+  let answer;
+  t.mock.method(require('node:child_process'), 'spawn', () => {
+    const peer = require('node:net').createConnection(socket);
+    t.after(() => peer.destroy());
+    peer.on('error', () => {});
+    peer.on('data', data => {
+      const [version, seq, op] = JSON.parse(data);
+      if (answer) peer.write(JSON.stringify([version, seq, op, 'ok', ...answer]) + '\n');
+    });
+    return Object.assign(new EventEmitter(), {pid: 4242});
+  });
+  // A wrong identity and silence leave the same steps. Only the failure and its time differ.
+  for (answer of [['foreign', 'app'], ['owned', 'other'], undefined]) {
+    const startup = host.start();
+    await assert.rejects(connectIOSAgent(socket, 'plan', host.dir, 'owned', 'app', {}, context(answer ? 8000 : 300), () => {}, startup),
+      answer ? /foreign_session/ : undefined);
+    assert.deepEqual(Object.keys(startup.snapshot()), ['xcodebuild', 'connected']);
+  }
+});
+
+test('a healthy XCTest startup records its connection and identity check',
+  {skip: process.platform === 'win32'}, async t => {
+    const fs = require('node:fs');
+    const {AgentStartup} = require('../dist/ios-agent');
+    const dir = fs.mkdtempSync('/tmp/9l-agent-');
+    t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+    t.mock.method(require('node:child_process'), 'spawn', () => {
+      const peer = require('node:net').createConnection(dir + '/agent');
+      t.after(() => peer.destroy());
+      peer.on('data', data => {
+        const [version, seq, op] = JSON.parse(data);
+        peer.write(JSON.stringify([version, seq, op, 'ok', 'owned', 'app']) + '\n');
+      });
+      return Object.assign(new EventEmitter(), {pid: 4242});
+    });
+    const startup = new AgentStartup(() => '');
+    assert.deepEqual(startup.snapshot(), {});
+    const channel = await connectIOSAgent(dir + '/agent', 'plan', dir, 'owned', 'app', {}, context(), () => {}, startup);
+    channel.close();
+    const at = startup.snapshot();
+    assert.deepEqual(Object.keys(at), ['xcodebuild', 'connected', 'identified']);
+    assert.ok(Object.values(at).every(ms => Number.isInteger(ms) && ms >= 0));
   });
 
 test('a handle rejects invalid input locally and propagates lost uniqueness without another tap', async () => {

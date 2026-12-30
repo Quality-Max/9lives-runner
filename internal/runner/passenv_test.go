@@ -9,7 +9,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 )
 
 // passEnvSentinel stands in for a secret value. It must never appear in a
@@ -27,7 +26,7 @@ func TestExecuteReportsForwardedAndUnsetPassEnvNames(t *testing.T) {
 	root := t.TempDir()
 	plan := Plan{Version: PlanVersion, RunID: "run-pass-env-report", Jobs: []Job{fakeJob("job-pass-env", "success", 0)}, Skipped: []Skipped{}}
 	summary, err := Execute(context.Background(), plan, ExecuteOptions{
-		Timeout: 5 * time.Second, MaxAttempts: 1, ReceiptDir: root, Adapters: []Adapter{fakeAdapter{}},
+		Timeout: fakeWorkerLimit, MaxAttempts: 1, ReceiptDir: root, Adapters: []Adapter{fakeAdapter{}},
 		PassEnv: []string{"QUA135_SIDE_TOKEN", "QUA135_SIDE_BASE_URL", "QUA135_SIDE_API_PORT", "QUA135_SIDE_BASE_URL"},
 	})
 	if err != nil {
@@ -131,7 +130,7 @@ func assertNoSentinel(t *testing.T, root string, outputs ...[]byte) {
 
 func TestExecuteWithoutPassEnvOmitsTheRecord(t *testing.T) {
 	plan := Plan{Version: PlanVersion, RunID: "run-no-pass-env", Jobs: []Job{fakeJob("job-no-pass-env", "success", 0)}, Skipped: []Skipped{}}
-	summary, _ := Execute(context.Background(), plan, ExecuteOptions{Timeout: 5 * time.Second, MaxAttempts: 1, ReceiptDir: t.TempDir(), Adapters: []Adapter{fakeAdapter{}}})
+	summary, _ := Execute(context.Background(), plan, ExecuteOptions{Timeout: fakeWorkerLimit, MaxAttempts: 1, ReceiptDir: t.TempDir(), Adapters: []Adapter{fakeAdapter{}}})
 	encoded, _ := json.Marshal(summary)
 	if summary.PassEnv != nil || strings.Contains(string(encoded), "passEnv") {
 		t.Fatalf("passEnv reported without --pass-env: %s", encoded)

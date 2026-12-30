@@ -31,6 +31,12 @@ test('each test of a stream names its first failed step, in stream order', () =>
   ]);
 });
 
+test('the first failed step is named even when a later step fails too', () => {
+  const frames = traced('a', ['open', 'reset'], {step: 'failed', reason: 'operation_failed', test: 'failed'});
+  frames.splice(-1, 0, {type: 'step_end', testId: 'a', category: 'assertion', operation: 'assert-text', status: 'failed', reason: 'assertion_failed'});
+  assert.deepEqual(stepFacts(frames), [{status: 'failed', steps: 3, failed: {step: 2, operation: 'reset', reason: 'operation_failed'}}]);
+});
+
 test('an operation timeout keeps its own reason', () => {
   const timedOut = traced('a', ['open', 'reset', 'assert-text'], {step: 'failed', reason: 'operation_timeout', test: 'failed'});
   assert.deepEqual(stepFacts(timedOut)[0].failed, {step: 3, operation: 'assert-text', reason: 'operation_timeout'});

@@ -8,14 +8,36 @@ SDK versions.
 
 ### Added
 
+- Native iOS drivers expose `agentTimings()` for the start of `xcodebuild`,
+  runner installation and launch observations, connection and identification.
+  The iOS smoke prints these milestones to show how far startup progressed
+  inside the `server` phase (#443). Deadlines and results are unchanged.
 - Experimental: run an Android spec without an emulator.
   `nativeApksimTargetDriver` uses Google's `android apksim`, which runs a
   trusted APK as a process on an Apple silicon Mac. Receipts record
   `device: "apksim"` and never an emulator. See the
   [guide](docs/apksim.md) for its limits.
+- `9l mcp --execution-approval=elicit --approval-reuse=inputs` asks once for a
+  launch and runs it again without a form while its approved inputs are
+  unchanged. Receipts record `approvedAt` and `reused`. Healing candidates
+  and commit comparisons always ask. See
+  [approval reuse](docs/mcp.md#approval-reuse).
+
+- `9l run --group config` runs all selected specs of a Playwright config in
+  one invocation, with the config's own `workers` and `fullyParallel` and one
+  `globalSetup` and `globalTeardown`. The receipt lists the outcome of every
+  spec in `specs` and names the spec of every test. `--timeout` then bounds
+  the whole group, and `9l plan` prints that bound. The default stays one
+  invocation per spec. See the [CLI reference](docs/cli.md) (#384).
 
 ### Changed
 
+- A refused native Android `fill` still fails as `operation_failed`. Receipts
+  now include the agent's reason in `targetLayers` and `failureSummary` as
+  `agentCode`. A field that loses focus before the write now reports
+  `focusLost`. Update the CLI and `@9l/playwright` together. See
+  [why the agent refused a fill](docs/targets.md#why-the-agent-refused-a-fill)
+  (#477).
 - The Android agent source changed. Run `9l driver install android` after
   upgrading.
 - The iOS agent source changed. Run `9l driver install ios` after upgrading.
@@ -28,6 +50,15 @@ SDK versions.
   (#432).
 - A native iOS restart whose agent is frozen or gone is reported as
   `restart_observer_unavailable`, not `restart_launch_failed` (#432).
+
+### Fixed
+
+- Agent provenance starts Git once per capture instead of three times, so a
+  heavily loaded machine is less likely to use up the capture's five seconds
+  and report a valid checkout as unavailable (#232).
+- `9l mcp` verifies and unpacks the bundled assessment parser once per process
+  instead of on every assessment. It keeps about 9 MB in memory after the
+  first one.
 
 ## 0.12.1 — 2026-12-30
 

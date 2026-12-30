@@ -33,7 +33,7 @@ export async function processState(probe: ProcessProbe, c: TargetContext): Promi
 // Only the first peer can identify this attempt and app. Never reconnect
 // after a failure, even if a command may not have reached the device.
 export async function connectDeviceAgent(socket: string, identity: string, app: string,
-    c: TargetContext, start: () => ChildProcess): Promise<DeviceChannel> {
+    c: TargetContext, start: () => ChildProcess, connected?: () => void): Promise<DeviceChannel> {
   const stopped = new AbortController();
   const signal = AbortSignal.any([c.signal, stopped.signal, AbortSignal.timeout(Math.max(1, c.deadlineMs - Date.now()))]);
   const listener = createServer();
@@ -51,6 +51,7 @@ export async function connectDeviceAgent(socket: string, identity: string, app: 
     child.once('error', stop);
     child.once('exit', stop);
     const [peer] = await once(listener, 'connection', {signal});
+    connected?.();
     channel = new DeviceChannel(peer);
     const [device, bundle] = await channel.call(deviceRequestContext({...c, signal}), 'hello');
     if (device !== identity || bundle !== app) throw fail('foreign_session');

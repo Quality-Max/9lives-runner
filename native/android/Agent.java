@@ -252,7 +252,7 @@ public final class Agent extends Instrumentation {
                     result = read();
                 } catch (Failure e) {
                     String code = e.getMessage();
-                    if (!"changed".equals(code) && !"missing".equals(code) && !"notHittable".equals(code)) throw e;
+                    if (!"changed".equals(code) && !"missing".equals(code) && !"notHittable".equals(code) && !"focusLost".equals(code)) throw e;
                     if (attempt >= 19 || end - now() <= 100) throw e;
                     pause(100);
                     continue;
@@ -324,6 +324,14 @@ public final class Agent extends Instrumentation {
         }.resolve();
     }
 
+    // A field that cannot take focus is not actionable, before or after focus
+    // was requested. Only one that still can take it has merely lost it.
+    static void checkFocus(boolean required, boolean focused, boolean focusable) throws Failure {
+        if (focused) return;
+        if (!focusable) throw new Failure("notHittable");
+        if (required) throw new Failure("focusLost");
+    }
+
     // A native field may appear before its window accepts focus. Check
     // again after focusing, when the IME may have changed the active tree.
     // Always bind the write to the original, still-unique resource node.
@@ -338,8 +346,8 @@ public final class Agent extends Instrumentation {
                         !field.isEditable() || field.isPassword() != original.isPassword()) throw new Failure("fieldReplaced");
                 AccessibilityWindowInfo active = field.getWindow();
                 if (active == null || !active.isFocused() || !active.isActive() ||
-                        !field.isVisibleToUser() || !field.isEnabled() ||
-                        (!field.isFocused() && (requireFocus || !field.isFocusable()))) throw new Failure("notHittable");
+                        !field.isVisibleToUser() || !field.isEnabled()) throw new Failure("notHittable");
+                checkFocus(requireFocus, field.isFocused(), field.isFocusable());
                 return field;
             }
         }.resolve();
