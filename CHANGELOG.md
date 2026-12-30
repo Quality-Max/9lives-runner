@@ -72,7 +72,8 @@ SDK versions.
 - `9l scan` and `scan_url` list every distinct failed request. Resources that
   answered with an HTTP error used to share one console finding without a
   URL, and requests that differ only in the query string shared another. Such
-  pages can score lower, and old baselines report these findings as new once:
+  pages can score lower. Old baselines report these findings, console messages
+  with a URL query and telemetry findings with a credential as new once:
   save a new scan baseline after upgrading (#88).
 
 ### Fixed
@@ -80,8 +81,9 @@ SDK versions.
 - `9l scan` and `scan_url` report one failed request as one finding, one score
   penalty and one exported issue. The failed-request event, the console
   entries and a CORS or content security policy message about it are joined
-  and kept in `evidence.observations`. Console evidence no longer holds query
-  strings, and a real telemetry key is no longer quoted. Failures left over
+  and kept in `evidence.observations`. Absolute URLs in console messages and
+  page errors lose their query, fragment and userinfo, and a real telemetry
+  key is no longer shown, also when it is part of the path. Failures left over
   from the first of the two loads a scan makes are no longer counted. See
   [failed requests](docs/scan.md#failed-requests) (#88).
 - Native iOS `browserState()` no longer keeps answering `other` after the app

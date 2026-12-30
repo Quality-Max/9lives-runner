@@ -1,6 +1,6 @@
 import { findingFingerprint, SEVERITY_RANK, type Finding } from '../common';
 import { safeUrlForDisplay } from '../network-policy';
-import { describeTelemetryFailure, identifyTelemetryRequest } from './telemetry';
+import { describeTelemetryFailure, identifyTelemetryRequest, redactTelemetryPath } from './telemetry';
 
 /**
  * Turn what the browser said about failed requests into one finding per problem.
@@ -24,7 +24,7 @@ export type ConsoleObservation = {
   fromBrowser?: boolean;
   /** Position in the capture, shared with the request observations. */
   order: number;
-  /** Seen outside the page load being reported. */
+  /** Seen outside the page load being reported. A late entry can still arrive inside it. */
   stale?: boolean;
 };
 
@@ -43,6 +43,8 @@ export type RequestObservation = {
   benign?: boolean;
   /** Made by a page load other than the one being reported. */
   stale?: boolean;
+  /** Set for the reported document itself: when it was requested, before its load began. */
+  documentOrder?: number;
 };
 
 /** A failed request with every observation the browser made of it. */
@@ -78,16 +80,34 @@ export function normalizeRequestUrl(raw: string): string {
   }
 }
 
-/** Reduce every URL inside a browser-written message to scheme, host and path. */
+/**
+ * Reduce every absolute URL in a message to scheme, host and path.
+ *
+ * A quoted URL ends at its closing quote and may contain spaces; any other ends
+ * at whitespace. Text glued to the end of a removed query goes with it, which
+ * is the safe side when the message does not say where the URL stops.
+ */
 export function stripUrlQueries(text: string): string {
-  return text
-    .replace(/\b((?:https?|wss?):\/\/)[^\s/@'"<>?#]+@/gi, '$1')
-    .replace(/\b((?:https?|wss?):\/\/[^\s'"<>?#]*)[?#][^\s'"<>]*/gi, '$1');
+  return text.replace(
+    /(["'`])((?:https?|wss?):\/\/)([\s\S]*?)\1|((?:https?|wss?):\/\/)(\S+)/gi,
+    (_match, quote: string | undefined, quotedScheme: string, quoted: string, scheme: string, bare: string) =>
+      quote ? `${quote}${quotedScheme}${stripUrlRest(quoted)}${quote}` : `${scheme}${stripUrlRest(bare)}`
+  );
 }
 
-/** Console text as a finding may carry it. */
+/** `rest` is what follows a URL's scheme, up to where its quotes or the word end. */
+function stripUrlRest(rest: string): string {
+  const authority = (/^[^\s/?#]*/.exec(rest) as RegExpExecArray)[0];
+  const url = rest.slice(authority.lastIndexOf('@') + 1);
+  const cut = url.search(/[\s?#]/);
+  if (cut === -1) return stripUrlQueries(url);
+  // Whitespace first: the URL is over and what follows is more message.
+  return stripUrlQueries(url.slice(0, cut)) + (/\s/.test(url[cut]) ? stripUrlQueries(url.slice(cut)) : '');
+}
+
+/** Console text as a finding may carry it, whether the browser or the page wrote it. */
 export function consoleText(message: ConsoleObservation): string {
-  return (message.fromBrowser ? stripUrlQueries(message.text) : message.text).slice(0, 1000);
+  return redactTelemetryPath(stripUrlQueries(message.text)).slice(0, 1000);
 }
 
 const SERVED_ERROR = /^Failed to load resource: the server responded with a status of (\d{3})\b/;
@@ -119,12 +139,14 @@ function referencedRequest(message: ConsoleObservation): Reference | null {
  * Attach each browser-written console message to the request it is about.
  *
  * Identity is the request object: a message is matched to one request with the
- * same full URL and the same status or error, and a request takes at most one
- * message of each kind. Two identical requests that both fail therefore stay
- * two failed requests. Resource entries follow the event they describe and
+ * same full URL and the same status or error, the nearest one in the capture,
+ * and a request takes at most one message of each kind. Two identical requests
+ * that both fail therefore stay two failed requests. Resource entries follow the event they describe and
  * policy messages precede it; the other direction is only a fallback, so an
  * entry left over from before the capture cannot displace a real pair. Stale
  * requests take part so that they claim their own late messages, then drop out.
+ * A stale message never describes a reported request, except the document's own,
+ * which is answered before its load begins.
  */
 export function correlateFailedRequests(
   messages: readonly ConsoleObservation[],
@@ -143,16 +165,21 @@ export function correlateFailedRequests(
     for (const { message, reference } of referring) {
       if (matched.has(message)) continue;
       const wantsEarlier = (reference.kind !== 'policy') === (pass === 'expected');
-      const request = requests.find((candidate) => {
+      const orderOf = (candidate: RequestObservation) =>
+        reference.kind === 'status' ? candidate.statusOrder : candidate.failureOrder;
+      const candidates = requests.filter((candidate) => {
         if (urls.get(candidate) !== reference.url) return false;
-        const order = reference.kind === 'status' ? candidate.statusOrder : candidate.failureOrder;
+        if (message.stale && !candidate.stale && !((candidate.documentOrder ?? Infinity) < message.order)) return false;
+        const order = orderOf(candidate);
         if (order === undefined || order < message.order !== wantsEarlier) return false;
         // One request can break several policies, so policy messages may share it.
         if (reference.kind === 'policy') return candidate.failure === 'csp' || /^net::ERR_(?:FAILED|BLOCKED)/.test(candidate.failure ?? '');
         if (taken[reference.kind].has(candidate)) return false;
         return reference.kind === 'status' ? candidate.status === reference.status : candidate.failure === reference.failure;
       });
-      if (!request) continue;
+      if (candidates.length === 0) continue;
+      const distance = (candidate: RequestObservation) => Math.abs((orderOf(candidate) as number) - message.order);
+      const request = candidates.reduce((nearest, candidate) => (distance(candidate) < distance(nearest) ? candidate : nearest));
       matched.add(message);
       if (reference.kind !== 'policy') taken[reference.kind].add(request);
       paired.set(request, [...(paired.get(request) ?? []), consoleText(message)]);
@@ -197,8 +224,12 @@ export function correlateFailedRequests(
   return { failed, unrelated };
 }
 
-/** Describe one failed request. `key` separates problems and must not be persisted. */
-function describe(request: FailedRequest, pageUrl: string): { key: unknown[]; finding: Finding } {
+/**
+ * Describe one failed request. `key` separates problems and must not be
+ * persisted. `variant` is what the finding itself shows to tell it from another
+ * with the same message and URL, so it may take part in the id.
+ */
+function describe(request: FailedRequest, pageUrl: string): { key: unknown[]; variant?: string; finding: Finding } {
   const url = safeUrlForDisplay(request.url);
   const texts = Array.from(new Set(request.console)).slice(0, MAX_CONSOLE_TEXTS);
   const observations = [
@@ -219,6 +250,7 @@ function describe(request: FailedRequest, pageUrl: string): { key: unknown[]; fi
       // An SDK puts a timestamp or a sequence number in the query of every
       // event. Its problem is the endpoint and the credential, not the event.
       key: ['telemetry', described.message, url, signature.credential?.value],
+      variant: (described.evidence as { credential?: string }).credential,
       finding: {
         ...described,
         evidence: { ...(described.evidence as object), ...evidence },
@@ -234,7 +266,10 @@ function describe(request: FailedRequest, pageUrl: string): { key: unknown[]; fi
   const message = served
     ? `error: ${answer}`
     : `Request failed: ${request.failure ?? 'unknown error'}`;
+  // GET goes without saying, and keeps the ids that existing baselines hold.
+  const method = request.method === undefined || request.method === 'GET' ? undefined : request.method;
   return {
+    variant: method,
     key: [served ? 'console' : 'network', message, normalizeRequestUrl(request.url), request.method],
     finding: {
       severity: texts.length > 0 ? 'high' : 'medium',
@@ -242,7 +277,7 @@ function describe(request: FailedRequest, pageUrl: string): { key: unknown[]; fi
       message,
       url,
       evidence,
-      repro: steps(`Observe request to ${url} fails: ${served ? `HTTP ${request.status}` : (request.failure ?? 'unknown error')}`),
+      repro: steps(`Observe ${method ? `${method} ` : ''}request to ${url} fails: ${served ? `HTTP ${request.status}` : (request.failure ?? 'unknown error')}`),
       suggestion: served
         ? 'Fix runtime errors and warnings before relying on generated tests.'
         : 'Verify the asset or API route is reachable in the tested environment.',
@@ -253,18 +288,20 @@ function describe(request: FailedRequest, pageUrl: string): { key: unknown[]; fi
 /**
  * One finding per distinct failed request, repeats counted in `occurrences`.
  *
- * Requests that differ only in what the display URL hides get separate
- * findings. Their ids are the ordinary fingerprint for the first and one
- * derived from it and the ordinal for the next, so an id is stable across runs
- * and never depends on, or gives a way to guess, a query value.
+ * A GET request has the ordinary fingerprint as its id. A difference the
+ * finding shows, such as another method, is part of the id, so it does not
+ * depend on which request failed first or whether the other failed at all.
+ * Requests that differ only in what findings hide are numbered: such an id
+ * never depends on, or gives a way to guess, a query value, at the price of not
+ * saying which of the lookalikes it was.
  */
 export function failedRequestFindings(failed: readonly FailedRequest[], pageUrl: string): Finding[] {
-  const groups = new Map<string, { finding: Finding; observations: number; requests: number }>();
+  const groups = new Map<string, { finding: Finding; variant?: string; observations: number; requests: number }>();
   for (const request of failed) {
-    const { key, finding } = describe(request, pageUrl);
+    const { key, variant, finding } = describe(request, pageUrl);
     const mapKey = JSON.stringify(key);
     const observations = (request.failure === undefined ? 0 : 1) + request.console.length;
-    const group = groups.get(mapKey) ?? { finding, observations, requests: 0 };
+    const group = groups.get(mapKey) ?? { finding, variant, observations, requests: 0 };
     // The most completely observed request is the example. It is also the most
     // severe one: the console entry is what raises a failed request to high.
     if (observations > group.observations) Object.assign(group, { finding, observations });
@@ -273,9 +310,10 @@ export function failedRequestFindings(failed: readonly FailedRequest[], pageUrl:
   }
 
   const bySibling = new Map<string, Finding[]>();
-  for (const { finding, requests } of groups.values()) {
+  for (const { finding, variant, requests } of groups.values()) {
     if (requests > 1) finding.occurrences = requests;
-    const base = findingFingerprint(finding);
+    const plain = findingFingerprint(finding);
+    const base = variant === undefined ? plain : findingFingerprint({ category: finding.category, message: `${plain} ${variant}` });
     const siblings = bySibling.get(base) ?? [];
     siblings.push(finding);
     bySibling.set(base, siblings);
@@ -286,7 +324,7 @@ export function failedRequestFindings(failed: readonly FailedRequest[], pageUrl:
       finding.id = index === 0 ? base : findingFingerprint({ category: finding.category, message: `${base} request ${index + 1}` });
       if (siblings.length > 1) {
         const step = (finding.repro ?? '').split('\n').length + 1;
-        finding.repro = `${finding.repro}\n${step}. This is request ${index + 1} of ${siblings.length} different ones shown with this URL. They differ in the method, the credential or the query string, which is not shown.`;
+        finding.repro = `${finding.repro}\n${step}. This is request ${index + 1} of ${siblings.length} different ones shown with this URL. They differ in the query string or in a credential, which are not shown.`;
       }
       findings.push(finding);
     });

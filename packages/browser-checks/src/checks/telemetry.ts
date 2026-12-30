@@ -147,6 +147,31 @@ export function isPlaceholderCredential(value: string): boolean {
     .some((segment) => PLACEHOLDER_WORDS.has(segment));
 }
 
+/**
+ * May this credential be quoted in a finding?
+ *
+ * A placeholder is worth quoting, because it is what the reader searches for.
+ * One placeholder word is not proof, though: `test_` can prefix a real key, so
+ * any part that looks generated keeps the whole value out.
+ */
+function isQuotable(value: string): boolean {
+  return (
+    isPlaceholderCredential(value) &&
+    !value.split(/[^A-Za-z0-9]+/).some((part) => part.length > 12 || (part.length >= 8 && /\d/.test(part) && /[a-z]/i.test(part)))
+  );
+}
+
+/**
+ * Remove the credentials that telemetry SDKs put in a URL path, where dropping
+ * the query does not reach them: posthog-js loads /array/<token>/config.js.
+ * Accepts a URL, a path or text that contains one.
+ */
+export function redactTelemetryPath(text: string): string {
+  return text.replace(/(\/array\/)([^/\s'"`<>]+)(?=\/config\b)/g, (match, prefix: string, token: string) =>
+    isQuotable(token) ? match : `${prefix}[REDACTED]`
+  );
+}
+
 /** Identify a telemetry transport request, or null when the URL is not one. */
 export function identifyTelemetryRequest(rawUrl: string): TelemetrySignature | null {
   let url: URL;
@@ -183,10 +208,8 @@ export function describeTelemetryFailure(
   failure: string
 ): { severity: 'medium'; category: 'telemetry'; message: string; url: string; evidence: unknown; suggestion: string } {
   const credential = signature.credential;
-  // Only a placeholder is quoted. A real key is taken from the part of the URL
-  // that findings never show, so its name is enough.
   const quoted = credential
-    ? `${credential.param}=${signature.placeholderCredential ? credential.value : '[REDACTED]'}`
+    ? `${credential.param}=${isQuotable(credential.value) ? credential.value : '[REDACTED]'}`
     : undefined;
 
   return {
@@ -196,7 +219,7 @@ export function describeTelemetryFailure(
       ? `${signature.name} is initialized with a placeholder credential and its requests fail.`
       : `${signature.name} telemetry requests fail on this page.`,
     url: displayUrl,
-    evidence: { fingerprint: signature.fingerprint, credential: quoted, failure },
+    evidence: { fingerprint: redactTelemetryPath(signature.fingerprint), credential: quoted, failure },
     suggestion: signature.placeholderCredential
       ? `A placeholder credential${quoted ? ` (\`${quoted}\`)` : ''} still counts as present, so the SDK initializes and fires doomed requests on every page load. In test environments prefer an empty DSN/token, which these SDKs treat as disabled, over a fake-but-present value.`
       : `Confirm the ${signature.name} endpoint is reachable in this environment, or disable the SDK with an empty DSN/token so it does not initialize and retry on every page load.`,

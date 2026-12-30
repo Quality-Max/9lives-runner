@@ -125,6 +125,7 @@ async function scanUrl(args, screenshotFile) {
     // requests when the page varies a query value per load.
     let load = 'opened';
     const reported = new Set();
+    const documents = new Map();
     let mainHeaders = {};
     let screenshotPath;
     const metrics = {};
@@ -157,6 +158,8 @@ async function scanUrl(args, screenshotFile) {
         page.on('request', (request) => {
             // The document's own request comes before the load it starts.
             const document = load === 'reloading' && request.isNavigationRequest() && request.frame() === page.mainFrame();
+            if (document)
+                documents.set(request, captured++);
             if (document || load === 'reported')
                 reported.add(request);
         });
@@ -184,7 +187,7 @@ async function scanUrl(args, screenshotFile) {
         page.on('pageerror', (err) => {
             if (load !== 'reported')
                 return;
-            consoleMessages.push({ type: 'error', text: err.message.slice(0, 1000), order: captured++ });
+            consoleMessages.push({ type: 'error', text: err.message.slice(0, 16_384), order: captured++ });
         });
         const observe = (request, seen) => {
             if (load === 'over')
@@ -194,6 +197,7 @@ async function scanUrl(args, screenshotFile) {
                 method: request.method(),
                 resourceType: request.resourceType(),
                 stale: !reported.has(request),
+                documentOrder: documents.get(request),
             };
             requests.set(request, { ...known, ...seen });
         };

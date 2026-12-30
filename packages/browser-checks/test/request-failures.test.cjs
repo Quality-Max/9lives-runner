@@ -41,6 +41,30 @@ test('a request of another page load claims its late entry and is not reported',
   assert.equal(unrelated.length, 0);
 });
 
+test('a stale entry does not raise a current request, in either order', () => {
+  const url = 'https://app.test/api';
+  const current = (order) => failure(url, order, { failure: 'net::ERR_FAILED' });
+  const stale = (order) => ({ ...entry(url, order, 'net::ERR_FAILED'), stale: true });
+  for (const { failed, findings, unrelated } of [findingsOf([stale(0)], [current(1)]), findingsOf([stale(1)], [current(0)])]) {
+    assert.deepEqual(failed.map((request) => request.console), [[]]);
+    assert.deepEqual(findings.map((finding) => finding.severity), ['medium']);
+    assert.equal(unrelated.length, 0);
+  }
+  // Nor does it take the place of the current request's own entry.
+  const own = findingsOf([stale(0), entry(url, 2, 'net::ERR_FAILED')], [current(1)]);
+  assert.deepEqual(own.failed.map((request) => request.console.length), [1]);
+  assert.equal(own.findings[0].occurrences, undefined);
+});
+
+test('the reported document keeps an entry that arrives before its load begins', () => {
+  const status = (order) => ({ ...entry(PAGE, order), text: 'Failed to load resource: the server responded with a status of 503 ()', stale: true });
+  const page = { url: PAGE, method: 'GET', resourceType: 'document', status: 503, statusOrder: 3, documentOrder: 1 };
+  assert.equal(findingsOf([status(4)], [page]).findings.length, 1);
+  assert.equal(findingsOf([status(2)], [page]).findings.length, 1);
+  // Before the document was requested, the entry is about the previous load.
+  assert.equal(findingsOf([status(0)], [page]).findings.length, 0);
+});
+
 test('an entry that overtakes its event is still paired with it', () => {
   const url = 'https://app.test/api';
   const { findings, unrelated } = findingsOf([entry(url, 0)], [failure(url, 1)]);
@@ -87,9 +111,51 @@ test('requests behind one display URL get distinct ids that hold no trace of the
   assert.doesNotMatch(JSON.stringify(first), /alpha|beta/);
 });
 
-test('methods separate requests to one URL', () => {
-  const url = 'https://app.test/api';
-  assert.equal(findingsOf([], [failure(url, 0), failure(url, 1, { method: 'POST' })]).findings.length, 2);
+test('a method keeps its id whatever arrives first and whether the other fails', () => {
+  const url = 'https://app.test/api?key=marker';
+  const get = (order) => failure(url, order, { failure: 'net::ERR_FAILED' });
+  const post = (order) => failure(url, order, { failure: 'net::ERR_FAILED', method: 'POST' });
+  const ids = (...requests) => Object.fromEntries(findingsOf([], requests).findings.map((finding) => [finding.evidence.method, finding.id]));
+  const both = ids(get(0), post(1));
+  assert.notEqual(both.GET, both.POST);
+  assert.deepEqual(ids(post(0), get(1)), both);
+  assert.deepEqual({ ...ids(get(0)), ...ids(post(0)) }, both);
+  // GET keeps the ordinary fingerprint, so its existing baselines still match.
+  const [plain] = findingsOf([], [get(0)]).findings;
+  assert.equal(both.GET, findingFingerprint(plain));
+  // Losing one of them names the right one.
+  const all = findingsOf([], [get(0), post(1)]).findings;
+  const delta = diffFindings(findingsOf([], [post(0)]).findings, all);
+  assert.deepEqual([delta.new.length, delta.fixed.map((finding) => finding.evidence.method)], [0, ['GET']]);
+  // The two exported issues can be told apart.
+  assert.match(all[1].repro, /Observe POST request to/);
+  assert.doesNotMatch(all[0].repro + all[1].repro, /different ones/);
+});
+
+test('telemetry credentials that are shown keep their id in any order', () => {
+  const event = (key, order) => failure(`https://t.test/api/1/envelope/?sentry_key=${key}`, order);
+  const ids = (...requests) => Object.fromEntries(findingsOf([], requests).findings.map((finding) => [finding.evidence.credential, finding.id]));
+  const both = ids(event('stub', 0), event('dummy', 1));
+  assert.equal(Object.keys(both).length, 2);
+  assert.deepEqual(ids(event('dummy', 0), event('stub', 1)), both);
+  assert.deepEqual({ ...ids(event('stub', 0)), ...ids(event('dummy', 0)) }, both);
+});
+
+test('a credential in a telemetry path is removed wherever the URL appears', () => {
+  const key = 'phc_9aB8cD7eF6gH5';
+  const url = `https://t.test/ingest/array/${key}/config.js`;
+  const cors = {
+    type: 'error', fromBrowser: true, order: 0, location: { url: PAGE },
+    text: `Access to script at '${url}' from origin 'https://app.test' has been blocked by CORS policy: no header.`,
+  };
+  const { findings } = findingsOf([cors, entry(url, 2)], [failure(url, 1, { failure: 'net::ERR_FAILED' })]);
+  assert.equal(findings.length, 1);
+  assert.equal(findings[0].category, 'telemetry');
+  assert.equal(findings[0].url, 'https://t.test/ingest/array/[REDACTED]/config.js');
+  assert.equal(JSON.stringify(findings).includes(key), false);
+  // One placeholder word does not make a key-like value safe to quote.
+  const mixed = findingsOf([], [failure('https://t.test/api/1/envelope/?sentry_key=test_9aB8cD7eF6gH5', 0)]).findings;
+  assert.doesNotMatch(JSON.stringify(mixed), /9aB8cD7eF6gH5/);
 });
 
 test('telemetry events count as one problem per endpoint and credential', () => {
@@ -109,6 +175,21 @@ test('a long list of failures is bounded, says so and does not depend on arrival
   assert.equal(findings.at(-1).occurrences, 5);
   const reversed = findingsOf([], [...requests].reverse()).findings;
   assert.deepEqual(reversed.map((finding) => finding.id), findings.map((finding) => finding.id));
+});
+
+test('page messages lose the query, fragment and userinfo of every URL in them', () => {
+  const cases = [
+    ['at https://u:p@a.test/x?k=marker#marker end', 'at https://a.test/x end'],
+    [`{"url":"https://a.test/x?k=marker b marker","status":500}`, `{"url":"https://a.test/x","status":500}`],
+    [`https://a.test/x?q='marker'&r="marker"`, 'https://a.test/x'],
+    ['https://u:p@marker@a.test/x', 'https://a.test/x'],
+    ['https://a.test/x,https://u:marker@b.test/y', 'https://a.test/x,https://b.test/y'],
+    [`'https://a.test/x failed, then https://u:marker@b.test/y?marker'`, `'https://a.test/x failed, then https://b.test/y'`],
+    ['WSS://a.test/s?marker', 'WSS://a.test/s'],
+    [`it's https://a.test/#marker`, `it's https://a.test/`],
+    ['mail me@a.test? no', 'mail me@a.test? no'],
+  ];
+  for (const [text, expected] of cases) assert.equal(stripUrlQueries(text), expected);
 });
 
 test('browser messages lose the query, fragment and userinfo of every URL in them', () => {

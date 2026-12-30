@@ -188,6 +188,7 @@ export async function scanUrl(args: ScanUrlArgs, screenshotFile?: string) {
   // requests when the page varies a query value per load.
   let load: 'opened' | 'reloading' | 'reported' | 'over' = 'opened';
   const reported = new Set<Request>();
+  const documents = new Map<Request, number>();
   let mainHeaders: Record<string, string> = {};
   let screenshotPath: string | undefined;
   const metrics: ScanMetrics = {};
@@ -224,6 +225,7 @@ export async function scanUrl(args: ScanUrlArgs, screenshotFile?: string) {
     page.on('request', (request) => {
       // The document's own request comes before the load it starts.
       const document = load === 'reloading' && request.isNavigationRequest() && request.frame() === page.mainFrame();
+      if (document) documents.set(request, captured++);
       if (document || load === 'reported') reported.add(request);
     });
     page.on('framenavigated', (frame) => {
@@ -247,7 +249,7 @@ export async function scanUrl(args: ScanUrlArgs, screenshotFile?: string) {
     });
     page.on('pageerror', (err) => {
       if (load !== 'reported') return;
-      consoleMessages.push({ type: 'error', text: err.message.slice(0, 1000), order: captured++ });
+      consoleMessages.push({ type: 'error', text: err.message.slice(0, 16_384), order: captured++ });
     });
     const observe = (request: Request, seen: Partial<RequestObservation>) => {
       if (load === 'over') return;
@@ -256,6 +258,7 @@ export async function scanUrl(args: ScanUrlArgs, screenshotFile?: string) {
         method: request.method(),
         resourceType: request.resourceType(),
         stale: !reported.has(request),
+        documentOrder: documents.get(request),
       };
       requests.set(request, { ...known, ...seen });
     };

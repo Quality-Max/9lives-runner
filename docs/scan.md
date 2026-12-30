@@ -57,15 +57,19 @@ request is one finding, one score penalty and one block in `--format issue`.
   the `telemetry` category, one finding per endpoint and credential.
 - `occurrences` counts requests in the reported page load, not observations.
 - Requests to different URLs or with different methods stay separate, also
-  when they differ only in the query string. Findings show URLs without the
-  query, so the reproduction steps then say `request 1 of 2`. Each has its own
-  `id`, which is made without the query value. When one of several such
-  requests is fixed, the baseline comparison reports the right number, but
-  not which one.
+  when they differ only in the query string. Each has its own `id`. The method
+  is part of it, so the id does not depend on which request fails first.
+- Findings show URLs without the query, and no `id` is made from it. When only
+  the query or a hidden credential differs, the reproduction steps say
+  `request 1 of 2`. When one of several such requests is fixed, the baseline
+  comparison reports the right number, but not which one.
 - At most 20 distinct failed requests are listed. One more finding counts the
   rest.
 
 A message the page's own code logs about a failure is a separate finding.
+Absolute URLs in console messages and page errors are also reduced to scheme,
+host and path. Credentials that a recognized telemetry SDK sends are quoted
+only when they are placeholders.
 
 ## Screenshots
 

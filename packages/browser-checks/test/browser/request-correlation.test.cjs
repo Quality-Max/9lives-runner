@@ -13,7 +13,7 @@ const { handleRequest } = require('../../dist/helper.js');
 const SECRET = 'fixture-value-7731';
 
 /** Scan a page; `rescan` scans it again with the first result as the baseline. */
-async function scan(body, { headers = {}, status = 200, rescan = false } = {}) {
+async function scan(body, { headers = {}, status = 200, rescan = false, checks = ['console'] } = {}) {
   const server = http.createServer((req, res) => {
     const { pathname } = new URL(req.url, 'http://fixture');
     if (pathname === '/') {
@@ -35,7 +35,7 @@ async function scan(body, { headers = {}, status = 200, rescan = false } = {}) {
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   try {
-    const args = { url: `http://127.0.0.1:${server.address().port}/`, allowPrivateNetwork: true, checks: ['console'] };
+    const args = { url: `http://127.0.0.1:${server.address().port}/`, allowPrivateNetwork: true, checks };
     let response = await handleRequest({ version: 1, tool: 'scan_url', args, format: 'issue' });
     assert.equal(response.error, undefined);
     if (rescan) {
@@ -109,6 +109,35 @@ test('a page that answers with an HTTP error is reported once', async () => {
   assert.equal(findings[0].evidence.status, 503);
   assert.equal(findings[0].evidence.resourceType, 'document');
   assert.equal(findings[0].occurrences, undefined);
+});
+
+test('URLs that page code logs or throws lose their query, fragment and userinfo', async () => {
+  const logged = `https://${SECRET}:${SECRET}@api.invalid/orders?ref=${SECRET}#${SECRET}`;
+  const { result, findings, issues, text } = await scan(
+    script(
+      `await go('/drop?ref=${SECRET}');
+       console.error('Order failed: ' + location.origin + '/drop?ref=${SECRET}');
+       console.warn('Retrying', '${logged}');
+       console.error({ url: '${logged}' });
+       setTimeout(() => { throw new Error('Cannot load "${logged}"') })`
+    )
+  );
+  assert.equal(JSON.stringify(result).includes(SECRET), false, JSON.stringify(findings, null, 2));
+  assert.equal(text.includes(SECRET), false);
+  // The script's own message about the failed request is not the browser's.
+  assert.deepEqual(findings.map((finding) => finding.category).sort(), ['console', 'console', 'console', 'console', 'network']);
+  assert.equal(issues, 5);
+  assert.ok(findings.some((finding) => /^error: Order failed: http:\/\/127\.0\.0\.1:\d+\/drop$/.test(finding.message)));
+  assert.ok(findings.some((finding) => finding.message === 'error: Cannot load "https://api.invalid/orders"'));
+});
+
+test('a telemetry credential in the path is not in any part of the result', async () => {
+  const key = 'phc_9aB8cD7eF6gH5';
+  const { result, findings, text } = await scan(`<script src="/array/${key}/config.js"></script>`, { checks: [] });
+  const telemetry = findings.filter((finding) => finding.category === 'telemetry');
+  assert.equal(telemetry.length, 1, JSON.stringify(findings, null, 2));
+  assert.match(telemetry[0].url, /\/array\/\[REDACTED\]\/config\.js$/);
+  assert.equal(JSON.stringify(result).includes(key) || text.includes(key), false);
 });
 
 test('concurrent identical requests and another method are all accounted for', async () => {
