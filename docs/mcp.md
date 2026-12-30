@@ -302,19 +302,22 @@ times. It requires `--execution-approval=elicit`; any other combination stops
 the server with a usage error. Only the startup arguments turn it on. No tool
 argument and no `.9lives/config.json` setting can.
 
-- The form states that acceptance also covers later identical calls. Each call
-  captures its inputs again, and an equal digest runs without a form. The
-  launch is still rechecked against that capture.
+- The form states that acceptance also covers later calls with the same digest
+  and names the inputs the digest does not cover. Each call captures its inputs
+  again, and an equal digest runs without a form. The launch is still rechecked
+  against that capture.
 - A change to anything the digest binds asks again: the spec, a local import,
   the lockfile, the config, the Git commit or branch, the tool, an option or a
   forwarded value. Restoring inputs that were approved earlier does not ask.
 - A decline, cancellation or timeout is not remembered. The next call asks.
-- Identical calls that arrive while the form is open wait for it. Acceptance
-  covers them; otherwise each asks for itself.
+- Identical calls that arrive while the form is open wait for it, for at most
+  their own two-minute window. Acceptance covers them; otherwise each asks for
+  itself with a full window, and a call whose wait runs out is refused.
 - Every healing candidate asks, even one with the same content as an earlier
   candidate. Only the run of the original spec can reuse an approval.
 - `confirm_finding` can reuse an approval when it compares environment
-  variants. A comparison of commits prepares new checkouts, so it always asks.
+  variants in the working tree. A comparison that involves a commit always
+  asks, and its approval is not kept.
 - Approvals stay in the server's memory. A restarted server asks again.
 
 The `approval` record in receipts and results keeps `mechanism: elicit` and

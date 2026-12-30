@@ -44,7 +44,7 @@ func sendApprovalCall(t *testing.T, h *mcpHarness, id int, tool string, args map
 
 // finishApprovalCall accepts every form until call id is answered, and
 // returns the number of forms with the decoded result.
-func finishApprovalCall(t *testing.T, h *mcpHarness, id int) (int, map[string]any) {
+func finishApprovalCall(t *testing.T, h *mcpHarness, id int, inspect ...func(form string)) (int, map[string]any) {
 	t.Helper()
 	for forms := 0; ; forms++ {
 		message := h.next(t)
@@ -55,8 +55,26 @@ func finishApprovalCall(t *testing.T, h *mcpHarness, id int) (int, map[string]an
 			}
 			return forms, payload
 		}
+		for _, check := range inspect {
+			check(message["params"].(map[string]any)["message"].(string))
+		}
 		answerApprovalTest(t, h, message, "accept", true)
 	}
+}
+
+// offersReuse reports whether a form asks for reusable consent, and fails if
+// such a form leaves out what the digest does not cover.
+func offersReuse(t *testing.T, form string) bool {
+	t.Helper()
+	if !strings.Contains(form, "also covers later calls") {
+		return false
+	}
+	for _, uncovered := range []string{"only the captured inputs", "path alias", "computed import", "data files", "installed dependencies", "without another form"} {
+		if !strings.Contains(form, uncovered) {
+			t.Fatalf("reusable form does not mention %q: %s", uncovered, form)
+		}
+	}
+	return true
 }
 
 func approvalLaunches(t *testing.T, root string) int {
@@ -88,7 +106,11 @@ func TestMCPApprovalReuseAsksOncePerInputs(t *testing.T) {
 		t.Helper()
 		id++
 		sendApprovalCall(t, h, id, "run_test", args)
-		forms, payload := finishApprovalCall(t, h, id)
+		forms, payload := finishApprovalCall(t, h, id, func(form string) {
+			if !offersReuse(t, form) {
+				t.Fatalf("form does not ask for reusable consent: %s", form)
+			}
+		})
 		raw, err := os.ReadFile(runReceiptPath(payload))
 		if err != nil {
 			t.Fatal(err)
@@ -179,7 +201,11 @@ func TestMCPApprovalReuseIsOptIn(t *testing.T) {
 			initializeApprovalTest(t, h, `{"elicitation":{}}`)
 			for id := 2; id < 4; id++ {
 				sendApprovalCall(t, h, id, "run_test", map[string]any{"spec": "local.spec.ts"})
-				forms, payload := finishApprovalCall(t, h, id)
+				forms, payload := finishApprovalCall(t, h, id, func(form string) {
+					if offersReuse(t, form) {
+						t.Fatalf("single-use form offers reuse: %s", form)
+					}
+				})
 				raw, err := os.ReadFile(runReceiptPath(payload))
 				if err != nil || forms != want || bytes.Contains(raw, []byte(`"approvedAt"`)) || bytes.Contains(raw, []byte(`"reused"`)) {
 					t.Fatalf("call %d: forms=%d err=%v payload=%v", id, forms, err, payload)
@@ -388,7 +414,11 @@ exit 1
 	})
 	for call, want := range []int{2, 1, 1} {
 		sendApprovalCall(t, h, call+2, "heal_test", map[string]any{"spec": "login.spec.ts"})
-		forms, payload := finishApprovalCall(t, h, call+2)
+		var reusable []bool
+		forms, payload := finishApprovalCall(t, h, call+2, func(form string) { reusable = append(reusable, offersReuse(t, form)) })
+		if reusable[len(reusable)-1] || (call == 0 && !reusable[0]) {
+			t.Fatalf("heal %d: forms offering reuse = %v", call, reusable)
+		}
 		reused, _ := payload["approval"].(map[string]any)["reused"].(bool)
 		if forms != want || payload["state"] != "verified" || reused != (call > 0) {
 			t.Fatalf("heal %d: forms=%d payload=%v", call, forms, payload)
@@ -435,23 +465,39 @@ func TestMCPApprovalReuseConfirm(t *testing.T) {
 			}
 			confirmExecutor = worker
 			t.Cleanup(func() { confirmExecutor = nil })
-			h := startApprovalReuse(t, root, func(s *mcpServer) { s.allowEnv = []string{confirmVariantKey} })
+			var server *mcpServer
+			h := startApprovalReuse(t, root, func(s *mcpServer) { server, s.allowEnv = s, []string{confirmVariantKey} })
+			environments, last := tc.name == "environments", ""
 			tc.args["spec"] = "tests/repro.spec.ts"
 			for call, want := range []int{1, tc.second} {
 				sendApprovalCall(t, h, call+2, "confirm_finding", tc.args)
-				forms, payload := finishApprovalCall(t, h, call+2)
+				forms, payload := finishApprovalCall(t, h, call+2, func(form string) {
+					if offersReuse(t, form) != environments {
+						t.Fatalf("form offers reuse = %t: %s", !environments, form)
+					}
+				})
 				approval, _ := payload["approval"].(map[string]any)
 				reused, _ := approval["reused"].(bool)
 				if forms != want || reused != (want == 0) || payload["report"].(map[string]any)["verdict"] != "confirmed" {
 					t.Fatalf("comparison %d: forms=%d payload=%v", call, forms, payload)
 				}
+				at, _ := approval["approvedAt"].(string)
+				if at == "" || (call > 0 && (at == last) != environments) {
+					t.Fatalf("comparison %d: approvedAt %q after %q", call, at, last)
+				}
+				last = at
 			}
-			if tc.name == "environments" {
+			if environments {
 				tc.args["unfixed_env"] = map[string]string{confirmVariantKey: "worse"}
 				sendApprovalCall(t, h, 9, "confirm_finding", tc.args)
 				if forms, _ := finishApprovalCall(t, h, 9); forms != 1 {
 					t.Fatalf("changed variant: forms=%d", forms)
 				}
+			}
+			h.in.Close()
+			<-h.done
+			if want := map[bool]int{true: 2, false: 0}[environments]; len(server.approval.grants) != want {
+				t.Fatalf("remembered %d approvals, want %d", len(server.approval.grants), want)
 			}
 		})
 	}
@@ -485,5 +531,231 @@ func TestMCPApprovalReuseFlag(t *testing.T) {
 		if strings.Contains(out.String(), disclosure) != reuse || strings.Contains(errOut.String(), disclosure) != reuse {
 			t.Fatalf("%v: reuse disclosed wrongly", args)
 		}
+	}
+}
+
+const (
+	invalidUTF8Value     = "synthetic-\xff"
+	replacementCharValue = "synthetic-\uFFFD"
+)
+
+// JSON strings cannot tell these values apart; the worker can.
+func TestMCPApprovalReuseDistinguishesInvalidUTF8(t *testing.T) {
+	// Per-call overrides may not use the reserved NINELIVES_ prefix.
+	const name = "REUSE_FIXTURE_VALUE"
+	root := approvalReuseProject(t)
+	t.Setenv(name, invalidUTF8Value)
+	h := startApprovalReuse(t, root, func(s *mcpServer) {
+		s.passEnv, s.allowEnv = []string{name}, []string{name}
+	})
+	startup := map[string]any{"spec": "local.spec.ts"}
+	override := map[string]any{"spec": "local.spec.ts", "env": map[string]string{name: replacementCharValue}}
+	for call, step := range []struct {
+		args  map[string]any
+		forms int
+	}{{startup, 1}, {startup, 0}, {override, 1}, {override, 0}, {startup, 0}} {
+		sendApprovalCall(t, h, call+2, "run_test", step.args)
+		forms, payload := finishApprovalCall(t, h, call+2, func(form string) {
+			if strings.Contains(form, "synthetic-") {
+				t.Fatal("form discloses a forwarded value")
+			}
+		})
+		raw, err := os.ReadFile(runReceiptPath(payload))
+		if err != nil || forms != step.forms || bytes.Contains(raw, []byte("synthetic-")) || strings.Contains(mustJSON(t, payload), "synthetic-") {
+			t.Fatalf("call %d: forms=%d want %d, err=%v", call, forms, step.forms, err)
+		}
+	}
+	if got := approvalLaunches(t, root); got != 5 {
+		t.Fatalf("launches = %d, want 5", got)
+	}
+}
+
+func TestMCPApprovalPrelaunchDistinguishesInvalidUTF8(t *testing.T) {
+	server, job := approvalReuseUnit(t)
+	server.approval.mode = approvalUnattended
+	values := func(value string) map[string]string { return map[string]string{approvalReuseEnv: value} }
+	ctx := context.Background()
+	job.Env = values(invalidUTF8Value)
+	execution := approvalExecution{Job: job, PassEnv: []string{approvalReuseEnv}, PassEnvValues: values(invalidUTF8Value), Timeout: time.Minute}
+	approved, err := server.approveExecution(ctx, "run_test", job.Spec, "", nil, []approvalExecution{execution}, true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := approved.check(ctx, 0, job, values(invalidUTF8Value)); err != nil {
+		t.Fatal("unchanged values were refused", err)
+	}
+	if err := approved.check(ctx, 0, job, values(replacementCharValue)); !errors.Is(err, errApprovalDrift) {
+		t.Fatal("a changed forwarded value was launched", err)
+	}
+	changed := job
+	changed.Env = values(replacementCharValue)
+	if err := approved.check(ctx, 0, changed, values(invalidUTF8Value)); !errors.Is(err, errApprovalDrift) {
+		t.Fatal("a changed job value was launched", err)
+	}
+}
+
+// approvalReuseUnit is a reuse server without a transport, and one job.
+func approvalReuseUnit(t *testing.T) (*mcpServer, runner.Job) {
+	t.Helper()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec, worker := filepath.Join(root, "a.spec.ts"), filepath.Join(root, "worker")
+	writeTestFile(t, spec, "export {};\n")
+	writeTestFile(t, worker, "// worker\n")
+	return &mcpServer{root: root, out: io.Discard, approval: mcpApproval{mode: approvalElicit, reuse: true, elicitation: true}},
+		runner.Job{Spec: spec, WorkDir: root, Adapter: "playwright", Command: []string{worker, "test"}}
+}
+
+type approvalOutcome struct {
+	approved approvedExecution
+	err      error
+	elapsed  time.Duration
+}
+
+// holdApproval opens the job's digest as another call's form would, and
+// returns it with a function that starts a call for the same digest.
+func holdApproval(t *testing.T, server *mcpServer, job runner.Job) (string, *approvalGrant, func(context.Context) <-chan approvalOutcome) {
+	t.Helper()
+	call := func(ctx context.Context) <-chan approvalOutcome {
+		outcome := make(chan approvalOutcome, 1)
+		go func() {
+			start := time.Now()
+			approved, err := server.approveExecution(ctx, "run_test", job.Spec, "", nil, []approvalExecution{{Job: job, PassEnvValues: map[string]string{}, Timeout: time.Minute}}, true, nil)
+			outcome <- approvalOutcome{approved, err, time.Since(start)}
+		}()
+		return outcome
+	}
+	mode := server.approval.mode
+	server.approval.mode = approvalUnattended
+	probe := <-call(context.Background())
+	server.approval.mode = mode
+	if probe.err != nil {
+		t.Fatal(probe.err)
+	}
+	_, grant, err := server.claimApproval(context.Background(), probe.approved.record.Digest)
+	if err != nil || grant == nil {
+		t.Fatal("could not hold the digest", err)
+	}
+	return probe.approved.record.Digest, grant, call
+}
+
+func pendingApprovals(server *mcpServer) (replies []chan mcpMessage) {
+	server.mu.Lock()
+	defer server.mu.Unlock()
+	for _, reply := range server.approval.pending {
+		replies = append(replies, reply)
+	}
+	return replies
+}
+
+// Declines that always lose the next form to another call must not keep a
+// waiter past its own window, and an answer after that does not revive it.
+func TestMCPApprovalReuseWaitIsBounded(t *testing.T) {
+	server, job := approvalReuseUnit(t)
+	const window = time.Second
+	server.approval.timeout = window
+	digest, grant, call := holdApproval(t, server, job)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*window)
+	defer cancel()
+	waiter := call(ctx)
+	var outcome approvalOutcome
+	for waiting := true; waiting; {
+		select {
+		case outcome = <-waiter:
+			waiting = false
+		case <-time.After(20 * time.Millisecond):
+			// A decline whose digest a new contender claims at once.
+			next := &approvalGrant{done: make(chan struct{})}
+			server.mu.Lock()
+			server.approval.grants[digest] = next
+			close(grant.done)
+			server.mu.Unlock()
+			grant = next
+		}
+	}
+	if outcome.err == nil || !strings.Contains(outcome.err.Error(), "expired") || outcome.elapsed < window/2 || outcome.elapsed > 5*window {
+		t.Fatalf("waiter ended after %s with %v", outcome.elapsed, outcome.err)
+	}
+	if len(pendingApprovals(server)) != 0 {
+		t.Fatal("an expired waiter opened a form")
+	}
+	at := time.Now().UTC()
+	server.settleApproval(digest, grant, at)
+	if outcome.approved.record != nil || outcome.approved.check != nil {
+		t.Fatal("an expired waiter carries an approval")
+	}
+	if later := <-call(ctx); later.err != nil || !later.approved.record.Reused || !later.approved.record.ApprovedAt.Equal(at) {
+		t.Fatalf("call after the late answer: %+v %v", later.approved.record, later.err)
+	}
+}
+
+func TestMCPApprovalReuseWaitIsCancellable(t *testing.T) {
+	server, job := approvalReuseUnit(t)
+	digest, grant, call := holdApproval(t, server, job)
+	ctx, cancel := context.WithCancel(context.Background())
+	waiter := call(ctx)
+	cancel()
+	select {
+	case outcome := <-waiter:
+		if outcome.err == nil {
+			t.Fatal("a canceled call was approved")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("a canceled call kept waiting")
+	}
+	server.settleApproval(digest, grant, time.Time{})
+	// Nor may a call that is already canceled claim the free digest.
+	if _, claimed, err := server.claimApproval(ctx, digest); err == nil || claimed != nil || len(server.approval.grants) != 0 {
+		t.Fatal("a canceled call claimed a form", err)
+	}
+}
+
+// A call that waited most of its window still gets a full one for its form.
+func TestMCPApprovalReuseWinnerGetsAFreshWindow(t *testing.T) {
+	server, job := approvalReuseUnit(t)
+	const window = 3 * time.Second
+	server.approval.timeout = window
+	digest, grant, call := holdApproval(t, server, job)
+	waiter := call(context.Background())
+	time.Sleep(window / 2)
+	server.settleApproval(digest, grant, time.Time{})
+	time.Sleep(window * 2 / 3) // past the window the call arrived with
+	replies := pendingApprovals(server)
+	if len(replies) != 1 {
+		t.Fatalf("open forms = %d, want the winner's", len(replies))
+	}
+	replies[0] <- mcpMessage{Result: json.RawMessage(`{"action":"accept","content":{"approved":true}}`)}
+	if outcome := <-waiter; outcome.err != nil || outcome.approved.record.Reused || outcome.elapsed < window {
+		t.Fatalf("winner after %s: %+v %v", outcome.elapsed, outcome.approved.record, outcome.err)
+	}
+}
+
+// Over the transport: the first form expires unanswered, the waiting call is
+// asked, and a late answer to the first form approves neither.
+func TestMCPApprovalReuseLateAnswer(t *testing.T) {
+	root := approvalReuseProject(t)
+	h := startApprovalReuse(t, root, func(s *mcpServer) { s.approval.timeout = 3 * time.Second })
+	args := map[string]any{"spec": "local.spec.ts"}
+	sendApprovalCall(t, h, 2, "run_test", args)
+	first := h.next(t)
+	time.Sleep(time.Second)
+	sendApprovalCall(t, h, 3, "run_test", args)
+	expired, asked := h.next(t), h.next(t)
+	if expired["method"] != nil {
+		expired, asked = asked, expired
+	}
+	if expired["id"] != float64(2) || !strings.Contains(approvalToolText(t, expired), "expired") {
+		t.Fatalf("unanswered call: %v", expired)
+	}
+	answerApprovalTest(t, h, first, "accept", true)
+	assertNoForm(t, h)
+	if approvalLaunches(t, root) != 0 {
+		t.Fatal("a late answer launched")
+	}
+	answerApprovalTest(t, h, asked, "accept", true)
+	if forms, payload := finishApprovalCall(t, h, 3); forms != 0 || payload["approval"].(map[string]any)["reused"] != nil || approvalLaunches(t, root) != 1 {
+		t.Fatalf("waiting call: forms=%d payload=%v", forms, payload)
 	}
 }

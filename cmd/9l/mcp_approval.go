@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -29,6 +30,10 @@ const (
 	approvalUnattended = "unattended"
 	approvalReuseInput = "inputs"
 	approvalTTL        = 2 * time.Minute
+
+	// approvalReuseScope is shown on every form whose acceptance is reusable.
+	approvalReuseScope = "Approval also covers later calls with the same SHA-256, without asking again, until this server stops. " +
+		"The SHA-256 covers only the captured inputs. Changes to modules imported through a path alias or a computed import, to data files, or to installed dependencies can go unnoticed and run without another form."
 )
 
 var executionAnnotations = map[string]any{"readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": true}
@@ -66,7 +71,7 @@ func (a *mcpApproval) instructions() string {
 	switch a.mechanism() {
 	case approvalElicit:
 		if a.reuse {
-			return " Execution authorization: elicit, reused for unchanged inputs. The first execution of a launch digest requires client form approval, which covers identical executions until this server stops. Changed inputs and every healing candidate require a new approval."
+			return " Execution authorization: elicit, reused for unchanged inputs. The first execution of a launch digest requires client form approval, which covers identical executions until this server stops. Changed captured inputs, every commit comparison and every healing candidate require a new approval."
 		}
 		return " Execution authorization: elicit. Each execution requires client form approval."
 	case approvalUnattended:
@@ -166,37 +171,31 @@ func (s *mcpServer) elicitApproval(ctx context.Context, prompt string) error {
 // claimApproval returns the time an identical launch was approved, or a new
 // grant whose form the caller must present and settle. Callers arriving while
 // that form is open wait for it: acceptance covers them, anything else leaves
-// each to ask for itself. waited reports whether the caller did so.
-func (s *mcpServer) claimApproval(ctx context.Context, digest string) (at time.Time, grant *approvalGrant, waited bool, err error) {
-	for {
+// each to ask for itself. ctx bounds the whole wait, however many forms for
+// the digest open and close in it.
+func (s *mcpServer) claimApproval(ctx context.Context, digest string) (time.Time, *approvalGrant, error) {
+	for ctx.Err() == nil {
 		s.mu.Lock()
 		current := s.approval.grants[digest]
 		if current == nil {
 			if s.approval.grants == nil {
 				s.approval.grants = make(map[string]*approvalGrant)
 			}
-			grant = &approvalGrant{done: make(chan struct{})}
+			grant := &approvalGrant{done: make(chan struct{})}
 			s.approval.grants[digest] = grant
 			s.mu.Unlock()
-			return time.Time{}, grant, waited, nil
+			return time.Time{}, grant, nil
 		}
 		s.mu.Unlock()
 		select {
 		case <-current.done:
-		default:
-			waited = true
-			select {
-			case <-current.done:
-			case <-ctx.Done():
+			if !current.at.IsZero() && ctx.Err() == nil {
+				return current.at, nil, nil
 			}
-		}
-		if ctx.Err() != nil {
-			return time.Time{}, nil, waited, toolError{"execution approval expired or was canceled"}
-		}
-		if !current.at.IsZero() {
-			return current.at, nil, waited, nil
+		case <-ctx.Done():
 		}
 	}
+	return time.Time{}, nil, toolError{"execution approval expired or was canceled"}
 }
 
 // settleApproval publishes an accepted form's time, or, for the zero time,
@@ -268,7 +267,7 @@ func (s *mcpServer) approvalSnapshot(ctx context.Context, execution approvalExec
 			}
 		}
 	}
-	raw, err := json.Marshal([]any{values, execution.BrowserOrigins, execution.Extra, job.Env})
+	raw, err := json.Marshal([]any{approvalEnvironment(values), execution.BrowserOrigins, execution.Extra, approvalEnvironment(job.Env)})
 	if err != nil {
 		return launch, err
 	}
@@ -369,6 +368,17 @@ func (s *mcpServer) approvalSnapshot(ctx context.Context, execution approvalExec
 	return launch, ctx.Err()
 }
 
+// approvalEnvironment lists variables by name as bytes. JSON strings replace
+// invalid UTF-8, which a Unix value may hold, so two values that differ for
+// the worker could otherwise share a commitment.
+func approvalEnvironment(values map[string]string) [][2][]byte {
+	pairs := make([][2][]byte, 0, len(values))
+	for _, name := range slices.Sorted(maps.Keys(values)) {
+		pairs = append(pairs, [2][]byte{[]byte(name), []byte(values[name])})
+	}
+	return pairs
+}
+
 func approvalNode(job runner.Job, values map[string]string) (string, error) {
 	path, present := os.LookupEnv("PATH")
 	if value, ok := values["PATH"]; ok {
@@ -457,7 +467,7 @@ func (a approvedExecution) attach(options *runner.ExecuteOptions, index int) {
 
 // approveExecution authorizes executions as one launch. reusable lets a server
 // started with approval reuse skip the form for a digest already accepted, and
-// remember this one; healing candidates are never reusable.
+// remember this one; healing candidates and commit comparisons are never reusable.
 func (s *mcpServer) approveExecution(ctx context.Context, tool, spec, effects string, details any, executions []approvalExecution, reusable bool, recheck func(context.Context) error) (approvedExecution, error) {
 	s.mu.Lock()
 	client, capable := s.approval.client, s.approval.elicitation
@@ -512,17 +522,17 @@ func (s *mcpServer) approveExecution(ctx context.Context, tool, spec, effects st
 		var at time.Time
 		var grant *approvalGrant
 		if reusable {
-			var waited bool
-			if at, grant, waited, err = s.claimApproval(ctx, record.Digest); err != nil {
+			if at, grant, err = s.claimApproval(approvalCtx, record.Digest); err != nil {
 				return approvedExecution{}, err
 			}
-			if waited && grant != nil {
-				// The form this call waited for used up its window.
+			if grant != nil {
+				// Waiting for another call's form may have used up this
+				// call's window; its own form gets a full one.
 				var cancel context.CancelFunc
 				approvalCtx, cancel = context.WithTimeout(ctx, lifetime)
 				defer cancel()
 			}
-			fmt.Fprint(&prompt, "\nApproval also covers later calls with identical inputs, without asking again, until this server stops.")
+			fmt.Fprint(&prompt, "\n"+approvalReuseScope)
 		}
 		record.Reused = !at.IsZero()
 		if !record.Reused {
@@ -648,6 +658,7 @@ func (s *mcpServer) setConfirmApproval(options *confirmOptions) {
 		if err := recheck(ctx); err != nil {
 			return approvedExecution{}, toolError{err.Error()}
 		}
-		return s.approveExecution(ctx, "confirm_finding", spec, effects, []any{repo.Root, repo.SpecSHA256(), unfixed.Commit, fixed.Commit, options.fixed == ""}, executions, true, recheck)
+		// Commit comparisons run from new checkouts and always ask.
+		return s.approveExecution(ctx, "confirm_finding", spec, effects, []any{repo.Root, repo.SpecSHA256(), unfixed.Commit, fixed.Commit, options.fixed == ""}, executions, options.environments != nil, recheck)
 	}
 }
