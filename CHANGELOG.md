@@ -8,6 +8,11 @@ SDK versions.
 
 ### Added
 
+- The opt-in `save-password` smoke checks the sheet iOS presents after login.
+  The native agent's `declineSavePassword()` and Appium's
+  `answerAlert('Not Now')` both declined it on an iOS 27.2 Simulator
+  with a synthetic app (#292). See the
+  [commands and tested runtimes](docs/ios-driver.md#the-save-password-sheet).
 - Native Android drivers expose `launchTimings()`. It separates the wait for
   the emulator's configuration from the activity start and a late first frame,
   which `openTimings()` reports as one `launch` phase. A new source-checkout
