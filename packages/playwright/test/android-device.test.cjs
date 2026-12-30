@@ -179,6 +179,8 @@ test('the input dispatcher focus names the app, another window, none or unknown'
   assert.equal(parseInputFocus(`  FocusedWindows:\n    displayId=2, name='a1 other.app/x.Main'\n    displayId=0, name='b2 dev.ninelives.fixture/dev.ninelives.fixture.MainActivity'\n`, 'dev.ninelives.fixture'), 'app');
   assert.equal(parseInputFocus('  FocusedWindows: <none>\n  FocusRequests: <none>\n', 'dev.ninelives.fixture'), 'none');
   assert.equal(parseInputFocus('  FocusedWindows:\n  FocusRequests:\n', 'dev.ninelives.fixture'), 'none');
+  // An entry that was cut or cannot be read is no absence of focus.
+  assert.equal(parseInputFocus("  FocusedWindows:\n    displayId=0, name='b1216", 'dev.ninelives.fixture'), 'unknown');
   // Without the block, nothing was read.
   assert.equal(parseInputFocus('', 'dev.ninelives.fixture'), 'unknown');
   assert.equal(parseInputFocus('  FocusedApplications:\n    displayId=0, name=\'ActivityRecord{9fd10d2 u0 dev.ninelives.fixture/.MainActivity t10}\'\n', 'dev.ninelives.fixture'), 'unknown');

@@ -29,7 +29,8 @@ SDK versions.
   until Android can deliver a tap, as `reset()` does. They could return while
   no window had input focus: the next tap was reported done but never reached
   the app. If focus never comes they fail as `open_failed_input_focus` or
-  `relaunch_focus_none`. A permission dialog in front does not fail them, and
+  `relaunch_focus_none`, and as `relaunch_focus_unknown` when it could not be
+  read in time. A permission dialog in front does not fail them, and
   attached phones are not affected (#276).
 
 ## 0.12.1 — 2026-12-30

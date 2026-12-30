@@ -6,7 +6,8 @@ const {inputFocusWait} = require('../dist/android');
 
 const pkg = 'dev.ninelives.fixture';
 const dump = owner => (owner ? `  FocusedWindows:\n    displayId=0, name='a1b2 ${owner}'` : '  FocusedWindows: <none>\n  FocusRequests: <none>') + '\n9l-input-end';
-const answers = {app: dump(`${pkg}/${pkg}.MainActivity`), other: dump('com.android.permissioncontroller/x.GrantActivity'), none: dump(), unreadable: ''};
+const answers = {app: dump(`${pkg}/${pkg}.MainActivity`), other: dump('com.android.permissioncontroller/x.GrantActivity'), none: dump(), unreadable: '',
+  malformed: "  FocusedWindows:\n    displayId=0, name='dev.ninel\n9l-input-end"};
 
 // #276: Appium reports a session or activateApp done without reading the input
 // dispatcher. A tap sent while it focuses no window goes nowhere.
@@ -35,7 +36,7 @@ test('an owned Appium emulator returns from open and activate only once a tap ca
     await fs.mkdir(path.join(dir, 'node_modules', name), {recursive: true});
     await fs.writeFile(path.join(dir, 'node_modules', name, 'package.json'), JSON.stringify({version}));
   }
-  let focus = [], reads = 0, requests = [], commands = [], onRead = () => {};
+  let focus = [], reads = 0, requests = [], commands = [], onRead = () => {}, timeouts = [];
   t.mock.method(cp, 'execFile', (file, args, options, callback) => {
     const cmd = args.slice(2).join(' ');
     commands.push(cmd);
@@ -46,7 +47,21 @@ test('an owned Appium emulator returns from open and activate only once a tap ca
     else if (cmd.includes('sys.boot_completed')) result = '1';
     else if (cmd.includes('ro.product.cpu.abilist')) result = 'arm64-v8a';
     else if (args[2] === 'install') result = 'Success';
-    else if (cmd.includes('dumpsys input ')) { reads++; result = answers[focus.length > 1 ? focus.shift() : focus[0]]; onRead(); }
+    else if (cmd.includes('dumpsys input ')) {
+      reads++; timeouts.push(options.timeout);
+      const state = focus.length > 1 ? focus.shift() : focus[0];
+      onRead();
+      if (state === 'offline') { queueMicrotask(() => callback(new Error('private adb detail'), '', '')); return new EventEmitter(); }
+      // Like execFile: a read that outlasts its timeout is killed, an abort ends it.
+      if (state === 'hangs') {
+        const timer = setTimeout(() => callback(new Error('killed'), '', ''), options.timeout);
+        options.signal.addEventListener('abort', () => { clearTimeout(timer); callback(new Error('aborted'), '', ''); }, {once: true});
+        return new EventEmitter();
+      }
+      // An answer that reaches the driver only after the read's time ran out.
+      if (state === 'late') { setTimeout(() => callback(null, answers.app, ''), options.timeout + 30); return new EventEmitter(); }
+      result = answers[state];
+    }
     queueMicrotask(() => callback(null, result, ''));
     return new EventEmitter();
   });
@@ -66,7 +81,7 @@ test('an owned Appium emulator returns from open and activate only once a tap ca
   const {androidTargetDriver} = require('../dist/android');
   const context = (signal = new AbortController().signal) => ({signal, deadlineMs: Date.now() + 30000});
   const start = async (...states) => {
-    focus = states; reads = 0; requests = []; commands = []; onRead = () => {};
+    focus = states; reads = 0; timeouts = []; requests = []; commands = []; onRead = () => {};
     const driver = androidTargetDriver({appId: 'own', sdkRoot: dir, toolsRoot: dir, avd: '9l_API_35', apk, apkSHA256, appPackage: pkg, activity: '.MainActivity'});
     t.after(() => driver.close());
     return driver;
@@ -89,7 +104,7 @@ test('an owned Appium emulator returns from open and activate only once a tap ca
   });
   // A permission dialog at launch is the test's to answer, and a dump that
   // cannot be read proves nothing: neither fails an open that used to pass.
-  for (const state of ['other', 'unreadable']) await t.test(`open proceeds when focus stays ${state}`, async () => {
+  for (const state of ['other', 'unreadable', 'malformed']) await t.test(`open proceeds when focus stays ${state}`, async () => {
     const driver = await start('none', state);
     await driver.open(context());
     assert.ok(reads > 2, 'the state had to hold');
@@ -108,6 +123,54 @@ test('an owned Appium emulator returns from open and activate only once a tap ca
     focus = ['none'];
     await assert.rejects(driver.activate(context()), error => error.message === '9lives Android: relaunch_focus_none');
     assert.equal(activations(), 2);
+  });
+  // The operation has 30 s; the focus phase has 600 ms, and each read only
+  // what is left of it.
+  await t.test('every read is bounded by the focus phase, not by the operation', async () => {
+    const driver = await start('none');
+    await assert.rejects(driver.open(context()), /open_failed_input_focus$/);
+    assert.ok(timeouts.length > 1 && timeouts.every(ms => ms > 0 && ms <= 600), String(timeouts));
+    for (let i = 1; i < timeouts.length; i++) assert.ok(timeouts[i] < timeouts[i - 1]);
+  });
+  const opened = async () => { const driver = await start('app'); await driver.open(context()); reads = 0; timeouts = []; return driver; };
+  for (const [label, states, count] of [
+    ['a slow first read', ['hangs'], 1],
+    ['a slow read after focus was read as none', ['none', 'hangs'], 2],
+    ['focus that is first answered after the phase', ['late'], 1],
+  ]) await t.test(`${label} ends the phase unread, with one activation`, async () => {
+    const driver = await opened();
+    focus = states;
+    const started = Date.now();
+    await assert.rejects(driver.activate(context()), error => error.message === '9lives Android: relaunch_focus_unknown');
+    assert.ok(Date.now() - started < 5000);
+    assert.equal(reads, count);
+    assert.equal(activations(), 1);
+  });
+  await t.test('an adb failure keeps its own reason and is never an absence of focus', async () => {
+    const driver = await opened();
+    focus = ['none', 'offline'];
+    await assert.rejects(driver.activate(context()), error => error.message === '9lives Android: device_command_failed');
+    assert.equal(activations(), 1);
+    const failing = await start('offline');
+    await assert.rejects(failing.open(context()), error => error.message === '9lives Android: open_failed_input_focus' &&
+      error.cause?.message === '9lives Android: device_command_failed');
+  });
+  await t.test('an operation shorter than the phase bounds the reads and keeps its deadline', async () => {
+    const driver = await opened();
+    focus = ['hangs'];
+    await assert.rejects(driver.activate({signal: new AbortController().signal, deadlineMs: Date.now() + 200}), error => !/relaunch_focus/.test(error.message));
+    assert.ok(timeouts[0] <= 200);
+  });
+  await t.test('cancellation ends a read in flight', async () => {
+    const driver = await opened();
+    Object.assign(inputFocusWait, {boundMs: 20000});
+    const controller = new AbortController();
+    focus = ['hangs']; onRead = () => setTimeout(() => controller.abort(), 20);
+    const started = Date.now();
+    await assert.rejects(driver.activate(context(controller.signal)), error => !/relaunch_focus/.test(error.message));
+    assert.ok(Date.now() - started < 5000);
+    assert.equal(activations(), 1);
+    Object.assign(inputFocusWait, {boundMs: 600});
   });
   await t.test('cancellation ends the wait', async () => {
     const driver = await start('app');

@@ -83,6 +83,12 @@ test('a tap reported done is compared with what the app handled', () => {
   assert.deepEqual(tapFacts(transfer, [{log: 'unreachable'}]), [{reported: 1, outcome: 'unread'}]);
   assert.deepEqual(tapFacts(transfer, [{...read('create'), truncated: true}]), [{reported: 1, outcome: 'unread'}]);
   assert.deepEqual(tapFacts(transfer, []), [undefined]);
+  // An empty, malformed, cut or headless log proves no lost tap.
+  for (const log of [read(), read('drawn', 'focus in'), read('create'), {...read('create', 'drawn'), other: 1}, {...read('create', 'drawn'), partial: true}, {log: 'read'}]) {
+    const taps = tapFacts(transfer, [log]);
+    assert.deepEqual(taps, [{reported: 1, outcome: 'unread'}]);
+    assert.equal(inputSignature({taps}), undefined);
+  }
 });
 
 test('only completed taps since the last reset count, per test', () => {
@@ -100,12 +106,20 @@ test('only completed taps since the last reset count, per test', () => {
   assert.equal(inputSignature({taps}), 'lost-tap-unfocused');
 });
 
-test('missing focus after a launch and a lost tap have different signatures', () => {
-  for (const driverReason of ['relaunch_focus_none', 'relaunch_focus_other', 'relaunch_focus_unknown', 'open_failed_input_focus'])
-    assert.equal(inputSignature({driverReason}), 'no-input-focus');
+test('observed focus, an unavailable reading and a lost tap have different signatures', () => {
+  for (const cause of ['relaunch_focus_none', 'relaunch_focus_other']) {
+    assert.equal(inputSignature({driverReason: cause}), 'no-input-focus');
+    assert.equal(inputSignature({driverReason: 'open_failed_input_focus', driverCause: cause}), 'no-input-focus');
+    assert.equal(inputSignature({tests: {first: {}, second: {driverReason: cause}}}), 'no-input-focus');
+  }
+  for (const facts of [{driverReason: 'relaunch_focus_unknown'}, ...['relaunch_focus_unknown', 'device_command_failed', undefined]
+    .map(driverCause => ({driverReason: 'open_failed_input_focus', driverCause}))]) {
+    assert.equal(inputSignature(facts), 'input-focus-unread');
+    assert.equal(inputSignature({tests: {first: facts}}), 'input-focus-unread');
+  }
   assert.equal(inputSignature({driverReason: '', taps: [undefined, {reported: 1, handled: 0, outcome: 'missed'}]}), 'lost-tap-missed');
   // Another failure is never named as either: a handled tap, an unread log,
-  // a relaunch that was not reported, or no facts at all.
-  for (const facts of [{taps: [{outcome: 'handled'}]}, {taps: [{outcome: 'unread'}]}, {driverReason: 'relaunch_failed'}, {driverReason: 'operation_timeout'}, {}])
+  // a relaunch that was not reported, an adb failure elsewhere, or no facts.
+  for (const facts of [{taps: [{outcome: 'handled'}]}, {taps: [{outcome: 'unread'}]}, {driverReason: 'relaunch_failed'}, {driverReason: 'device_command_failed'}, {tests: {}}, {}])
     assert.equal(inputSignature(facts), undefined);
 });

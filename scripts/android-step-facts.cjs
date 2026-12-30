@@ -42,7 +42,10 @@ const handlerRan = /^click /, handlerTouched = /^touch down (send|validate|login
  * `outcome` is `handled`, or how a missing tap was lost (#276): `unfocused`
  * (no touch, and the window never gained input focus), `missed` (no touch,
  * though it had gained focus) or `unhandled` (touched, but the click handler
- * did not run). `unread` when the log cannot decide. `logs` holds each test's
+ * did not run). `unread` when the log cannot decide: it was not read, was
+ * cut, holds a line outside the fixture's grammar, or does not start with the
+ * activity being created and drawn, as every log does after an install or a
+ * reset. `logs` holds each test's
  * `readAppLog` answer; a test without one or without a reported tap has an
  * undefined entry. */
 function tapFacts(frames, logs) {
@@ -57,7 +60,8 @@ function tapFacts(frames, logs) {
   return [...taps.values()].map((reported, i) => {
     const app = logs[i];
     if (!reported || !app) return undefined;
-    if (app.log !== 'read' || app.truncated) return {reported, outcome: 'unread'};
+    if (app.log !== 'read' || app.truncated || app.partial || app.other || !Array.isArray(app.events) ||
+        app.events[0] !== 'create' || !app.events.some(event => /^drawn/.test(event))) return {reported, outcome: 'unread'};
     const handled = app.events.filter(event => handlerRan.test(event)).length;
     const touched = app.events.filter(event => handlerTouched.test(event)).length;
     const outcome = handled >= reported ? 'handled' : touched >= reported ? 'unhandled' : app.events.includes('focus in') ? 'missed' : 'unfocused';
@@ -65,14 +69,23 @@ function tapFacts(frames, logs) {
   });
 }
 
-/** The #276 signature of a failed case, if it has one: `no-input-focus` when
- * a launch, reset or activate stopped because the app never took input
- * focus; `lost-tap-*` when a tap was reported done and the app never handled
- * it. Anything else has none. */
-function inputSignature({driverReason, taps}) {
-  if (/^(relaunch_focus_(none|other|unknown)|open_failed_input_focus)$/.test(String(driverReason ?? ''))) return 'no-input-focus';
+/** The #276 signature of a failed case, if it has one:
+ * - `no-input-focus`: a launch, reset or activate stopped after the
+ *   dispatcher was read focusing no window, or another one;
+ * - `input-focus-unread`: it stopped in that wait without such a reading (a
+ *   failed, late or unreadable read), which says nothing about focus;
+ * - `lost-tap-*`: a tap was reported done and the app never handled it.
+ * Takes a case's facts; isolation keeps each test's reasons under `tests`. */
+function inputSignature({driverReason, driverCause, tests, taps}) {
+  const stops = [{driverReason, driverCause}, tests?.first, tests?.second].map(facts => {
+    const opened = facts?.driverReason === 'open_failed_input_focus';
+    const reason = opened ? facts.driverCause : facts?.driverReason;
+    if (reason === 'relaunch_focus_none' || reason === 'relaunch_focus_other') return 'no-input-focus';
+    return opened || reason === 'relaunch_focus_unknown' ? 'input-focus-unread' : undefined;
+  });
+  if (stops.includes('no-input-focus')) return 'no-input-focus';
   const lost = (taps ?? []).find(tap => ['unfocused', 'missed', 'unhandled'].includes(tap?.outcome));
-  return lost && `lost-tap-${lost.outcome}`;
+  return lost ? `lost-tap-${lost.outcome}` : stops.find(Boolean);
 }
 
 module.exports = {stepFacts, tapFacts, inputSignature};

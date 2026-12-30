@@ -401,26 +401,39 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
   };
   // Appium reports a session or activateApp done without reading the input
   // dispatcher, and a tap sent while it focuses no window is reported done
-  // and lands nowhere (#276). Wait for the app as above, but fail only on
-  // that state: another window (a permission dialog the test will answer) or
-  // a dump that could not be read, held for the short settle, proceeds.
+  // and lands nowhere (#276). Wait for the app as above, but fail only when
+  // that state was read or the phase ran out during a read: another window
+  // (a permission dialog the test will answer) or an unreadable dump, held
+  // for the short settle, proceeds. Every read gets only what is left of the
+  // phase. A read that fails or answers after it is no reading: it neither
+  // accepts focus nor claims there was none.
   const untilTakesInput = async (c: TargetContext) => {
     const bound = {...c, deadlineMs: Math.min(c.deadlineMs, Date.now() + inputFocusWait.boundMs)};
     let slowest = 0, heldSince: number | undefined;
     for (;;) {
       const started = Date.now();
-      const focus = await readInputFocus(c);
+      let focus: InputFocus;
+      try { focus = await readInputFocus(bound); } catch (error) {
+        // Cancellation, the operation's own bound and a closed driver keep
+        // their meaning, and an adb failure within the phase its reason.
+        check(c);
+        if (Date.now() < bound.deadlineMs - 5) throw error;
+        throw failure('relaunch_focus_unknown');
+      }
       check(c);
-      if (focus === 'app') return;
       const now = Date.now();
+      if (now >= bound.deadlineMs) throw failure('relaunch_focus_unknown');
+      if (focus === 'app') return;
       slowest = Math.max(slowest, now - started);
       if (focus === 'none') heldSince = undefined;
-      else if (now - (heldSince ??= started) >= inputFocusWait.settleMs) return;
-      if (now + 100 + slowest * 1.5 >= bound.deadlineMs) {
-        if (focus !== 'none') return;
-        throw failure('relaunch_focus_none');
-      }
+      else if (now - (heldSince ??= now) >= inputFocusWait.settleMs) return;
+      const ended = () => {
+        if (focus === 'none') throw failure('relaunch_focus_none');
+      };
+      if (now + 100 + slowest * 1.5 >= bound.deadlineMs) return ended();
       await delay(100, undefined, {signal: c.signal});
+      check(c);
+      if (Date.now() >= bound.deadlineMs) return ended();
     }
   };
   // With diagnostics, the window state before the last gesture; a read that
