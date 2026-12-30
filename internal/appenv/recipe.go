@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"path"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -62,7 +63,10 @@ type Recipe struct {
 	Egress    Egress     `json:"egress"`
 	Limits    Limits     `json:"limits"`
 
-	digest string // of the exact bytes ParseRecipe read
+	// Set by ParseRecipe only. The exported fields and their lists can be
+	// edited afterwards, so the digest alone does not vouch for them.
+	digest string  // of the exact bytes
+	parsed *Recipe // a separate decoding of the same bytes
 }
 
 // Service is one long-running workload from exactly one of Image and Build.
@@ -226,8 +230,24 @@ var (
 )
 
 // SHA256 is the digest of the exact bytes the recipe was parsed from, and
-// empty for a Recipe that did not come from ParseRecipe.
+// empty for a Recipe that did not come from ParseRecipe. It is provenance: it
+// does not change when a caller edits the fields.
 func (r Recipe) SHA256() string { return r.digest }
+
+// intact requires the fields to be the ones ParseRecipe validated. Every use
+// of a recipe after parsing checks it, because equal source digests would
+// otherwise let edited limits, commands or steps pass as approved.
+func (r Recipe) intact() error {
+	parsed := r.parsed
+	if r.digest == "" || parsed == nil {
+		return reject("recipe-changed", "recipe")
+	}
+	r.digest, r.parsed = "", nil
+	if !reflect.DeepEqual(r, *parsed) {
+		return reject("recipe-changed", "recipe")
+	}
+	return nil
+}
 
 // ParseRecipe decodes and validates one recipe document.
 func ParseRecipe(raw []byte) (Recipe, error) {
@@ -238,7 +258,11 @@ func ParseRecipe(raw []byte) (Recipe, error) {
 	if err := r.validate(); err != nil {
 		return Recipe{}, err
 	}
-	r.digest = sha256Of(raw)
+	var parsed Recipe
+	if err := decodeClosed(raw, MaxRecipeBytes, RecipeVersion, &parsed); err != nil {
+		return Recipe{}, err
+	}
+	r.digest, r.parsed = sha256Of(raw), &parsed
 	return r, nil
 }
 
@@ -269,7 +293,7 @@ func (r Recipe) validate() error {
 			return err
 		}
 	}
-	_, err := r.StartOrder()
+	_, err := r.startOrder()
 	return err
 }
 
@@ -735,6 +759,13 @@ func (c *recipeCheck) fixtureUse() error {
 // complete: dependencies first, then the order of the document. A seed must
 // follow every migration through declared dependencies.
 func (r Recipe) StartOrder() ([]string, error) {
+	if err := r.intact(); err != nil {
+		return nil, err
+	}
+	return r.startOrder()
+}
+
+func (r Recipe) startOrder() ([]string, error) {
 	type node struct {
 		name  string
 		after []string

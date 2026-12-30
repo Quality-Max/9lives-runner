@@ -17,12 +17,14 @@ import (
 	"reflect"
 	"strings"
 
+	"github.com/Quality-Max/9lives-runner/internal/runner"
 	"github.com/Quality-Max/9lives-runner/internal/strictjson"
 )
 
 // Error is a rejection. Code is a stable token and At locates the problem
-// with contract member names, indexes and validated identifiers or paths. It
-// never carries a rejected value, which could be a credential.
+// with contract member names, indexes and identifiers or repository paths that
+// passed their own check. It never carries other input, which could be a
+// credential or text written to mislead whoever reads the error.
 type Error struct {
 	Code string
 	At   string
@@ -35,7 +37,14 @@ func (e *Error) Error() string {
 	return "app environment: " + e.Code + " at " + e.At
 }
 
-func reject(code, at string) error { return &Error{Code: code, At: at} }
+// reject withholds a location that looks like a credential: a repository path
+// or a service name is valid input and can still be one.
+func reject(code, at string) error {
+	if secretShape.MatchString(at) || runner.RedactText(at) != at {
+		at = "a withheld location"
+	}
+	return &Error{Code: code, At: at}
+}
 
 // decodeClosed decodes one bounded JSON document into target. It rejects
 // duplicate, unknown, wrongly cased, null and missing members, so a document
@@ -136,19 +145,19 @@ func mismatch(raw json.RawMessage, t reflect.Type, at string) string {
 func digest(domain string, value any) string {
 	raw, err := json.Marshal(value)
 	if err != nil {
-		panic("app environment: unencodable record: " + err.Error())
+		panic("app environment: unencodable record")
 	}
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.UseNumber()
 	var generic any
 	if err := d.Decode(&generic); err != nil {
-		panic("app environment: unencodable record: " + err.Error())
+		panic("app environment: unencodable record")
 	}
 	var out bytes.Buffer
 	encoder := json.NewEncoder(&out)
 	encoder.SetEscapeHTML(false)
 	if err := encoder.Encode(generic); err != nil {
-		panic("app environment: unencodable record: " + err.Error())
+		panic("app environment: unencodable record")
 	}
 	return sha256Of([]byte(domain + "\n" + strings.TrimSuffix(out.String(), "\n")))
 }

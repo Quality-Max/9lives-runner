@@ -16,7 +16,12 @@ import (
 // EnvironmentVersion is the version of the lifecycle record.
 const EnvironmentVersion = 1
 
-const maxResources = 256
+const (
+	maxResources = 256
+	// Generations and counts stay exact in every JSON implementation.
+	maxGeneration    = 1<<31 - 1
+	maxExecutedTests = 1_000_000
+)
 
 // State is what the engine has established about an environment.
 type State string
@@ -157,7 +162,10 @@ func Start(recipe Recipe, current Inputs, a Approval, p Preparation, target Targ
 	if err := a.Authorize(current, target, now); err != nil {
 		return Environment{}, err
 	}
-	if recipe.digest == "" || recipe.digest != a.Inputs.Recipe.SHA256 {
+	if err := recipe.intact(); err != nil {
+		return Environment{}, err
+	}
+	if recipe.digest != a.Inputs.Recipe.SHA256 {
 		return Environment{}, reject("approval-stale", "recipe")
 	}
 	if err := p.validate(); err != nil {
@@ -192,6 +200,9 @@ func (e Environment) Restart(recipe Recipe, current Inputs, a Approval, p Prepar
 	if e.State != StateStopped {
 		return Environment{}, reject("invalid-transition", string(e.State))
 	}
+	if e.Generation >= maxGeneration {
+		return Environment{}, reject("generation-limit", "generation")
+	}
 	if now.Before(e.UpdatedAt) {
 		return Environment{}, reject("invalid-time", "requestedAt")
 	}
@@ -207,10 +218,53 @@ func (e Environment) Restart(recipe Recipe, current Inputs, a Approval, p Prepar
 // generation and filters by when it lists or deletes.
 func (e Environment) Owner() string { return "9l-env-" + e.ID + "-" + strconv.Itoa(e.Generation) }
 
-// Usable reports whether a test run may borrow the environment. Borrowing
-// never extends the lifetime or takes over the stop.
-func (e Environment) Usable(now time.Time) bool {
-	return e.validate() == nil && e.State == StateReady && !e.StopRequested && !now.Before(e.UpdatedAt) && now.Before(e.ExpiresAt)
+// Usable returns nil when a test run may borrow the environment. It checks
+// the evidence against the recipe again, because a stored record can be well
+// formed and still name fewer services, steps or endpoints than the recipe
+// requires. Borrowing never extends the lifetime or takes over the stop.
+func (e Environment) Usable(recipe Recipe, now time.Time) error {
+	if err := e.validate(); err != nil {
+		return err
+	}
+	if err := e.follows(recipe); err != nil {
+		return err
+	}
+	if e.State != StateReady {
+		return reject("not-ready", "state")
+	}
+	if e.StopRequested {
+		return reject("stop-requested", "stopRequested")
+	}
+	if now.Before(e.UpdatedAt) || !now.Before(e.ExpiresAt) {
+		return reject("expired", "expiresAt")
+	}
+	if err := e.schedule(recipe); err != nil {
+		return err
+	}
+	return recipe.ready(e.Endpoints, e.Readiness, e.Target)
+}
+
+// follows requires the unedited recipe this environment was started from.
+func (e Environment) follows(recipe Recipe) error {
+	if err := recipe.intact(); err != nil {
+		return err
+	}
+	if recipe.digest != e.RecipeSHA256 {
+		return reject("foreign-event", "recipe")
+	}
+	return nil
+}
+
+// schedule requires the deadlines the recipe's limits give. Stopping does
+// not depend on it, so a damaged record can still be cleaned up.
+func (e Environment) schedule(recipe Recipe) error {
+	if !e.StartDeadline.Equal(e.RequestedAt.Add(time.Duration(recipe.Limits.StartSeconds) * time.Second)) {
+		return reject("invalid-time", "startDeadline")
+	}
+	if !e.ExpiresAt.Equal(e.RequestedAt.Add(time.Duration(recipe.Limits.LifetimeSeconds) * time.Second)) {
+		return reject("invalid-time", "expiresAt")
+	}
+	return nil
 }
 
 // Apply returns the record after one event, or the unchanged record and why
@@ -219,8 +273,8 @@ func (e Environment) Apply(recipe Recipe, event Event) (Environment, error) {
 	if err := e.validate(); err != nil {
 		return e, err
 	}
-	if recipe.digest == "" || recipe.digest != e.RecipeSHA256 {
-		return e, reject("foreign-event", "recipe")
+	if err := e.follows(recipe); err != nil {
+		return e, err
 	}
 	if event.Environment != e.ID || event.Generation != e.Generation {
 		return e, reject("foreign-event", "environment")
@@ -231,17 +285,22 @@ func (e Environment) Apply(recipe Recipe, event Event) (Environment, error) {
 	next := e
 	next.Endpoints, next.Resources = slices.Clone(e.Endpoints), slices.Clone(e.Resources)
 	next.UpdatedAt = event.At
-	invalid := reject("invalid-transition", string(e.State)+"/"+string(event.Type))
+	// The state is one of the constants once the record is valid. The event
+	// type is not checked yet, so it stays out of the error.
+	invalid := reject("invalid-transition", string(e.State))
 	switch event.Type {
 	case EventProvisioning:
 		if e.State != StateRequested {
 			return e, invalid
 		}
 		if e.StopRequested {
-			return e, reject("stop-requested", string(event.Type))
+			return e, reject("stop-requested", "stopRequested")
+		}
+		if err := e.schedule(recipe); err != nil {
+			return e, err
 		}
 		if !event.At.Before(e.StartDeadline) {
-			return e, reject("deadline", string(event.Type))
+			return e, reject("deadline", "startDeadline")
 		}
 		next.State = StateProvisioning
 	case EventResource:
@@ -264,15 +323,18 @@ func (e Environment) Apply(recipe Recipe, event Event) (Environment, error) {
 			return e, invalid
 		}
 		if e.StopRequested {
-			return e, reject("stop-requested", string(event.Type))
+			return e, reject("stop-requested", "stopRequested")
+		}
+		if err := e.schedule(recipe); err != nil {
+			return e, err
 		}
 		if !event.At.Before(e.StartDeadline) || !event.At.Before(e.ExpiresAt) {
-			return e, reject("deadline", string(event.Type))
+			return e, reject("deadline", "startDeadline")
 		}
 		if len(e.Resources) == 0 {
 			return e, reject("invalid-resource", "resources")
 		}
-		if err := recipe.ready(event, e.Target); err != nil {
+		if err := recipe.ready(event.Endpoints, event.Readiness, e.Target); err != nil {
 			return e, err
 		}
 		readiness := *event.Readiness
@@ -329,8 +391,8 @@ func (e Environment) Apply(recipe Recipe, event Event) (Environment, error) {
 
 // ready requires every declared condition, by name. A provider that skipped
 // a step or saw only an open port cannot report ready.
-func (r Recipe) ready(event Event, target Target) error {
-	if event.Readiness == nil {
+func (r Recipe) ready(origins []EndpointOrigin, readiness *Readiness, target Target) error {
+	if readiness == nil {
 		return reject("not-ready", "readiness")
 	}
 	services, steps, endpoints := []string{}, []string{}, []string{}
@@ -343,8 +405,11 @@ func (r Recipe) ready(event Event, target Target) error {
 	for _, endpoint := range r.Endpoints {
 		endpoints = append(endpoints, endpoint.Name)
 	}
+	if len(origins) != len(endpoints) {
+		return reject("not-ready", "endpoints")
+	}
 	mapped := []string{}
-	for i, endpoint := range event.Endpoints {
+	for i, endpoint := range origins {
 		mapped = append(mapped, endpoint.Name)
 		if !endpoint.valid(target) {
 			return reject("invalid-origin", indexed("endpoints", i))
@@ -353,19 +418,49 @@ func (r Recipe) ready(event Event, target Target) error {
 	for _, set := range []struct {
 		at         string
 		want, have []string
-	}{{"readiness.services", services, event.Readiness.Services}, {"readiness.steps", steps, event.Readiness.Steps}, {"endpoints", endpoints, mapped}} {
+	}{{"readiness.services", services, readiness.Services}, {"readiness.steps", steps, readiness.Steps}, {"endpoints", endpoints, mapped}} {
 		if !sameNames(set.want, set.have) {
 			return reject("not-ready", set.at)
 		}
 	}
-	if !event.Readiness.Smoke.passed() {
+	if !readiness.Smoke.passed() {
 		return reject("not-ready", "readiness.smoke")
 	}
 	return nil
 }
 
+// validate requires a passing smoke and distinct names. Services and steps
+// share one name space in a recipe, so no name may appear in both lists.
+func (r Readiness) validate() error {
+	if !r.Smoke.passed() {
+		return reject("invalid-state", "readiness.smoke")
+	}
+	if len(r.Services) == 0 || len(r.Services) > maxServices {
+		return reject("invalid-count", "readiness.services")
+	}
+	if len(r.Steps) > maxSteps {
+		return reject("invalid-count", "readiness.steps")
+	}
+	seen := map[string]bool{}
+	for _, list := range []struct {
+		at    string
+		names []string
+	}{{"readiness.services", r.Services}, {"readiness.steps", r.Steps}} {
+		for i, name := range list.names {
+			if !namePattern.MatchString(name) || name == smokeConsumer {
+				return reject("invalid-name", indexed(list.at, i))
+			}
+			if seen[name] {
+				return reject("duplicate-name", indexed(list.at, i))
+			}
+			seen[name] = true
+		}
+	}
+	return nil
+}
+
 func (s SmokeEvidence) passed() bool {
-	return s.Outcome == "passed" && s.ExecutedTests > 0 && resourceID.MatchString(s.RunID) && sha256Hex.MatchString(s.ReceiptSHA256)
+	return s.Outcome == "passed" && s.ExecutedTests > 0 && s.ExecutedTests <= maxExecutedTests && resourceID.MatchString(s.RunID) && sha256Hex.MatchString(s.ReceiptSHA256)
 }
 
 func (r Resource) valid() bool {
@@ -390,7 +485,12 @@ func (o EndpointOrigin) valid(target Target) bool {
 	return !loopback && u.Scheme == "https"
 }
 
+// sameNames compares two sets. want holds no duplicates, so have cannot
+// either.
 func sameNames(want, have []string) bool {
+	if len(want) != len(have) {
+		return false
+	}
 	want, have = slices.Sorted(slices.Values(want)), slices.Sorted(slices.Values(have))
 	return slices.Equal(want, have)
 }
@@ -408,15 +508,21 @@ func ParseEnvironment(raw []byte) (Environment, error) {
 	return e, nil
 }
 
+// validate checks what a record can show by itself. Whether its readiness is
+// complete depends on the recipe, which Usable checks.
 func (e Environment) validate() error {
-	if e.Version != EnvironmentVersion || !environmentID.MatchString(e.ID) || e.Generation < 1 || !sha256Hex.MatchString(e.RecipeSHA256) || !sha256Hex.MatchString(e.PreparationSHA256) {
+	if e.Version != EnvironmentVersion {
+		return reject("unsupported-version", "version")
+	}
+	if !environmentID.MatchString(e.ID) || e.Generation < 1 || e.Generation > maxGeneration || !sha256Hex.MatchString(e.RecipeSHA256) || !sha256Hex.MatchString(e.PreparationSHA256) {
 		return reject("invalid-identity", "environment")
 	}
 	if err := e.Target.validate(); err != nil {
 		return err
 	}
 	if !wholeUTC(e.RequestedAt) || !wholeUTC(e.UpdatedAt) || !wholeUTC(e.StartDeadline) || !wholeUTC(e.ExpiresAt) ||
-		e.UpdatedAt.Before(e.RequestedAt) || !e.StartDeadline.After(e.RequestedAt) || e.ExpiresAt.Before(e.StartDeadline) {
+		e.UpdatedAt.Before(e.RequestedAt) || !e.StartDeadline.After(e.RequestedAt) || e.ExpiresAt.Before(e.StartDeadline) ||
+		e.StartDeadline.Sub(e.RequestedAt) > maxPhaseSeconds*time.Second || e.ExpiresAt.Sub(e.RequestedAt) > maxLifetime*time.Second {
 		return reject("invalid-time", "environment")
 	}
 	if len(e.Resources) > maxResources || len(e.Endpoints) > maxList {
@@ -427,17 +533,25 @@ func (e Environment) validate() error {
 			return reject("invalid-resource", indexed("resources", i))
 		}
 	}
-	origins := map[string]bool{}
+	origins, names := map[string]bool{}, map[string]bool{}
 	for i, endpoint := range e.Endpoints {
 		if !endpoint.valid(e.Target) || origins[endpoint.Origin] {
 			return reject("invalid-origin", indexed("endpoints", i))
 		}
-		origins[endpoint.Origin] = true
+		if names[endpoint.Name] {
+			return reject("duplicate-name", indexed("endpoints", i))
+		}
+		origins[endpoint.Origin], names[endpoint.Name] = true, true
 	}
 	// Readiness and its endpoints appear together and stay as history.
 	reached := e.Readiness != nil
-	if reached != (len(e.Endpoints) > 0) || (reached && (!e.Readiness.Smoke.passed() || len(e.Readiness.Services) == 0)) {
+	if reached != (len(e.Endpoints) > 0) {
 		return reject("invalid-state", "readiness")
+	}
+	if reached {
+		if err := e.Readiness.validate(); err != nil {
+			return err
+		}
 	}
 	if e.Reason != "" && !slices.Contains(reasons, e.Reason) {
 		return reject("invalid-reason", "reason")

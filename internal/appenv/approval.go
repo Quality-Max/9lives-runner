@@ -73,6 +73,9 @@ func ParseApproval(raw []byte) (Approval, error) {
 }
 
 func (a Approval) validate() error {
+	if a.Version != ApprovalVersion {
+		return reject("unsupported-version", "version")
+	}
 	if err := a.Target.validate(); err != nil {
 		return err
 	}
@@ -100,6 +103,11 @@ func (a Approval) Authorize(current Inputs, target Target, now time.Time) error 
 	if err := a.validate(); err != nil {
 		return err
 	}
+	// The error below names changed services and paths, so they must be valid
+	// identifiers first.
+	if err := current.validate(); err != nil {
+		return err
+	}
 	if a.Target != target {
 		return reject("approval-target", "target")
 	}
@@ -107,20 +115,20 @@ func (a Approval) Authorize(current Inputs, target Target, now time.Time) error 
 		return reject("approval-expired", "expiresAt")
 	}
 	if current.Digest() != a.InputsSHA256 {
-		return reject("approval-stale", strings.Join(a.Inputs.Changes(current), ","))
+		return reject("approval-stale", strings.Join(a.Inputs.changes(current), ","))
 	}
 	return nil
 }
 
-// Changes names the identities that differ, at most 20.
-func (i Inputs) Changes(current Inputs) []string {
+// changes names the identities that differ, at most 20. Both captures must
+// be valid: the names become part of an error.
+func (i Inputs) changes(current Inputs) []string {
 	var changes []string
 	note := func(differs bool, name string) {
 		if differs && len(changes) < 20 && !slices.Contains(changes, name) {
 			changes = append(changes, name)
 		}
 	}
-	note(i.Version != current.Version, "version")
 	note(i.Engine != current.Engine, "engine")
 	note(i.Platform != current.Platform, "platform")
 	note(i.Commit != current.Commit, "commit")
@@ -194,6 +202,9 @@ func ParsePreparation(raw []byte) (Preparation, error) {
 }
 
 func (p Preparation) validate() error {
+	if p.Version != PreparationVersion {
+		return reject("unsupported-version", "version")
+	}
 	if err := p.Target.validate(); err != nil {
 		return err
 	}
@@ -253,6 +264,7 @@ func (p Preparation) matches(a Approval) error {
 	return nil
 }
 
+// wholeUTC also bounds the year, which JSON cannot encode beyond 9999.
 func wholeUTC(t time.Time) bool {
-	return !t.IsZero() && t.Location() == time.UTC && t.Nanosecond() == 0
+	return !t.IsZero() && t.Year() >= 1 && t.Year() <= 9999 && t.Location() == time.UTC && t.Nanosecond() == 0
 }

@@ -123,6 +123,9 @@ result. The order is:
    approved digest.
 4. **Start**: capture again and check the approval and the preparation.
 
+Start and every later use take the recipe as it was parsed. Its digest
+identifies the source bytes; a copy edited in memory is refused.
+
 Any difference makes the approval stale and names what changed. An approval
 for one provider or tenant is never valid for another, so local success does
 not admit a recipe to a hosted service.
@@ -176,6 +179,10 @@ ready.
   that appears later is still recorded, and withdraws an earlier `stopped`.
 - **Lifetime.** An environment is unusable from `expiresAt`, whether or not
   cleanup has run. Test runs borrow it; they neither extend nor stop it.
+- **Use.** Before each borrow, a consumer checks the stored record against the
+  recipe again: the exact services, steps and endpoints, the smoke, and the
+  deadlines its limits give. A well-formed record that names fewer is not
+  usable. It can still be stopped and cleaned up.
 
 ## Compose subset
 
@@ -222,7 +229,9 @@ Each document has an integer `version`; version 1 is the only one.
 
 ## Rejections
 
-A rejection has a stable code and a location: member names, indexes, and
-validated names or paths. It never repeats a rejected value. The kit's cases
+A rejection has a stable code and a location: contract member names, indexes,
+and service names or repository paths that passed their own check. It repeats
+no other input, and withholds a location that looks like a credential. File
+names come from the repository, so treat them as untrusted text. The kit's cases
 give the codes for recipes, Compose files, Dockerfiles and lifecycle events.
 Adding a code is not a version change.

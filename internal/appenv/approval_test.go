@@ -96,7 +96,7 @@ func TestStoredRecordsRejectEdits(t *testing.T) {
 		"changed input":  {`"engine":"0.12.1"`, `"engine":"0.12.2"`, "digest-mismatch"},
 		"unknown member": {`"target":`, `"note":"x","target":`, "invalid-schema"},
 		"newer version":  {`{"version":1,"target"`, `{"version":2,"target"`, "unsupported-version"},
-		"newer inputs":   {`"inputs":{"version":1`, `"inputs":{"version":2`, "invalid-inputs"},
+		"newer inputs":   {`"inputs":{"version":1`, `"inputs":{"version":2`, "unsupported-version"},
 		"longer expiry":  {`"expiresAt":"2026-12-01`, `"expiresAt":"2027-12-01`, "invalid-time"},
 	} {
 		edited := strings.Replace(string(raw), test.old, test.new, 1)
@@ -151,7 +151,7 @@ func TestPreparationMustMatchApprovedServices(t *testing.T) {
 	}
 	unparsed := recipe
 	unparsed.digest = ""
-	if _, err := Start(unparsed, inputs, approval, preparation, local, kitTime); code(err) != "approval-stale" {
+	if _, err := Start(unparsed, inputs, approval, preparation, local, kitTime); code(err) != "recipe-changed" {
 		t.Errorf("recipe that was not parsed: got %v", err)
 	}
 	changed := kitInputs(recipe)
@@ -209,8 +209,8 @@ func TestUsableEndsWithStopAndLifetime(t *testing.T) {
 		{Type: EventProvisioning}, {Type: EventResource, Resource: &Resource{ResourceContainer, "ctr-1"}},
 		{Type: EventReady, Endpoints: []EndpointOrigin{{"web", "http://127.0.0.1:41000"}}, Readiness: kitReadiness()},
 	} {
-		if e.Usable(at) {
-			t.Fatalf("usable while %s", e.State)
+		if err := e.Usable(recipe, at); code(err) != "not-ready" {
+			t.Fatalf("while %s: %v", e.State, err)
 		}
 		event.Environment, event.Generation, event.At = e.ID, 1, at
 		var err error
@@ -218,11 +218,13 @@ func TestUsableEndsWithStopAndLifetime(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if !e.Usable(at) || !e.Usable(e.ExpiresAt.Add(-time.Second)) || e.Usable(e.ExpiresAt) {
-		t.Fatal("usable does not follow the lifetime")
+	for at, want := range map[time.Time]string{at: "", e.ExpiresAt.Add(-time.Second): "", e.ExpiresAt: "expired", at.Add(-time.Second): "expired"} {
+		if err := e.Usable(recipe, at); code(err) != want {
+			t.Errorf("at %s: got %v, want %q", at, err, want)
+		}
 	}
 	stopping, err := e.Apply(recipe, Event{Type: EventStopRequested, Environment: e.ID, Generation: 1, At: at})
-	if err != nil || stopping.State != StateReady || stopping.Usable(at) {
+	if err != nil || stopping.State != StateReady || code(stopping.Usable(recipe, at)) != "stop-requested" {
 		t.Fatalf("a stop request must end borrowing before cleanup: %v %v", stopping.State, err)
 	}
 }

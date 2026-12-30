@@ -1022,6 +1022,208 @@
       "code": "not-ready"
     },
     {
+      "name": "ready with a service named twice",
+      "events": [
+        {
+          "type": "provisioning_started"
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "network",
+            "id": "net-1"
+          }
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "container",
+            "id": "ctr-1"
+          }
+        },
+        {
+          "type": "ready",
+          "endpoints": [
+            {
+              "name": "web",
+              "origin": "http://127.0.0.1:41000"
+            }
+          ],
+          "readiness": {
+            "services": [
+              "db",
+              "app",
+              "app"
+            ],
+            "steps": [
+              "migrate",
+              "seed"
+            ],
+            "smoke": {
+              "runId": "run-1",
+              "receiptSHA256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "outcome": "passed",
+              "executedTests": 1
+            }
+          }
+        }
+      ],
+      "state": "provisioning",
+      "code": "not-ready"
+    },
+    {
+      "name": "ready with one service in place of another",
+      "events": [
+        {
+          "type": "provisioning_started"
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "network",
+            "id": "net-1"
+          }
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "container",
+            "id": "ctr-1"
+          }
+        },
+        {
+          "type": "ready",
+          "endpoints": [
+            {
+              "name": "web",
+              "origin": "http://127.0.0.1:41000"
+            }
+          ],
+          "readiness": {
+            "services": [
+              "app",
+              "app"
+            ],
+            "steps": [
+              "migrate",
+              "seed"
+            ],
+            "smoke": {
+              "runId": "run-1",
+              "receiptSHA256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "outcome": "passed",
+              "executedTests": 1
+            }
+          }
+        }
+      ],
+      "state": "provisioning",
+      "code": "not-ready"
+    },
+    {
+      "name": "ready with an undeclared step",
+      "events": [
+        {
+          "type": "provisioning_started"
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "network",
+            "id": "net-1"
+          }
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "container",
+            "id": "ctr-1"
+          }
+        },
+        {
+          "type": "ready",
+          "endpoints": [
+            {
+              "name": "web",
+              "origin": "http://127.0.0.1:41000"
+            }
+          ],
+          "readiness": {
+            "services": [
+              "db",
+              "app"
+            ],
+            "steps": [
+              "migrate",
+              "seed",
+              "extra"
+            ],
+            "smoke": {
+              "runId": "run-1",
+              "receiptSHA256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "outcome": "passed",
+              "executedTests": 1
+            }
+          }
+        }
+      ],
+      "state": "provisioning",
+      "code": "not-ready"
+    },
+    {
+      "name": "ready with an endpoint mapped twice",
+      "events": [
+        {
+          "type": "provisioning_started"
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "network",
+            "id": "net-1"
+          }
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "container",
+            "id": "ctr-1"
+          }
+        },
+        {
+          "type": "ready",
+          "endpoints": [
+            {
+              "name": "web",
+              "origin": "http://127.0.0.1:41000"
+            },
+            {
+              "name": "web",
+              "origin": "http://127.0.0.1:41001"
+            }
+          ],
+          "readiness": {
+            "services": [
+              "db",
+              "app"
+            ],
+            "steps": [
+              "migrate",
+              "seed"
+            ],
+            "smoke": {
+              "runId": "run-1",
+              "receiptSHA256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "outcome": "passed",
+              "executedTests": 1
+            }
+          }
+        }
+      ],
+      "state": "provisioning",
+      "code": "not-ready"
+    },
+    {
       "name": "ready with a failed smoke",
       "events": [
         {

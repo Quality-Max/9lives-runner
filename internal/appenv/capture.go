@@ -470,8 +470,11 @@ func (c *capture) file(name string, observe io.Writer) (workingFile, error) {
 // validate checks identities read back from a record. Lists are sorted or
 // follow the recipe, and hold no duplicates.
 func (i Inputs) validate() error {
+	if i.Version != InputsVersion {
+		return reject("unsupported-version", "inputs.version")
+	}
 	if !engineVersion.MatchString(i.Engine) || !slices.Contains(platforms, i.Platform) || !commitID.MatchString(i.Commit) ||
-		!cleanRepoPath(i.Recipe.Path) || !sha256Hex.MatchString(i.Recipe.SHA256) || i.Version != InputsVersion {
+		!cleanRepoPath(i.Recipe.Path) || !sha256Hex.MatchString(i.Recipe.SHA256) {
 		return reject("invalid-inputs", "inputs")
 	}
 	if len(i.Contexts) > maxServices || len(i.Files) > maxInputFiles || len(i.Images) > maxInputFiles || len(i.Uncommitted) > maxUncommitted {
