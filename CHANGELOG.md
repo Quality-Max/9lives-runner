@@ -14,6 +14,11 @@ SDK versions.
   `INCOMPLETE`, and scan results, including `scan_url`, carry `coverage`:
   what happened to each requested check. See
   [gate a pipeline](docs/scan.md#gate-a-pipeline) (#81).
+- The opt-in `save-password` smoke checks the sheet iOS presents after login.
+  The native agent's `declineSavePassword()` and Appium's
+  `answerAlert('Not Now')` both declined it on an iOS 27.2 Simulator
+  with a synthetic app (#292). See the
+  [commands and tested runtimes](docs/ios-driver.md#the-save-password-sheet).
 - Native Android drivers expose `launchTimings()`. It separates the wait for
   the emulator's configuration from the activity start and a late first frame,
   which `openTimings()` reports as one `launch` phase. A new source-checkout
@@ -47,16 +52,17 @@ SDK versions.
 
 - `9l scan` exits 3 with an `INCOMPLETE` report when a requested check did
   not finish, also without a policy: the target answered with an HTTP error,
-  the page never loaded, a check stopped or the browser gave no value for a
-  graded vital. Error pages used to be scanned as if they were the target,
-  and one stopped check used to discard the whole report. A scan without a
-  result now also writes an `INCOMPLETE` report to stdout or `--out`. An
-  unusable `--baseline` file is refused with exit 2 before a browser starts,
-  instead of exit 3 after the page load (#81).
-- A scan reports every failed request up to 1,000, not only the first 20, so
-  a real failure behind harmless ones is no longer dropped. Baseline findings
-  of a check that did not fully run are listed as not compared instead of
-  fixed (#81).
+  the page never loaded, a check stopped or the browser gave no value for
+  CLS, TTFB or FCP. Error pages used to be scanned as if they were the
+  target, and one stopped check used to discard the whole report. A scan
+  without a usable result now also writes an `INCOMPLETE` report to stdout or
+  `--out`. An unusable `--baseline` file is refused with exit 2 before a
+  browser starts, instead of exit 3 after the page load. A scan with
+  incomplete coverage never overwrites its own baseline (#81).
+- `9l scan` lists the first 20 failed requests, as before. When it leaves out
+  one that is not a harmless prefetch abort, the console check is now
+  incomplete. Baseline findings of a check that did not fully run are listed
+  as not compared instead of fixed (#81).
 - The `@9l/cli` launcher source and its MCP client examples now pin 0.12.1
   instead of 0.8.3. The package also carries its license, notice and README,
   and the metadata a public npm package needs. It is still not published to

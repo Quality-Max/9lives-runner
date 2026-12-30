@@ -178,6 +178,23 @@ It can only tap **Not Now**. The app can imitate that sheet, so the caller
 must trust the app and choose when to invoke the action. No background
 handler answers prompts.
 
+The source-checkout [`save-password` smoke](ios-driver.md#the-save-password-sheet)
+runs only by name. Its fixture carries an Associated Domains entitlement
+for `ninelives-fixture.invalid` and a made-up application identifier, under
+an ad hoc signature without a team, identity or profile. That proves nothing
+about who built an app or owns a domain. iOS on the Simulator may try to look
+the domain up. The `.invalid` name is reserved and developer mode requests a
+direct lookup instead of Apple's service, but the smoke neither blocks nor
+observes that traffic. The Mac's DNS resolver can see the name, and one that
+answers for unknown names can direct the request to a host of its choice. The
+smoke puts no credential or user data in the name. It types a synthetic
+account into a new Simulator, refuses a template and only ever declines the
+offer. The Simulator is deleted afterwards; a hard kill can leave it behind
+until cleanup. Screenshots, traces and video are off. After every outcome the
+script deletes the case's evidence and fails if it finds the typed values,
+the sheet's text or an image. That search covers plain text and common image
+files, not every encoding, and does not run if the script itself is killed.
+
 The socket carries identifiers, field input, explicit accessibility labels and
 assertion text in memory. A button label can authorize a tap only through
 a declared alias and a unique button in the target app. A separate exact
