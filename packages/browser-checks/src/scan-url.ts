@@ -331,6 +331,7 @@ export async function scanUrl(args: ScanUrlArgs, screenshotFile?: string) {
         findings.push({
           severity: message.type === 'error' ? 'high' : 'medium',
           category: 'console',
+          rule: message.type === 'error' ? 'console/error' : 'console/warning',
           message: `${message.type}: ${text}`,
           evidence: locationUrl ? { ...message.location, url: safeUrlForDisplay(locationUrl) } : message.location,
           repro: `1. Open ${displayUrl}\n2. Open DevTools → Console\n3. Observe: ${text}`,
@@ -346,6 +347,7 @@ export async function scanUrl(args: ScanUrlArgs, screenshotFile?: string) {
         findings.push({
           severity: 'info',
           category: 'network',
+          rule: 'network/aborted-by-page',
           message: BENIGN_ABORT_MESSAGE,
           url: safeUrlForDisplay(aborted.url),
           repro: `1. Open ${displayUrl}\n2. Open DevTools → Network\n3. Observe prefetch and RSC requests end with net::ERR_ABORTED when a navigation supersedes them`,
@@ -439,6 +441,7 @@ export async function scanUrl(args: ScanUrlArgs, screenshotFile?: string) {
             issues.push({
               severity: 'medium',
               category: 'accessibility',
+              rule: 'accessibility/image-alt',
               message: 'Image is missing alt text.',
               selector: selectorFor(img),
               suggestion: 'Add meaningful alt text or alt="" for decorative images.',
@@ -458,6 +461,7 @@ export async function scanUrl(args: ScanUrlArgs, screenshotFile?: string) {
             issues.push({
               severity: 'high',
               category: 'accessibility',
+              rule: 'accessibility/control-label',
               message: 'Form control has no accessible label.',
               selector: selectorFor(input),
               suggestion: 'Associate the control with a visible label or aria-label.',
@@ -519,6 +523,7 @@ export async function scanUrl(args: ScanUrlArgs, screenshotFile?: string) {
           issues.push({
             severity: 'medium',
             category: 'accessibility',
+            rule: 'accessibility/keyboard-access',
             message: 'Element appears clickable but cannot be focused or activated from a keyboard.',
             selector: selectorFor(el),
             suggestion: hasInteractiveRole
@@ -533,6 +538,7 @@ export async function scanUrl(args: ScanUrlArgs, screenshotFile?: string) {
             issues.push({
               severity: 'medium',
               category: 'accessibility',
+              rule: 'accessibility/accessible-name',
               message: 'Interactive element has no accessible name.',
               selector: selectorFor(el),
               suggestion: 'Add visible text or aria-label.',
@@ -545,6 +551,7 @@ export async function scanUrl(args: ScanUrlArgs, screenshotFile?: string) {
           issues.push({
             severity: h1Count === 0 ? 'medium' : 'low',
             category: 'accessibility',
+            rule: 'accessibility/single-h1',
             message: `Expected exactly one h1, found ${h1Count}.`,
             suggestion: 'Use one clear h1 for the page topic.',
           });
@@ -572,6 +579,7 @@ export async function scanUrl(args: ScanUrlArgs, screenshotFile?: string) {
         findings.push({
           severity: 'low',
           category: 'seo',
+          rule: 'seo/title',
           message: 'Page title is missing or very short.',
           repro: `curl -s ${displayUrl} | grep -i '<title>'`,
           suggestion: 'Add a descriptive <title> (10+ chars).',
@@ -581,6 +589,7 @@ export async function scanUrl(args: ScanUrlArgs, screenshotFile?: string) {
         findings.push({
           severity: 'low',
           category: 'seo',
+          rule: 'seo/meta-description',
           message: 'Meta description is missing or very short.',
           repro: `curl -s ${displayUrl} | grep -i '<meta name="description"'`,
           suggestion: 'Add a <meta name="description"> (50–160 chars).',
@@ -808,6 +817,7 @@ async function checkLinks(
           findings.push({
             severity: 'info',
             category: 'links',
+            rule: 'links/not-requested',
             message: 'Link not requested with the session because it looks like it signs out or changes data.',
             url: safeUrlForDisplay(url),
             suggestion: 'Check this link by hand if it should be verified.',
@@ -827,6 +837,7 @@ async function checkLinks(
         findings.push({
           severity: status >= 500 ? 'high' : 'medium',
           category: 'links',
+          rule: 'links/http-error',
           message: `Link returned HTTP ${status}.`,
           url: safeUrlForDisplay(url),
           suggestion: 'Update, redirect, or remove the broken link.',
@@ -837,6 +848,7 @@ async function checkLinks(
       findings.push({
         severity: 'medium',
         category: 'links',
+        rule: 'links/no-answer',
         message: `Link check failed: ${err instanceof Error ? err.message : 'network request failed'}`,
         url: safeUrlForDisplay(href),
       });
@@ -875,8 +887,10 @@ async function withConcurrency<T>(items: T[], limit: number, worker: (item: T) =
   );
 }
 
+type SecurityHeader = 'content-security-policy' | 'strict-transport-security' | 'x-content-type-options' | 'referrer-policy';
+
 export function checkSecurityHeaders(headers: Record<string, string>, url: string): Finding[] {
-  const required: Array<[string, string, Finding['severity']]> = [
+  const required: Array<[SecurityHeader, string, Finding['severity']]> = [
     ['content-security-policy', 'Add a Content-Security-Policy to reduce script injection risk.', 'medium'],
     ['strict-transport-security', 'Add HSTS on HTTPS sites.', 'medium'],
     ['x-content-type-options', 'Add X-Content-Type-Options: nosniff.', 'low'],
@@ -898,6 +912,7 @@ export function checkSecurityHeaders(headers: Record<string, string>, url: strin
       findings.push({
         severity: 'info',
         category: 'security_headers',
+        rule: 'security_headers/strict-transport-security-not-applicable',
         message: 'HSTS does not apply: the page itself was served over HTTP.',
         suggestion: 'Serve the page over HTTPS, then rescan to check for Strict-Transport-Security.',
       });
@@ -907,6 +922,7 @@ export function checkSecurityHeaders(headers: Record<string, string>, url: strin
     findings.push({
       severity,
       category: 'security_headers',
+      rule: `security_headers/${header}`,
       message: `Missing ${header} header.`,
       repro: `curl -sI ${url} | grep -i ${header}`,
       suggestion,
