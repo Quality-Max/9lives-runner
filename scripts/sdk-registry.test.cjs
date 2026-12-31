@@ -8,7 +8,7 @@ const listed = versions => answer({status: 0, stdout: `${JSON.stringify(versions
 test('only an exact registry match counts as published', () => {
   assert.equal(registryHas('0.2.0', listed(['0.1.0', '0.2.0'])), true);
   assert.equal(registryHas('0.2.0', listed('0.2.0')), true, 'a single version printed as a string');
-  assert.equal(registryHas('0.2.0', listed(['0.1.0', '0.2.0-beta.1', '0.2.00', '10.2.0'])), false);
+  assert.equal(registryHas('0.2.0', listed(['0.1.0', '0.2.0-beta.1', '0.2.0-rc', '10.2.0'])), false);
   assert.equal(registryHas('0.2.0', listed('0.1.0')), false);
 });
 
@@ -22,5 +22,7 @@ test('a failed or malformed lookup is an error, never an unpublished version', (
     ['error object', {status: 0, stdout: '{"error": {}}'}, /invalid npm versions/],
     ['empty list', {status: 0, stdout: '[]'}, /invalid npm versions/],
     ['foreign item', {status: 0, stdout: '["0.1.0", null]'}, /invalid npm versions/],
+    ['text in place of a version', {status: 0, stdout: '"unavailable"'}, /invalid npm versions/],
+    ['invalid version', {status: 0, stdout: '["0.1.0","0.2.00"]'}, /invalid npm versions/],
   ]) assert.throws(() => registryHas('0.2.0', answer(result)), reason, label);
 });
