@@ -153,8 +153,9 @@ are rendered from it. Beside the verdict, coverage and findings it has:
 - `limitations`: what the result does not establish, in words. It says that
   a page load was observed only when the page was served and loaded.
 
-The report files and `--out` must name different files. None may name the
-`--storage-state` file, and only a JSON result may replace the baseline
+The report files and `--out` must name different files. Both `scan` and
+`inspect` refuse to write a report to the `--storage-state` file.
+Only a JSON result may replace the baseline
 (`--format json --out` or `--json`). Links, `..` and directories that do not
 exist yet are resolved first, and a conflict exits 2 before anything is
 written or a browser starts. New files are readable by their owner only (mode

@@ -491,6 +491,10 @@ func inspectCommand(args []string, out, errOut io.Writer) int {
 		fmt.Fprintln(errOut, "9l:", err)
 		return exitUsage
 	}
+	if *outPath != "" && pageArgs.StorageStatePath != "" && samePath(*outPath, pageArgs.StorageStatePath) {
+		fmt.Fprintln(errOut, "9l: --out names the storage state")
+		return exitUsage
+	}
 	inspect := inspectArguments{pageArguments: pageArgs, Format: *format}
 	if *tree {
 		inspect.IncludeAccessibilityTree = tree

@@ -66,6 +66,28 @@ func link(t *testing.T, target, path string) {
 	}
 }
 
+func TestInspectNeverReplacesItsStorageState(t *testing.T) {
+	t.Chdir(t.TempDir())
+	write(t, "state.json", emptyState)
+	if err := os.Link("state.json", "other.json"); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"state.json", "other.json"} {
+		for _, format := range []string{"json", "markdown"} {
+			var out, errOut bytes.Buffer
+			code := inspectCommand([]string{"http://127.0.0.1:1/", "--allow-private-network",
+				"--storage-state", "state.json", "--acknowledge-private-content",
+				"--format", format, "--out", path}, &out, &errOut)
+			if code != exitUsage || out.Len() != 0 || !strings.Contains(errOut.String(), "--out names the storage state") {
+				t.Errorf("%s to %s should be refused before loading the page, got exit %d", format, path, code)
+			}
+			if state, err := os.ReadFile("state.json"); err != nil || string(state) != emptyState {
+				t.Fatal("the storage state changed")
+			}
+		}
+	}
+}
+
 func TestScanNeverReplacesItsStorageState(t *testing.T) {
 	t.Chdir(t.TempDir())
 	fakeHelper(t, `{"version":1,"error":"Target could not be reached."}`, "")

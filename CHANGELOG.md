@@ -15,8 +15,9 @@ SDK versions.
   `version`, `tool`, `scope`, `summary`, `limitations`, `policy.violations`
   and a stable `rule` for every finding, also in `scan_url`. Finding IDs do not
   change. The Markdown report leads with new, fixed, accepted and not compared
-  findings and unfinished checks, and escapes page text. No report may replace
-  the `--storage-state` file, only a JSON result may replace the baseline, and
+  findings and unfinished checks, and escapes page text. Both `scan` and
+  `inspect` protect the `--storage-state` file from report writes.
+  Only a JSON result may replace the baseline, and
   new report files, including those of `--out`, have mode 0600. See
   [reports for CI](docs/scan.md#reports-for-ci) (#82).
 - `9l scan --fail-on <severity>` exits 1 when any finding is at or above the
