@@ -3,6 +3,7 @@ import http, { type IncomingMessage } from 'node:http';
 import https from 'node:https';
 import net, { type LookupFunction } from 'node:net';
 import { type Duplex, Readable } from 'node:stream';
+import { redactTelemetryPath } from './checks/telemetry';
 
 export type NetworkPolicyOptions = {
   allowPrivateNetwork?: boolean;
@@ -136,7 +137,7 @@ export function safeUrlForDisplay(input: string | URL): string {
     url.password = '';
     url.search = '';
     url.hash = '';
-    return url.toString();
+    return redactTelemetryPath(url.toString());
   } catch {
     return 'unavailable URL';
   }

@@ -1,3 +1,4 @@
+import type { Request } from 'playwright';
 import {
   DeniedAccessError,
   dedupeFindings,
@@ -14,7 +15,14 @@ import {
   type Viewport,
 } from './common';
 import { analyzeCookies, toCookieSignal } from './checks/cookies';
-import { describeTelemetryFailure, identifyTelemetryRequest } from './checks/telemetry';
+import {
+  consoleText,
+  correlateFailedRequests,
+  failedRequestFindings,
+  type ConsoleObservation,
+  type RequestObservation,
+} from './checks/request-failures';
+import { identifyTelemetryRequest } from './checks/telemetry';
 import { analyzeMixedContent, type MarkupResource } from './checks/mixed-content';
 import {
   mergeResourceSignals,
@@ -171,8 +179,17 @@ export async function scanUrl(args: ScanUrlArgs, screenshotFile?: string) {
   const displayUrl = safeUrlForDisplay(url);
   const checks = resolveChecks(args.checks);
   const findings: Finding[] = [];
-  const consoleMessages: Array<{ type: string; text: string; location?: unknown }> = [];
-  const requestFailures: RequestFailureObservation[] = [];
+  const consoleMessages: ConsoleObservation[] = [];
+  // Keyed by the browser's own request object, so an HTTP error and a later
+  // transport failure of one request are one record. Raw URLs stay in here.
+  const requests = new Map<Request, RequestObservation>();
+  let captured = 0;
+  // The page is opened once and then reloaded, and only one load is reported:
+  // late failures of the first would otherwise count twice, or look like other
+  // requests when the page varies a query value per load.
+  let load: 'opened' | 'reloading' | 'reported' | 'over' = 'opened';
+  const reported = new Set<Request>();
+  const documents = new Map<Request, number>();
   let mainHeaders: Record<string, string> = {};
   let screenshotPath: string | undefined;
   const metrics: ScanMetrics = {};
@@ -186,7 +203,7 @@ export async function scanUrl(args: ScanUrlArgs, screenshotFile?: string) {
       storageStatePath: args.storageStatePath,
       acknowledgePrivateContent: args.acknowledgePrivateContent,
     },
-    async (page, _browser, load) => {
+    async (page, _browser, loadDocument) => {
     const responses: ResponseObservation[] = [];
     if (wantsInventory) {
       page.on('response', (response) => {
@@ -206,88 +223,108 @@ export async function scanUrl(args: ScanUrlArgs, screenshotFile?: string) {
       await page.addInitScript(installVitalsObservers);
     }
 
+    page.on('request', (request) => {
+      // The document's own request comes before the load it starts.
+      const document = load === 'reloading' && request.isNavigationRequest() && request.frame() === page.mainFrame();
+      if (document) documents.set(request, captured++);
+      if (document || load === 'reported') reported.add(request);
+    });
+    page.on('framenavigated', (frame) => {
+      if (load === 'reloading' && reported.size > 0 && frame === page.mainFrame()) load = 'reported';
+    });
     page.on('console', (msg) => {
+      if (load === 'over') return;
       if (['error', 'warning'].includes(msg.type())) {
         consoleMessages.push({
           type: msg.type(),
-          text: msg.text().slice(0, 1000),
+          // Shortened again for the finding; matching needs the whole URL.
+          text: msg.text().slice(0, 16_384),
           location: msg.location(),
+          // Script passes arguments to console methods; the browser's own
+          // entries have none, which script can only imitate with an empty text.
+          fromBrowser: msg.args().length === 0,
+          order: captured++,
+          stale: load !== 'reported',
         });
       }
     });
     page.on('pageerror', (err) => {
-      consoleMessages.push({ type: 'error', text: err.message.slice(0, 1000) });
+      if (load !== 'reported') return;
+      consoleMessages.push({ type: 'error', text: err.message.slice(0, 16_384), order: captured++ });
+    });
+    const observe = (request: Request, seen: Partial<RequestObservation>) => {
+      if (load === 'over') return;
+      const known = requests.get(request) ?? {
+        url: request.url(),
+        method: request.method(),
+        resourceType: request.resourceType(),
+        stale: !reported.has(request),
+        documentOrder: documents.get(request),
+      };
+      requests.set(request, { ...known, ...seen });
+    };
+    page.on('response', (response) => {
+      if (response.status() >= 400) {
+        observe(response.request(), { status: response.status(), statusOrder: captured++ });
+      }
     });
     page.on('requestfailed', (request) => {
-      requestFailures.push({
-        url: request.url(),
-        failure: request.failure()?.errorText,
-        resourceType: request.resourceType(),
-        headers: request.headers(),
+      const failure = request.failure()?.errorText;
+      observe(request, {
+        failure,
+        failureOrder: captured++,
+        benign: isBenignNavigationAbort({
+          url: request.url(),
+          failure,
+          resourceType: request.resourceType(),
+          headers: request.headers(),
+        }),
       });
     });
 
-    const response = await load(() => page.reload({ waitUntil: 'networkidle', timeout: 30_000 })).catch(async (error) => {
-      // A denied reload is the answer; loading again could only hide it.
+    load = 'reloading';
+    const response = await loadDocument(() => page.reload({ waitUntil: 'networkidle', timeout: 30_000 })).catch(async (error) => {
+      // Retrying a denied reload could hide a session that just expired.
       if (error instanceof DeniedAccessError) throw error;
-      return await load(() => page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30_000 }));
+      // A page that never goes idle was observed for the whole wait. Keep that
+      // and leave out what opening it again cancels or repeats.
+      if (load === 'reported') load = 'over';
+      return await loadDocument(() => page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30_000 }));
     });
     mainHeaders = response?.headers() ?? {};
 
     if (checks.has('console')) {
-      for (const message of consoleMessages) {
-        // A failed subresource is reported to the console with the request's own
-        // URL as its location, and that URL is often the only place the cause is
-        // named. A PostHog remote-config 404 arrives here and nowhere else: it is
-        // a served response, so `requestfailed` never sees it.
-        const locationUrl = (message.location as { url?: string } | undefined)?.url;
-        const signature = locationUrl ? identifyTelemetryRequest(locationUrl) : null;
-        if (signature) {
-          const telemetryUrl = safeUrlForDisplay(locationUrl as string);
-          findings.push({
-            ...describeTelemetryFailure(signature, telemetryUrl, message.text),
-            repro: `1. Open ${displayUrl}\n2. Open DevTools → Network\n3. Observe the request to ${telemetryUrl}: ${message.text}`,
-          });
+      const { failed, unrelated } = correlateFailedRequests(consoleMessages, Array.from(requests.values()));
+      for (const message of unrelated) {
+        // A message located at a telemetry endpoint is about that SDK, and the
+        // location is often the only place the cause is named.
+        const locationUrl = message.location?.url;
+        if (locationUrl && identifyTelemetryRequest(locationUrl)) {
+          failed.push({ url: locationUrl, console: [consoleText(message)] });
           continue;
         }
+        const text = consoleText(message);
         findings.push({
           severity: message.type === 'error' ? 'high' : 'medium',
           category: 'console',
-          message: `${message.type}: ${message.text}`,
-          evidence: message.location,
-          repro: `1. Open ${displayUrl}\n2. Open DevTools → Console\n3. Observe: ${message.text}`,
+          message: `${message.type}: ${text}`,
+          evidence: locationUrl ? { ...message.location, url: safeUrlForDisplay(locationUrl) } : message.location,
+          repro: `1. Open ${displayUrl}\n2. Open DevTools → Console\n3. Observe: ${text}`,
           suggestion: 'Fix runtime errors and warnings before relying on generated tests.',
         });
       }
-      for (const failed of requestFailures.slice(0, 20)) {
-        const benign = isBenignNavigationAbort(failed);
-        // Name the SDK rather than the transport error. One SDK-level finding
-        // replaces N anonymous "Request failed" findings, and because the
-        // console surface produces the same message and URL for the same
-        // request, deduplication merges the pair into a single finding.
-        const signature = benign ? null : identifyTelemetryRequest(failed.url);
-        if (signature) {
-          const telemetryUrl = safeUrlForDisplay(failed.url);
-          const failure = failed.failure ?? 'unknown error';
-          findings.push({
-            ...describeTelemetryFailure(signature, telemetryUrl, failure),
-            repro: `1. Open ${displayUrl}\n2. Open DevTools → Network\n3. Observe the request to ${telemetryUrl}: ${failure}`,
-          });
-          continue;
-        }
-        // A benign abort is grouped with the others across URLs, so its repro
-        // names the behaviour rather than this one request.
+      const isBenign = (request: (typeof failed)[number]) => request.benign === true && request.console.length === 0;
+      findings.push(...failedRequestFindings(failed.filter((request) => !isBenign(request)), displayUrl));
+      for (const aborted of failed.filter(isBenign)) {
+        // Grouped with the others across URLs, so the repro names the
+        // behaviour rather than this one request.
         findings.push({
-          severity: benign ? 'info' : 'medium',
+          severity: 'info',
           category: 'network',
-          message: benign ? BENIGN_ABORT_MESSAGE : `Request failed: ${failed.failure ?? 'unknown error'}`,
-          url: safeUrlForDisplay(failed.url),
-          repro: benign
-            ? `1. Open ${displayUrl}\n2. Open DevTools → Network\n3. Observe prefetch and RSC requests end with net::ERR_ABORTED when a navigation supersedes them`
-            : `1. Open ${displayUrl}\n2. Open DevTools → Network\n3. Observe request to ${safeUrlForDisplay(failed.url)} fails: ${failed.failure ?? 'unknown error'}`,
-          suggestion: benign
-            ? 'No action needed: routers abort superseded prefetch and RSC requests by design.'
-            : 'Verify the asset or API route is reachable in the tested environment.',
+          message: BENIGN_ABORT_MESSAGE,
+          url: safeUrlForDisplay(aborted.url),
+          repro: `1. Open ${displayUrl}\n2. Open DevTools → Network\n3. Observe prefetch and RSC requests end with net::ERR_ABORTED when a navigation supersedes them`,
+          suggestion: 'No action needed: routers abort superseded prefetch and RSC requests by design.',
         });
       }
     }

@@ -6,11 +6,62 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/Quality-Max/9lives-runner/internal/assessment"
 )
+
+// An assessment that did not finish neither writes nor replaces nor passes a
+// baseline, and says which failure stopped it: no report is written then, and
+// a timed-out analyzer and a failed one need different answers (#232).
+func TestAssessBaselineNamesWhyAFileFailed(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell fixture")
+	}
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "node"), []byte("#!/bin/sh\nexit 2\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Chdir(t.TempDir())
+	inputs := []string{"a.spec.ts", "b.spec.ts"}
+	for _, path := range inputs {
+		if err := os.WriteFile(path, []byte("import {test} from '@playwright/test';\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	empty, err := assessment.NewFindingSet(nil, &assessment.SuiteReport{Policy: assessment.Policy}, inputs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeAssessmentBaseline("kept.json", empty.Snapshot()); err != nil {
+		t.Fatal(err)
+	}
+	kept, err := os.ReadFile("kept.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"--write-baseline", "new.json"}, {"--write-baseline", "kept.json"}, {"--baseline", "kept.json"}, {"--baseline", "kept.json", "--fail-on-new"}} {
+		var stdout, stderr bytes.Buffer
+		code := run(append(append([]string{"assess", "--format", "json"}, inputs...), args...), &stdout, &stderr)
+		if code != 2 || stdout.Len() != 0 || !strings.Contains(stderr.String(), "inventory is incomplete") ||
+			!strings.HasSuffix(stderr.String(), "9l: 2 of 2 files could not be assessed (helper-failed: 2)\n") {
+			t.Errorf("%v: exit %d, stdout %q, stderr %q", args, code, stdout.String(), stderr.String())
+		}
+	}
+	if _, err := os.Stat("new.json"); !os.IsNotExist(err) {
+		t.Errorf("a failed assessment wrote a baseline: %v", err)
+	}
+	if after, err := os.ReadFile("kept.json"); err != nil || !bytes.Equal(after, kept) {
+		t.Errorf("a failed assessment changed the baseline: %q, %v", after, err)
+	}
+	mixed := failureCodes([]assessment.SuiteFile{{Error: "timeout"}, {}, {Error: "helper-failed"}, {Error: "timeout"}})
+	if mixed != "helper-failed: 1, timeout: 2" {
+		t.Errorf("codes %q", mixed)
+	}
+}
 
 func TestAssessBaselineAndChangedOrigins(t *testing.T) {
 	if exec.Command("node", "--version").Run() != nil {
@@ -157,7 +208,9 @@ func TestAssessBaselineAndChangedOrigins(t *testing.T) {
 	write("malformed.json", "{")
 	invoke(2, "tests", "--baseline", "malformed.json", "--fail-on-new")
 	write("tests/broken.spec.ts", "test('unfinished', () => {\n")
-	invoke(2, "tests", "--write-baseline", "incomplete.json")
+	if _, note := invoke(2, "tests", "--write-baseline", "incomplete.json"); !strings.HasSuffix(note, "9l: 1 of 4 files could not be assessed (syntax: 1)\n") {
+		t.Fatalf("incomplete suite does not say why: %q", note)
+	}
 	invoke(2, "tests", "--baseline", "baseline.json", "--fail-on-new")
 	if _, err := os.Stat("incomplete.json"); !os.IsNotExist(err) {
 		t.Fatalf("incomplete suite left a baseline: %v", err)
