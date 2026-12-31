@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Quality-Max/9lives-runner/internal/acceptedbaseline"
 	"github.com/Quality-Max/9lives-runner/internal/appenv"
 	"github.com/Quality-Max/9lives-runner/internal/assessment"
 	"github.com/Quality-Max/9lives-runner/internal/contracttest"
@@ -41,6 +42,8 @@ var contractEnums = map[reflect.Type][]string{
 	reflect.TypeFor[appenv.Confidence]():             {"high", "medium", "low", "default"},
 	reflect.TypeFor[appenv.ChangeOp]():               {"add", "replace"},
 	reflect.TypeFor[appenv.ResourceKind]():           {"container", "network", "volume", "image", "sandbox"},
+	reflect.TypeFor[scanresult.DebtState]():          {"active", "exceeded", "expired"},
+	reflect.TypeFor[scanresult.DebtObservation]():    {"present", "absent", "unknown"},
 }
 
 var publishedContracts = []struct {
@@ -63,6 +66,7 @@ var publishedContracts = []struct {
 	{"scan-observation", "scan_url MCP tool result", "The evidence of one page scan without a policy or a verdict. 9l scan --baseline accepts it. Validate a document with the schema of the release named in tool.version.", reflect.TypeFor[scanresult.Observation](), scanresult.ObservationVersion, true},
 	{"inspect-result", "9l inspect <url> --format json", "One page inspection: controls with ranked locators, what was requested and what was read. inspect_page returns the same document. Validate a document with the schema of the release named in tool.version.", reflect.TypeFor[inspectresult.Page](), inspectresult.PageVersion, true},
 	{"inspect-screen-result", "9l inspect --android|--ios --format json", "One device screen inspection: controls ranked by the handle a 9lives driver has for them. inspect_screen returns the same document. Validate a document with the schema of the release named in tool.version.", reflect.TypeFor[inspectresult.Screen](), inspectresult.ScreenVersion, true},
+	{"accepted-baseline", ".9lives/memory/baselines/<key>.json", "The scan findings a project accepted for one page, and its accepted debt. Written only by 9l baseline.", reflect.TypeFor[acceptedbaseline.Baseline](), acceptedbaseline.Version, true},
 	{"env-inspect", "9l env inspect --format json", "What a checkout says about preparing its application, and what a person must still decide. The draft is not a valid recipe and nothing in it is an approval. Source values that are not conventional are named, not repeated.", reflect.TypeFor[appenv.Inspection](), appenv.InspectionVersion, false},
 	{"app-environment-recipe", "Application environment recipe", "How to prepare one application under test. A document this schema accepts must still pass the rules in docs/app-environments.md.", reflect.TypeFor[appenv.Recipe](), appenv.RecipeVersion, true},
 	{"app-environment-approval", "Application environment approval", "The exact inputs a reviewer accepted for one provider and tenant. The record is not signed.", reflect.TypeFor[appenv.Approval](), appenv.ApprovalVersion, true},

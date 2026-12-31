@@ -272,6 +272,25 @@ try {
   scan(origin, '/down', ['--checks', 'seo'], 3, 'INCOMPLETE');
   scan(origin, '/broken', ['--checks', 'console,seo', '--baseline', 'baseline.json', '--fail-on-new'], 3, 'INCOMPLETE');
   const {document, log} = scan(origin, '/broken', ['--checks', 'console,seo', '--baseline', 'baseline.json', '--fail-on-new', ...build], 1, 'FAIL');
+  // What the first scan found is accepted, then the regression is suppressed.
+  const own = args => command(engine, ['baseline', ...args], {cwd: work});
+  assert.equal(own(['create', 'baseline.json']).status, 0);
+  assert.notEqual(own(['promote', 'scan.json', '--accept-new']).status, 0);
+  const until = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+  assert.equal(own(['suppress', 'scan.json', '--finding', document.delta.new[0].instance, '--reason', 'Contract fixture', '--until', until]).status, 0);
+  const gated = scan(origin, '/broken', ['--checks', 'console,seo', '--accepted-baseline', '--fail-on-new', ...build], 0, 'PASS');
+  assert.equal(gated.document.policy.exempted.length, 1);
+  assert.equal(gated.log.runs[0].results.filter(result => result.suppressions.length === 1).length, 1);
+  active = 'accepted-baseline';
+  const memory = path.join(work, '.9lives', 'memory', 'baselines');
+  assert.equal(fs.readdirSync(memory).length, 1);
+  const stored = JSON.parse(fs.readFileSync(path.join(memory, fs.readdirSync(memory)[0]), 'utf8'));
+  samples.push({schema: 'accepted-baseline', document: stored, valid: true});
+  for (const mutate of [doc => { doc.version = 2; }, doc => { doc.findings[0].message = 'page text'; }, doc => { delete doc.debt[0].expires; }]) {
+    const changed = structuredClone(stored);
+    mutate(changed);
+    samples.push({schema: 'accepted-baseline', document: changed, valid: false});
+  }
   for (const mutate of [
     doc => { doc.version = 99; },
     doc => { delete doc.version; },

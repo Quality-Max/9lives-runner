@@ -718,7 +718,7 @@ export async function scanUrl(args: ScanUrlArgs, screenshotFile?: string) {
       !baseline.unrecorded && !(unanswered && finding.category === 'links') && recorder.covers(checkForCategory(finding.category));
     // Findings of another document say nothing about this one.
     if (sameDocument(measured, baseline.document) && !(baseline.unrecorded && measured)) {
-      delta = diffFindings(redacted, baseline.findings, covered, baseline.unrecorded ? 'the baseline does not record how the page was looked at' : undefined);
+      delta = diffFindings(redacted, baseline.findings, covered, baseline.unrecorded ? 'the baseline does not record how the page was looked at' : undefined, !baseline.wordless);
     }
   }
   const coverage: ScanCoverage = recorder.result();

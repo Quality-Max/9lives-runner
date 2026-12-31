@@ -18,6 +18,15 @@
     "BaselineComparison": {
       "additionalProperties": false,
       "properties": {
+        "accepted": {
+          "type": "boolean"
+        },
+        "debt": {
+          "items": {
+            "$ref": "#/$defs/Debt"
+          },
+          "type": "array"
+        },
         "limits": {
           "items": {
             "type": "string"
@@ -31,6 +40,9 @@
             "none"
           ],
           "type": "string"
+        },
+        "metrics": {
+          "$ref": "#/$defs/MetricMovement"
         },
         "reasons": {
           "items": {
@@ -271,6 +283,59 @@
       ],
       "type": "object"
     },
+    "Debt": {
+      "additionalProperties": false,
+      "properties": {
+        "expires": {
+          "type": "string"
+        },
+        "instance": {
+          "type": "string"
+        },
+        "observed": {
+          "enum": [
+            "present",
+            "absent",
+            "unknown"
+          ],
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "rule": {
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "critical",
+            "high",
+            "medium",
+            "low",
+            "info"
+          ],
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "active",
+            "exceeded",
+            "expired"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "instance",
+        "rule",
+        "severity",
+        "reason",
+        "expires",
+        "state",
+        "observed"
+      ],
+      "type": "object"
+    },
     "Delta": {
       "additionalProperties": false,
       "properties": {
@@ -413,6 +478,9 @@
         "maxLinks": {
           "type": "integer"
         },
+        "measuredOn": {
+          "type": "string"
+        },
         "weightBudget": {
           "additionalProperties": {
             "type": "integer"
@@ -420,6 +488,54 @@
           "type": "object"
         }
       },
+      "type": "object"
+    },
+    "Metric": {
+      "additionalProperties": false,
+      "properties": {
+        "baseline": {
+          "type": "number"
+        },
+        "current": {
+          "type": "number"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "baseline",
+        "current"
+      ],
+      "type": "object"
+    },
+    "MetricMovement": {
+      "additionalProperties": false,
+      "properties": {
+        "compared": {
+          "type": "boolean"
+        },
+        "measuredOn": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "values": {
+          "items": {
+            "$ref": "#/$defs/Metric"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "compared",
+        "note"
+      ],
       "type": "object"
     },
     "Page": {

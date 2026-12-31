@@ -54,6 +54,15 @@ SDK versions.
   comparison is stated in the JSON, Markdown, JUnit and SARIF reports, and
   `coverage.page.document` names the page when the address led to another one. See
   [compare previews](docs/scan.md#compare-previews) (#92).
+- `9l baseline` keeps the findings a project has accepted for a page in
+  `.9lives/memory/baselines/`, and `9l scan --accepted-baseline` compares with
+  them. `create` and `promote` take a reviewed, complete `PASS` result;
+  `suppress` accepts one finding with a reason and a last day, after which it
+  counts as new again. Accepted debt is reported apart from regressions and the
+  score still counts it. The files hold no page text and are readable as MCP
+  resources; no scan or MCP tool writes them. `--measured-on` compares metrics
+  between scans with an equal label, without judging them. See
+  [accept a baseline](docs/scan.md#accept-a-baseline) (#84).
 - The opt-in `save-password` smoke checks the sheet iOS presents after login.
   The native agent's `declineSavePassword()` and Appium's
   `answerAlert('Not Now')` both declined it on an iOS 27.2 Simulator

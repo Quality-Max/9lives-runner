@@ -65,6 +65,7 @@ type sarifFile struct {
 			Level               string
 			PartialFingerprints map[string]string
 			BaselineState       string
+			Suppressions        *[]struct{ Kind, Status, Justification string }
 			Locations           []map[string]any
 			Properties          struct {
 				ViolatesPolicy   bool
