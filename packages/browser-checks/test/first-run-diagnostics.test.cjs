@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 
 const { assertSafeNetworkUrl } = require('../dist/network-policy.js');
-const { missingBrowserError } = require('../dist/common.js');
+const { browserLaunchError, missingBrowserError } = require('../dist/common.js');
 
 const resolve = async (hostname) => {
   const addresses = {
@@ -70,4 +70,20 @@ test('the missing-browser error names the project install command', () => {
   assert.match(error.message, /Install the matching build with: npx --yes playwright@[0-9.]+ install chromium\./);
   assert.doesNotMatch(error.message, /╔|║/, "Playwright's banner is replaced, not appended");
   assert.equal(missingBrowserError(new Error('net::ERR_CONNECTION_REFUSED'), 'chromium'), undefined);
+});
+
+test('a browser that is installed but does not start gets a cause and a step, not the launch log', () => {
+  const log = 'browserType.launch: Target page, context or browser has been closed\nBrowser logs:\n<launching> /home/fixture-user/chrome --headless\n';
+  const libraries = browserLaunchError(
+    new Error(`${log}[pid=1][err] chrome: error while loading shared libraries: libnss3.so: cannot open shared object file`), 'chromium').message;
+  assert.match(libraries, /system libraries are missing \(libnss3\.so\)/);
+  assert.match(libraries, /npx --yes playwright@[0-9.]+ install --with-deps chromium/);
+  const banner = browserLaunchError(new Error('browserType.launch: \n║ Host system is missing dependencies to run browsers. ║'), 'chromium').message;
+  assert.match(banner, /install --with-deps chromium/);
+  const denied = browserLaunchError(new Error('browserType.launch: Failed to launch: Error: spawn /home/fixture-user/chrome EACCES'), 'chromium').message;
+  assert.match(denied, /operating system denied starting/);
+  // Playwright's own cleanup of a crashed browser can log EPERM; that is not a denied start.
+  const crashed = browserLaunchError(new Error(`${log}[pid=1] exception while trying to kill process: Error: kill EPERM`), 'chromium').message;
+  assert.match(crashed, /did not start.*install --force chromium/);
+  for (const message of [libraries, banner, denied, crashed]) assert.doesNotMatch(message, /fixture-user|headless|║/);
 });

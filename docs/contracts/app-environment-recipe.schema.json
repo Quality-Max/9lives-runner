@@ -1,0 +1,528 @@
+{
+  "$defs": {
+    "Build": {
+      "additionalProperties": false,
+      "properties": {
+        "args": {
+          "items": {
+            "$ref": "#/$defs/BuildArg"
+          },
+          "type": "array"
+        },
+        "context": {
+          "type": "string"
+        },
+        "dockerfile": {
+          "type": "string"
+        },
+        "lockfiles": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "context",
+        "dockerfile",
+        "args",
+        "lockfiles"
+      ],
+      "type": "object"
+    },
+    "BuildArg": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "value"
+      ],
+      "type": "object"
+    },
+    "Command": {
+      "additionalProperties": false,
+      "properties": {
+        "args": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "workdir": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "args"
+      ],
+      "type": "object"
+    },
+    "Egress": {
+      "additionalProperties": false,
+      "properties": {
+        "build": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "runtime": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "build",
+        "runtime"
+      ],
+      "type": "object"
+    },
+    "Endpoint": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "port": {
+          "type": "string"
+        },
+        "service": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "service",
+        "port"
+      ],
+      "type": "object"
+    },
+    "EnvVar": {
+      "additionalProperties": false,
+      "properties": {
+        "endpoint": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "secret": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "Fixture": {
+      "additionalProperties": false,
+      "properties": {
+        "files": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "string"
+        },
+        "synthetic": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "revision",
+        "files",
+        "synthetic"
+      ],
+      "type": "object"
+    },
+    "HTTPHealth": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "port": {
+          "type": "string"
+        },
+        "status": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "port",
+        "path",
+        "status"
+      ],
+      "type": "object"
+    },
+    "Health": {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "$ref": "#/$defs/Command"
+        },
+        "http": {
+          "$ref": "#/$defs/HTTPHealth"
+        },
+        "intervalSeconds": {
+          "type": "integer"
+        },
+        "timeoutSeconds": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "intervalSeconds",
+        "timeoutSeconds"
+      ],
+      "type": "object"
+    },
+    "Limits": {
+      "additionalProperties": false,
+      "properties": {
+        "buildSeconds": {
+          "type": "integer"
+        },
+        "diagnosticBytes": {
+          "type": "integer"
+        },
+        "lifetimeSeconds": {
+          "type": "integer"
+        },
+        "startSeconds": {
+          "type": "integer"
+        },
+        "stopSeconds": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "buildSeconds",
+        "startSeconds",
+        "stopSeconds",
+        "lifetimeSeconds",
+        "diagnosticBytes"
+      ],
+      "type": "object"
+    },
+    "Port": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "port": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "port"
+      ],
+      "type": "object"
+    },
+    "Resources": {
+      "additionalProperties": false,
+      "properties": {
+        "cpuMillis": {
+          "type": "integer"
+        },
+        "diskMiB": {
+          "type": "integer"
+        },
+        "memoryMiB": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "cpuMillis",
+        "memoryMiB",
+        "diskMiB"
+      ],
+      "type": "object"
+    },
+    "Secret": {
+      "additionalProperties": false,
+      "properties": {
+        "consumers": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "purpose": {
+          "type": "string"
+        },
+        "reference": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "purpose",
+        "reference",
+        "consumers"
+      ],
+      "type": "object"
+    },
+    "Service": {
+      "additionalProperties": false,
+      "properties": {
+        "build": {
+          "$ref": "#/$defs/Build"
+        },
+        "dependsOn": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "environment": {
+          "items": {
+            "$ref": "#/$defs/EnvVar"
+          },
+          "type": "array"
+        },
+        "health": {
+          "$ref": "#/$defs/Health"
+        },
+        "image": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "ports": {
+          "items": {
+            "$ref": "#/$defs/Port"
+          },
+          "type": "array"
+        },
+        "resources": {
+          "$ref": "#/$defs/Resources"
+        },
+        "start": {
+          "$ref": "#/$defs/Command"
+        },
+        "volumes": {
+          "items": {
+            "$ref": "#/$defs/Volume"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "environment",
+        "ports",
+        "dependsOn",
+        "health",
+        "volumes",
+        "resources"
+      ],
+      "type": "object"
+    },
+    "Smoke": {
+      "additionalProperties": false,
+      "properties": {
+        "config": {
+          "type": "string"
+        },
+        "endpoint": {
+          "type": "string"
+        },
+        "environment": {
+          "items": {
+            "$ref": "#/$defs/EnvVar"
+          },
+          "type": "array"
+        },
+        "spec": {
+          "type": "string"
+        },
+        "timeoutSeconds": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "endpoint",
+        "spec",
+        "config",
+        "environment",
+        "timeoutSeconds"
+      ],
+      "type": "object"
+    },
+    "Step": {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "$ref": "#/$defs/Command"
+        },
+        "dependsOn": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "environment": {
+          "items": {
+            "$ref": "#/$defs/EnvVar"
+          },
+          "type": "array"
+        },
+        "fixtures": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "kind": {
+          "enum": [
+            "migrate",
+            "seed"
+          ],
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "service": {
+          "type": "string"
+        },
+        "timeoutSeconds": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "service",
+        "command",
+        "environment",
+        "dependsOn",
+        "fixtures",
+        "timeoutSeconds"
+      ],
+      "type": "object"
+    },
+    "Volume": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "path"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://github.com/Quality-Max/9lives-runner/blob/main/docs/contracts/app-environment-recipe.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "How to prepare one application under test. A document this schema accepts must still pass the rules in docs/app-environments.md.",
+  "properties": {
+    "egress": {
+      "$ref": "#/$defs/Egress"
+    },
+    "endpoints": {
+      "items": {
+        "$ref": "#/$defs/Endpoint"
+      },
+      "type": "array"
+    },
+    "fixtures": {
+      "items": {
+        "$ref": "#/$defs/Fixture"
+      },
+      "type": "array"
+    },
+    "limits": {
+      "$ref": "#/$defs/Limits"
+    },
+    "name": {
+      "type": "string"
+    },
+    "platforms": {
+      "items": {
+        "enum": [
+          "linux/amd64",
+          "linux/arm64"
+        ],
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "secrets": {
+      "items": {
+        "$ref": "#/$defs/Secret"
+      },
+      "type": "array"
+    },
+    "services": {
+      "items": {
+        "$ref": "#/$defs/Service"
+      },
+      "type": "array"
+    },
+    "smoke": {
+      "$ref": "#/$defs/Smoke"
+    },
+    "steps": {
+      "items": {
+        "$ref": "#/$defs/Step"
+      },
+      "type": "array"
+    },
+    "version": {
+      "const": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "name",
+    "platforms",
+    "services",
+    "steps",
+    "fixtures",
+    "secrets",
+    "endpoints",
+    "smoke",
+    "egress",
+    "limits"
+  ],
+  "title": "Application environment recipe",
+  "type": "object"
+}

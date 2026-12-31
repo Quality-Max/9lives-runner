@@ -1,0 +1,61 @@
+{
+  "url": "http://127.0.0.1/",
+  "score": 42,
+  "checks": [
+    "seo",
+    "accessibility",
+    "console"
+  ],
+  "findingCount": 5,
+  "findings": [
+    {
+      "severity": "high",
+      "category": "console",
+      "message": "error: checkout calculation failed",
+      "evidence": {
+        "url": "http://127.0.0.1/",
+        "line": 3,
+        "column": 16,
+        "lineNumber": 3,
+        "columnNumber": 16
+      },
+      "repro": "1. Open http://127.0.0.1/\n2. Open DevTools → Console\n3. Observe: checkout calculation failed",
+      "suggestion": "Fix runtime errors and warnings before relying on generated tests.",
+      "id": "6cbb794c485b"
+    },
+    {
+      "severity": "medium",
+      "category": "accessibility",
+      "message": "Image is missing alt text.",
+      "selector": "body > img",
+      "suggestion": "Add meaningful alt text or alt=\"\" for decorative images.",
+      "repro": "1. Open http://127.0.0.1/\n2. Inspect `body > img`\n3. Note: Image is missing alt text.",
+      "id": "e5152eff7235"
+    },
+    {
+      "severity": "high",
+      "category": "accessibility",
+      "message": "Form control has no accessible label.",
+      "selector": "body > input",
+      "suggestion": "Associate the control with a visible label or aria-label.",
+      "repro": "1. Open http://127.0.0.1/\n2. Inspect `body > input`\n3. Note: Form control has no accessible label.",
+      "id": "e77a9d54c427"
+    },
+    {
+      "severity": "low",
+      "category": "seo",
+      "message": "Page title is missing or very short.",
+      "repro": "curl -s http://127.0.0.1/ | grep -i '<title>'",
+      "suggestion": "Add a descriptive <title> (10+ chars).",
+      "id": "5a6e613d7647"
+    },
+    {
+      "severity": "low",
+      "category": "seo",
+      "message": "Meta description is missing or very short.",
+      "repro": "curl -s http://127.0.0.1/ | grep -i '<meta name=\"description\"'",
+      "suggestion": "Add a <meta name=\"description\"> (50–160 chars).",
+      "id": "a17532b2acf7"
+    }
+  ]
+}

@@ -1,0 +1,209 @@
+{
+  "$defs": {
+    "EndpointOrigin": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "origin": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "origin"
+      ],
+      "type": "object"
+    },
+    "Readiness": {
+      "additionalProperties": false,
+      "properties": {
+        "services": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "smoke": {
+          "$ref": "#/$defs/SmokeEvidence"
+        },
+        "steps": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "services",
+        "steps",
+        "smoke"
+      ],
+      "type": "object"
+    },
+    "Resource": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "container",
+            "network",
+            "volume",
+            "image",
+            "sandbox"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "id"
+      ],
+      "type": "object"
+    },
+    "SmokeEvidence": {
+      "additionalProperties": false,
+      "properties": {
+        "executedTests": {
+          "type": "integer"
+        },
+        "outcome": {
+          "type": "string"
+        },
+        "receiptSHA256": {
+          "type": "string"
+        },
+        "runId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "runId",
+        "receiptSHA256",
+        "outcome",
+        "executedTests"
+      ],
+      "type": "object"
+    },
+    "Target": {
+      "additionalProperties": false,
+      "properties": {
+        "provider": {
+          "type": "string"
+        },
+        "tenant": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://github.com/Quality-Max/9lives-runner/blob/main/docs/contracts/app-environment.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "State, ownership and readiness evidence of one environment generation.",
+  "properties": {
+    "endpoints": {
+      "items": {
+        "$ref": "#/$defs/EndpointOrigin"
+      },
+      "type": "array"
+    },
+    "expiresAt": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "generation": {
+      "type": "integer"
+    },
+    "id": {
+      "type": "string"
+    },
+    "preparationSHA256": {
+      "type": "string"
+    },
+    "readiness": {
+      "$ref": "#/$defs/Readiness"
+    },
+    "reason": {
+      "enum": [
+        "provider_failed",
+        "resource_limit",
+        "service_unhealthy",
+        "step_failed",
+        "smoke_failed",
+        "deadline_exceeded",
+        "canceled",
+        "interrupted"
+      ],
+      "type": "string"
+    },
+    "recipeSHA256": {
+      "type": "string"
+    },
+    "requestedAt": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "resources": {
+      "items": {
+        "$ref": "#/$defs/Resource"
+      },
+      "type": "array"
+    },
+    "startDeadline": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "state": {
+      "enum": [
+        "requested",
+        "provisioning",
+        "ready",
+        "failed",
+        "stopped",
+        "cleanup_unknown"
+      ],
+      "type": "string"
+    },
+    "stopRequested": {
+      "type": "boolean"
+    },
+    "target": {
+      "$ref": "#/$defs/Target"
+    },
+    "updatedAt": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "version": {
+      "const": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "id",
+    "generation",
+    "target",
+    "recipeSHA256",
+    "preparationSHA256",
+    "state",
+    "stopRequested",
+    "endpoints",
+    "resources",
+    "requestedAt",
+    "updatedAt",
+    "startDeadline",
+    "expiresAt"
+  ],
+  "title": "Application environment lifecycle record",
+  "type": "object"
+}

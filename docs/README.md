@@ -44,6 +44,7 @@ platform to distinguish an assertion failure from a missing report.
 | [Token meter](meter.md) | You want to estimate what a task costs an agent in tokens through `9l`, its MCP server or another tool (experimental) |
 | [CLI reference](cli.md) | You need plans, budgets, receipts or cancellation |
 | [CLI contract](contracts.md) | You are integrating `9l` into another tool through its JSON output and exit codes |
+| [Application environments](app-environments.md) | You are implementing or reviewing the portable recipe and lifecycle contract. No `9l` command uses it yet |
 | [Agent setup](agent-setup.md) | You want the optional QA skill workflow |
 | [Agent prompts](agent-prompts.md) | You want copy-paste prompts that make an agent write, fix, review or confirm tests with evidence |
 | [MCP server](mcp.md) | You want an agent to run, heal, assess and confirm specs through MCP tools |
@@ -58,6 +59,7 @@ platform to distinguish an assertion failure from a missing report.
 | [Native Tier 1](native-tier1.md) / [Native Tier 2](native-tier2.md) | You are evaluating healing proposals and isolated candidate verification |
 | [Architecture](architecture.md) | You need package boundaries and design decisions |
 | [Development](development.md) | You are validating a contribution |
+| [Adoption scorecard](adoption-scorecard.md) | You run a consented adoption pilot and need its measures, privacy rules and summary script (demonstration data only) |
 | [Release runbook](releases.md) | You are qualifying and publishing a distribution |
 | [Blocked terms check](blocked-terms.md) | You maintain the required check or need to recheck a missed pull request |
 | [Website and installer](website.md) | You are changing 9lives.run or the `install.sh` it serves |
@@ -79,6 +81,7 @@ with a maintainer status note. They describe the release the reviewer used.
 - **iOS Simulator (experimental)** has an [Appium driver](ios-driver.md) qualified on one Mac. The separate [XCTest agent](device-protocol.md#native-driver-ci) runs the UIKit fixture locally and in CI.
 - **Independent postcondition checks (experimental):** `9l run <spec> --verify <checks.json>` has the engine probe HTTP postconditions declared outside the spec after the test process has stopped; a contradicted check fails a test that reported itself passed. It covers only state reachable by HTTP `GET` or `HEAD`; see the [verify guide](verify.md).
 - **Token meter (experimental):** `9l meter` estimates the tokens an agent writes and reads through `9l`, its MCP server or any other command or stdio MCP server, and keeps counts only in a local ledger. The [guide](meter.md) records [one measured study](meter.md#one-measured-study) with Maestro and Appium. The numbers are estimates from one run each, not a provider's billed usage.
+- **Contract only:** a versioned [application-environment recipe and lifecycle](app-environments.md) with schemas and a compatibility kit. Nothing in 9lives builds or starts an application from it yet.
 - **Planned:** broader independent behavioral verification, verified replay, real iPhones and wider mobile qualification.
 
 ## Capabilities and their boundaries
@@ -108,7 +111,7 @@ Provider CLI shell integrations on Windows remain unqualified.
 
 | Tool | Use it for |
 | --- | --- |
-| [qmax-mcp](https://github.com/Quality-Max/qmax-mcp) | The earlier standalone npm server for scans and inspection; its checks now ship in `9l scan`, `9l inspect` and `9l mcp`, and its hosted-account proxy is not included |
+| [qmax-mcp](https://github.com/Quality-Max/qmax-mcp) | The earlier standalone npm server for scans and inspection; its checks now ship in `9l scan`, `9l inspect` and `9l mcp`, and its hosted-account proxy is not included. [Move to 9lives](migrate-from-qmax-mcp.md) |
 | [9lives Python](https://github.com/Quality-Max/9lives-python) | Python-only healing options, Cypress/Selenium adapters and watch/report commands |
 | [qualitymax-grader](https://github.com/Quality-Max/qualitymax-grader) | An optional offline A–F hygiene score for a spec; its defect checks are now in `9l assess`, and the grade is not a 9lives result or coverage evidence |
 
