@@ -7,7 +7,9 @@ each driver phase does, see
 
 ## What is known
 
-One exploratory series exists: 15 passed runs on one Mac on 2026-12-14, three
+### Local exploratory series
+
+The local series had 15 passed runs on one Mac on 2026-12-14, three
 per mode, with one unrelated emulator active. The
 [full comment](https://github.com/Quality-Max/9lives-runner/issues/430) has
 the method. Times are medians in seconds.
@@ -35,14 +37,44 @@ Android open waits until the emulator's configuration has been unchanged for
 at least 1.5 s before it launches the app. That wait is part of the `launch`
 phase, and it can only be told apart with `launchTimings()`.
 
+### Hosted iOS startup
+
+The longest observed delay in the failed open was inside XCTest startup.
+The [first attempt](https://github.com/Quality-Max/9lives-runner/actions/runs/52816808998/job/163492214147)
+timed out in `server` before a connection. The
+[second attempt](https://github.com/Quality-Max/9lives-runner/actions/runs/52816808998/job/163533056801)
+passed both cases on the same commit. The first failure still counts.
+
+The table uses the `healthy` and `defect` open traces from the
+[`ios native driver` job](../.github/workflows/native-drivers.yml) on
+`macos-15`, Xcode 16.4 and the iOS 18.5 iPhone 16 Simulator. Of 20 workflow
+runs started from 18:31 through 22:37 UTC on 2026-12-30, four were cancelled.
+The other 16, on different commits, yielded 32 completed opens and one
+timed-out open including the rerun. A completed open in the defect case
+means the session started, regardless of the later assertion.
+
+| Interval in seconds | Median of 32 completed opens | Maximum of 32 completed opens | Timed-out open |
+| --- | ---: | ---: | ---: |
+| Whole open | 235.56 | 453.00 | 604.03 |
+| XCTest server | 38.80 | 316.93 | 462.09 |
+| First observed installation to first observed runner process | 2.08 | 262.49 | 387.69 |
+
+The last row subtracts the `installed` timestamp from `runner` within the
+server phase. These are host observations. Sampling can miss an earlier
+process, so the gap cannot tell us when the process actually started or why
+the connection took so long. Even the
+[slowest completed open](https://github.com/Quality-Max/9lives-runner/actions/runs/52848864784/job/163601143320)
+spent more than four minutes between those observations. The sample does
+not establish a failure rate or qualify hosted iOS. See the
+[diagnosis and rerun rule](device-protocol.md#when-the-hosted-ios-job-times-out-before-a-session).
+
 ## What is not known
 
 - The current time per phase on a quiet host, on either platform.
 - How long the configuration wait takes, cold or from a snapshot, or what it
   adds to an open.
-- Whether slow iOS opens spend their time installing the runner, launching it
-  or connecting to it. `agentTimings()` now records these steps, but no slow
-  run has been captured with it.
+- Whether a slow local iOS open shows the same gap between installation
+  and runner observations seen on hosted machines.
 - The cost for a real app. The script opens a small fixture, so installation,
   the first frame and the first control can take longer in yours.
 - Anything about a second host. No default is proposed for a change until the

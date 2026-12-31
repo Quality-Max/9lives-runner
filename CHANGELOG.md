@@ -8,6 +8,11 @@ SDK versions.
 
 ### Added
 
+- The opt-in `save-password` smoke checks the sheet iOS presents after login.
+  The native agent's `declineSavePassword()` and Appium's
+  `answerAlert('Not Now')` both declined it on an iOS 27.2 Simulator
+  with a synthetic app (#292). See the
+  [commands and tested runtimes](docs/ios-driver.md#the-save-password-sheet).
 - Native Android drivers expose `launchTimings()`. It separates the wait for
   the emulator's configuration from the activity start and a late first frame,
   which `openTimings()` reports as one `launch` phase. A new source-checkout
@@ -15,6 +20,11 @@ SDK versions.
   summarizes them by phase and boot mode. See
   [measuring native startup](docs/native-startup.md) (#430). Startup behavior,
   receipts and defaults are unchanged.
+- A proposed MCP Registry entry, `server.json`, with offline checks that it
+  matches the `@9l/cli` launcher, satisfies the registry's schema and starts a
+  server that answers `initialize` and `tools/list`. Neither the entry nor the
+  launcher is published. See
+  [MCP Registry entry](docs/releases.md#mcp-registry-entry) (#114).
 - A manual, opt-in [adoption scorecard](docs/adoption-scorecard.md) for
   maintainers defines cohort denominators and consent, proposes draft retention
   limits for approval, and counts useful scans apart from useful runs.
@@ -43,6 +53,11 @@ SDK versions.
   the whole group, and `9l plan` prints that bound. The default stays one
   invocation per spec. See the [CLI reference](docs/cli.md) (#384).
 
+- A [guide for moving from qmax-mcp](docs/migrate-from-qmax-mcp.md) maps the
+  standalone server's configuration, tool arguments, commands and exit codes
+  to `9l`. It covers the different default for execution approval. Tests check
+  it against the tools and a scan recorded from qmax-mcp 0.9.2 (#100).
+
 ### Changed
 
 - The `@9l/cli` launcher source and its MCP client examples now pin 0.12.1
@@ -70,9 +85,27 @@ SDK versions.
   [polling loops](docs/test-assessment.md#polling-loops). Policy is
   `assessment-source-v24` and the analyzer helper version is 21. Save a new
   assessment baseline after upgrading (#382).
+- `9l scan` and `scan_url` list every distinct failed request. Resources that
+  answered with an HTTP error used to share one console finding without a
+  URL, and requests that differ only in the query string shared another. Such
+  pages can score lower. Old baselines report these findings, console messages
+  with a URL query and telemetry findings with a credential as new once:
+  save a new scan baseline after upgrading (#88).
 
 ### Fixed
 
+- `9l assess` with `--baseline` or `--write-baseline` prints how many files
+  failed per error code, such as `timeout: 2`, when an incomplete assessment
+  stops it. It printed no cause before. Exit codes, budgets and retries are
+  unchanged (#232).
+- `9l scan` and `scan_url` report one failed request as one finding, one score
+  penalty and one exported issue. The failed-request event, the console
+  entries and a CORS or content security policy message about it are joined
+  and kept in `evidence.observations`. Absolute URLs in console messages and
+  page errors lose their query, fragment and userinfo, and a real telemetry
+  key is no longer shown, also when it is part of the path. Failures left over
+  from the first of the two loads a scan makes are no longer counted. See
+  [failed requests](docs/scan.md#failed-requests) (#88).
 - Native iOS `browserState()` no longer keeps answering `other` after the app
   was relaunched outside the agent, or `app` after it was terminated there.
   The agent never let XCTest deliver the change while it waited for requests

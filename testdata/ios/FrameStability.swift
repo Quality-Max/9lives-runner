@@ -14,9 +14,10 @@ struct ProcessInfo {
     let environment = [String: String]()
 }
 enum Thread {
+    static var limit = 3.0
     static func sleep(forTimeInterval interval: TimeInterval) {
         ProcessInfo.processInfo.systemUptime += interval
-        precondition(ProcessInfo.processInfo.systemUptime < 3, "unbounded readiness loop")
+        precondition(ProcessInfo.processInfo.systemUptime < limit, "unbounded readiness loop")
     }
 }
 
@@ -28,7 +29,8 @@ final class XCUICoordinate {
     func press(forDuration: TimeInterval, thenDragTo: XCUICoordinate) { fatalError() }
     func tap() { taps.append(target) }
 }
-final class XCUIElement {
+// NSObject lets the dialog cases evaluate the agent's own label predicates.
+final class XCUIElement: NSObject {
     var children = [XCUIElement]()
     enum Kind: UInt { case any, textField, secureTextField, textView, searchField, button, image, keyboard, scrollView, staticText, `switch` }
     typealias ElementType = Kind
@@ -36,8 +38,11 @@ final class XCUIElement {
     enum Key { case delete }
     var elementType = Kind.button
     var identifier = "moving"
-    let label = "Button"
-    var isHittable = true, isEnabled = true, exists = true
+    @objc var label = "Button"
+    var isHittable = true, isEnabled = true
+    var present: (() -> Bool)?
+    var exists: Bool { present?() ?? true }
+    var onTap: (() -> Void)?
     let placeholderValue: String? = nil
     var value: Any?
     var settles = false
@@ -49,17 +54,37 @@ final class XCUIElement {
         return CGRect(x: 10 + (settles ? min(now, 0.6) : now) * 50, y: 0, width: 40, height: 40)
     }
     func snapshot() throws -> XCUIElement { self }
-    func tap() { taps.append(ProcessInfo.processInfo.systemUptime) }
+    func tap() { taps.append(ProcessInfo.processInfo.systemUptime); onTap?() }
     func typeKey(_ key: String, modifierFlags: Modifier) { precondition(taps.count == 1) }
     func typeKey(_ key: Key, modifierFlags: [Modifier]) { fatalError() }
     func typeText(_ text: String) { precondition(taps.count == 1); value = text }
-    var buttons: XCUIElementQuery { fatalError() }
+    var buttons: XCUIElementQuery { XCUIElementQuery { self.children.filter { $0.elementType == .button } } }
 }
+// A query is either one fixed element, or live like XCTest's: every read
+// evaluates the current dialogs again.
 final class XCUIElementQuery {
-    var count = 1
-    let element = XCUIElement()
-    func matching(_ predicate: NSPredicate) -> XCUIElementQuery { self }
-    func descendants(matching: XCUIElement.Kind) -> XCUIElementQuery { fatalError() }
+    var live: (() -> [XCUIElement])?
+    private var fixed = 1
+    private let single = XCUIElement()
+    init(_ live: (() -> [XCUIElement])? = nil) { self.live = live }
+    var count: Int {
+        get { live?().count ?? fixed }
+        set { fixed = newValue }
+    }
+    var element: XCUIElement {
+        guard let live else { return single }
+        let found = live()
+        precondition(found.count == 1, "XCTest fails on an ambiguous or absent element")
+        return found[0]
+    }
+    func matching(_ predicate: NSPredicate) -> XCUIElementQuery {
+        guard let live else { return self }
+        return XCUIElementQuery { live().filter { predicate.evaluate(with: $0) } }
+    }
+    func descendants(matching kind: XCUIElement.Kind) -> XCUIElementQuery {
+        guard let live else { fatalError() }
+        return XCUIElementQuery { live().flatMap { $0.children }.filter { $0.elementType == kind } }
+    }
 }
 final class XCUIApplication {
     enum State { case runningForeground, runningBackground }
@@ -69,8 +94,10 @@ final class XCUIApplication {
     var waits = [Double]()
     let query = XCUIElementQuery()
     static var configureSafari: ((XCUIApplication) -> Void)?
+    static var configureSpringBoard: ((XCUIApplication) -> Void)?
     init(bundleIdentifier: String) {
         if bundleIdentifier == "com.apple.mobilesafari" { Self.configureSafari?(self) }
+        if bundleIdentifier == "com.apple.springboard" { Self.configureSpringBoard?(self) }
     }
     func descendants(matching: XCUIElement.Kind) -> XCUIElementQuery { query }
     func snapshot() throws -> XCUIElement { fatalError() }
@@ -234,6 +261,149 @@ extension Agent {
         precondition(element.taps.count == 1)
     }
 
+    // Dialogs as the agent queries them, with a record of every button tapped.
+    private final class Dialogs {
+        var sheets = [XCUIElement](), alerts = [XCUIElement](), tapped = [String]()
+        var closes = true
+        private var shown = [XCUIElement]() // a closed dialog outlives its queries
+        func dialog(_ title: String, _ labels: [String]) -> XCUIElement {
+            let dialog = XCUIElement()
+            shown.append(dialog)
+            dialog.label = title
+            dialog.present = { [unowned self, unowned dialog] in (sheets + alerts).contains { $0 === dialog } }
+            dialog.children = labels.map { label in
+                let button = XCUIElement()
+                button.label = label
+                button.toolbar = CGRect(x: 20, y: 600, width: 300, height: 50)
+                button.onTap = { [unowned self, unowned button, unowned dialog] in
+                    tapped.append(button.label)
+                    if closes {
+                        sheets.removeAll { $0 === dialog }
+                        alerts.removeAll { $0 === dialog }
+                    }
+                }
+                return button
+            }
+            return dialog
+        }
+        func attach(_ app: XCUIApplication) {
+            app.sheets.live = { [unowned self] in sheets }
+            app.alerts.live = { [unowned self] in alerts }
+        }
+    }
+
+    // The consent boundary of declineSavePassword(): whatever is on screen,
+    // the save button is never pressed, and only a complete, unambiguous
+    // offer in the target app is answered. The sheets are doubles: this
+    // proves the agent's decisions, not how iOS presents its own sheet.
+    @MainActor static func exerciseSavePassword() throws {
+        let offer = "Save Password?", both = ["Save Password", "Not Now"]
+        Thread.limit = 12
+        defer { Thread.limit = 3; XCUIApplication.configureSpringBoard = nil }
+        enum Expected: Equatable { case declined, absent, stops(String) }
+        typealias Setup = (Dialogs, XCUIApplication) -> Void
+        func shows(_ title: String, _ labels: [String]) -> Setup { { d, _ in d.sheets = [d.dialog(title, labels)] } }
+        let cases: [(String, Setup, (Dialogs, XCUIApplication) -> Void, Expected)] = [
+            ("offer", shows(offer, both), { _, _ in }, .declined),
+            ("short save label", shows(offer, ["Save", "Not Now"]), { _, _ in }, .declined),
+            ("late offer", { _, _ in }, { d, _ in
+                if d.sheets.isEmpty, d.tapped.isEmpty, ProcessInfo.processInfo.systemUptime >= 2 { d.sheets = [d.dialog(offer, both)] }
+            }, .declined),
+            ("nothing", { _, _ in }, { _, _ in }, .absent),
+            ("other title", shows("Save changes?", both), { _, _ in }, .absent),
+            ("title in another case", shows("Save password?", both), { _, _ in }, .absent),
+            ("title with more text", shows("Save Password? Really", both), { _, _ in }, .absent),
+            ("same title in an alert", { d, _ in d.alerts = [d.dialog(offer, both)] }, { _, _ in }, .absent),
+            ("third button", shows(offer, both + ["Never for This App"]), { _, _ in }, .stops("changed")),
+            ("no decline button", shows(offer, ["Save Password", "Cancel"]), { _, _ in }, .stops("changed")),
+            ("no save button", shows(offer, ["Update Password", "Not Now"]), { _, _ in }, .stops("changed")),
+            ("two decline buttons", shows(offer, ["Not Now", "Not Now"]), { _, _ in }, .stops("changed")),
+            ("two offers", { d, _ in d.sheets = [d.dialog(offer, both), d.dialog(offer, both)] }, { _, _ in }, .stops("ambiguous")),
+            ("another sheet", { d, _ in d.sheets = [d.dialog(offer, both), d.dialog("Share", ["Not Now"])] }, { _, _ in }, .stops("ambiguous")),
+            ("alert in front", { d, _ in
+                d.sheets = [d.dialog(offer, both)]
+                d.alerts = [d.dialog("Allow notifications?", ["Allow", "Not Now"])]
+            }, { _, _ in }, .stops("changed")),
+            ("title changes before the tap", shows(offer, both), { d, _ in
+                if ProcessInfo.processInfo.systemUptime >= 0.2 { d.sheets.first?.label = "Delete account?" }
+            }, .stops("changed")),
+            ("button changes before the tap", shows(offer, both), { d, _ in
+                if ProcessInfo.processInfo.systemUptime >= 0.2 { d.sheets.first?.children[1].label = "Save" }
+            }, .stops("changed")),
+            ("alert arrives before the tap", shows(offer, both), { d, _ in
+                if d.alerts.isEmpty, ProcessInfo.processInfo.systemUptime >= 0.2 { d.alerts = [d.dialog("Allow?", ["Allow"])] }
+            }, .stops("changed")),
+            ("disabled button", { d, _ in
+                d.sheets = [d.dialog(offer, both)]
+                d.sheets[0].children[1].isEnabled = false
+            }, { _, _ in }, .stops("notHittable")),
+            ("app leaves", { _, _ in }, { _, app in
+                if ProcessInfo.processInfo.systemUptime >= 1 { app.state = .runningBackground }
+            }, .stops("missing")),
+            ("deadline", shows(offer, both), { _, _ in
+                if ProcessInfo.processInfo.systemUptime >= 0.2 { throwExpired = true }
+            }, .stops("expired")),
+        ]
+        for (name, setup, change, expected) in cases {
+            ProcessInfo.processInfo.systemUptime = 0
+            throwExpired = false
+            let dialogs = Dialogs(), app = XCUIApplication(bundleIdentifier: "fixture")
+            dialogs.attach(app)
+            setup(dialogs, app)
+            var result = Expected.absent
+            do {
+                let answer = try Agent().perform("decline-save-password", ["4000"], app, "device", "fixture", {
+                    change(dialogs, app)
+                    if throwExpired { throw Failure.expired }
+                }, { .infinity })
+                result = answer == ["true"] ? .declined : .absent
+                precondition(answer == ["true"] || answer == ["false"], name)
+            } catch let error as Failure { result = .stops(error.rawValue) }
+            precondition(result == expected, "\(name): \(result)")
+            precondition(dialogs.tapped == (expected == .declined ? ["Not Now"] : []), "\(name): tapped \(dialogs.tapped)")
+        }
+
+        // One press, never repeated: an offer that stays is not a success.
+        ProcessInfo.processInfo.systemUptime = 0
+        let stuck = Dialogs(), app = XCUIApplication(bundleIdentifier: "fixture")
+        stuck.attach(app)
+        stuck.closes = false
+        stuck.sheets = [stuck.dialog(offer, both)]
+        do {
+            _ = try Agent().perform("decline-save-password", [], app, "device", "fixture", {
+                if ProcessInfo.processInfo.systemUptime >= 5 { throw Failure.expired }
+            }, { .infinity })
+            preconditionFailure("an offer still shown was reported as declined")
+        } catch Failure.expired { precondition(stuck.tapped == ["Not Now"]) }
+
+        // An offer outside the target app needs the explicit answer-alert
+        // command, which presses exactly the button the test names.
+        for (op, args, tapped, expected) in [
+            ("decline-save-password", ["0"], [], "false"),
+            ("answer-alert-if-shown", ["Not Now", "0"], ["Not Now"], "true"),
+            ("answer-alert", ["Not now"], [], "missing"),
+            ("answer-alert", ["Not"], [], "missing"),
+        ] as [(String, [String], [String], String)] {
+            ProcessInfo.processInfo.systemUptime = 0
+            let system = Dialogs(), inside = Dialogs(), app = XCUIApplication(bundleIdentifier: "fixture")
+            inside.attach(app)
+            system.sheets = [system.dialog(offer, both)]
+            XCUIApplication.configureSpringBoard = { system.attach($0) }
+            do {
+                let answer = try Agent().perform(op, args, app, "device", "fixture", {}, { .infinity })
+                precondition(answer == [expected], op)
+            } catch let error as Failure { precondition(error.rawValue == expected, "\(op): \(error)") }
+            precondition(system.tapped == tapped, op)
+        }
+        for wait in ["-1", "10001", "0.5", "04", "", "x"] {
+            do {
+                _ = try Agent().perform("decline-save-password", [wait], app, "device", "fixture", {}, { .infinity })
+                preconditionFailure("accepted an invalid wait")
+            } catch Failure.invalid {}
+        }
+    }
+    @MainActor private static var throwExpired = false
+
     @MainActor static func exerciseMotion() throws {
         for op in ["tap", "fill"] {
             for settles in [true, false] {
@@ -264,6 +434,7 @@ extension Agent {
         try Agent.exerciseToolbar()
         try Agent.exerciseSearchField()
         try Agent.exerciseViewport()
+        try Agent.exerciseSavePassword()
         try Agent.exerciseStateDelivery()
     }
 }

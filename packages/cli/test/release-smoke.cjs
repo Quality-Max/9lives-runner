@@ -7,6 +7,8 @@ const fs = require('node:fs');
 const { tmpdir } = require('node:os');
 const { dirname, join, resolve } = require('node:path');
 const { version } = require('../package.json');
+const { requests, checkReplies } = require('./mcp-client.cjs');
+const { checkContract, invocation } = require('../../../scripts/mcp-registry.cjs');
 
 const architecture = process.argv[2];
 assert.equal(process.arch, architecture || process.arch, 'native Node architecture must match the CI runner');
@@ -20,12 +22,6 @@ const environment = {
   NINELIVES_INSTALL_DIR: join(directory, 'installed'),
   npm_config_cache: join(directory, 'npm-cache'),
 };
-const initialize = JSON.stringify({
-  jsonrpc: '2.0',
-  id: 1,
-  method: 'initialize',
-  params: { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'launcher-smoke', version: '1' } },
-}) + '\n';
 
 function run(command, args, options = {}) {
   const result = spawnSync(command, args, {
@@ -42,14 +38,6 @@ function runNpm(command, args, options) {
   return run(process.execPath, [entry, ...args], options);
 }
 
-function checkInitialize(result) {
-  const reply = JSON.parse(result.stdout);
-  assert.equal(reply.jsonrpc, '2.0');
-  assert.equal(reply.id, 1);
-  assert.equal(reply.result.protocolVersion, '2025-03-26');
-  assert.deepEqual(reply.result.serverInfo, { name: '9lives', title: '9lives Go runner', version });
-}
-
 try {
   // npm 12 keys this report by package name; earlier versions return a list.
   const [packed] = Object.values(JSON.parse(runNpm('npm', ['pack', '--json', '--ignore-scripts', join(root, 'packages', 'cli')]).stdout));
@@ -57,19 +45,22 @@ try {
   const pack = `9l-cli-${version}.tgz`;
   runNpm('npm', ['install', '--offline', '--ignore-scripts', `./${pack}`]);
 
-  // Exercise the same npx argument vector shown in the MCP client examples.
-  // Local installation from the tarball satisfies the versioned npx request.
-  const args = ['--offline', '-y', `@9l/cli@${version}`, 'mcp'];
-  const first = runNpm('npx', args, { input: initialize });
-  checkInitialize(first);
+  // Exercise the command a client builds from server.json, which is also the
+  // one shown in the MCP client examples. Local installation from the tarball
+  // satisfies the versioned npx request.
+  const [runtime, ...registryArgs] = invocation(checkContract());
+  assert.deepEqual([runtime, ...registryArgs], ['npx', '-y', `@9l/cli@${version}`, 'mcp']);
+  const args = ['--offline', ...registryArgs];
+  const first = runNpm('npx', args, { input: requests });
+  checkReplies(first.stdout, version);
   assert.match(first.stderr, /downloading and verifying/);
   // NODE_OPTIONS parses quoted backslashes as escapes, including on Windows.
   const preload = JSON.stringify(join(__dirname, 'network.cjs'));
   const second = runNpm('npx', args, {
-    input: initialize,
+    input: requests,
     env: { ...environment, NODE_OPTIONS: `--require=${preload}`, NINELIVES_TEST_ASSETS: '' },
   });
-  checkInitialize(second);
+  checkReplies(second.stdout, version);
   assert.doesNotMatch(second.stderr, /downloading and verifying/);
 
   const installed = windows
@@ -80,8 +71,8 @@ try {
     ? join(environment.NINELIVES_INSTALL_DIR, `v${version}-9l-windows-${process.arch === 'x64' ? 'amd64' : 'arm64'}`, '9l.exe')
     : join(environment.NINELIVES_INSTALL_DIR, '9l');
   assert.equal(run(binary, ['--version']).stdout.trim(), `9l ${version} (Go runner)`);
-  checkInitialize(run(binary, ['mcp'], { input: initialize }));
-  console.log(`Verified ${process.platform}/${process.arch} v${version}, both MCP initialize paths and the offline npm rerun`);
+  checkReplies(run(binary, ['mcp'], { input: requests }).stdout, version);
+  console.log(`Verified ${process.platform}/${process.arch} v${version}, initialize and tools/list on both MCP paths, and the offline npm rerun`);
 } finally {
   fs.rmSync(directory, { force: true, recursive: true });
 }
