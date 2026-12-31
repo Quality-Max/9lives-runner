@@ -578,6 +578,58 @@ func TestInterruptedBuildIsTrackedUntilTheWindowEnds(t *testing.T) {
 	}
 }
 
+func TestUnconfirmedPreparationSurvivesCleanup(t *testing.T) {
+	t.Parallel()
+	for _, invalid := range []string{"unreadable", "malformed"} {
+		t.Run(invalid, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			engine, d, id := interrupted(t)
+			entry, err := engine.store.open(preparationsDir, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if invalid == "unreadable" {
+				err = entry.root.Mkdir(preparationFile, 0o700)
+			} else {
+				err = writeFile(entry.root, preparationFile, []byte("{}"))
+			}
+			entry.close()
+			if err != nil {
+				t.Fatal(err)
+			}
+			results, err := engine.Reconcile(ctx, "")
+			if err != nil || len(results) != 1 || results[0].ID != id || code(results[0].Err) != "cleanup-unknown" {
+				t.Fatalf("reconcile lost the recovery handle: %+v %v", results, err)
+			}
+			if err := engine.Discard(ctx, id); code(err) != "cleanup-unknown" {
+				t.Fatalf("discard: %v", err)
+			}
+			// A temporary read error may have hidden a completed preparation.
+			// Leave its images alone until its state is known.
+			d.mu.Lock()
+			d.add("image", "late", map[string]string{preparationLabel: id})
+			d.mu.Unlock()
+			results, err = engine.Reconcile(ctx, "")
+			if err != nil || len(results) != 1 || code(results[0].Err) != "cleanup-unknown" || len(d.left()) != 1 {
+				t.Fatalf("reconcile of a late image: %+v %v", results, err)
+			}
+			entry, err = engine.store.open(preparationsDir, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = entry.root.Remove(preparationFile)
+			entry.close()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := engine.Discard(ctx, id); code(err) != "cleanup-unknown" || len(d.left()) != 0 {
+				t.Fatalf("did not resume recovery: %v", err)
+			}
+		})
+	}
+}
+
 // The outcome of these builds is known, so an empty listing is enough.
 func TestSettledBuildsAreForgottenAtOnce(t *testing.T) {
 	t.Parallel()

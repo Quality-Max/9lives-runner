@@ -386,8 +386,12 @@ const minimumPartialValue = 4
 
 // RedactValues replaces every occurrence of the exact values, including
 // occurrences that overlap. unfinished text can end inside a value; its start
-// is then removed too.
+// is then removed too. If the match list would exceed its budget, withhold
+// the whole diagnostic instead of printing a partly checked result.
 func RedactValues(text string, values []string, unfinished bool) string {
+	// A repeated single byte can match at every position for every entry
+	// in the recipe. Keep at most 64 KiB of spans on 64-bit hosts.
+	const maxMatches = 4096
 	type span struct{ start, end int }
 	var spans []span
 	for _, value := range values {
@@ -399,12 +403,18 @@ func RedactValues(text string, values []string, unfinished bool) string {
 			if at < 0 {
 				break
 			}
+			if len(spans) == maxMatches {
+				return "[REDACTED]"
+			}
 			spans = append(spans, span{from + at, from + at + len(value)})
 			from += at + 1
 		}
 		if unfinished {
 			for size := min(len(value)-1, len(text)); size >= minimumPartialValue; size-- {
 				if strings.HasSuffix(text, value[:size]) {
+					if len(spans) == maxMatches {
+						return "[REDACTED]"
+					}
 					spans = append(spans, span{len(text) - size, len(text)})
 					break
 				}

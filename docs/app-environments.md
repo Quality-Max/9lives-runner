@@ -329,7 +329,9 @@ recipe's secrets are removed from each whole line before it is prefixed or
 split. For that, a line appears once it is complete, and one longer than
 64 KiB is withheld with a note. The stream never holds the smoke back: output
 that does not fit is dropped and counted, together with the rest of a line
-that lost a part. An encoded or reformatted secret is not recognized.
+that lost a part. If a line or diagnostic tail contains more than 4096
+matches of scoped values, 9l withholds it in full to bound redaction memory.
+An encoded or reformatted secret is not recognized.
 
 **The smoke** runs like `9l run`, on your machine with your account. The
 approved inputs are captured again before it is handed to the runner, again
@@ -388,6 +390,9 @@ they find, keep the ID and report `cleanup-unknown` with exit 3 for seven days
 from the first of these calls. The first call after that forgets the build, if
 Docker confirms that no image is left. A finished preparation, or a build that
 was refused or failed, is forgotten as soon as its images are gone.
+If a preparation record exists but cannot be read or validated, both commands
+report `cleanup-unknown` and preserve the ID and images. Restore access or
+repair the record before retrying cleanup.
 
 | Exit | Meaning |
 | --- | --- |

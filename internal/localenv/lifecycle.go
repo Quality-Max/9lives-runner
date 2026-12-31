@@ -581,8 +581,5 @@ func (e *Engine) unfinished(ctx context.Context, id string) error {
 		return err
 	}
 	defer lease.Close()
-	if _, err := e.preparation(id); err == nil {
-		return nil // finished meanwhile
-	}
-	return e.forget(ctx, entry)
+	return e.forget(ctx, entry, false)
 }

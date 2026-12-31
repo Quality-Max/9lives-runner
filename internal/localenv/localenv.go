@@ -492,6 +492,10 @@ func (e *Engine) preparation(id string) (appenv.Preparation, error) {
 		return appenv.Preparation{}, err
 	}
 	defer entry.close()
+	return entry.preparation()
+}
+
+func (entry *entry) preparation() (appenv.Preparation, error) {
 	raw, err := readRecord(entry.root, preparationFile)
 	if err != nil {
 		return appenv.Preparation{}, err
@@ -548,7 +552,7 @@ func (e *Engine) Discard(ctx context.Context, id string) error {
 		return err
 	}
 	defer lease.Close()
-	return e.forget(ctx, entry)
+	return e.forget(ctx, entry, true)
 }
 
 // recoveryFile exists once somebody tried to clean up a build that has no
@@ -567,13 +571,22 @@ type recovery struct {
 // caller holds. After an interrupted build an empty listing proves nothing:
 // the daemon may publish the image later. The entry then stays, and the
 // cleanup unknown, for keepStopped from the first call.
-func (e *Engine) forget(ctx context.Context, entry *entry) error {
+func (e *Engine) forget(ctx context.Context, entry *entry, discard bool) error {
+	// Decide under the lease. Only an absent record means unfinished.
+	// Reconciliation must leave a completed preparation for its owner.
+	_, status := entry.preparation()
+	switch {
+	case status == nil && !discard:
+		return nil
+	case status != nil && !errors.Is(status, os.ErrNotExist):
+		return problem("cleanup-unknown", "cannot verify the preparation record; restore access or repair the record and retry")
+	}
 	docker, err := e.connect(ctx)
 	if err != nil {
 		return err
 	}
 	var until time.Time
-	if _, err := readRecord(entry.root, preparationFile); errors.Is(err, os.ErrNotExist) {
+	if status != nil {
 		found := recovery{}
 		raw, err := readRecord(entry.root, recoveryFile)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -40,6 +41,12 @@ func TestLiveSecretsAcrossEveryChunkBoundary(t *testing.T) {
 }
 
 func TestLiveSecretsAroundTheLineBounds(t *testing.T) {
+	// This checks the emitted bytes. Keep host scheduling delays out of
+	// the drain timeout, which has its own slow and blocked writer tests.
+	synctest.Test(t, checkLiveSecretBounds)
+}
+
+func checkLiveSecretBounds(t *testing.T) {
 	for _, size := range []int{12, liveLineLimit - 1, liveLineLimit, liveLineLimit + 1, 32 << 10} {
 		for _, before := range []int{0, liveLineLimit - 5, liveLineLimit, liveSecretLine - size} {
 			for _, read := range []int{4096, 32 << 10} {
@@ -54,14 +61,19 @@ func TestLiveSecretsAroundTheLineBounds(t *testing.T) {
 					write("\nnext " + name + "\n")
 				}
 				attempt.close()
-				got := out.text()
-				if strings.Contains(got, "canary") || strings.Count(got, "[REDACTED]") > 2 || strings.Count(got, "x") != 2*(before+1) ||
-					!strings.Contains(got, "[job-001 stdout] next stdout\n") || !strings.Contains(got, "[job-001 stderr] next stderr\n") {
-					t.Fatalf("size %d after %d in reads of %d: %d bytes, %.80q", size, before, read, len(got), got)
-				}
+				// The output boundary may split even the redaction marker.
+				var streams = map[string]*strings.Builder{"stdout": {}, "stderr": {}}
 				for _, written := range out.lines() {
-					if len(written) > liveLineLimit+len("[job-001 stdout] \n") {
-						t.Fatalf("a written line has %d bytes", len(written))
+					prefix, body, ok := strings.Cut(written, "] ")
+					dst := streams[strings.TrimPrefix(prefix, "[job-001 ")]
+					if !ok || dst == nil || !strings.HasSuffix(body, "\n") || len(body) > liveLineLimit+1 {
+						t.Fatalf("malformed line of %d bytes", len(written))
+					}
+					dst.WriteString(strings.TrimSuffix(body, "\n"))
+				}
+				for name, got := range streams {
+					if got.String() != strings.Repeat("x", before)+"[REDACTED]next "+name {
+						t.Fatalf("%s size %d after %d in reads of %d: wrong output (%d bytes)", name, size, before, read, got.Len())
 					}
 				}
 			}
@@ -219,6 +231,9 @@ func TestRedactValues(t *testing.T) {
 		{"ends with secr", []string{"secret"}, true, "ends with [REDACTED]"},
 		{"ends with secr", []string{"secret"}, false, "ends with secr"},
 		{"nothing", []string{"", "secret"}, true, "nothing"},
+		// Exhaustion must also withhold the value not yet examined.
+		{"before " + strings.Repeat("x", 4097) + " after", []string{"x", "after"}, false, "[REDACTED]"},
+		{strings.Repeat("x", 4096) + " unfinished", []string{"x", "unfinished-value"}, true, "[REDACTED]"},
 	} {
 		if got := RedactValues(test.text, test.values, test.unfinished); got != test.want {
 			t.Errorf("%q: %q", test.text, got)
