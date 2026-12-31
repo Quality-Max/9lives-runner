@@ -20,6 +20,23 @@ export type CheckCoverage = {
   examined?: number;
 };
 
+/**
+ * The document a scan measured, when it is not the requested address: after a
+ * redirect, a script's navigation or a changed query or fragment. A 200 answer
+ * can be a sign-in page, so only this tells which page the findings describe.
+ */
+export type MeasuredDocument = {
+  /** The declared application and the route in it, or else the page's address. */
+  project?: string;
+  route?: string;
+  page?: string;
+  scheme?: string;
+  /** URL parts that may choose the page. Their values are never recorded. */
+  unnamed?: Array<'query' | 'fragment' | 'path parameter'>;
+  /** The address changed again while the checks ran, or was no web page. */
+  moved?: boolean;
+};
+
 export type ScanCoverage = {
   /** False when any requested check is incomplete. */
   complete: boolean;
@@ -31,6 +48,8 @@ export type ScanCoverage = {
     loaded: boolean;
     /** The network went quiet; false for a page that keeps polling. */
     networkIdle: boolean;
+    /** Absent when the requested address was measured. */
+    document?: MeasuredDocument;
   };
   checks: CheckCoverage[];
 };
@@ -45,6 +64,10 @@ export class CoverageRecorder {
 
   page(httpStatus: number | undefined, loaded: boolean, networkIdle: boolean): void {
     this.pageState = { served: httpStatus !== undefined && httpStatus < 400, ...(httpStatus === undefined ? {} : { httpStatus }), loaded, networkIdle };
+  }
+
+  document(measured: MeasuredDocument | undefined): void {
+    if (measured) this.pageState = { ...this.pageState, document: measured };
   }
 
   /**

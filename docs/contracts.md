@@ -355,7 +355,9 @@ Validate a document with the schema of the release in its `tool.version`: a
 later release may add an optional member and keep the version. `evidence`,
 `metrics`, `scoring` and the baseline's own findings in `delta.fixed` and
 `delta.notCompared` stay open. The schema also ties members to the verdict: a
-`PASS` has complete coverage and no violation, a `FAIL` names its violations.
+`PASS` has complete coverage, a complete comparison if a baseline was given and
+no violation, a `FAIL` names its violations, and `delta` is present exactly when
+`comparison.baseline.matchedBy` is not `none`.
 `--baseline` accepts version 1 and results written before the version existed,
 and refuses any other version with exit 2 rather than treating it as empty.
 The `scan_url` MCP tool returns the same observations without `tool`, `scope`,

@@ -33,6 +33,8 @@ type pageCoverage struct {
 	HTTPStatus  *int  `json:"httpStatus,omitempty"`
 	Loaded      *bool `json:"loaded"`
 	NetworkIdle *bool `json:"networkIdle"`
+
+	Document *scanresult.MeasuredDocument `json:"document,omitempty"`
 }
 
 type scanCoverage struct {
@@ -46,18 +48,33 @@ type scanFinding struct {
 	Severity string  `json:"severity"`
 	Category string  `json:"category"`
 	Message  string  `json:"message"`
+	Rule     string  `json:"rule"`
+	Instance string  `json:"instance"`
 }
+
+// key identifies a finding within one result and its delta. Two findings can
+// share an id, which ignores the case of a path, but never an instance.
+func (f *scanFinding) key() string {
+	if f.Instance != "" {
+		return "instance " + f.Instance
+	}
+	return "id " + *f.ID
+}
+
+type scanFindingChange = scanresult.Change
 
 type scanEvidence struct {
 	Checks       []string        `json:"checks"`
 	FindingCount *int            `json:"findingCount"`
 	Findings     *[]*scanFinding `json:"findings"`
 	Coverage     *scanCoverage   `json:"coverage"`
+	Comparison   *scanComparison `json:"comparison"`
 	Delta        *struct {
-		New         *[]*scanFinding `json:"new"`
-		Unchanged   *[]*scanFinding `json:"unchanged"`
-		Fixed       *[]*scanFinding `json:"fixed"`
-		NotCompared []*scanFinding  `json:"notCompared"`
+		New         *[]*scanFinding     `json:"new"`
+		Unchanged   *[]*scanFinding     `json:"unchanged"`
+		Fixed       *[]*scanFinding     `json:"fixed"`
+		NotCompared []*scanFinding      `json:"notCompared"`
+		Changed     []scanFindingChange `json:"changed"`
 	} `json:"delta"`
 }
 
@@ -65,8 +82,9 @@ type scanEvidence struct {
 // names without regard to case and keeps the last of several, so another
 // spelling of one could replace it.
 var scanFieldNames = []string{
-	"version", "tool", "verdict", "verdictReasons", "policy", "violations", "summary", "limitations", "scope", "url", "score", "rule", "checks", "coverage", "complete", "page", "served", "httpStatus", "loaded", "networkIdle",
+	"version", "tool", "verdict", "verdictReasons", "policy", "violations", "summary", "limitations", "scope", "url", "score", "checks", "coverage", "complete", "page", "served", "httpStatus", "loaded", "networkIdle",
 	"check", "status", "reason", "limits", "total", "examined", "findingCount", "findings", "id", "severity", "category", "message", "delta", "new", "unchanged", "fixed", "notCompared",
+	"rule", "instance", "changed", "previousSeverity", "previousMessage", "comparison", "context", "rules", "project", "route", "mapped", "unnamed", "scheme", "auth", "state", "label", "viewport", "width", "height", "settings", "maxLinks", "weightBudget", "baseline", "matchedBy", "document", "moved",
 }
 
 // unambiguousJSON returns the top-level fields of the one object in data. It
@@ -134,17 +152,24 @@ func readScanEvidence(data []byte) (scanEvidence, error) {
 			return evidence, errScanEvidence
 		}
 	}
-	ids := map[string]*scanFinding{}
+	if evidence.Comparison != nil && !validContext(evidence.Comparison.Context) {
+		return evidence, errScanEvidence
+	}
+	identified := evidence.Comparison != nil && evidence.Comparison.Context.Version == comparisonVersion
+	current := map[string]*scanFinding{}
 	for _, finding := range *evidence.Findings {
-		if !finding.valid() || finding.ID == nil || ids[*finding.ID] != nil {
+		if !finding.valid() || finding.ID == nil || current[finding.key()] != nil {
+			return evidence, errScanEvidence
+		}
+		if identified && (!scanresult.KnownRule(finding.Rule) || !scanresult.ValidInstance(finding.Instance)) {
 			return evidence, errScanEvidence
 		}
 		if status := statuses[scanresult.CheckOf(finding.Category)]; status == "" || status == "not_run" {
 			return evidence, errScanEvidence
 		}
-		ids[*finding.ID] = finding
+		current[finding.key()] = finding
 	}
-	if evidence.Delta != nil && !evidence.deltaAgrees(ids) {
+	if evidence.Delta != nil && !evidence.deltaAgrees(current) {
 		return evidence, errScanEvidence
 	}
 	return evidence, nil
@@ -154,7 +179,7 @@ func readScanEvidence(data []byte) (scanEvidence, error) {
 // impossible.
 func (c scanCoverage) statuses() (map[string]string, bool) {
 	page := c.Page
-	if c.Complete == nil || page.Served == nil || page.Loaded == nil || page.NetworkIdle == nil {
+	if !validDocument(page.Document) || c.Complete == nil || page.Served == nil || page.Loaded == nil || page.NetworkIdle == nil {
 		return nil, false
 	}
 	if page.HTTPStatus != nil && (*page.HTTPStatus < 100 || *page.HTTPStatus > 599) {
@@ -212,17 +237,34 @@ func (e scanEvidence) deltaAgrees(current map[string]*scanFinding) bool {
 	}
 	compared := map[string]bool{}
 	for _, finding := range slices.Concat(*e.Delta.New, *e.Delta.Unchanged) {
-		if !finding.valid() || finding.ID == nil || compared[*finding.ID] {
+		if !finding.valid() || finding.ID == nil || compared[finding.key()] {
 			return false
 		}
-		actual := current[*finding.ID]
+		actual := current[finding.key()]
 		if actual == nil || actual.Category != finding.Category || actual.Message != finding.Message || actual.Severity != finding.Severity {
 			return false
 		}
-		compared[*finding.ID] = true
+		compared[finding.key()] = true
 	}
 	if len(compared) != len(current) {
 		return false
+	}
+	unchanged := map[string]*scanFinding{}
+	for _, finding := range *e.Delta.Unchanged {
+		unchanged[finding.key()] = finding
+	}
+	for _, change := range e.Delta.Changed {
+		key := (&scanFinding{ID: &change.ID, Instance: change.Instance}).key()
+		finding := unchanged[key]
+		if finding == nil || finding.Severity != string(change.Severity) || finding.Message != change.Message || !slices.Contains(scanresult.Severities, change.PreviousSeverity) ||
+			(change.Severity == change.PreviousSeverity && change.Message == change.PreviousMessage) {
+			return false
+		}
+		delete(unchanged, key)
+	}
+	// Findings of a baseline without instances are matched by id.
+	for _, finding := range current {
+		compared["id "+*finding.ID] = true
 	}
 	// A baseline item absent from this scan can only be fixed if its
 	// check ran to completion and examined the entire set.
@@ -230,18 +272,36 @@ func (e scanEvidence) deltaAgrees(current map[string]*scanFinding) bool {
 	for _, entry := range e.Coverage.Checks {
 		covered[entry.Check] = entry.Status == "completed" && (entry.Total == nil || *entry.Total == *entry.Examined)
 	}
+	// A link that gave no answer may still be broken.
+	for _, finding := range *e.Findings {
+		if finding.Rule == "links/no-answer" {
+			covered["links"] = false
+		}
+	}
+	// A baseline from before the comparison context cannot show a fix.
+	if comparison := e.comparison(); comparison != nil && comparison.MatchedBy == scanresult.ByWording {
+		clear(covered)
+	}
 	for _, group := range []struct {
 		items []*scanFinding
 		fixed bool
 	}{{*e.Delta.Fixed, true}, {e.Delta.NotCompared, false}} {
 		for _, finding := range group.items {
-			if !finding.valid() || finding.ID == nil || compared[*finding.ID] || covered[scanresult.CheckOf(finding.Category)] != group.fixed {
+			if !finding.valid() || finding.ID == nil || compared[finding.key()] || covered[scanresult.CheckOf(finding.Category)] != group.fixed {
 				return false
 			}
-			compared[*finding.ID] = true
+			compared[finding.key()] = true
 		}
 	}
 	return true
+}
+
+// comparison is how the result was compared with a baseline, or nil.
+func (e scanEvidence) comparison() *baselineComparison {
+	if e.Comparison == nil {
+		return nil
+	}
+	return e.Comparison.Baseline
 }
 
 // coverageReason matches the reasons the helper gives for an unfinished check.

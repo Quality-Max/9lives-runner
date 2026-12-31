@@ -162,10 +162,13 @@ var mcpTools = []map[string]any{
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": mergeProperties(pageProperties, map[string]any{
-				"checks":     map[string]any{"type": "array", "minItems": 1, "items": map[string]any{"type": "string", "enum": browsercheck.Checks}, "description": "Checks to run (default: all)"},
-				"baseline":   map[string]any{"type": []string{"string", "object"}, "description": "A previous JSON result or a path to one; adds a delta of new, fixed and unchanged findings"},
-				"max_links":  map[string]any{"type": "integer", "minimum": 0, "maximum": 250, "description": "Links to check (default 50)"},
-				"screenshot": map[string]any{"type": "boolean", "description": "Write a screenshot to a temporary file"},
+				"checks":       map[string]any{"type": "array", "minItems": 1, "items": map[string]any{"type": "string", "enum": browsercheck.Checks}, "description": "Default: all"},
+				"baseline":     map[string]any{"type": []string{"string", "object"}, "description": "Earlier JSON result or its path; adds a delta, or comparison reasons for none"},
+				"environment":  map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}, "description": "App name to base URL, to compare previews"},
+				"route":        map[string]any{"type": "string", "description": "Logical path, if the query picks the page"},
+				"auth_context": map[string]any{"type": "string", "description": "Role label, never a credential"},
+				"max_links":    map[string]any{"type": "integer", "minimum": 0, "maximum": 250, "description": "Links to check (default 50)"},
+				"screenshot":   map[string]any{"type": "boolean", "description": "Save a temporary screenshot"},
 				"weight_budget": map[string]any{
 					"type": "object",
 					"properties": map[string]any{
@@ -177,8 +180,8 @@ var mcpTools = []map[string]any{
 					},
 					"additionalProperties": false,
 				},
-				"format":       map[string]any{"type": "string", "enum": []string{"json", "markdown", "issue"}, "description": "markdown is a graded report, issue one tracker-ready block per finding (default json)"},
-				"min_severity": map[string]any{"type": "string", "enum": severities, "description": "With format issue, the lowest severity to include"},
+				"format":       map[string]any{"type": "string", "enum": []string{"json", "markdown", "issue"}, "description": "markdown is a graded report, issue one tracker block per finding (default json)"},
+				"min_severity": map[string]any{"type": "string", "enum": severities, "description": "Lowest severity for issue"},
 			}),
 			"required":             []string{"url"},
 			"additionalProperties": false,

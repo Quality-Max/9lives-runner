@@ -37,6 +37,10 @@ type scanDecision struct {
 	usable bool
 	// complete is true when every requested check finished, whatever the verdict.
 	complete bool
+	// comparison is how the scan was compared with a baseline, or nil.
+	comparison *baselineComparison
+	// escalated counts unchanged findings that are more severe than in the baseline.
+	escalated int
 }
 
 // incompleteScan is the decision for a scan without evidence to judge.
@@ -65,7 +69,9 @@ func decideScan(policy scanPolicy, required []string, linksExcluded bool, raw js
 	if err == nil {
 		evidence, err = readScanEvidence(raw)
 	}
-	if err == nil && (len(evidence.Checks) != len(d.required) || (policy.FailOnNew && evidence.Delta == nil)) {
+	comparison := evidence.comparison()
+	compared := comparison == nil && policy.FailOnNew || comparison != nil && comparison.MatchedBy != scanresult.NotMatched
+	if err == nil && (len(evidence.Checks) != len(d.required) || (compared && evidence.Delta == nil) || (!compared && comparison != nil && evidence.Delta != nil)) {
 		err = errScanEvidence
 	}
 	if err != nil {
@@ -84,7 +90,19 @@ func decideScan(policy scanPolicy, required []string, linksExcluded bool, raw js
 	if len(gaps) == 0 && !evidence.Coverage.ran() {
 		gaps = append(gaps, "no check ran")
 	}
-	d.usable, d.complete = true, len(gaps) == 0
+	if comparison != nil {
+		for _, reason := range comparison.Reasons {
+			gaps = append(gaps, "comparison: "+reason)
+		}
+	}
+	d.usable, d.complete, d.comparison = true, len(gaps) == 0, comparison
+	if evidence.Delta != nil {
+		for _, change := range evidence.Delta.Changed {
+			if change.Escalated() {
+				d.escalated++
+			}
+		}
+	}
 
 	var violations []string
 	violating := map[string]bool{}
@@ -93,7 +111,7 @@ func decideScan(policy scanPolicy, required []string, linksExcluded bool, raw js
 		for _, finding := range *evidence.Findings {
 			if slices.Index(severities, finding.Severity) <= threshold {
 				above++
-				violating[*finding.ID] = true
+				violating[finding.key()] = true
 			}
 		}
 		d.Policy.AtOrAbove = &above
@@ -101,10 +119,10 @@ func decideScan(policy scanPolicy, required []string, linksExcluded bool, raw js
 			violations = append(violations, fmt.Sprintf("%d finding(s) at or above %s", above, policy.FailOn))
 		}
 	}
-	if policy.FailOnNew {
+	if policy.FailOnNew && evidence.Delta != nil {
 		fresh := len(*evidence.Delta.New)
 		for _, finding := range *evidence.Delta.New {
-			violating[*finding.ID] = true
+			violating[finding.key()] = true
 		}
 		d.Policy.NewFindings = &fresh
 		if fresh > 0 {
@@ -113,8 +131,8 @@ func decideScan(policy scanPolicy, required []string, linksExcluded bool, raw js
 	}
 
 	for _, finding := range *evidence.Findings {
-		if violating[*finding.ID] {
-			d.Policy.Violations = append(d.Policy.Violations, *finding.ID)
+		if violating[finding.key()] {
+			d.Policy.Violations = append(d.Policy.Violations, finding.Instance)
 		}
 	}
 
@@ -186,14 +204,20 @@ func (d scanDecision) summary() string {
 		rules = append(rules, "no new finding since baseline")
 	}
 	if len(rules) == 0 {
-		return scanPass + ": the requested checks completed; without --fail-on or --fail-on-new, findings are not judged"
+		rules = append(rules, "without --fail-on or --fail-on-new, findings are not judged")
+	}
+	if d.escalated > 0 {
+		rules = append(rules, fmt.Sprintf("%d unchanged finding(s) more severe than in the baseline", d.escalated))
 	}
 	return scanPass + ": the requested checks completed; " + strings.Join(rules, "; ")
 }
 
 // annotate adds the verdict to the rendered report.
-func (d scanDecision) annotate(text, format string) string {
+func (d scanDecision) annotate(text, format string, document scanresult.Document) string {
 	line := d.markdownLine()
+	if comparison := comparisonLine(document); comparison != "" {
+		line += "\n\n" + comparison
+	}
 	if format == "issue" {
 		return d.commentLine() + text
 	}
@@ -201,6 +225,25 @@ func (d scanDecision) annotate(text, format string) string {
 		return title + "\n\n" + line + "\n\n" + rest
 	}
 	return line + "\n\n" + text
+}
+
+// comparisonLine says in the Markdown report how a baseline was used. The
+// reasons for an incomplete comparison are in the result line above it.
+func comparisonLine(document scanresult.Document) string {
+	baseline := document.BaselineComparison()
+	if baseline == nil {
+		return ""
+	}
+	line := "**Baseline comparison:** " + string(baseline.Status)
+	switch {
+	case baseline.MatchedBy == scanresult.NotMatched:
+		line = "**Baseline comparison:** ⚠️ incomplete, no finding was compared"
+	case baseline.MatchedBy == scanresult.ByWording:
+		line = "**Baseline comparison:** ⚠️ incomplete, findings were matched by their wording only"
+	case baseline.Status != scanresult.Compared:
+		line = "**Baseline comparison:** ⚠️ incomplete"
+	}
+	return strings.Join(append([]string{line}, baseline.Limits...), "; ")
 }
 
 // emptyReport is the rendered form of emptyDocument.
@@ -244,18 +287,18 @@ func uniqueStrings(values []string) []string {
 	return unique
 }
 
-func checkBaselineFile(path string) error {
+func readBaselineFile(path string) ([]byte, error) {
 	file, err := os.Open(path)
 	if err != nil {
-		return toolError{"baseline could not be read"}
+		return nil, toolError{"baseline could not be read"}
 	}
 	defer file.Close()
 	data, err := io.ReadAll(io.LimitReader(file, maxBaselineBytes+1))
 	if err != nil {
-		return toolError{"baseline could not be read"}
+		return nil, toolError{"baseline could not be read"}
 	}
 	if len(data) > maxBaselineBytes {
-		return toolError{"baseline exceeds the 10 MB safety limit"}
+		return nil, toolError{"baseline exceeds the 10 MB safety limit"}
 	}
-	return checkBaseline(data)
+	return data, nil
 }

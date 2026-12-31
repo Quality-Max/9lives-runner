@@ -66,11 +66,15 @@ type sarifFile struct {
 			PartialFingerprints map[string]string
 			BaselineState       string
 			Locations           []map[string]any
-			Properties          struct{ ViolatesPolicy bool }
+			Properties          struct {
+				ViolatesPolicy   bool
+				PreviousSeverity string
+			}
 		}
 		Properties struct {
-			Verdict string
-			Summary scanresult.Summary
+			Verdict    string
+			Summary    scanresult.Summary
+			Comparison *scanresult.Comparison
 		}
 	}
 }
@@ -108,7 +112,7 @@ func agree(t *testing.T, scan scanresult.Document, cases junitFile, log sarifFil
 	if run.Properties.Verdict != string(scan.Verdict) || fmt.Sprint(run.Properties.Summary.Checks) != fmt.Sprint(scan.Summary.Checks) || run.Tool.Driver.Version != scan.Tool.Version {
 		t.Errorf("SARIF properties %+v, scan %s %+v", run.Properties, scan.Verdict, scan.Summary)
 	}
-	if run.Invocations[0].ExecutionSuccessful != (scan.Coverage.Complete && scan.Verdict != scanIncomplete) {
+	if run.Invocations[0].ExecutionSuccessful != (scan.Coverage.Complete && !scan.ComparisonGap() && scan.Verdict != scanIncomplete) {
 		t.Errorf("executionSuccessful %v for %s, coverage %+v", run.Invocations[0].ExecutionSuccessful, scan.Verdict, scan.Coverage)
 	}
 	if (cases.Failures > 0) != (scan.Verdict == scanFail) || (scan.Verdict == scanPass && cases.Errors > 0) || (scan.Verdict == scanIncomplete && cases.Errors == 0) {
@@ -136,6 +140,7 @@ func agree(t *testing.T, scan scanresult.Document, cases junitFile, log sarifFil
 			t.Errorf("%s is %s: JUnit suite %v, SARIF notification %q", check.Check, check.Status, found, notified)
 		}
 	}
+	agreeOnComparison(t, scan, cases, log)
 	var findings []scanresult.Finding
 	if scan.Findings != nil {
 		findings = *scan.Findings
@@ -146,8 +151,15 @@ func agree(t *testing.T, scan scanresult.Document, cases junitFile, log sarifFil
 	states := map[scanresult.Movement]string{scanresult.New: "new", scanresult.Accepted: "unchanged"}
 	for index, finding := range findings {
 		result := run.Results[index]
+		state, previous := states[scan.Movement(finding.Instance)], ""
+		if change := scan.Changed(finding.Instance); change != nil {
+			state, previous = "updated", string(change.PreviousSeverity)
+		}
+		if result.PartialFingerprints[sarif.InstanceName] != finding.Instance || result.Properties.PreviousSeverity != previous {
+			t.Errorf("finding %+v, SARIF %+v", finding, result)
+		}
 		if result.RuleID != finding.Rule || run.Tool.Driver.Rules[result.RuleIndex].ID != finding.Rule || result.PartialFingerprints[sarif.FingerprintName] != finding.ID ||
-			result.BaselineState != states[scan.Movement(finding.ID)] || result.Properties.ViolatesPolicy != scan.Violates(finding.ID) || result.RuleID == finding.ID {
+			result.BaselineState != state || result.Properties.ViolatesPolicy != scan.Violates(finding.Instance) || result.RuleID == finding.ID {
 			t.Errorf("finding %+v, SARIF %+v", finding, result)
 		}
 		for _, location := range result.Locations {
@@ -157,15 +169,70 @@ func agree(t *testing.T, scan scanresult.Document, cases junitFile, log sarifFil
 		}
 		failures, listed := 0, 0
 		for _, suite := range cases.Suites {
-			listed += strings.Count(suite.Cases[0].SystemOut, " "+finding.ID+":")
+			listed += strings.Count(suite.Cases[0].SystemOut, " "+finding.Instance+":")
 			for _, each := range suite.Cases {
-				if each.Failure != nil && strings.HasSuffix(each.Name, "["+finding.ID+"]") {
+				if each.Failure != nil && strings.HasSuffix(each.Name, "["+finding.Instance+"]") {
 					failures++
 				}
 			}
 		}
-		if violates := scan.Violates(finding.ID); failures+listed != 1 || (failures == 1) != violates {
+		if violates := scan.Violates(finding.Instance); failures+listed != 1 || (failures == 1) != violates {
 			t.Errorf("finding %s violates: %v; %d JUnit failure(s), listed %d time(s)", finding.ID, violates, failures, listed)
+		}
+	}
+}
+
+// agreeOnComparison checks that JUnit and SARIF state an incomplete comparison
+// with its reasons exactly when the result does.
+func agreeOnComparison(t *testing.T, scan scanresult.Document, cases junitFile, log sarifFile) {
+	t.Helper()
+	recorded, _ := json.Marshal(scan.Comparison)
+	repeated, _ := json.Marshal(log.Runs[0].Properties.Comparison)
+	if !bytes.Equal(recorded, repeated) {
+		t.Errorf("comparison %s, SARIF %s", recorded, repeated)
+	}
+	stated, notified := "", 0
+	for _, suite := range cases.Suites {
+		if suite.Name == "9l scan baseline" && suite.Cases[0].Error != nil {
+			stated = suite.Cases[0].Error.Message
+		}
+	}
+	for _, each := range log.Runs[0].Invocations[0].ToolExecutionNotifications {
+		if each.Properties.Check == "baseline" && each.Level == "error" {
+			notified++
+		}
+	}
+	var reasons []string
+	if scan.ComparisonGap() {
+		reasons = scan.BaselineComparison().Reasons
+	}
+	if (stated != "") != (len(reasons) > 0) || !strings.Contains(stated, strings.Join(reasons, "; ")) || notified != len(reasons) {
+		t.Errorf("reasons %q, JUnit %q, %d SARIF notification(s)", reasons, stated, notified)
+	}
+}
+
+// agreeInMarkdown checks that the report on the terminal states the same
+// comparison and movement as the result.
+func agreeInMarkdown(t *testing.T, scan scanresult.Document, text string) {
+	t.Helper()
+	baseline := scan.BaselineComparison()
+	if strings.Contains(text, "**Baseline comparison:** compared") != (baseline != nil && !scan.ComparisonGap()) ||
+		strings.Contains(text, "**Baseline comparison:** ⚠️ incomplete") != scan.ComparisonGap() || strings.Contains(text, "**Since baseline:**") != (scan.Delta != nil) {
+		t.Errorf("comparison %+v, report %s", baseline, text)
+	}
+	if scan.ComparisonGap() {
+		for _, reason := range baseline.Reasons {
+			if !strings.Contains(text, reason) {
+				t.Errorf("the report does not say %q", reason)
+			}
+		}
+	}
+	if scan.Delta == nil {
+		return
+	}
+	for label, count := range map[string]int{"New": len(scan.Delta.New), "Accepted": len(scan.Delta.Unchanged), "Fixed": len(scan.Delta.Fixed), "Not compared": len(scan.Delta.NotCompared), "Changed": len(scan.Delta.Changed)} {
+		if got := strings.Count(text, "\n- "+label+":") + strings.Count(text, "\n- "+label+" ("); got != count {
+			t.Errorf("%d %s in the report, %d in the result", got, label, count)
 		}
 	}
 }
@@ -197,11 +264,32 @@ func TestScanReportsAgreeAcrossFormats(t *testing.T) {
 	closed := httptest.NewServer(http.NotFoundHandler())
 	closed.Close()
 	t.Chdir(root)
-	for name, page := range map[string]string{"clean.json": "/clean", "broken.json": "/broken", "links.json": "/links"} {
-		if code, _, stderr := runScan(t, server+page, "--allow-private-network", "--checks", "seo,console,security_headers,links", "--json", name); code != exitPassed {
+	accept := func(name string, args ...string) {
+		t.Helper()
+		if code, _, stderr := runScan(t, append(args, "--allow-private-network", "--json", name)...); code != exitPassed {
 			t.Fatalf("baseline %s: exit %d: %s", name, code, stderr)
 		}
 	}
+	// The pages are builds of one page, declared by a route.
+	builds := asOrders(server)
+	for name, page := range map[string]string{"clean.json": "/clean", "broken.json": "/broken"} {
+		accept(name, append(builds, server+page, "--checks", "seo,console")...)
+		accept("headers-"+name, append(builds, server+page, "--checks", "seo,console,security_headers")...)
+	}
+	accept("links.json", append(builds, server+"/links", "--checks", "links")...)
+	scripts := func(count int) string {
+		return strings.Replace(scanPageHead, "</head>", strings.Repeat(`<script src="data:text/javascript,1"></script>`, count)+"</head>", 1) + `</body></html>`
+	}
+	few, many := previewServer(t, map[string]string{"/": scripts(6)}), previewServer(t, map[string]string{"/": scripts(11)})
+	accept("few.json", few+"/", "--map", "app="+few, "--checks", "weight")
+	accept("plain-broken.json", server+"/broken", "--checks", "seo,console")
+	legacyBaseline(t, "plain-broken.json", "legacy.json", nil)
+	legacyBaseline(t, "plain-broken.json", "legacy-empty.json", func(findings []any) []any { return findings[:0] })
+	legacyBaseline(t, "plain-broken.json", "legacy-more.json", func(findings []any) []any {
+		return append(findings, map[string]any{"id": "0123456789ab", "severity": "low", "category": "seo", "message": "gone"})
+	})
+	signIn := redirectServer(t)
+	accept("account.json", append(asOrders(signIn), signIn+"/clean", "--checks", "seo,console")...)
 	var samples []contractSample
 	for _, tc := range []struct {
 		name, url, args string
@@ -210,11 +298,20 @@ func TestScanReportsAgreeAcrossFormats(t *testing.T) {
 		movement        string // new, accepted, fixed, not compared
 	}{
 		{"no policy", server + "/broken", "--checks seo,console", exitPassed, [4]int{2, 0, 0, 0}, ""},
-		{"new finding", server + "/broken", "--checks seo,console --baseline clean.json --fail-on-new", exitFailed, [4]int{3, 1, 0, 0}, "1 0 0 4"},
-		{"accepted finding", server + "/broken", "--checks seo,console --baseline broken.json --fail-on-new", exitPassed, [4]int{2, 0, 0, 0}, "0 1 0 4"},
-		{"accepted finding over the threshold", server + "/broken", "--checks seo,console --baseline broken.json --fail-on-new --fail-on high", exitFailed, [4]int{3, 1, 0, 0}, "0 1 0 4"},
-		{"fixed finding", server + "/clean", "--checks seo,console,security_headers --baseline broken.json --fail-on-new", exitPassed, [4]int{3, 0, 0, 0}, "0 4 1 0"},
-		{"links beyond the limit are not fixed", server + "/links", "--checks links --max-links 1 --baseline links.json --fail-on-new", exitPassed, [4]int{1, 0, 0, 0}, "0 0 0 5"},
+		{"new finding", server + "/broken", "--checks seo,console --baseline clean.json --fail-on-new", exitFailed, [4]int{3, 1, 0, 0}, "1 0 0 0"},
+		{"accepted finding", server + "/broken", "--checks seo,console --baseline broken.json --fail-on-new", exitPassed, [4]int{2, 0, 0, 0}, "0 1 0 0"},
+		{"accepted finding over the threshold", server + "/broken", "--checks seo,console --baseline broken.json --fail-on-new --fail-on high", exitFailed, [4]int{3, 1, 0, 0}, "0 1 0 0"},
+		{"fixed finding", server + "/clean", "--checks seo,console,security_headers --baseline headers-broken.json --fail-on-new", exitPassed, [4]int{3, 0, 0, 0}, "0 4 1 0"},
+		{"links beyond the limit are not fixed", server + "/links", "--checks links --max-links 1 --baseline links.json --fail-on-new", exitPassed, [4]int{1, 0, 0, 0}, "0 0 0 1"},
+		{"check of the baseline not run", server + "/broken", "--checks seo,console --baseline headers-broken.json --fail-on-new", exitIncomplete, [4]int{3, 0, 1, 0}, "0 1 0 4"},
+		{"new finding in an incomplete comparison", server + "/broken", "--checks seo,console --baseline headers-clean.json --fail-on-new", exitFailed, [4]int{4, 1, 1, 0}, "1 0 0 4"},
+		{"baseline of another page", server + "/clean", "--checks seo,console --baseline plain-broken.json --fail-on-new", exitIncomplete, [4]int{3, 0, 1, 0}, ""},
+		{"changed finding", many + "/", "--checks weight --baseline few.json --fail-on-new --map app=" + many, exitPassed, [4]int{1, 0, 0, 0}, "0 1 0 0"},
+		{"changed finding over the threshold", many + "/", "--checks weight --baseline few.json --fail-on medium --map app=" + many, exitFailed, [4]int{2, 1, 0, 0}, "0 1 0 0"},
+		{"accepted by an earlier version", server + "/broken", "--checks seo,console --baseline legacy.json --fail-on-new --no-map", exitIncomplete, [4]int{3, 0, 1, 0}, "0 1 0 0"},
+		{"new since an earlier version", server + "/broken", "--checks seo,console --baseline legacy-empty.json --fail-on-new --no-map", exitFailed, [4]int{4, 1, 1, 0}, "1 0 0 0"},
+		{"gone since an earlier version", server + "/broken", "--checks seo,console --baseline legacy-more.json --fail-on-new --no-map", exitIncomplete, [4]int{3, 0, 1, 0}, "0 1 0 1"},
+		{"sign-in page instead of the page", signIn + "/account?token=canary", "--checks seo,console --baseline account.json --fail-on-new --map app=" + signIn + " --route /orders", exitIncomplete, [4]int{3, 0, 1, 0}, ""},
 		{"unfinished check", server + "/partial", "--checks accessibility,seo", exitIncomplete, [4]int{2, 0, 1, 0}, ""},
 		{"violation next to an unfinished check", server + "/partial-broken", "--checks accessibility,console --fail-on high", exitFailed, [4]int{3, 1, 1, 0}, ""},
 		{"error page", server + "/unavailable", "--checks seo,security_headers --fail-on low", exitIncomplete, [4]int{2, 0, 2, 0}, ""},
@@ -224,7 +321,10 @@ func TestScanReportsAgreeAcrossFormats(t *testing.T) {
 		{"no result", closed.URL + "/?token=canary", "--checks seo,links", exitIncomplete, [4]int{2, 0, 2, 0}, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			args := append([]string{tc.url, "--allow-private-network", "--json", "scan.json", "--junit", "scan.xml", "--sarif", "scan.sarif"}, strings.Fields(tc.args)...)
+			args := append([]string{tc.url, "--allow-private-network", "--json", "scan.json", "--junit", "scan.xml", "--sarif", "scan.sarif"}, strings.Fields(strings.TrimSuffix(tc.args, " --no-map"))...)
+			if strings.HasPrefix(tc.url, server) && !strings.HasSuffix(tc.args, " --no-map") && !strings.Contains(tc.args, "plain-broken") {
+				args = append(args, builds...)
+			}
 			code, stdout, stderr := runScan(t, args...)
 			scan, cases, log, raw := readReports(t)
 			if code != tc.code || decisionExit(scan) != tc.code || !strings.Contains(stdout, "**Result: "+string(scan.Verdict)+"**") {
@@ -241,6 +341,7 @@ func TestScanReportsAgreeAcrossFormats(t *testing.T) {
 				t.Errorf("movement %q, want %q", movement, tc.movement)
 			}
 			agree(t, scan, cases, log)
+			agreeInMarkdown(t, scan, stdout)
 			document, _ := os.ReadFile("scan.json")
 			junitText, _ := os.ReadFile("scan.xml")
 			if strings.Contains(string(document)+string(junitText)+string(raw)+stdout, "canary") {
@@ -264,10 +365,18 @@ func decisionExit(scan scanresult.Document) int {
 	return scanDecision{Decision: scan.Decision}.exitCode()
 }
 
+// comparedScan is the comparison of a page with a baseline in the same context.
+func comparedScan(t *testing.T, page string) *scanComparison {
+	t.Helper()
+	comparison := contextOf(t, scanArguments{pageArguments: pageArguments{URL: page}, Checks: []string{"seo", "links"}})
+	comparison.Baseline = &baselineComparison{Status: scanresult.Compared, MatchedBy: scanresult.ByInstance}
+	return comparison
+}
+
 // failedScan is a FAIL document as the CLI writes it, without a browser.
 func failedScan(t *testing.T, result string) (scanresult.Document, json.RawMessage) {
 	t.Helper()
-	result = strings.ReplaceAll(result, `"category":"seo",`, `"category":"seo","rule":"seo/title",`)
+	result = string(comparedScan(t, "https://example.com/").withComparison(json.RawMessage(identified(result))))
 	decision := decideScan(scanPolicy{FailOnNew: true}, []string{"seo", "links"}, false, json.RawMessage(result))
 	document, response, err := decision.document(scanArguments{Baseline: json.RawMessage(`{}`)}.scope(), browsercheck.Response{Result: json.RawMessage(result)})
 	if err != nil || document.Verdict != scanFail {
@@ -314,23 +423,41 @@ func TestScanSchemasRefuseInvalidDocuments(t *testing.T) {
 		return value
 	}
 	mutate("scan-result", raw, map[string]func(map[string]any){
-		"version":              func(v map[string]any) { v["version"] = 2 },
-		"no version":           func(v map[string]any) { delete(v, "version") },
-		"no verdict":           func(v map[string]any) { delete(v, "verdict") },
-		"verdict":              func(v map[string]any) { v["verdict"] = "pass" },
-		"PASS over a finding":  func(v map[string]any) { v["verdict"] = "PASS" },
-		"no reasons":           func(v map[string]any) { delete(v, "verdictReasons") },
-		"no violations":        func(v map[string]any) { delete(at(v, "policy"), "violations") },
-		"no findings":          func(v map[string]any) { delete(v, "findings") },
-		"null findings":        func(v map[string]any) { v["findings"] = nil },
-		"no score":             func(v map[string]any) { delete(v, "score") },
-		"no coverage":          func(v map[string]any) { delete(v, "coverage") },
-		"no tool version":      func(v map[string]any) { delete(at(v, "tool"), "version") },
-		"no limitations":       func(v map[string]any) { delete(v, "limitations") },
-		"check status":         func(v map[string]any) { at(v, "coverage", "checks")["status"] = "skipped" },
-		"severity":             func(v map[string]any) { at(v, "findings")["severity"] = "blocker" },
-		"finding without id":   func(v map[string]any) { delete(at(v, "findings"), "id") },
-		"finding without rule": func(v map[string]any) { delete(at(v, "findings"), "rule") },
+		"version":                  func(v map[string]any) { v["version"] = 2 },
+		"no version":               func(v map[string]any) { delete(v, "version") },
+		"no verdict":               func(v map[string]any) { delete(v, "verdict") },
+		"verdict":                  func(v map[string]any) { v["verdict"] = "pass" },
+		"PASS over a finding":      func(v map[string]any) { v["verdict"] = "PASS" },
+		"no reasons":               func(v map[string]any) { delete(v, "verdictReasons") },
+		"no violations":            func(v map[string]any) { delete(at(v, "policy"), "violations") },
+		"no findings":              func(v map[string]any) { delete(v, "findings") },
+		"null findings":            func(v map[string]any) { v["findings"] = nil },
+		"no score":                 func(v map[string]any) { delete(v, "score") },
+		"no coverage":              func(v map[string]any) { delete(v, "coverage") },
+		"no tool version":          func(v map[string]any) { delete(at(v, "tool"), "version") },
+		"no limitations":           func(v map[string]any) { delete(v, "limitations") },
+		"check status":             func(v map[string]any) { at(v, "coverage", "checks")["status"] = "skipped" },
+		"severity":                 func(v map[string]any) { at(v, "findings")["severity"] = "blocker" },
+		"finding without id":       func(v map[string]any) { delete(at(v, "findings"), "id") },
+		"finding without rule":     func(v map[string]any) { delete(at(v, "findings"), "rule") },
+		"finding without instance": func(v map[string]any) { delete(at(v, "findings"), "instance") },
+		"no comparison":            func(v map[string]any) { delete(v, "comparison") },
+		"unstated baseline":        func(v map[string]any) { delete(at(v, "comparison"), "baseline") },
+		"comparison status":        func(v map[string]any) { at(v, "comparison", "baseline")["status"] = "skipped" },
+		"gap without a reason":     func(v map[string]any) { at(v, "comparison", "baseline")["status"] = "incomplete" },
+		"delta of nothing matched": func(v map[string]any) {
+			baseline := at(v, "comparison", "baseline")
+			baseline["status"], baseline["matchedBy"], baseline["reasons"] = "incomplete", "none", []string{"r"}
+		},
+		"compared by wording":        func(v map[string]any) { at(v, "comparison", "baseline")["matchedBy"] = "wording" },
+		"comparison without a delta": func(v map[string]any) { delete(v, "delta") },
+		"fixed by wording": func(v map[string]any) {
+			baseline := at(v, "comparison", "baseline")
+			baseline["status"], baseline["matchedBy"], baseline["reasons"] = "incomplete", "wording", []string{"r"}
+			at(v, "delta")["fixed"] = []any{map[string]any{"id": "b2", "severity": "low", "category": "seo", "message": "m"}}
+		},
+		"recorded host":        func(v map[string]any) { at(v, "comparison", "context")["host"] = "x" },
+		"recorded query":       func(v map[string]any) { at(v, "coverage", "page")["document"] = map[string]any{"query": "a=b"} },
 		"unknown member":       func(v map[string]any) { v["accepted"] = 1 },
 		"unknown finding line": func(v map[string]any) { at(v, "findings")["line"] = 1 },
 		"text count":           func(v map[string]any) { at(v, "summary", "checks")["completed"] = "two" },
@@ -361,7 +488,7 @@ func TestScanReportsSanitizePageText(t *testing.T) {
 		t.Fatal(err)
 	}
 	var cases junitFile
-	if err := xml.Unmarshal(xmlText, &cases); err != nil || cases.Tests != 3 || cases.Failures != 1 || !strings.HasSuffix(cases.Suites[0].Cases[1].Name, "[a1]") {
+	if err := xml.Unmarshal(xmlText, &cases); err != nil || cases.Tests != 3 || cases.Failures != 1 || !strings.HasSuffix(cases.Suites[0].Cases[1].Name, "["+seoInstance+"]") {
 		t.Fatalf("%v: %+v", err, cases)
 	}
 	for name, output := range map[string][]byte{"JUnit": xmlText, "SARIF": log} {
@@ -427,10 +554,16 @@ func TestScanReportFilesOfAnIncompleteScan(t *testing.T) {
 
 // A finding the contract does not describe is not reported as if it were.
 func TestScanWithAnUndocumentedFindingIsIncomplete(t *testing.T) {
-	for name, edit := range map[string]string{"no rule": `"category":"seo",`, "unlisted rule": `"category":"seo","rule":"seo/invented",`, "source line": `"category":"seo","rule":"seo/title","line":3,`} {
+	for name, edit := range map[string]string{"no rule": `"category":"seo",`, "no instance": `"category":"seo","rule":"seo/title","instance":"",`, "unlisted rule": `"category":"seo","rule":"seo/invented",`, "source line": `"category":"seo","rule":"seo/title","line":3,`} {
 		t.Run(name, func(t *testing.T) {
 			t.Chdir(t.TempDir())
-			fakeHelper(t, `{"version":1,"text":"# QA Scan\n\nall good\n","result":`+strings.ReplaceAll(scanResult(t), `"category":"seo",`, edit)+`}`, "")
+			result := strings.ReplaceAll(unbased(t, scanResult(t)), `"category":"seo","rule":"seo/title",`, edit)
+			if name == "no instance" {
+				result = strings.ReplaceAll(result, `,"instance":"`+seoInstance+`"`, "")
+			}
+			// Only the edited member makes the result unusable.
+			acceptScan(t, "https://example.com/", "--checks", "seo,links")
+			fakeHelper(t, `{"version":1,"text":"# QA Scan\n\nall good\n","result":`+result+`}`, "")
 			code, stdout, _ := runScan(t, "https://example.com/", "--checks", "seo,links", "--json", "scan.json")
 			data, _ := os.ReadFile("scan.json")
 			document, err := scanresult.Decode(data)

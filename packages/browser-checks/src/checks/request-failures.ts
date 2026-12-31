@@ -109,7 +109,12 @@ function stripUrlRest(rest: string, depth: number): string {
 
 /** Console text as a finding may carry it, whether the browser or the page wrote it. */
 export function consoleText(message: ConsoleObservation): string {
-  return redactTelemetryPath(stripUrlQueries(message.text)).slice(0, 1000);
+  return fullConsoleText(message).slice(0, 1000);
+}
+
+/** The same before it is shortened: where the cut falls depends on the length of the host. */
+export function fullConsoleText(message: ConsoleObservation): string {
+  return redactTelemetryPath(stripUrlQueries(message.text));
 }
 
 const SERVED_ERROR = /^Failed to load resource: the server responded with a status of (\d{3})\b/;
@@ -277,6 +282,8 @@ function describe(request: FailedRequest, pageUrl: string): { key: unknown[]; va
       severity: texts.length > 0 ? 'high' : 'medium',
       category: served ? 'console' : 'network',
       rule: served ? 'console/http-error' : 'network/request-failed',
+      // The status, not the console's sentence: its reason phrase is missing over HTTP/2.
+      key: [url, served ? String(request.status) : (request.failure ?? 'unknown error')],
       message,
       url,
       evidence,
@@ -312,18 +319,19 @@ export function failedRequestFindings(failed: readonly FailedRequest[], pageUrl:
     groups.set(mapKey, group);
   }
 
-  const bySibling = new Map<string, Finding[]>();
+  const bySibling = new Map<string, Array<{ finding: Finding; variant?: string }>>();
   for (const { finding, variant, requests } of groups.values()) {
     if (requests > 1) finding.occurrences = requests;
     const plain = findingFingerprint(finding);
     const base = variant === undefined ? plain : findingFingerprint({ category: finding.category, message: `${plain} ${variant}` });
     const siblings = bySibling.get(base) ?? [];
-    siblings.push(finding);
+    siblings.push({ finding, variant });
     bySibling.set(base, siblings);
   }
   const findings: Finding[] = [];
   for (const [base, siblings] of bySibling) {
-    siblings.forEach((finding, index) => {
+    siblings.forEach(({ finding, variant }, index) => {
+      finding.key = [...(finding.key ?? []), variant, String(index + 1)];
       finding.id = index === 0 ? base : findingFingerprint({ category: finding.category, message: `${base} request ${index + 1}` });
       if (siblings.length > 1) {
         const step = (finding.repro ?? '').split('\n').length + 1;

@@ -69,8 +69,8 @@ findings are reported and not judged.
   in `--baseline`. Accepting a finding in a baseline does not exempt it.
 - `--fail-on-new` is regression-only. It counts every finding absent from
   `--baseline`, whatever its severity. A finding keeps its identity when its
-  severity changes, so a finding that became more severe is not new; add
-  `--fail-on` to catch it.
+  severity, count or wording changes, so a finding that became more severe is
+  not new. The report states it; add `--fail-on` to fail on it.
 - Together they are independent, and violating either one fails the scan.
   There is no "new and at least high" rule.
 - Scans have no suppressions. `--min-severity` only filters what
@@ -114,13 +114,110 @@ their size. Read them before treating `PASS` as full coverage.
 
 A baseline must be a complete scan result. A file that is not one, is
 truncated, contradicts itself, repeats a field, comes from an unsupported
-version or records an incomplete scan is refused with exit 2. Results saved
-before `coverage` existed, including those of `qmax-mcp scan`, still work. Baseline findings of a check that did not fully run this
-time are listed in `delta.notCompared`, not as fixed. The page URL is not
-compared, so check that the baseline belongs to the same page. With `--out`
-naming the baseline file, a scan with incomplete coverage leaves that file
-unchanged, also when its verdict is `FAIL`. Reports name the kind of failure
-only; the full error text goes to stderr.
+version or records an incomplete scan is refused with exit 2. Baseline findings
+of a check that did not fully run this time are listed in `delta.notCompared`,
+not as fixed. So are absent links when any link gave no answer, because that
+link may still be broken. A baseline that is about another page or was made in
+another way is `INCOMPLETE`, as described [below](#compare-previews). With
+`--out` or `--json` naming the baseline file, a scan with incomplete coverage
+or an incomplete comparison leaves that file unchanged, also when its verdict
+is `FAIL`. Reports name the kind of failure only; the full error text goes to
+stderr.
+
+## Compare previews
+
+Two deployments of one application have different addresses, and 9l never
+assumes that two hosts are the same application. Say so with `--map NAME=URL`
+in both scans:
+
+```sh
+# Accept a scan of one preview, then compare the next one with it.
+9l scan https://pr-1.example.test/orders --map shop=https://pr-1.example.test --format json --out baseline.json
+9l scan https://pr-2.example.test/orders --map shop=https://pr-2.example.test --baseline baseline.json --fail-on-new
+
+# A page chosen by its query or hash needs a route, because neither is recorded.
+9l scan 'https://pr-2.example.test/?view=orders' --map shop=https://pr-2.example.test --route /orders --baseline baseline.json --fail-on-new
+
+# INCOMPLETE: nothing says that this host serves the same application.
+9l scan https://pr-2.example.test/orders --baseline baseline.json --fail-on-new
+```
+
+The scanned URL must be inside a mapped address. The rest of its path is the
+route, compared with its letter case. Repeat `--map` for other services whose
+address also changes, such as `--map api=https://api-pr-2.example.test`; both
+scans must map the same names. A URL outside every mapped address keeps its
+host. In MCP, `scan_url` takes the same as `environment`, `route` and
+`auth_context`.
+
+Every JSON result records what it looked at in `comparison.context`: the
+application and route or the page, the viewport, `http` or `https`, the
+requested limits, the 9l version, and a `version` and `rules` number for the
+format and the rules. Without a baseline nothing is judged from it. With one,
+`comparison.baseline` is `compared` or `incomplete` with `reasons`. The scan is
+then `INCOMPLETE`, with or without `--fail-on-new`, unless a policy is violated.
+
+| Difference | Result |
+| --- | --- |
+| Application, route, page or mapped names | No `delta` |
+| A query or fragment without `--route` | No `delta`, because it can choose another page. Its value is never recorded |
+| The page the address led to, such as a sign-in page that answers 200 | No `delta`. See below |
+| Viewport, weight budget when `weight` ran in both, or `http` against `https` when a header, cookie or mixed-content check did | No `delta` |
+| Session: only one scan used `--storage-state`, or `--auth-context` differs or is missing | No `delta` |
+| `version` or `rules` | No `delta`. The 9l version alone does not matter |
+| A check that only one of the scans ran | A `delta` for the rest. Findings of a check the baseline did not run count as new |
+| Fewer links examined in the baseline than on the page | Compared; `limits` says so |
+
+`--auth-context admin` labels who is signed in. It is a name you choose, never
+a credential, and applies only with `--storage-state`.
+
+Each finding has a [`rule`](#reports-for-ci), such as `links/http-error`, and
+an `instance`: the element, request or message it is about. Severity, counts,
+measured values and other wording are in neither. An unchanged finding that
+reads differently is listed in `delta.changed` with its earlier severity and message. A finding
+about a group, such as `3 cookies are missing HttpOnly`, is one instance, so a
+fourth cookie is a change and not a new finding. `id` still depends on the
+wording and ignores letter case.
+
+A baseline saved by qmax-mcp or by 9l before `comparison` existed does not say
+how the page was looked at. For the same URL, without a query, fragment,
+session or redirect in the new scan, its findings are still matched by `id`:
+
+- a new finding fails `--fail-on-new` with exit 1, as before;
+- a finding that is gone is listed as not compared, never as fixed;
+- without a new finding the scan is `INCOMPLETE`, never `PASS`.
+
+The old result cannot say whether its own scan used a query, a session or was
+redirected, so check that before you act on such a new finding.
+
+In every other case nothing is compared. **Save a new baseline** once, with a
+scan that has no `--baseline`, and review it before you use it:
+
+```sh
+9l scan http://localhost:3000/ --allow-private-network --format json --out new-baseline.json
+```
+
+Use a new file name. A comparison that is incomplete does not replace the file
+given as `--baseline`, even when a policy failed, so the only record of what
+you accepted stays until you replace it.
+
+### Redirects
+
+The address is what you ask for, and the page it leads to is what is measured.
+When a redirect, a script or a changed query or fragment leads elsewhere,
+`coverage.page.document` names that page by application and route, or by
+address, and `limitations` says so. Two scans are compared only when both
+measured the same page:
+
+- `/` that leads to `/home` in both scans is compared as before;
+- `/orders` that leads to a sign-in page in one of them is `INCOMPLETE`
+  without a `delta`, so findings of the orders page are not called fixed;
+- a page that leads to an address with a query, a fragment or a path parameter
+  such as `;jsessionid=`, or that changes its address again during the checks,
+  is `INCOMPLETE`: only the kind of part is recorded, never its value. Scan the
+  address it leads to, with `--map` and `--route`.
+
+Reasons never quote the page an address led to. A scan without a baseline keeps
+its verdict, so read `limitations` before you accept it as a baseline.
 
 ## Reports for CI
 
@@ -146,10 +243,13 @@ are rendered from it. Beside the verdict, coverage and findings it has:
 - `scope`: what was asked for: viewport, link limit, weight budget, and
   whether a storage state (`storageStateProvided`) or a baseline
   (`baselineProvided`) was given. Neither says that a login or a comparison
-  succeeded; a comparison that took place is in `delta`;
+  succeeded; `comparison.baseline` does for the latter;
 - `summary`: how many checks completed, did not finish or were not run, and
-  how many findings are new, accepted, fixed or not compared;
-- `policy.violations`: the `id` of each finding that breaks a policy;
+  how many findings are new, accepted, changed, fixed or not compared;
+  changed findings are accepted ones that read differently;
+- `comparison`: what was looked at and, with a baseline, whether it could be
+  compared ([compare previews](#compare-previews));
+- `policy.violations`: the `instance` of each finding that breaks a policy;
 - `limitations`: what the result does not establish, in words. It says that
   a page load was observed only when the page was served and loaded.
 
@@ -167,8 +267,9 @@ format, because it could quote an error message.
 
 Every finding has a `rule`, the kind of problem, such as
 `security_headers/content-security-policy`. It is the same on every page. The
-`id` names one instance and is what baselines compare. Accepted findings
-are not suppressed: they stay in every report, and `--fail-on` still counts them.
+`instance` names one occurrence of it and is what baselines compare. Two
+findings can share an `id`, which ignores letter case. Accepted findings are
+not suppressed: they stay in every report, and `--fail-on` still counts them.
 
 | | JUnit | SARIF 2.1.0 |
 | --- | --- | --- |
@@ -176,6 +277,7 @@ are not suppressed: they stay in every report, and `--fail-on` still counts them
 | Check excluded with `--max-links 0` | `<skipped>` | `note` notification |
 | Check does not apply, such as mixed content on an HTTP page | `<skipped>` | `note` result |
 | Check did not finish | `<error>` | `error` notification, `executionSuccessful: false` |
+| Comparison with the baseline incomplete | suite `9l scan baseline` with an `<error>` | `error` notification for `baseline`, `executionSuccessful: false` |
 | Finding that breaks a policy | its own `<failure>` | result with `violatesPolicy: true` |
 | Any other finding | listed in the check's `<system-out>` | result with `violatesPolicy: false` |
 | Fixed finding | not listed | counted in the run's `summary` |
@@ -184,8 +286,11 @@ A JUnit file has a `<failure>` exactly when the verdict is `FAIL`, and an
 `INCOMPLETE` scan always has an `<error>`. SARIF maps `critical` and `high` to
 `error`, `medium` to `warning`, `low` and `info` to `note`, and keeps the
 original in `properties.severity`. `ruleId` is the rule,
-`partialFingerprints["9livesFinding/v1"]` the finding's `id`, and
-`baselineState` is `new` or `unchanged` with a baseline.
+`partialFingerprints["9livesInstance/v1"]` the finding's `instance`,
+`partialFingerprints["9livesFinding/v1"]` its `id`, and `baselineState` is
+`new`, `unchanged` or `updated` with a baseline. An `updated` result has the
+earlier severity and message in `properties`. JUnit names each failure by its
+`instance`, so it keeps its name on another preview.
 
 SARIF results have only logical locations, the URL and the element, because a
 scan does not know the source file or line. GitHub code scanning

@@ -143,6 +143,7 @@ function analyzeWeight(input) {
             severity: 'medium',
             category: 'weight',
             rule: 'weight/third-party-origin',
+            key: [heaviestThirdParty.host],
             message: `Third-party origin ${heaviestThirdParty.host} accounts for ${(0, signals_1.formatBytes)(heaviestThirdParty.bytes)} of page weight.`,
             evidence: thirdPartyOrigins,
             repro: `1. Open ${input.pageUrl}\n2. Open DevTools → Network\n3. Sort by size and filter to ${heaviestThirdParty.host}`,

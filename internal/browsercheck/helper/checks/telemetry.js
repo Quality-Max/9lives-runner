@@ -176,6 +176,7 @@ function describeTelemetryFailure(signature, displayUrl, failure) {
         severity: 'medium',
         category: 'telemetry',
         rule: signature.placeholderCredential ? 'telemetry/placeholder-credential' : 'telemetry/request-failed',
+        key: [signature.name, displayUrl],
         message: signature.placeholderCredential
             ? `${signature.name} is initialized with a placeholder credential and its requests fail.`
             : `${signature.name} telemetry requests fail on this page.`,

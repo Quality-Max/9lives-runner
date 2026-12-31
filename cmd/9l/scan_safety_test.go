@@ -161,12 +161,12 @@ func TestScanOutputsNeverShareAFile(t *testing.T) {
 }
 
 func TestScanRefreshesItsBaselineAndKeepsReportsPrivate(t *testing.T) {
-	result := strings.ReplaceAll(scanResult(t), `"category":"seo",`, `"category":"seo","rule":"seo/title",`)
+	result := identified(scanResult(t))
 	for _, option := range []string{"--out", "--json"} {
 		t.Run(option, func(t *testing.T) {
 			t.Chdir(t.TempDir())
+			acceptScan(t, "https://example.com/", "--checks", "seo,links")
 			fakeHelper(t, `{"version":1,"text":"# QA Scan\n\nreport\n","result":`+result+`}`, "")
-			write(t, "baseline.json", `{"findings":[]}`)
 			args := []string{"https://example.com/", "--checks", "seo,links", "--baseline", "baseline.json", "--format", "json", option, "baseline.json", "--junit", "new/scan.xml", "--sarif", "scan.sarif"}
 			if option == "--json" {
 				args = append(args, "--out", "out.json")
@@ -216,11 +216,11 @@ func TestScanClaimsOnlyWhatItObserved(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Chdir(t.TempDir())
 			write(t, "state.json", emptyState)
-			write(t, "baseline.json", `{"findings":[]}`)
-			response := strings.ReplaceAll(tc.response, `"category":"seo",`, `"category":"seo","rule":"seo/title",`)
+			session := []string{"https://example.com/", "--checks", "seo,links", "--storage-state", "state.json", "--acknowledge-private-content", "--auth-context", "member"}
+			acceptScan(t, session...)
+			response := identified(tc.response)
 			fakeHelper(t, `{"version":1,"text":"# QA Scan\n\nreport\n",`+response+`}`, "")
-			_, stdout, _ := runScan(t, "https://example.com/", "--checks", "seo,links", "--storage-state", "state.json", "--acknowledge-private-content",
-				"--baseline", "baseline.json", "--json", "scan.json", "--junit", "scan.xml", "--sarif", "scan.sarif")
+			_, stdout, _ := runScan(t, append(session, "--baseline", "baseline.json", "--json", "scan.json", "--junit", "scan.xml", "--sarif", "scan.sarif")...)
 			scan, cases, log, raw := readReports(t)
 			agree(t, scan, cases, log)
 			document, _ := os.ReadFile("scan.json")
@@ -246,15 +246,14 @@ const foreign = `at /home/canary/app.js <img src=x> canary`
 
 func foreignCoverage(t *testing.T) string {
 	quoted, _ := json.Marshal(foreign)
-	return strings.ReplaceAll(scanResult(t, `"complete":true`, `"complete":false`,
+	return unbased(t, scanResult(t, `"complete":true`, `"complete":false`,
 		seoDone, `{"check":"seo","status":"incomplete","reason":`+string(quoted)+`,"limits":[`+string(quoted)+`]}`,
-		linksDone, `{"check":"links","status":"completed","total":2,"examined":1,"limits":["1 of 2 links checked (max_links 1)",`+string(quoted)+`,"1 of 2 links checked (max_links 1) canary"]}`),
-		`"category":"seo",`, `"category":"seo","rule":"seo/title",`)
+		linksDone, `{"check":"links","status":"completed","total":2,"examined":1,"limits":["1 of 2 links checked (max_links 1)",`+string(quoted)+`,"1 of 2 links checked (max_links 1) canary"]}`))
 }
 
 func TestScanWithholdsUnknownReasonsAndLimits(t *testing.T) {
 	text, _ := json.Marshal("# QA Scan\n\n`https://example.com/`\n\n**Coverage:** ⚠️ incomplete, 1 of 2 checks completed\n\n- seo: incomplete: " + foreign + "\n- seo: " + foreign + "\n- links: " + foreign + "\n\n## Findings\n\n- kept\n")
-	excluded := strings.ReplaceAll(scanResult(t, linksDone, `{"check":"links","status":"not_run","reason":"canary"}`), `"category":"seo",`, `"category":"seo","rule":"seo/title",`)
+	excluded := unbased(t, scanResult(t, linksDone, `{"check":"links","status":"not_run","reason":"canary"}`))
 	for name, tc := range map[string]struct {
 		result string
 		code   int

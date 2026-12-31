@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { assertNodeRunsPlaywright, browserInstallCommand, playwrightCommand } from './doctor';
 import type { Browser, BrowserContext, BrowserType, Page, Request, Response } from 'playwright';
+import type { MeasuredDocument } from './coverage';
 import type { RuleId } from './rules';
 import { SAFE_REJECTION, assertSafeNetworkUrl, type NetworkPolicyOptions } from './network-policy';
 import { startPolicyProxy } from './policy-proxy';
@@ -21,6 +22,10 @@ export type Finding = {
   category: string;
   /** The kind of problem, the same on every page. Results written before it existed have none. */
   rule: RuleId;
+  /** This occurrence of the rule, comparable between scans of the same page. */
+  instance?: string;
+  /** What `instance` is made from. Removed before a finding is returned. */
+  key?: Array<string | undefined>;
   message: string;
   evidence?: unknown;
   url?: string;
@@ -38,7 +43,10 @@ export type Finding = {
   repro?: string;
   /** How many times this exact finding was observed. Absent means once. */
   occurrences?: number;
-  /** Stable identity for this problem across runs. See `findingFingerprint`. */
+  /**
+   * Fingerprint of the finding as it is worded, the only identity in results
+   * saved before `rule` and `instance` existed. See `findingFingerprint`.
+   */
   id?: string;
 };
 
@@ -496,7 +504,15 @@ const MAX_BASELINE_BYTES = 10 * 1024 * 1024;
  * caller that still holds one or named as a workspace file by a pipeline that
  * persisted one. The file path is confined exactly as the auth state is.
  */
-export async function loadBaselineFindings(baseline: string | { findings?: unknown }): Promise<Finding[]> {
+export type Baseline = {
+  findings?: unknown;
+  /** Where the baseline's own page was measured; see `MeasuredDocument`. */
+  coverage?: { page?: { document?: MeasuredDocument } };
+  /** The baseline does not record how the page was looked at, so nothing can be called fixed. */
+  unrecorded?: boolean;
+};
+
+export async function loadBaseline(baseline: string | Baseline): Promise<{ findings: Finding[]; document?: MeasuredDocument; unrecorded: boolean }> {
   let parsed: unknown = baseline;
   if (typeof baseline === 'string') {
     const resolved = await resolveWorkspaceFile(baseline, 'baseline', MAX_BASELINE_BYTES);
@@ -511,7 +527,8 @@ export async function loadBaselineFindings(baseline: string | { findings?: unkno
   if (!Array.isArray(findings)) {
     throw new Error('baseline must contain the JSON result of a previous scan, including its findings array.');
   }
-  return findings as Finding[];
+  const { coverage, unrecorded } = parsed as Baseline;
+  return { findings: findings as Finding[], document: coverage?.page?.document, unrecorded: unrecorded === true };
 }
 
 export async function enforceBrowserNetworkPolicy(
@@ -654,15 +671,26 @@ export function withFingerprints(findings: Finding[]): Finding[] {
   return findings.map((finding) => ({ ...finding, id: finding.id ?? findingFingerprint(finding) }));
 }
 
+export type FindingChange = {
+  id: string;
+  instance?: string;
+  severity: Severity;
+  message: string;
+  previousSeverity: Severity;
+  previousMessage: string;
+};
+
 export type FindingDelta = {
   fixed: Finding[];
   new: Finding[];
   unchanged: Finding[];
   /**
-   * Baseline findings absent from this scan whose check did not fully run this
-   * time. They are neither fixed nor unchanged. Absent means none.
+   * Baseline findings absent from this scan that it cannot show to be gone, for
+   * example because their check did not fully run. They are neither fixed nor unchanged. Absent means none.
    */
   notCompared?: Finding[];
+  /** Unchanged findings now reported with another severity, count or wording. Absent means none. */
+  changed?: FindingChange[];
   /** One line a human or a CI log can read without opening the arrays. */
   verdict: string;
 };
@@ -679,29 +707,52 @@ export type FindingDelta = {
  * `covered` says whether this scan fully ran the check behind a baseline
  * finding. Without that, a check that was skipped or stopped would report all
  * of its earlier findings as fixed.
+ *
+ * Findings are matched by `instance`. A baseline saved before that existed is
+ * matched by `id`, which lowercases paths and changes with a finding's wording.
  */
 export function diffFindings(
   current: Finding[],
   baseline: Finding[],
-  covered: (finding: Finding) => boolean = () => true
+  covered: (finding: Finding) => boolean = () => true,
+  gap = 'the check did not fully run'
 ): FindingDelta {
-  const currentById = new Map(withFingerprints(current).map((finding) => [finding.id as string, finding]));
-  const baselineById = new Map(withFingerprints(baseline).map((finding) => [finding.id as string, finding]));
+  const byInstance = [...current, ...baseline].every((finding) => finding.instance);
+  const keyOf = (finding: Finding) => (byInstance ? finding.instance : finding.id) as string;
+  const now = withFingerprints(current);
+  const nowKeys = new Set(now.map(keyOf));
+  const before = new Map(withFingerprints(baseline).map((finding) => [keyOf(finding), finding]));
 
-  const fresh = [...currentById].filter(([id]) => !baselineById.has(id)).map(([, finding]) => finding);
-  const unchanged = [...currentById].filter(([id]) => baselineById.has(id)).map(([, finding]) => finding);
-  const absent = [...baselineById].filter(([id]) => !currentById.has(id)).map(([, finding]) => finding);
+  const fresh = now.filter((finding) => !before.has(keyOf(finding)));
+  const unchanged = now.filter((finding) => before.has(keyOf(finding)));
+  const absent = [...before].filter(([key]) => !nowKeys.has(key)).map(([, finding]) => finding);
   const fixed = absent.filter(covered);
   const notCompared = absent.filter((finding) => !covered(finding));
+  // An address in the text differs between two previews without being a change.
+  const wording = (finding: Finding) => finding.message.replace(/\b(?:https?|wss?):\/\/\S+/gi, '<url>');
+  const changed = unchanged.flatMap((finding): FindingChange[] => {
+    const previous = before.get(keyOf(finding)) as Finding;
+    if (previous.severity === finding.severity && wording(previous) === wording(finding)) return [];
+    return [{
+      id: finding.id as string,
+      ...(finding.instance ? { instance: finding.instance } : {}),
+      severity: finding.severity,
+      message: finding.message,
+      previousSeverity: previous.severity,
+      previousMessage: previous.message,
+    }];
+  });
+  const worse = changed.filter((change) => SEVERITY_RANK[change.severity] < SEVERITY_RANK[change.previousSeverity]).length;
 
   const count = (items: Finding[], noun: string) => `${items.length} ${noun}${items.length === 1 ? '' : 's'}`;
-  const unknown = notCompared.length > 0 ? ` ${count(notCompared, 'baseline finding')} not compared: the check did not fully run.` : '';
+  const unknown = notCompared.length > 0 ? ` ${count(notCompared, 'baseline finding')} not compared: ${gap}.` : '';
+  const escalated = worse > 0 ? ` ${worse} unchanged finding${worse === 1 ? ' is' : 's are'} more severe than in the baseline.` : '';
   const verdict =
     (fresh.length === 0
       ? `No new findings since baseline${fixed.length > 0 ? `; ${count(fixed, 'finding')} fixed` : ''}.`
-      : `${count(fresh, 'new finding')} since baseline${fixed.length > 0 ? `, ${count(fixed, 'finding')} fixed` : ''}.`) + unknown;
+      : `${count(fresh, 'new finding')} since baseline${fixed.length > 0 ? `, ${count(fixed, 'finding')} fixed` : ''}.`) + escalated + unknown;
 
-  return { fixed, new: fresh, unchanged, ...(notCompared.length > 0 ? { notCompared } : {}), verdict };
+  return { fixed, new: fresh, unchanged, ...(notCompared.length > 0 ? { notCompared } : {}), ...(changed.length > 0 ? { changed } : {}), verdict };
 }
 
 export function scoreFromFindings(findings: Finding[]): number {
