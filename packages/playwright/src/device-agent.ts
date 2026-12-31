@@ -99,21 +99,22 @@ export function deviceAgentActions(current: () => DeviceChannel, appProcess: Pro
   };
   let lookupBefore: TargetLayerEvidence['lookupBefore'] = 'none';
   let failed = false;
-  const call = async (c: TargetContext, ...args: DeviceRequest) => {
+  const exchange = async (c: TargetContext, ...args: DeviceRequest) => {
     try {
       const fields = await current().call(c, ...args);
       failed = false;
-      return fields[0];
+      return fields;
     } catch (error) { failed = true; throw error; }
   };
+  const call = async (c: TargetContext, ...args: DeviceRequest) => (await exchange(c, ...args))[0];
   // A transition can invalidate a lookup between count and visibility. Only a
   // fresh successful read can establish absence. Never replay any input.
   // An Android screen that keeps redrawing gets the two seconds that a tap
   // gets in the agent: the read before a tap must not give up earlier.
-  const read = async (c: TargetContext, ...request: DeviceRequest) => {
+  const readFields = async (c: TargetContext, ...args: DeviceRequest) => {
     const settled = Date.now() + 2000;
     for (let i = 0; ; i++) {
-      try { return await call(c, ...request); }
+      try { return await exchange(c, ...args); }
       catch (error) {
         if (!(error instanceof DeviceReplyError) || c.deadlineMs - Date.now() <= 150) throw error;
         const changed = error.code === 'changed', android = platform === 'android';
@@ -123,6 +124,7 @@ export function deviceAgentActions(current: () => DeviceChannel, appProcess: Pro
       }
     }
   };
+  const read = async (c: TargetContext, ...args: DeviceRequest) => (await readFields(c, ...args))[0];
   const validateInput = (value: string) => {
     if (typeof value !== 'string' || Buffer.byteLength(value) > 4096 || /[\x00-\x1f\x7f-\x9f\ud800-\udfff]/u.test(value)) throw refused('invalid_value');
   };
@@ -178,7 +180,7 @@ export function deviceAgentActions(current: () => DeviceChannel, appProcess: Pro
       async focusAddress(c: TargetContext) { await call(c, 'focus-address'); },
     }),
     async screenElements(c) {
-      const fields = await current().call(c, 'elements');
+      const fields = await readFields(c, 'elements');
       const nodes = [];
       for (let i = 0; i < fields.length; i += 10) {
         const [kind, id, label, x, y, width, height, enabled, scrollable, clickable] = fields.slice(i, i + 10);

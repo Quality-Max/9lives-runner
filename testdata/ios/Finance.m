@@ -68,6 +68,22 @@
   }];
 }
 @end
+// Reports its text to accessibility late, as a framework that draws and
+// describes its own controls can. Until then it still shows its hint.
+@interface LateField : UITextField
+@property(nonatomic, copy) NSString *reported;
+@end
+@implementation LateField
+- (instancetype)initWithFrame:(CGRect)frame {
+  if ((self = [super initWithFrame:frame])) [self addTarget:self action:@selector(edited) forControlEvents:UIControlEventEditingChanged];
+  return self;
+}
+- (void)edited {
+  NSString *text = self.text;
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 600 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{ self.reported = text; });
+}
+- (NSString *)accessibilityValue { return self.reported.length ? self.reported : self.placeholder; }
+@end
 @interface Finance : UIViewController <UITextFieldDelegate>
 @property(nonatomic, strong) UITextField *amount;
 @property(nonatomic, strong) UILabel *receipt;
@@ -98,7 +114,8 @@
     [self.view addSubview:button];
     return;
   }
-  self.amount = [[UITextField alloc] initWithFrame:CGRectMake(30,100,300,50)];
+  Class field = [FIXTURE_MODE isEqual:@"healthy"] ? LateField.class : UITextField.class;
+  self.amount = [[field alloc] initWithFrame:CGRectMake(30,100,300,50)];
   self.amount.borderStyle = UITextBorderStyleRoundedRect;
   self.amount.placeholder = @"Amount"; self.amount.accessibilityIdentifier = @"amount";
   [self.view addSubview:self.amount];

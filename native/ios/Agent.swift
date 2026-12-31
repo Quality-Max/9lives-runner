@@ -166,6 +166,29 @@ final class Agent: XCTestCase {
         return shown.count == value.count && shown != item.placeholderValue
     }
 
+    // An app can report new text to accessibility after XCTest has finished
+    // typing. Only read again, for up to two seconds: nothing is typed twice.
+    @MainActor private func waitUntil(_ check: () throws -> Void, _ matches: () throws -> Bool) throws {
+        let until = ProcessInfo.processInfo.systemUptime + 2
+        while true {
+            try check()
+            let refused: Failure
+            do {
+                if try matches() { return }
+                refused = .changed
+            } catch let failure as Failure { refused = failure }
+            guard ProcessInfo.processInfo.systemUptime < until else { throw refused }
+            Thread.sleep(forTimeInterval: 0.1)
+        }
+    }
+
+    // How much text a field shows. A hint can be reported as the value: it
+    // counts as none, though a field may hold exactly that text.
+    @MainActor private func length(_ item: XCUIElementSnapshot) -> Int {
+        let shown = item.value as? String ?? ""
+        return shown == item.placeholderValue ? 0 : shown.count
+    }
+
     // An appearing control can already be hittable while the transition
     // still consumes touches. Sample its frame before sending a single tap.
     @MainActor private func ready(_ query: XCUIElementQuery, _ id: String, buttonLabel: Bool = false, textLabel: Bool = false,
@@ -574,7 +597,7 @@ final class Agent: XCTestCase {
             // only one field under it, plain or secure, is typed into.
             try check()
             var expectedKind = kind
-            func focusedField() throws -> XCUIElement {
+            func focusedField() throws -> (XCUIElement, XCUIElementSnapshot) {
                 guard query.count == 1, let item = try? query.element.snapshot(), item.identifier == fieldID,
                       item.isEnabled, item.elementType == expectedKind ||
                         (expectedKind == .textField && item.elementType == .secureTextField)
@@ -582,17 +605,48 @@ final class Agent: XCTestCase {
                 // A field once observed as secure must not turn plain.
                 expectedKind = item.elementType
                 try check()
-                return query.element
+                return (query.element, item)
             }
-            try focusedField().typeKey("a", modifierFlags: .command)
-            let element = try focusedField()
-            if value.isEmpty { element.typeKey(.delete, modifierFlags: []) }
-            else { element.typeText(value) }
-            guard try shows(element, fieldID, value) else { throw Failure.changed }
+            // Command-A alone does not clear a field: some apps ignore it, and
+            // the Simulator can lose Command and type the letter. Delete what
+            // is still shown. A tap can leave the caret inside a long text;
+            // what remains after it is shorter, so the next tap lands behind.
+            // The text typed next must then be all the field shows.
+            var (element, item) = try focusedField()
+            if !(item.value as? String ?? "").isEmpty {
+                element.typeKey("a", modifierFlags: .command)
+                (element, item) = try focusedField()
+                var deletes = 1
+                while length(item) > 0 {
+                    let left = length(item)
+                    element.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: deletes))
+                    do {
+                        try waitUntil(check) {
+                            (element, item) = try focusedField()
+                            return length(item) < left
+                        }
+                    } catch Failure.changed {
+                        // Nothing more to delete. It must still be the field to
+                        // type into, and a password field must still be secure.
+                        (element, item) = try focusedField()
+                        break
+                    }
+                    if deletes > 1, length(item) > left - deletes, element.isHittable {
+                        element.tap()
+                        (element, item) = try focusedField()
+                    }
+                    deletes = min(64, length(item))
+                }
+            }
+            if !value.isEmpty { element.typeText(value) }
+            try waitUntil(check) {
+                guard query.count == 1 else { throw Failure.changed }
+                return try shows(query.element, fieldID, value)
+            }
             // Only submit on explicit request. Return can navigate or submit
             // the form, so it must never be used just to hide a keyboard.
             if op == "fill-submit" || op == "fill-only-submit" {
-                try focusedField().typeText("\n")
+                try focusedField().0.typeText("\n")
             }
         case "enabled": return [String(element.isEnabled)]
         case "text": return [try text(element, id)]
