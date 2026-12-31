@@ -301,7 +301,9 @@ supported platforms.
 For each consented pilot, record OS/architecture, Node/CLI/SDK/Playwright
 versions and two elapsed times: (1) clean-machine setup including downloads,
 and (2) first command after prerequisites to the first useful scan result.
-Do not retain page content, credentials or raw config. The target median for
+Do not retain page content, credentials or raw config. The two times belong in
+the [adoption scorecard](adoption-scorecard.md); keep the versions in private
+setup notes, because together they can identify a participant. The target median for
 (2) is under five minutes. A local fixture timing does not establish a pilot
 median. Clean-profile macOS/Linux/Windows onboarding and the pilot median
 remain unmeasured until actual runs are recorded.

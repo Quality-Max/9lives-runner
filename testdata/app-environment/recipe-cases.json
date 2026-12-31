@@ -1,0 +1,797 @@
+{
+  "version": 1,
+  "base": "recipe.json",
+  "cases": [
+    {
+      "name": "one platform",
+      "set": {
+        "/platforms": [
+          "linux/arm64"
+        ]
+      },
+      "code": "",
+      "schemaValid": true
+    },
+    {
+      "name": "build at the repository root",
+      "set": {
+        "/services/1/build/context": "."
+      },
+      "code": "",
+      "schemaValid": true
+    },
+    {
+      "name": "image default command",
+      "remove": [
+        "/services/1/start"
+      ],
+      "code": "",
+      "schemaValid": true
+    },
+    {
+      "name": "empty literal value",
+      "set": {
+        "/services/1/environment/0/value": ""
+      },
+      "code": "",
+      "schemaValid": true
+    },
+    {
+      "name": "committed environment template as a fixture",
+      "set": {
+        "/fixtures/0/files": [
+          "app/.env.example"
+        ]
+      },
+      "code": "",
+      "schemaValid": true
+    },
+    {
+      "name": "newer version",
+      "set": {
+        "/version": 2
+      },
+      "code": "unsupported-version",
+      "schemaValid": false
+    },
+    {
+      "name": "version zero",
+      "set": {
+        "/version": 0
+      },
+      "code": "unsupported-version",
+      "schemaValid": false
+    },
+    {
+      "name": "newer version with unknown members",
+      "set": {
+        "/version": 2,
+        "/regions": []
+      },
+      "code": "unsupported-version",
+      "schemaValid": false
+    },
+    {
+      "name": "missing version",
+      "remove": [
+        "/version"
+      ],
+      "code": "invalid-schema",
+      "schemaValid": false
+    },
+    {
+      "name": "version as text",
+      "set": {
+        "/version": "1"
+      },
+      "code": "invalid-schema",
+      "schemaValid": false
+    },
+    {
+      "name": "unknown member",
+      "set": {
+        "/hooks": []
+      },
+      "code": "invalid-schema",
+      "schemaValid": false
+    },
+    {
+      "name": "unknown nested member",
+      "set": {
+        "/services/0/privileged": true
+      },
+      "code": "invalid-schema",
+      "schemaValid": false
+    },
+    {
+      "name": "member with another case",
+      "set": {
+        "/egress/Runtime": []
+      },
+      "remove": [
+        "/egress/runtime"
+      ],
+      "code": "invalid-schema",
+      "schemaValid": false
+    },
+    {
+      "name": "missing list",
+      "remove": [
+        "/services/1/build/lockfiles"
+      ],
+      "code": "invalid-schema",
+      "schemaValid": false
+    },
+    {
+      "name": "missing egress",
+      "remove": [
+        "/egress"
+      ],
+      "code": "invalid-schema",
+      "schemaValid": false
+    },
+    {
+      "name": "null list",
+      "set": {
+        "/secrets": null
+      },
+      "code": "invalid-json",
+      "schemaValid": false
+    },
+    {
+      "name": "command as a shell string",
+      "set": {
+        "/services/1/start/args": "node server.js"
+      },
+      "code": "invalid-schema",
+      "schemaValid": false
+    },
+    {
+      "name": "duplicate member",
+      "raw": "{\"version\":1,\"version\":1}",
+      "code": "invalid-json",
+      "schemaValid": false
+    },
+    {
+      "name": "two documents",
+      "raw": "{\"version\":1}{\"version\":1}",
+      "code": "invalid-json",
+      "schemaValid": false
+    },
+    {
+      "name": "not an object",
+      "raw": "[]",
+      "code": "invalid-json",
+      "schemaValid": false
+    },
+    {
+      "name": "invalid name",
+      "set": {
+        "/name": "Shop App"
+      },
+      "code": "invalid-name",
+      "schemaValid": true
+    },
+    {
+      "name": "reserved service name",
+      "set": {
+        "/services/0/name": "smoke"
+      },
+      "code": "invalid-name",
+      "schemaValid": true
+    },
+    {
+      "name": "service and step share a name",
+      "set": {
+        "/steps/0/name": "db"
+      },
+      "code": "duplicate-name",
+      "schemaValid": true
+    },
+    {
+      "name": "unknown platform",
+      "set": {
+        "/platforms": [
+          "windows/amd64"
+        ]
+      },
+      "code": "invalid-platform",
+      "schemaValid": false
+    },
+    {
+      "name": "unknown dependency",
+      "set": {
+        "/services/1/dependsOn": [
+          "cache"
+        ]
+      },
+      "code": "unknown-reference",
+      "schemaValid": true
+    },
+    {
+      "name": "dependency cycle",
+      "set": {
+        "/services/0/dependsOn": [
+          "app"
+        ]
+      },
+      "code": "dependency-cycle",
+      "schemaValid": true
+    },
+    {
+      "name": "seed not after migration",
+      "set": {
+        "/steps/1/dependsOn": [
+          "db"
+        ]
+      },
+      "code": "seed-before-migration",
+      "schemaValid": true
+    },
+    {
+      "name": "endpoint on an undeclared port",
+      "set": {
+        "/endpoints/0/port": "admin"
+      },
+      "code": "unknown-reference",
+      "schemaValid": true
+    },
+    {
+      "name": "no services",
+      "set": {
+        "/services": []
+      },
+      "code": "invalid-count",
+      "schemaValid": true
+    },
+    {
+      "name": "image by tag",
+      "set": {
+        "/services/0/image": "postgres:17"
+      },
+      "code": "image-not-pinned",
+      "schemaValid": true
+    },
+    {
+      "name": "image without a tag",
+      "set": {
+        "/services/0/image": "postgres"
+      },
+      "code": "image-not-pinned",
+      "schemaValid": true
+    },
+    {
+      "name": "image with a short digest",
+      "set": {
+        "/services/0/image": "postgres@sha256:abc123"
+      },
+      "code": "image-not-pinned",
+      "schemaValid": true
+    },
+    {
+      "name": "image and build",
+      "set": {
+        "/services/1/image": "postgres@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "code": "image-or-build",
+      "schemaValid": true
+    },
+    {
+      "name": "neither image nor build",
+      "remove": [
+        "/services/0/image"
+      ],
+      "code": "image-or-build",
+      "schemaValid": true
+    },
+    {
+      "name": "context: parent traversal",
+      "set": {
+        "/services/1/build/context": "../other"
+      },
+      "code": "invalid-path",
+      "schemaValid": true
+    },
+    {
+      "name": "context: nested traversal",
+      "set": {
+        "/services/1/build/context": "app/../../other"
+      },
+      "code": "invalid-path",
+      "schemaValid": true
+    },
+    {
+      "name": "context: absolute path",
+      "set": {
+        "/services/1/build/context": "/etc"
+      },
+      "code": "invalid-path",
+      "schemaValid": true
+    },
+    {
+      "name": "context: home path",
+      "set": {
+        "/services/1/build/context": "~/app/$HOME"
+      },
+      "code": "invalid-path",
+      "schemaValid": true
+    },
+    {
+      "name": "context: backslash path",
+      "set": {
+        "/services/1/build/context": "app\\..\\.."
+      },
+      "code": "invalid-path",
+      "schemaValid": true
+    },
+    {
+      "name": "context: git directory",
+      "set": {
+        "/services/1/build/context": "app/.git"
+      },
+      "code": "invalid-path",
+      "schemaValid": true
+    },
+    {
+      "name": "Dockerfile outside its context",
+      "set": {
+        "/services/1/build/dockerfile": "other/Dockerfile"
+      },
+      "code": "outside-context",
+      "schemaValid": true
+    },
+    {
+      "name": "lockfile outside its context",
+      "set": {
+        "/services/1/build/lockfiles": [
+          "package-lock.json"
+        ]
+      },
+      "code": "outside-context",
+      "schemaValid": true
+    },
+    {
+      "name": "environment file as a fixture",
+      "set": {
+        "/fixtures/0/files": [
+          "app/.env"
+        ]
+      },
+      "code": "sensitive-path",
+      "schemaValid": true
+    },
+    {
+      "name": "saved browser session as a fixture",
+      "set": {
+        "/fixtures/0/files": [
+          "playwright/.auth/user.json"
+        ]
+      },
+      "code": "sensitive-path",
+      "schemaValid": true
+    },
+    {
+      "name": "private key as a fixture",
+      "set": {
+        "/fixtures/0/files": [
+          "app/server.key"
+        ]
+      },
+      "code": "sensitive-path",
+      "schemaValid": true
+    },
+    {
+      "name": "fixture not declared synthetic",
+      "set": {
+        "/fixtures/0/synthetic": false
+      },
+      "code": "fixture-not-synthetic",
+      "schemaValid": true
+    },
+    {
+      "name": "seed without a fixture",
+      "set": {
+        "/steps/1/fixtures": []
+      },
+      "code": "fixture-use",
+      "schemaValid": true
+    },
+    {
+      "name": "volume at the engine socket",
+      "set": {
+        "/services/0/volumes/0/path": "/var/run/docker.sock"
+      },
+      "code": "unsafe-mount",
+      "schemaValid": true
+    },
+    {
+      "name": "volume at a socket elsewhere",
+      "set": {
+        "/services/0/volumes/0/path": "/srv/docker.sock"
+      },
+      "code": "unsafe-mount",
+      "schemaValid": true
+    },
+    {
+      "name": "volume at the root",
+      "set": {
+        "/services/0/volumes/0/path": "/"
+      },
+      "code": "unsafe-mount",
+      "schemaValid": true
+    },
+    {
+      "name": "volume at kernel state",
+      "set": {
+        "/services/0/volumes/0/path": "/proc/1"
+      },
+      "code": "unsafe-mount",
+      "schemaValid": true
+    },
+    {
+      "name": "volume at a relative path",
+      "set": {
+        "/services/0/volumes/0/path": "data"
+      },
+      "code": "unsafe-mount",
+      "schemaValid": true
+    },
+    {
+      "name": "volume at a traversal",
+      "set": {
+        "/services/0/volumes/0/path": "/srv/../etc"
+      },
+      "code": "unsafe-mount",
+      "schemaValid": true
+    },
+    {
+      "name": "interpolated value",
+      "set": {
+        "/services/1/environment/0/value": "${DATABASE_HOST}"
+      },
+      "code": "interpolation",
+      "schemaValid": true
+    },
+    {
+      "name": "interpolated argument",
+      "set": {
+        "/services/1/start/args": [
+          "node",
+          "$ENTRY"
+        ]
+      },
+      "code": "interpolation",
+      "schemaValid": true
+    },
+    {
+      "name": "literal password",
+      "set": {
+        "/services/0/environment/1": {
+          "name": "POSTGRES_PASSWORD",
+          "value": "example-only"
+        }
+      },
+      "code": "secret-literal",
+      "schemaValid": true
+    },
+    {
+      "name": "credential in a URL",
+      "set": {
+        "/services/1/environment/0": {
+          "name": "DATABASE_URL",
+          "value": "postgres://shop:example-only@db/shop"
+        }
+      },
+      "code": "secret-literal",
+      "schemaValid": true
+    },
+    {
+      "name": "credential in an argument",
+      "set": {
+        "/steps/0/command/args": [
+          "node",
+          "migrate.js",
+          "--password=example-only"
+        ]
+      },
+      "code": "secret-literal",
+      "schemaValid": true
+    },
+    {
+      "name": "secret in a build argument",
+      "set": {
+        "/services/1/build/args": [
+          {
+            "name": "REGISTRY_TOKEN",
+            "value": "example-only"
+          }
+        ]
+      },
+      "code": "secret-literal",
+      "schemaValid": true
+    },
+    {
+      "name": "builder setting as a build argument",
+      "set": {
+        "/services/1/build/args": [
+          {
+            "name": "BUILDKIT_SYNTAX",
+            "value": "example/frontend"
+          }
+        ]
+      },
+      "code": "reserved-environment",
+      "schemaValid": true
+    },
+    {
+      "name": "secret value instead of a reference",
+      "set": {
+        "/secrets/0/reference": "example-only"
+      },
+      "code": "invalid-secret-reference",
+      "schemaValid": true
+    },
+    {
+      "name": "secret from a file",
+      "set": {
+        "/secrets/0/reference": "file:app/.env"
+      },
+      "code": "invalid-secret-reference",
+      "schemaValid": true
+    },
+    {
+      "name": "provider credential as an application secret",
+      "set": {
+        "/secrets/0/reference": "env:E2B_API_KEY"
+      },
+      "code": "reserved-environment",
+      "schemaValid": true
+    },
+    {
+      "name": "engine credential as an application secret",
+      "set": {
+        "/secrets/0/reference": "env:ANTHROPIC_API_KEY"
+      },
+      "code": "reserved-environment",
+      "schemaValid": true
+    },
+    {
+      "name": "undeclared secret",
+      "set": {
+        "/services/0/environment/1/secret": "admin-password"
+      },
+      "code": "unknown-reference",
+      "schemaValid": true
+    },
+    {
+      "name": "secret used outside its scope",
+      "set": {
+        "/secrets/1/consumers": [
+          "smoke"
+        ]
+      },
+      "code": "secret-scope",
+      "schemaValid": true
+    },
+    {
+      "name": "secret scope wider than its use",
+      "set": {
+        "/secrets/1/consumers": [
+          "seed",
+          "smoke",
+          "db"
+        ]
+      },
+      "code": "secret-scope",
+      "schemaValid": true
+    },
+    {
+      "name": "unused secret",
+      "set": {
+        "/secrets/2": {
+          "name": "spare",
+          "purpose": "Nothing",
+          "reference": "env:SHOP_SPARE",
+          "consumers": []
+        }
+      },
+      "code": "secret-scope",
+      "schemaValid": true
+    },
+    {
+      "name": "variable with two sources",
+      "set": {
+        "/services/1/environment/2/value": "http://localhost:3000"
+      },
+      "code": "environment-source",
+      "schemaValid": true
+    },
+    {
+      "name": "variable without a source",
+      "remove": [
+        "/services/1/environment/0/value"
+      ],
+      "code": "environment-source",
+      "schemaValid": true
+    },
+    {
+      "name": "smoke variable that changes the local process",
+      "set": {
+        "/smoke/environment/0/name": "NODE_OPTIONS"
+      },
+      "code": "reserved-environment",
+      "schemaValid": true
+    },
+    {
+      "name": "smoke without a sign-in secret",
+      "remove": [
+        "/smoke/environment/1"
+      ],
+      "code": "smoke-not-authenticated",
+      "schemaValid": true
+    },
+    {
+      "name": "smoke without the origin",
+      "set": {
+        "/smoke/environment/0": {
+          "name": "BASE_URL",
+          "value": "http://localhost:3000"
+        }
+      },
+      "code": "smoke-without-origin",
+      "schemaValid": true
+    },
+    {
+      "name": "health without a check",
+      "remove": [
+        "/services/1/health/http"
+      ],
+      "code": "health-source",
+      "schemaValid": true
+    },
+    {
+      "name": "health that accepts an error page",
+      "set": {
+        "/services/1/health/http/status": 500
+      },
+      "code": "invalid-status",
+      "schemaValid": true
+    },
+    {
+      "name": "health at another host",
+      "set": {
+        "/services/1/health/http/path": "//example.com/"
+      },
+      "code": "invalid-path",
+      "schemaValid": true
+    },
+    {
+      "name": "egress: wildcard",
+      "set": {
+        "/egress/runtime": [
+          "https://*.example.com"
+        ]
+      },
+      "code": "invalid-origin",
+      "schemaValid": true
+    },
+    {
+      "name": "egress: plain HTTP",
+      "set": {
+        "/egress/runtime": [
+          "http://example.com"
+        ]
+      },
+      "code": "invalid-origin",
+      "schemaValid": true
+    },
+    {
+      "name": "egress: path",
+      "set": {
+        "/egress/runtime": [
+          "https://example.com/api"
+        ]
+      },
+      "code": "invalid-origin",
+      "schemaValid": true
+    },
+    {
+      "name": "egress: metadata address",
+      "set": {
+        "/egress/runtime": [
+          "https://169.254.169.254"
+        ]
+      },
+      "code": "invalid-origin",
+      "schemaValid": true
+    },
+    {
+      "name": "egress: private name",
+      "set": {
+        "/egress/runtime": [
+          "https://vault.internal"
+        ]
+      },
+      "code": "invalid-origin",
+      "schemaValid": true
+    },
+    {
+      "name": "egress: loopback",
+      "set": {
+        "/egress/runtime": [
+          "https://localhost"
+        ]
+      },
+      "code": "invalid-origin",
+      "schemaValid": true
+    },
+    {
+      "name": "egress: credentials",
+      "set": {
+        "/egress/runtime": [
+          "https://user:pass@example.com"
+        ]
+      },
+      "code": "invalid-origin",
+      "schemaValid": true
+    },
+    {
+      "name": "egress: not canonical",
+      "set": {
+        "/egress/runtime": [
+          "https://Example.com:443"
+        ]
+      },
+      "code": "invalid-origin",
+      "schemaValid": true
+    },
+    {
+      "name": "unbounded lifetime",
+      "set": {
+        "/limits/lifetimeSeconds": 0
+      },
+      "code": "limit-out-of-range",
+      "schemaValid": true
+    },
+    {
+      "name": "lifetime over a day",
+      "set": {
+        "/limits/lifetimeSeconds": 86401
+      },
+      "code": "limit-out-of-range",
+      "schemaValid": true
+    },
+    {
+      "name": "negative memory",
+      "set": {
+        "/services/0/resources/memoryMiB": -1
+      },
+      "code": "limit-out-of-range",
+      "schemaValid": true
+    },
+    {
+      "name": "services exceed the total memory",
+      "set": {
+        "/services/0/resources/memoryMiB": 32768
+      },
+      "code": "limit-out-of-range",
+      "schemaValid": true
+    },
+    {
+      "name": "step outlives the start limit",
+      "set": {
+        "/steps/0/timeoutSeconds": 301
+      },
+      "code": "limit-out-of-range",
+      "schemaValid": true
+    },
+    {
+      "name": "fractional limit",
+      "set": {
+        "/limits/stopSeconds": 1.5
+      },
+      "code": "invalid-schema",
+      "schemaValid": false
+    }
+  ]
+}

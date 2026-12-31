@@ -1,0 +1,496 @@
+{
+  "version": 1,
+  "base": "compose.json",
+  "cases": [
+    {
+      "name": "short build and list dependencies",
+      "set": {
+        "/services/app/build": "./app",
+        "/services/app/depends_on": [
+          "db"
+        ]
+      },
+      "code": ""
+    },
+    {
+      "name": "container port only",
+      "set": {
+        "/services/app/ports": [
+          3000
+        ],
+        "/services/app/expose": [
+          "3000"
+        ]
+      },
+      "code": ""
+    },
+    {
+      "name": "network_mode",
+      "set": {
+        "/services/app/network_mode": "host"
+      },
+      "code": "host-network"
+    },
+    {
+      "name": "networks",
+      "set": {
+        "/services/app/networks": [
+          "shared"
+        ]
+      },
+      "code": "host-network"
+    },
+    {
+      "name": "extra_hosts",
+      "set": {
+        "/services/app/extra_hosts": [
+          "db:10.0.0.1"
+        ]
+      },
+      "code": "host-network"
+    },
+    {
+      "name": "privileged",
+      "set": {
+        "/services/app/privileged": true
+      },
+      "code": "privileged-workload"
+    },
+    {
+      "name": "cap_add",
+      "set": {
+        "/services/app/cap_add": [
+          "SYS_ADMIN"
+        ]
+      },
+      "code": "privileged-workload"
+    },
+    {
+      "name": "devices",
+      "set": {
+        "/services/app/devices": [
+          "/dev/kvm"
+        ]
+      },
+      "code": "privileged-workload"
+    },
+    {
+      "name": "pid",
+      "set": {
+        "/services/app/pid": "host"
+      },
+      "code": "privileged-workload"
+    },
+    {
+      "name": "ipc",
+      "set": {
+        "/services/app/ipc": "host"
+      },
+      "code": "privileged-workload"
+    },
+    {
+      "name": "security_opt",
+      "set": {
+        "/services/app/security_opt": [
+          "seccomp=unconfined"
+        ]
+      },
+      "code": "privileged-workload"
+    },
+    {
+      "name": "use_api_socket",
+      "set": {
+        "/services/app/use_api_socket": true
+      },
+      "code": "privileged-workload"
+    },
+    {
+      "name": "env_file",
+      "set": {
+        "/services/app/env_file": ".env"
+      },
+      "code": "host-environment"
+    },
+    {
+      "name": "secrets",
+      "set": {
+        "/services/app/secrets": [
+          "db"
+        ]
+      },
+      "code": "host-environment"
+    },
+    {
+      "name": "extends",
+      "set": {
+        "/services/app/extends": {
+          "file": "base.yml",
+          "service": "app"
+        }
+      },
+      "code": "compose-include"
+    },
+    {
+      "name": "volumes_from",
+      "set": {
+        "/services/app/volumes_from": [
+          "db"
+        ]
+      },
+      "code": "unsafe-mount"
+    },
+    {
+      "name": "deploy",
+      "set": {
+        "/services/app/deploy": {
+          "replicas": 2
+        }
+      },
+      "code": "unsupported-feature"
+    },
+    {
+      "name": "develop",
+      "set": {
+        "/services/app/develop": {
+          "watch": []
+        }
+      },
+      "code": "unsupported-feature"
+    },
+    {
+      "name": "restart",
+      "set": {
+        "/services/app/restart": "always"
+      },
+      "code": "unsupported-feature"
+    },
+    {
+      "name": "command",
+      "set": {
+        "/services/app/command": "node server.js"
+      },
+      "code": "shell-form"
+    },
+    {
+      "name": "healthcheck",
+      "set": {
+        "/services/app/healthcheck": {
+          "test": [
+            "CMD-SHELL",
+            "true"
+          ]
+        }
+      },
+      "code": "shell-form"
+    },
+    {
+      "name": "include",
+      "set": {
+        "/include": [
+          "other.yml"
+        ]
+      },
+      "code": "compose-include"
+    },
+    {
+      "name": "top-level networks",
+      "set": {
+        "/networks": {
+          "shared": {
+            "external": true
+          }
+        }
+      },
+      "code": "host-network"
+    },
+    {
+      "name": "top-level secrets",
+      "set": {
+        "/secrets": {
+          "db": {
+            "file": "db.txt"
+          }
+        }
+      },
+      "code": "host-environment"
+    },
+    {
+      "name": "extension member",
+      "set": {
+        "/x-app": {}
+      },
+      "code": "unsupported-feature"
+    },
+    {
+      "name": "mount of the engine socket",
+      "set": {
+        "/services/db/volumes": [
+          "/var/run/docker.sock:/var/run/docker.sock"
+        ]
+      },
+      "code": "unsafe-mount"
+    },
+    {
+      "name": "mount of a relative host path",
+      "set": {
+        "/services/db/volumes": [
+          "./data:/data"
+        ]
+      },
+      "code": "unsafe-mount"
+    },
+    {
+      "name": "mount of a home path",
+      "set": {
+        "/services/db/volumes": [
+          "~/data:/data"
+        ]
+      },
+      "code": "unsafe-mount"
+    },
+    {
+      "name": "mount of a parent path",
+      "set": {
+        "/services/db/volumes": [
+          "../data:/data"
+        ]
+      },
+      "code": "unsafe-mount"
+    },
+    {
+      "name": "mount of a Windows path",
+      "set": {
+        "/services/db/volumes": [
+          "C:\\data:/data"
+        ]
+      },
+      "code": "unsafe-mount"
+    },
+    {
+      "name": "mount of an undeclared volume",
+      "set": {
+        "/services/db/volumes": [
+          "other:/data"
+        ]
+      },
+      "code": "unsafe-mount"
+    },
+    {
+      "name": "mount of a system directory",
+      "set": {
+        "/services/db/volumes": [
+          "db-data:/proc"
+        ]
+      },
+      "code": "unsafe-mount"
+    },
+    {
+      "name": "mount of an anonymous volume",
+      "set": {
+        "/services/db/volumes": [
+          "/data"
+        ]
+      },
+      "code": "unsafe-mount"
+    },
+    {
+      "name": "long bind mount",
+      "set": {
+        "/services/db/volumes": [
+          {
+            "type": "bind",
+            "source": "/",
+            "target": "/host"
+          }
+        ]
+      },
+      "code": "unsafe-mount"
+    },
+    {
+      "name": "volume with bind driver options",
+      "set": {
+        "/volumes/db-data": {
+          "driver_opts": {
+            "type": "none",
+            "o": "bind",
+            "device": "/"
+          }
+        }
+      },
+      "code": "unsafe-mount"
+    },
+    {
+      "name": "external volume",
+      "set": {
+        "/volumes/db-data": {
+          "external": true
+        }
+      },
+      "code": "unsafe-mount"
+    },
+    {
+      "name": "interpolation: variable",
+      "set": {
+        "/services/db/image": "${TAG}"
+      },
+      "code": "interpolation"
+    },
+    {
+      "name": "interpolation: default",
+      "set": {
+        "/services/db/image": "postgres:${TAG:-17}"
+      },
+      "code": "interpolation"
+    },
+    {
+      "name": "interpolation: escaped",
+      "set": {
+        "/services/db/image": "a$$b"
+      },
+      "code": "interpolation"
+    },
+    {
+      "name": "interpolated member name",
+      "set": {
+        "/services/db/environment": {
+          "${NAME}": "x"
+        }
+      },
+      "code": "interpolation"
+    },
+    {
+      "name": "variable copied from the host",
+      "set": {
+        "/services/app/environment": [
+          "DATABASE_PASSWORD"
+        ]
+      },
+      "code": "host-environment"
+    },
+    {
+      "name": "variable copied from the host as null",
+      "set": {
+        "/services/app/environment": {
+          "DATABASE_PASSWORD": null
+        }
+      },
+      "code": "invalid-json"
+    },
+    {
+      "name": "build context outside the repository",
+      "set": {
+        "/services/app/build": {
+          "context": "../app"
+        }
+      },
+      "code": "invalid-path"
+    },
+    {
+      "name": "build context absolute",
+      "set": {
+        "/services/app/build": {
+          "context": "/app"
+        }
+      },
+      "code": "invalid-path"
+    },
+    {
+      "name": "build context remote",
+      "set": {
+        "/services/app/build": {
+          "context": "https://example.com/app.git"
+        }
+      },
+      "code": "invalid-path"
+    },
+    {
+      "name": "build context remote short form",
+      "set": {
+        "/services/app/build": {
+          "context": "git@example.com:app.git"
+        }
+      },
+      "code": "invalid-path"
+    },
+    {
+      "name": "build context empty",
+      "set": {
+        "/services/app/build": {
+          "context": ""
+        }
+      },
+      "code": "invalid-path"
+    },
+    {
+      "name": "build network",
+      "set": {
+        "/services/app/build": {
+          "context": "app",
+          "network": "host"
+        }
+      },
+      "code": "unsupported-feature"
+    },
+    {
+      "name": "build secrets",
+      "set": {
+        "/services/app/build": {
+          "context": "app",
+          "secrets": [
+            "npm"
+          ]
+        }
+      },
+      "code": "host-environment"
+    },
+    {
+      "name": "build extra context",
+      "set": {
+        "/services/app/build": {
+          "context": "app",
+          "additional_contexts": [
+            "base=../base"
+          ]
+        }
+      },
+      "code": "unsupported-feature"
+    },
+    {
+      "name": "port on every host interface",
+      "set": {
+        "/services/app/ports": [
+          "0.0.0.0:3000:3000"
+        ]
+      },
+      "code": "invalid-port"
+    },
+    {
+      "name": "port range",
+      "set": {
+        "/services/app/ports": [
+          "3000-3010:3000-3010"
+        ]
+      },
+      "code": "invalid-port"
+    },
+    {
+      "name": "unknown dependency",
+      "set": {
+        "/services/app/depends_on": [
+          "cache"
+        ]
+      },
+      "code": "unknown-reference"
+    },
+    {
+      "name": "duplicate member",
+      "raw": "{\"services\":{},\"services\":{}}",
+      "code": "invalid-json"
+    },
+    {
+      "name": "no services",
+      "raw": "{\"services\":{}}",
+      "code": "invalid-count"
+    }
+  ]
+}

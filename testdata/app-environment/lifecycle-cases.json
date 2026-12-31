@@ -1,0 +1,1718 @@
+{
+  "version": 1,
+  "recipe": "recipe.json",
+  "cases": [
+    {
+      "name": "start, use and stop",
+      "events": [
+        {
+          "type": "provisioning_started"
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "network",
+            "id": "net-1"
+          }
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "container",
+            "id": "ctr-1"
+          }
+        },
+        {
+          "type": "ready",
+          "endpoints": [
+            {
+              "name": "web",
+              "origin": "http://127.0.0.1:41000"
+            }
+          ],
+          "readiness": {
+            "services": [
+              "db",
+              "app"
+            ],
+            "steps": [
+              "migrate",
+              "seed"
+            ],
+            "smoke": {
+              "runId": "run-1",
+              "receiptSHA256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "outcome": "passed",
+              "executedTests": 1
+            }
+          }
+        },
+        {
+          "type": "stop_requested"
+        },
+        {
+          "type": "cleanup_observed",
+          "listed": true
+        }
+      ],
+      "state": "stopped",
+      "code": "",
+      "resources": []
+    },
+    {
+      "name": "stop before provisioning",
+      "events": [
+        {
+          "type": "stop_requested"
+        },
+        {
+          "type": "cleanup_observed",
+          "listed": true
+        }
+      ],
+      "state": "stopped",
+      "code": "",
+      "resources": []
+    },
+    {
+      "name": "repeated stop",
+      "events": [
+        {
+          "type": "provisioning_started"
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "network",
+            "id": "net-1"
+          }
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "container",
+            "id": "ctr-1"
+          }
+        },
+        {
+          "type": "ready",
+          "endpoints": [
+            {
+              "name": "web",
+              "origin": "http://127.0.0.1:41000"
+            }
+          ],
+          "readiness": {
+            "services": [
+              "db",
+              "app"
+            ],
+            "steps": [
+              "migrate",
+              "seed"
+            ],
+            "smoke": {
+              "runId": "run-1",
+              "receiptSHA256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "outcome": "passed",
+              "executedTests": 1
+            }
+          }
+        },
+        {
+          "type": "stop_requested"
+        },
+        {
+          "type": "stop_requested"
+        },
+        {
+          "type": "cleanup_observed",
+          "listed": true
+        },
+        {
+          "type": "stop_requested"
+        },
+        {
+          "type": "cleanup_observed",
+          "listed": true
+        }
+      ],
+      "state": "stopped",
+      "code": "",
+      "resources": []
+    },
+    {
+      "name": "duplicate resource report",
+      "events": [
+        {
+          "type": "provisioning_started"
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "network",
+            "id": "net-1"
+          }
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "container",
+            "id": "ctr-1"
+          }
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "network",
+            "id": "net-1"
+          }
+        }
+      ],
+      "state": "provisioning",
+      "code": "",
+      "resources": [
+        {
+          "kind": "network",
+          "id": "net-1"
+        },
+        {
+          "kind": "container",
+          "id": "ctr-1"
+        }
+      ]
+    },
+    {
+      "name": "provider cannot confirm deletion",
+      "events": [
+        {
+          "type": "provisioning_started"
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "network",
+            "id": "net-1"
+          }
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "container",
+            "id": "ctr-1"
+          }
+        },
+        {
+          "type": "ready",
+          "endpoints": [
+            {
+              "name": "web",
+              "origin": "http://127.0.0.1:41000"
+            }
+          ],
+          "readiness": {
+            "services": [
+              "db",
+              "app"
+            ],
+            "steps": [
+              "migrate",
+              "seed"
+            ],
+            "smoke": {
+              "runId": "run-1",
+              "receiptSHA256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "outcome": "passed",
+              "executedTests": 1
+            }
+          }
+        },
+        {
+          "type": "stop_requested"
+        },
+        {
+          "type": "cleanup_observed"
+        }
+      ],
+      "state": "cleanup_unknown",
+      "code": "",
+      "resources": [
+        {
+          "kind": "network",
+          "id": "net-1"
+        },
+        {
+          "kind": "container",
+          "id": "ctr-1"
+        }
+      ]
+    },
+    {
+      "name": "provider still lists a resource",
+      "events": [
+        {
+          "type": "provisioning_started"
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "network",
+            "id": "net-1"
+          }
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "container",
+            "id": "ctr-1"
+          }
+        },
+        {
+          "type": "ready",
+          "endpoints": [
+            {
+              "name": "web",
+              "origin": "http://127.0.0.1:41000"
+            }
+          ],
+          "readiness": {
+            "services": [
+              "db",
+              "app"
+            ],
+            "steps": [
+              "migrate",
+              "seed"
+            ],
+            "smoke": {
+              "runId": "run-1",
+              "receiptSHA256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "outcome": "passed",
+              "executedTests": 1
+            }
+          }
+        },
+        {
+          "type": "stop_requested"
+        },
+        {
+          "type": "cleanup_observed",
+          "listed": true,
+          "remaining": [
+            {
+              "kind": "network",
+              "id": "net-1"
+            }
+          ]
+        }
+      ],
+      "state": "cleanup_unknown",
+      "code": "",
+      "resources": [
+        {
+          "kind": "network",
+          "id": "net-1"
+        }
+      ]
+    },
+    {
+      "name": "reconcile confirms an earlier unknown",
+      "events": [
+        {
+          "type": "provisioning_started"
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "network",
+            "id": "net-1"
+          }
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "container",
+            "id": "ctr-1"
+          }
+        },
+        {
+          "type": "stop_requested"
+        },
+        {
+          "type": "cleanup_observed"
+        },
+        {
+          "type": "cleanup_observed",
+          "listed": true
+        }
+      ],
+      "state": "stopped",
+      "code": "",
+      "resources": []
+    },
+    {
+      "name": "reconcile finds an unrecorded resource",
+      "events": [
+        {
+          "type": "provisioning_started"
+        },
+        {
+          "type": "stop_requested"
+        },
+        {
+          "type": "cleanup_observed",
+          "listed": true,
+          "remaining": [
+            {
+              "kind": "container",
+              "id": "ctr-1"
+            }
+          ]
+        }
+      ],
+      "state": "cleanup_unknown",
+      "code": "",
+      "resources": [
+        {
+          "kind": "container",
+          "id": "ctr-1"
+        }
+      ]
+    },
+    {
+      "name": "late create withdraws a confirmed stop",
+      "events": [
+        {
+          "type": "provisioning_started"
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "network",
+            "id": "net-1"
+          }
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "container",
+            "id": "ctr-1"
+          }
+        },
+        {
+          "type": "stop_requested"
+        },
+        {
+          "type": "cleanup_observed",
+          "listed": true
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "volume",
+            "id": "late"
+          }
+        }
+      ],
+      "state": "cleanup_unknown",
+      "code": "",
+      "resources": [
+        {
+          "kind": "volume",
+          "id": "late"
+        }
+      ]
+    },
+    {
+      "name": "late listing withdraws a confirmed stop",
+      "events": [
+        {
+          "type": "provisioning_started"
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "network",
+            "id": "net-1"
+          }
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "container",
+            "id": "ctr-1"
+          }
+        },
+        {
+          "type": "stop_requested"
+        },
+        {
+          "type": "cleanup_observed",
+          "listed": true
+        },
+        {
+          "type": "cleanup_observed",
+          "listed": true,
+          "remaining": [
+            {
+              "kind": "network",
+              "id": "net-1"
+            }
+          ]
+        }
+      ],
+      "state": "cleanup_unknown",
+      "code": "",
+      "resources": [
+        {
+          "kind": "network",
+          "id": "net-1"
+        }
+      ]
+    },
+    {
+      "name": "unanswered query keeps a confirmed stop",
+      "events": [
+        {
+          "type": "provisioning_started"
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "network",
+            "id": "net-1"
+          }
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "container",
+            "id": "ctr-1"
+          }
+        },
+        {
+          "type": "stop_requested"
+        },
+        {
+          "type": "cleanup_observed",
+          "listed": true
+        },
+        {
+          "type": "cleanup_observed"
+        }
+      ],
+      "state": "stopped",
+      "code": "invalid-transition"
+    },
+    {
+      "name": "cancel while provisioning",
+      "events": [
+        {
+          "type": "provisioning_started"
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "network",
+            "id": "net-1"
+          }
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "container",
+            "id": "ctr-1"
+          }
+        },
+        {
+          "type": "stop_requested"
+        },
+        {
+          "type": "failed",
+          "reason": "canceled"
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "volume",
+            "id": "late"
+          }
+        },
+        {
+          "type": "cleanup_observed",
+          "listed": true
+        }
+      ],
+      "state": "stopped",
+      "code": "",
+      "resources": []
+    },
+    {
+      "name": "failure keeps its resources",
+      "events": [
+        {
+          "type": "provisioning_started"
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "network",
+            "id": "net-1"
+          }
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "container",
+            "id": "ctr-1"
+          }
+        },
+        {
+          "type": "failed",
+          "reason": "step_failed"
+        }
+      ],
+      "state": "failed",
+      "code": "",
+      "resources": [
+        {
+          "kind": "network",
+          "id": "net-1"
+        },
+        {
+          "kind": "container",
+          "id": "ctr-1"
+        }
+      ]
+    },
+    {
+      "name": "failure is not a stop",
+      "events": [
+        {
+          "type": "provisioning_started"
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "network",
+            "id": "net-1"
+          }
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "container",
+            "id": "ctr-1"
+          }
+        },
+        {
+          "type": "failed",
+          "reason": "deadline_exceeded"
+        },
+        {
+          "type": "cleanup_observed",
+          "listed": true
+        }
+      ],
+      "state": "failed",
+      "code": "invalid-transition"
+    },
+    {
+      "name": "ready environment that dies",
+      "events": [
+        {
+          "type": "provisioning_started"
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "network",
+            "id": "net-1"
+          }
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "container",
+            "id": "ctr-1"
+          }
+        },
+        {
+          "type": "ready",
+          "endpoints": [
+            {
+              "name": "web",
+              "origin": "http://127.0.0.1:41000"
+            }
+          ],
+          "readiness": {
+            "services": [
+              "db",
+              "app"
+            ],
+            "steps": [
+              "migrate",
+              "seed"
+            ],
+            "smoke": {
+              "runId": "run-1",
+              "receiptSHA256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "outcome": "passed",
+              "executedTests": 1
+            }
+          }
+        },
+        {
+          "type": "failed",
+          "reason": "service_unhealthy"
+        }
+      ],
+      "state": "failed",
+      "code": ""
+    },
+    {
+      "name": "ready without provisioning",
+      "events": [
+        {
+          "type": "ready",
+          "endpoints": [
+            {
+              "name": "web",
+              "origin": "http://127.0.0.1:41000"
+            }
+          ],
+          "readiness": {
+            "services": [
+              "db",
+              "app"
+            ],
+            "steps": [
+              "migrate",
+              "seed"
+            ],
+            "smoke": {
+              "runId": "run-1",
+              "receiptSHA256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "outcome": "passed",
+              "executedTests": 1
+            }
+          }
+        }
+      ],
+      "state": "requested",
+      "code": "invalid-transition"
+    },
+    {
+      "name": "ready after a stop request",
+      "events": [
+        {
+          "type": "provisioning_started"
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "network",
+            "id": "net-1"
+          }
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "container",
+            "id": "ctr-1"
+          }
+        },
+        {
+          "type": "stop_requested"
+        },
+        {
+          "type": "ready",
+          "endpoints": [
+            {
+              "name": "web",
+              "origin": "http://127.0.0.1:41000"
+            }
+          ],
+          "readiness": {
+            "services": [
+              "db",
+              "app"
+            ],
+            "steps": [
+              "migrate",
+              "seed"
+            ],
+            "smoke": {
+              "runId": "run-1",
+              "receiptSHA256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "outcome": "passed",
+              "executedTests": 1
+            }
+          }
+        }
+      ],
+      "state": "provisioning",
+      "code": "stop-requested"
+    },
+    {
+      "name": "ready after a failure",
+      "events": [
+        {
+          "type": "provisioning_started"
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "network",
+            "id": "net-1"
+          }
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "container",
+            "id": "ctr-1"
+          }
+        },
+        {
+          "type": "failed",
+          "reason": "smoke_failed"
+        },
+        {
+          "type": "ready",
+          "endpoints": [
+            {
+              "name": "web",
+              "origin": "http://127.0.0.1:41000"
+            }
+          ],
+          "readiness": {
+            "services": [
+              "db",
+              "app"
+            ],
+            "steps": [
+              "migrate",
+              "seed"
+            ],
+            "smoke": {
+              "runId": "run-1",
+              "receiptSHA256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "outcome": "passed",
+              "executedTests": 1
+            }
+          }
+        }
+      ],
+      "state": "failed",
+      "code": "invalid-transition"
+    },
+    {
+      "name": "ready after the start deadline",
+      "events": [
+        {
+          "type": "provisioning_started"
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "network",
+            "id": "net-1"
+          }
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "container",
+            "id": "ctr-1"
+          }
+        },
+        {
+          "type": "ready",
+          "endpoints": [
+            {
+              "name": "web",
+              "origin": "http://127.0.0.1:41000"
+            }
+          ],
+          "readiness": {
+            "services": [
+              "db",
+              "app"
+            ],
+            "steps": [
+              "migrate",
+              "seed"
+            ],
+            "smoke": {
+              "runId": "run-1",
+              "receiptSHA256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "outcome": "passed",
+              "executedTests": 1
+            }
+          },
+          "at": 300
+        }
+      ],
+      "state": "provisioning",
+      "code": "deadline"
+    },
+    {
+      "name": "ready without resources",
+      "events": [
+        {
+          "type": "provisioning_started"
+        },
+        {
+          "type": "ready",
+          "endpoints": [
+            {
+              "name": "web",
+              "origin": "http://127.0.0.1:41000"
+            }
+          ],
+          "readiness": {
+            "services": [
+              "db",
+              "app"
+            ],
+            "steps": [
+              "migrate",
+              "seed"
+            ],
+            "smoke": {
+              "runId": "run-1",
+              "receiptSHA256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "outcome": "passed",
+              "executedTests": 1
+            }
+          }
+        }
+      ],
+      "state": "provisioning",
+      "code": "invalid-resource"
+    },
+    {
+      "name": "ready without evidence",
+      "events": [
+        {
+          "type": "provisioning_started"
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "network",
+            "id": "net-1"
+          }
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "container",
+            "id": "ctr-1"
+          }
+        },
+        {
+          "type": "ready",
+          "endpoints": [
+            {
+              "name": "web",
+              "origin": "http://127.0.0.1:41000"
+            }
+          ]
+        }
+      ],
+      "state": "provisioning",
+      "code": "not-ready"
+    },
+    {
+      "name": "ready with an unhealthy service",
+      "events": [
+        {
+          "type": "provisioning_started"
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "network",
+            "id": "net-1"
+          }
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "container",
+            "id": "ctr-1"
+          }
+        },
+        {
+          "type": "ready",
+          "endpoints": [
+            {
+              "name": "web",
+              "origin": "http://127.0.0.1:41000"
+            }
+          ],
+          "readiness": {
+            "services": [
+              "app"
+            ],
+            "steps": [
+              "migrate",
+              "seed"
+            ],
+            "smoke": {
+              "runId": "run-1",
+              "receiptSHA256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "outcome": "passed",
+              "executedTests": 1
+            }
+          }
+        }
+      ],
+      "state": "provisioning",
+      "code": "not-ready"
+    },
+    {
+      "name": "ready without the seed",
+      "events": [
+        {
+          "type": "provisioning_started"
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "network",
+            "id": "net-1"
+          }
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "container",
+            "id": "ctr-1"
+          }
+        },
+        {
+          "type": "ready",
+          "endpoints": [
+            {
+              "name": "web",
+              "origin": "http://127.0.0.1:41000"
+            }
+          ],
+          "readiness": {
+            "services": [
+              "db",
+              "app"
+            ],
+            "steps": [
+              "migrate"
+            ],
+            "smoke": {
+              "runId": "run-1",
+              "receiptSHA256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "outcome": "passed",
+              "executedTests": 1
+            }
+          }
+        }
+      ],
+      "state": "provisioning",
+      "code": "not-ready"
+    },
+    {
+      "name": "ready with a service named twice",
+      "events": [
+        {
+          "type": "provisioning_started"
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "network",
+            "id": "net-1"
+          }
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "container",
+            "id": "ctr-1"
+          }
+        },
+        {
+          "type": "ready",
+          "endpoints": [
+            {
+              "name": "web",
+              "origin": "http://127.0.0.1:41000"
+            }
+          ],
+          "readiness": {
+            "services": [
+              "db",
+              "app",
+              "app"
+            ],
+            "steps": [
+              "migrate",
+              "seed"
+            ],
+            "smoke": {
+              "runId": "run-1",
+              "receiptSHA256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "outcome": "passed",
+              "executedTests": 1
+            }
+          }
+        }
+      ],
+      "state": "provisioning",
+      "code": "not-ready"
+    },
+    {
+      "name": "ready with one service in place of another",
+      "events": [
+        {
+          "type": "provisioning_started"
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "network",
+            "id": "net-1"
+          }
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "container",
+            "id": "ctr-1"
+          }
+        },
+        {
+          "type": "ready",
+          "endpoints": [
+            {
+              "name": "web",
+              "origin": "http://127.0.0.1:41000"
+            }
+          ],
+          "readiness": {
+            "services": [
+              "app",
+              "app"
+            ],
+            "steps": [
+              "migrate",
+              "seed"
+            ],
+            "smoke": {
+              "runId": "run-1",
+              "receiptSHA256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "outcome": "passed",
+              "executedTests": 1
+            }
+          }
+        }
+      ],
+      "state": "provisioning",
+      "code": "not-ready"
+    },
+    {
+      "name": "ready with an undeclared step",
+      "events": [
+        {
+          "type": "provisioning_started"
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "network",
+            "id": "net-1"
+          }
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "container",
+            "id": "ctr-1"
+          }
+        },
+        {
+          "type": "ready",
+          "endpoints": [
+            {
+              "name": "web",
+              "origin": "http://127.0.0.1:41000"
+            }
+          ],
+          "readiness": {
+            "services": [
+              "db",
+              "app"
+            ],
+            "steps": [
+              "migrate",
+              "seed",
+              "extra"
+            ],
+            "smoke": {
+              "runId": "run-1",
+              "receiptSHA256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "outcome": "passed",
+              "executedTests": 1
+            }
+          }
+        }
+      ],
+      "state": "provisioning",
+      "code": "not-ready"
+    },
+    {
+      "name": "ready with an endpoint mapped twice",
+      "events": [
+        {
+          "type": "provisioning_started"
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "network",
+            "id": "net-1"
+          }
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "container",
+            "id": "ctr-1"
+          }
+        },
+        {
+          "type": "ready",
+          "endpoints": [
+            {
+              "name": "web",
+              "origin": "http://127.0.0.1:41000"
+            },
+            {
+              "name": "web",
+              "origin": "http://127.0.0.1:41001"
+            }
+          ],
+          "readiness": {
+            "services": [
+              "db",
+              "app"
+            ],
+            "steps": [
+              "migrate",
+              "seed"
+            ],
+            "smoke": {
+              "runId": "run-1",
+              "receiptSHA256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "outcome": "passed",
+              "executedTests": 1
+            }
+          }
+        }
+      ],
+      "state": "provisioning",
+      "code": "not-ready"
+    },
+    {
+      "name": "ready with a failed smoke",
+      "events": [
+        {
+          "type": "provisioning_started"
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "network",
+            "id": "net-1"
+          }
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "container",
+            "id": "ctr-1"
+          }
+        },
+        {
+          "type": "ready",
+          "endpoints": [
+            {
+              "name": "web",
+              "origin": "http://127.0.0.1:41000"
+            }
+          ],
+          "readiness": {
+            "services": [
+              "db",
+              "app"
+            ],
+            "steps": [
+              "migrate",
+              "seed"
+            ],
+            "smoke": {
+              "runId": "run-1",
+              "receiptSHA256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "outcome": "failed",
+              "executedTests": 1
+            }
+          }
+        }
+      ],
+      "state": "provisioning",
+      "code": "not-ready"
+    },
+    {
+      "name": "ready with an incomplete smoke",
+      "events": [
+        {
+          "type": "provisioning_started"
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "network",
+            "id": "net-1"
+          }
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "container",
+            "id": "ctr-1"
+          }
+        },
+        {
+          "type": "ready",
+          "endpoints": [
+            {
+              "name": "web",
+              "origin": "http://127.0.0.1:41000"
+            }
+          ],
+          "readiness": {
+            "services": [
+              "db",
+              "app"
+            ],
+            "steps": [
+              "migrate",
+              "seed"
+            ],
+            "smoke": {
+              "runId": "run-1",
+              "receiptSHA256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "outcome": "incomplete",
+              "executedTests": 1
+            }
+          }
+        }
+      ],
+      "state": "provisioning",
+      "code": "not-ready"
+    },
+    {
+      "name": "ready with a smoke that ran no test",
+      "events": [
+        {
+          "type": "provisioning_started"
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "network",
+            "id": "net-1"
+          }
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "container",
+            "id": "ctr-1"
+          }
+        },
+        {
+          "type": "ready",
+          "endpoints": [
+            {
+              "name": "web",
+              "origin": "http://127.0.0.1:41000"
+            }
+          ],
+          "readiness": {
+            "services": [
+              "db",
+              "app"
+            ],
+            "steps": [
+              "migrate",
+              "seed"
+            ],
+            "smoke": {
+              "runId": "run-1",
+              "receiptSHA256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "outcome": "passed",
+              "executedTests": 0
+            }
+          }
+        }
+      ],
+      "state": "provisioning",
+      "code": "not-ready"
+    },
+    {
+      "name": "ready without an endpoint",
+      "events": [
+        {
+          "type": "provisioning_started"
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "network",
+            "id": "net-1"
+          }
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "container",
+            "id": "ctr-1"
+          }
+        },
+        {
+          "type": "ready",
+          "endpoints": [],
+          "readiness": {
+            "services": [
+              "db",
+              "app"
+            ],
+            "steps": [
+              "migrate",
+              "seed"
+            ],
+            "smoke": {
+              "runId": "run-1",
+              "receiptSHA256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "outcome": "passed",
+              "executedTests": 1
+            }
+          }
+        }
+      ],
+      "state": "provisioning",
+      "code": "not-ready"
+    },
+    {
+      "name": "local endpoint off loopback",
+      "events": [
+        {
+          "type": "provisioning_started"
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "network",
+            "id": "net-1"
+          }
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "container",
+            "id": "ctr-1"
+          }
+        },
+        {
+          "type": "ready",
+          "endpoints": [
+            {
+              "name": "web",
+              "origin": "http://192.168.1.10:3000"
+            }
+          ],
+          "readiness": {
+            "services": [
+              "db",
+              "app"
+            ],
+            "steps": [
+              "migrate",
+              "seed"
+            ],
+            "smoke": {
+              "runId": "run-1",
+              "receiptSHA256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "outcome": "passed",
+              "executedTests": 1
+            }
+          }
+        }
+      ],
+      "state": "provisioning",
+      "code": "invalid-origin"
+    },
+    {
+      "name": "provisioning after a stop request",
+      "events": [
+        {
+          "type": "stop_requested"
+        },
+        {
+          "type": "provisioning_started"
+        }
+      ],
+      "state": "requested",
+      "code": "stop-requested"
+    },
+    {
+      "name": "provisioning after the start deadline",
+      "events": [
+        {
+          "type": "provisioning_started",
+          "at": 300
+        }
+      ],
+      "state": "requested",
+      "code": "deadline"
+    },
+    {
+      "name": "event of another environment",
+      "events": [
+        {
+          "type": "provisioning_started"
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "network",
+            "id": "net-1"
+          }
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "container",
+            "id": "ctr-1"
+          }
+        },
+        {
+          "type": "ready",
+          "endpoints": [
+            {
+              "name": "web",
+              "origin": "http://127.0.0.1:41000"
+            }
+          ],
+          "readiness": {
+            "services": [
+              "db",
+              "app"
+            ],
+            "steps": [
+              "migrate",
+              "seed"
+            ],
+            "smoke": {
+              "runId": "run-1",
+              "receiptSHA256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "outcome": "passed",
+              "executedTests": 1
+            }
+          },
+          "environment": "ffffffffffffffffffffffffffffffff"
+        }
+      ],
+      "state": "provisioning",
+      "code": "foreign-event"
+    },
+    {
+      "name": "event of another generation",
+      "events": [
+        {
+          "type": "provisioning_started"
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "network",
+            "id": "net-1"
+          }
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "container",
+            "id": "ctr-1"
+          }
+        },
+        {
+          "type": "ready",
+          "endpoints": [
+            {
+              "name": "web",
+              "origin": "http://127.0.0.1:41000"
+            }
+          ],
+          "readiness": {
+            "services": [
+              "db",
+              "app"
+            ],
+            "steps": [
+              "migrate",
+              "seed"
+            ],
+            "smoke": {
+              "runId": "run-1",
+              "receiptSHA256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "outcome": "passed",
+              "executedTests": 1
+            }
+          },
+          "generation": 2
+        }
+      ],
+      "state": "provisioning",
+      "code": "foreign-event"
+    },
+    {
+      "name": "event from the past",
+      "events": [
+        {
+          "type": "provisioning_started",
+          "at": 10
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "network",
+            "id": "net-1"
+          },
+          "at": 9
+        }
+      ],
+      "state": "provisioning",
+      "code": "invalid-time"
+    },
+    {
+      "name": "cleanup without a stop request",
+      "events": [
+        {
+          "type": "provisioning_started"
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "network",
+            "id": "net-1"
+          }
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "container",
+            "id": "ctr-1"
+          }
+        },
+        {
+          "type": "cleanup_observed",
+          "listed": true
+        }
+      ],
+      "state": "provisioning",
+      "code": "invalid-transition"
+    },
+    {
+      "name": "unlisted remainder",
+      "events": [
+        {
+          "type": "provisioning_started"
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "network",
+            "id": "net-1"
+          }
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "container",
+            "id": "ctr-1"
+          }
+        },
+        {
+          "type": "stop_requested"
+        },
+        {
+          "type": "cleanup_observed",
+          "remaining": [
+            {
+              "kind": "network",
+              "id": "net-1"
+            }
+          ]
+        }
+      ],
+      "state": "provisioning",
+      "code": "invalid-resource"
+    },
+    {
+      "name": "resource reference with a flag",
+      "events": [
+        {
+          "type": "provisioning_started"
+        },
+        {
+          "type": "resource_created",
+          "resource": {
+            "kind": "container",
+            "id": "--all"
+          }
+        }
+      ],
+      "state": "provisioning",
+      "code": "invalid-resource"
+    },
+    {
+      "name": "unknown failure reason",
+      "events": [
+        {
+          "type": "provisioning_started"
+        },
+        {
+          "type": "failed",
+          "reason": "because"
+        }
+      ],
+      "state": "provisioning",
+      "code": "invalid-reason"
+    },
+    {
+      "name": "unknown event",
+      "events": [
+        {
+          "type": "provisioning_started"
+        },
+        {
+          "type": "prune"
+        }
+      ],
+      "state": "provisioning",
+      "code": "invalid-event"
+    }
+  ]
+}
