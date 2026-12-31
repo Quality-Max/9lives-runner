@@ -236,6 +236,14 @@ project has accepted instead, one small file per page in
 `.9lives/memory/baselines/`. Nothing is accepted by a scan, an MCP tool or a
 passing pipeline: every change is a command that names a scan result.
 
+Treat these files as part of your CI policy. Anyone who can replace one can
+also grant exemptions from `--fail-on`. The project and session labels select
+a file and do not authenticate its author. To gate an untrusted pull request,
+run the scan from a clean checkout of the trusted base revision with reviewed
+baseline files. Point the scan at the preview URL. Keep that checkout separate
+from the build and its writable artifacts. If you cannot trust the files, omit
+`--accepted-baseline` and use `--fail-on` alone to enforce the severity limit.
+
 ```sh
 # 1. Scan the page, with the application named, and review the result.
 9l scan https://pr-2.example.test/orders --map shop=https://pr-2.example.test --json scan.json

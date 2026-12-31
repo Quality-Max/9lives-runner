@@ -429,6 +429,12 @@ func TestAcceptedDebtThroughItsLife(t *testing.T) {
 	refuseBaseline(t, "is a FAIL", "promote", "scan.json", "--accept-new")
 
 	mustBaseline(t, "suppress", "scan.json", "--finding", instance, "--reason", "Vendor fix <b>pending</b>", "--until", "2030-02-01")
+	// A checkout can supply its own policy files. A severity-only gate must
+	// ignore them even when the project and route match.
+	without, _, _ := scan(broken, exitFailed, "--fail-on", "high")
+	if len(without.Policy.Exempted) != 0 || !slices.Contains(without.Policy.Violations, instance) {
+		t.Fatal("a stored exemption changed a scan without --accepted-baseline")
+	}
 	document, log, text := scan(broken, exitPassed, gate...)
 	debt := document.Debt(instance)
 	if debt == nil || !debt.Exempts() || !slices.Equal(document.Policy.Exempted, []string{instance}) || *document.Policy.AtOrAbove != 0 || document.Movement(instance) != scanresult.Accepted {
