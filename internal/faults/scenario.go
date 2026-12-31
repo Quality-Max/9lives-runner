@@ -226,6 +226,10 @@ func (s *Scenario) validate() error {
 		return err
 	}
 	if s.Recovery != nil {
+		// An empty list says the page recovers by itself; a missing one says nothing.
+		if s.Recovery.Steps == nil {
+			return errors.New("recovery.steps is required; use [] when the page recovers without a step")
+		}
 		if err := validateSteps("recovery.steps", s.Recovery.Steps); err != nil {
 			return err
 		}

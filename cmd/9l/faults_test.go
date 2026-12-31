@@ -152,8 +152,11 @@ fetch('/api').catch(() => {
 func TestReproductionChecksTheSameStability(t *testing.T) {
 	root := browserProject(t)
 	t.Chdir(root)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
+		if r.URL.Path == "/down" {
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}
 		_, _ = io.WriteString(w, pulsePage)
 	}))
 	defer server.Close()
@@ -163,10 +166,10 @@ func TestReproductionChecksTheSameStability(t *testing.T) {
 	content := `{"version":1,"scenarios":[` + strings.Join([]string{
 		scenario("steady", "", 3000), scenario("dip then steady", "?from=250&to=400", 3000),
 		scenario("too short to hold", "", 300), scenario("dip near the end", "?from=250&to=400", 800),
-		scenario("gone", "?from=200", 1500),
+		scenario("gone", "?from=200", 1500), scenario("error page", "down", 3000),
 	}, ",") + `]}`
 	write(t, "pulse.json", content)
-	want := map[string]scanresult.Verdict{"steady": scanPass, "dip then steady": scanPass, "too short to hold": scanIncomplete, "dip near the end": scanIncomplete, "gone": scanFail}
+	want := map[string]scanresult.Verdict{"steady": scanPass, "dip then steady": scanPass, "too short to hold": scanIncomplete, "dip near the end": scanIncomplete, "gone": scanFail, "error page": scanIncomplete}
 	_, stdout, stderr := runFaults(t, server.URL, "--scenarios", "pulse.json", "--allow-private-network", "--format", "json")
 	for _, result := range decodeFaults(t, stdout).Scenarios {
 		if result.Verdict != want[result.Name] {
@@ -202,6 +205,12 @@ func TestReproductionChecksTheSameStability(t *testing.T) {
 		message := spec.Tests[0].Results[0].Error.Message
 		if spec.OK != (want[spec.Title] == scanPass) {
 			t.Errorf("%s: reproduction passed %v, the command says %s", spec.Title, spec.OK, want[spec.Title])
+		}
+		if spec.Title == "error page" {
+			if !strings.Contains(message, "the page answered with a 2xx status") {
+				t.Errorf("%s: %s", spec.Title, message)
+			}
+			continue
 		}
 		if want[spec.Title] != scanPass && strings.Contains(message, "hold together for 500 ms") != (want[spec.Title] == scanIncomplete) {
 			t.Errorf("%s: %s", spec.Title, message)
@@ -294,6 +303,9 @@ func TestFaultsArgumentsAreRefusedBeforeABrowserStarts(t *testing.T) {
 		"repro exists":        {origin, "--scenarios", "recovery.json", "--repro", "taken.spec.ts"},
 		"repro escapes":       {origin, "--scenarios", "recovery.json", "--repro", "../a.spec.ts"},
 		"repro is not a spec": {origin, "--scenarios", "recovery.json", "--repro", "a.ts"},
+		"repro is JavaScript": {origin, "--scenarios", "recovery.json", "--repro", "a.spec.js"},
+		"repro is a module":   {origin, "--scenarios", "recovery.json", "--repro", "a.test.mjs"},
+		"repro is CommonJS":   {origin, "--scenarios", "recovery.json", "--repro", "a.spec.cjs"},
 	} {
 		if code, stdout, stderr := runFaults(t, args...); code != exitUsage || stdout != "" || strings.Contains(stderr, "user:pass") {
 			t.Errorf("%s: exit %d: %s%s", name, code, stdout, stderr)

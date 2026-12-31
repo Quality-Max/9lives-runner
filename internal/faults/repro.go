@@ -121,7 +121,8 @@ func (s Scenario) repro(origin string) string {
 	line("  injected += 1;")
 	line("});")
 	line("")
-	line("await page.goto(%s, { waitUntil: 'domcontentloaded' });", quote(origin+s.Page))
+	line("const response = await page.goto(%s, { waitUntil: 'domcontentloaded' });", quote(origin+s.Page))
+	line("expect(response?.ok(), 'the page answered with a 2xx status').toBe(true);")
 	steps := func(steps []Step) {
 		for _, step := range steps {
 			if step.Action == Fill {

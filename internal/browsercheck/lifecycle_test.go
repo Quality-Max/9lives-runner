@@ -52,6 +52,10 @@ func TestBrowserCheckLeavesNoProcessOrTemporaryFile(t *testing.T) {
 		// Long enough for a cold browser to request the page, and shorter than
 		// the helper's own 30 s navigation limit after that request.
 		{"timeout", "inspect_page", map[string]any{}, 25 * time.Second, ErrTimeout},
+		{"canceled fault scenario", "fault_scenario", map[string]any{
+			"fault": map[string]any{"kind": "abort", "method": "GET", "path": "/api"}, "steps": []any{},
+			"expect": []any{map[string]any{"target": map[string]any{"role": "heading"}, "state": "visible"}}, "timeoutMs": 1000,
+		}, 2 * time.Minute, context.Canceled},
 		{"completed", "scan_url", map[string]any{"checks": []string{"console"}}, 2 * time.Minute, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -104,10 +108,10 @@ func TestBrowserCheckLeavesNoProcessOrTemporaryFile(t *testing.T) {
 			if !helper || !browser || marked != marksProcesses {
 				t.Fatalf("mid-load snapshot: helper %v, browser %v, browser found by marker %v, among %v", helper, browser, marked, owned)
 			}
-			switch tc.name {
-			case "canceled":
+			switch tc.want {
+			case context.Canceled:
 				cancel()
-			case "completed":
+			case nil:
 				finish()
 			}
 			select {

@@ -122,8 +122,10 @@ page without text are listed as observations and never change the verdict.
 `--out` puts the report in a file and `--junit` adds a JUnit XML file with a
 `<failure>` for `FAIL` and an `<error>` for `INCOMPLETE`. `--repro` writes an
 ordinary Playwright spec for the failed scenarios: the same fault, steps and
-expectations, one test each, with the same rule for how long they must hold. It needs a new `.spec` or `.test` file inside the
-working directory and is written only when a scenario failed. Run it with
+expectations, one test each, with the same rule for how long they must hold. Each test also needs a 2xx answer for its page. The spec is
+TypeScript: `--repro` needs a new `.spec` or `.test` file ending in `.ts`, `.mts`
+or `.cts` inside the working directory, and is written only when a scenario
+failed. Run it with
 Playwright or [`9l run`](cli.md).
 
 ## Limits

@@ -49,6 +49,7 @@ func TestParseRefusesWhatCannotBeChecked(t *testing.T) {
 		{"two targets", `{"role":"alert"}`, `{"role":"alert","text":"x"}`, "exactly one"},
 		{"only hidden", `{"target":{"role":"status"},"state":"text","value":"Done"}`, `{"target":{"role":"status"},"state":"hidden"}`, "other than hidden"},
 		{"no expectation", `[{"target":{"role":"status"},"state":"text","value":"Done"}]`, `[]`, "recovery.expect needs"},
+		{"no recovery steps", `"recovery":{"steps":[{"action":"click","target":{"role":"button","name":"Retry"}}],`, `"recovery":{`, "recovery.steps is required"},
 		{"empty text", `"Done"`, `" "`, "must not be empty"},
 		{"value on visible", `"state":"visible"`, `"state":"visible","value":"x"`, "value is required"},
 		{"second document", `]}}]}`, `]}}]}{}`, "more than one"},

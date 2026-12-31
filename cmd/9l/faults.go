@@ -90,6 +90,9 @@ func faultsCommand(args []string, out, errOut io.Writer) int {
 		if err := repro.CheckSpec(root, *reproPath); err != nil {
 			return refuse(fmt.Sprint("--repro: ", err))
 		}
+		if !strings.HasSuffix(*reproPath, "ts") {
+			return refuse("--repro: the spec is TypeScript, so the path must end in .ts, .mts or .cts")
+		}
 		paths = append(paths, struct{ option, path string }{"--repro", *reproPath})
 	}
 	for index, each := range paths {
