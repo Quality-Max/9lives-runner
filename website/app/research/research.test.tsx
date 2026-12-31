@@ -115,10 +115,18 @@ it('publishes the full GPU benchmark schedule and counts only matched sessions f
     return matched.reduce((sum, row) => sum + Number(row[6]), 0);
   });
   expect((100 * (1 - totals[0] / totals[1])).toFixed(1)).toBe('22.8');
+  expect(androidGpu.description).toContain('22.8% less time across 98 matched pairs');
+  const tokens = ['native', 'appium'].map(tool => {
+    const matched = sessions.filter(row => row[3] === tool && row[19] === '1');
+    const count = journeys.filter(row => row[3] === tool && row[14] === '1').length;
+    return (matched.reduce((sum, row) => sum + Number(row[12]) + Number(row[13]), 0) / count).toFixed(1);
+  });
   render(<AndroidGpu />);
   expect(screen.getAllByRole('link').filter(link => link.hasAttribute('download'))).toHaveLength(2);
   expect(screen.getByRole('link', { name: 'Benchmark setup and workload manifest' }).getAttribute('href'))
     .toBe('/research/android-gpu-method.md');
+  expect(screen.getByText(/^The same 9lives MCP server/).textContent).toContain(
+    `Compact requests and replies together averaged ${tokens[0]} tokens per matched journey with 9lives and ${tokens[1]} with Appium`);
 
   const rows = within(screen.getByRole('table')).getAllByRole('row').slice(1);
   expect(rows).toHaveLength(4);

@@ -94,6 +94,23 @@ describe("ranked hunts", () => {
     const first = await find(a.round, a.spots[0]);
     expect(first.status).toBe(200);
     expect((await find(first.data.round, a.spots[0])).status).toBe(400);
+    // Rewriting a signed checkpoint cannot skip the finds or the levels.
+    const [payload, signature] = first.data.round.split(".");
+    const state = JSON.parse(Buffer.from(payload, "base64url").toString());
+    const forge = (changes: object) =>
+      Buffer.from(JSON.stringify({ ...state, ...changes })).toString(
+        "base64url",
+      ) +
+      "." +
+      signature;
+    const finish = (level: number, ticket: string) =>
+      post({ action: "finish", level, ticket });
+    const done = { found: winningIds(1), finished: 100000 };
+    expect((await finish(1, forge(done))).status).toBe(400);
+    expect(
+      (await finish(12, forge({ ...done, next: 12, found: winningIds(12) })))
+        .status,
+    ).toBe(400);
     advance(8 * 86400000);
     expect((await find(first.data.round, a.spots[1])).status).toBe(400);
     expect(await winners()).toEqual([]);
@@ -140,6 +157,9 @@ describe("ranked hunts", () => {
         const finish = { action: "finish", level, ticket: round };
         const result = await post(finish);
         expect(result.data.next).toBe(level + 1);
+        // A lost response is retried later and must return the same result.
+        advance(40000);
+        expect((await post(finish)).data).toEqual(result.data);
         ticket = result.data.ticket;
         if (i === 0 && level === 12) {
           displaced = finish;
