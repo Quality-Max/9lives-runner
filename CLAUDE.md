@@ -40,8 +40,8 @@ ordinary runs stay provider-free and a diagnosis never changes a receipt
 with `--check-competition` on an audited, resettable fixture, withholds a
 repair when two passing candidates select different records (see
 docs/healing-review.md). `9l mcp --execution-approval=elicit` requires client
-consent before an MCP call executes (see docs/mcp.md). The version-pinned
-`@9l/cli` launcher exists as source in `packages/cli` only: it is not
+consent for `run_test`, `heal_test` and `confirm_finding` (see docs/mcp.md).
+The version-pinned `@9l/cli` launcher exists as source in `packages/cli` only: it is not
 published to npm, and publishing it needs a maintainer's approval.
 
 For what the latest release is, check `gh release list` and the npm registry;

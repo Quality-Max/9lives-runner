@@ -158,7 +158,10 @@ inputs, a directory or a quoted pattern give one combined suite report
 (`version` 1) with the shared `policy`, `requirementsSHA256`, `execution` and
 `completeness`, one `files` entry per file holding its single-file `report` or
 an `error` code, a `summary` (files, assessed, failed, unrecognized, noTests,
-tests, findings and per-rule counts) and the union of limits. A file with an
+tests, findings and per-rule counts) and the union of limits. Older version 1
+reports can omit `summary.unrecognized`. A missing count means the tool did
+not report this distinction. Current reports include zero when no imports
+were unrecognised. A file with an
 unrecognised `test` import counts as `unrecognized`, not `assessed`, and the
 text summary lists it as not assessed; unlike a failed file it does not make
 the command exit 2. A file in which no test declaration is recognized, such as

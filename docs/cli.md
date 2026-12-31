@@ -46,7 +46,9 @@
   `--grep-invert <regexp>` pass Playwright's title filters to every job.
   The plan shows each job's `selection`, the receipt's evidence command
   records the filter, and a selection that matches no test leaves the run
-  incomplete with a reason naming the selection, never green.
+  incomplete with a reason naming the selection, never green. With `--sdk`
+  the reason also names a spec that failed to load, because the engine
+  protocol does not tell the two apart.
 - Use `9l plan --changed-since origin/main` or `9l run --changed-since
   origin/main` to select Playwright specs from the Git working tree by
   comparing it with the merge base of the named ref and HEAD. The selection
@@ -102,9 +104,11 @@
   target is named only as `scheme://host:port` or `host:port`, never with
   its path, query, fragment or credentials; the reason is an HTTP status, a
   network error code, `no such host` (the resolver said the name does not
-  exist), `dns lookup timed out` or `dns lookup failed` (the resolver did not
-  answer), `timed out`, `certificate not trusted` or `tls handshake failed`. An https target with a self-signed certificate is not
-  trusted and never becomes ready; wait for its `host:port` instead, which
+  exist), `dns lookup timed out`, `dns lookup failed` (any other resolver
+  failure, such as SERVFAIL, which does not say whether the name exists),
+  `timed out`, `certificate not trusted` or `tls handshake failed`.
+  An https target with a self-signed certificate is not trusted and never
+  becomes ready; wait for its `host:port` instead, which
   checks only that it accepts connections. The host is a name, an IPv4
   address or a bracketed IPv6 literal (`[::1]:8080`, `http://[fe80::1%25en0]/`);
   any other host with a colon, such as `http://localhost:80:90`, is a usage
@@ -364,8 +368,9 @@
   project's next run may delete, and 9l does not retain page content unless
   asked. `--keep-attachments` copies them into the attempt's receipt
   directory with a SHA-256 digest (text redacted; at most 32 MiB per file and
-  128 MiB per attempt; only regular files inside the project, with one
-  exception: the two files of an Android driver's opt-in
+  128 MiB per attempt, both before and after redaction, which can lengthen
+  text; only regular files inside the project, with one exception:
+  the two files of an Android driver's opt-in
   [failure capture](android-driver.md#failure-screenshot-and-view-tree-opt-in)
   in a native target's private Playwright output, referenced only when
   copied. Nothing else from that output, which is deleted with the attempt,
@@ -658,7 +663,9 @@
   testability verdict, as Markdown or `--format json`;
   `--accessibility-tree` adds Chromium's accessibility tree. A control is
   quoted by its accessible name only; a `name` attribute is shown as
-  `[name=…] (no accessible name)`.
+  `[name=…] (no accessible name)`. The JSON states its version, what was
+  requested and what was read; see
+  [scan and inspection documents](contracts.md#scan-and-inspection-documents).
 - `9l inspect --ios [--udid UDID] [--wda-products DIR]`: the same ranking
   for the app in front on a booted iOS Simulator, by the identifiers the iOS
   driver matches, through a private Appium session that names no app. Needs

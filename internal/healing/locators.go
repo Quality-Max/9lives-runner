@@ -198,7 +198,7 @@ func ariaAlternative(call editableLocator, snapshot string) string {
 
 // ariaNamedControls lists, in snapshot order, the safe accessible names of
 // controls a getByRole or getByLabel locator could be renamed to. stillMatches
-// reports that a control of that kind still contains the old name.
+// reports whether the original locator still matches the accessible name.
 func ariaNamedControls(call editableLocator, snapshot string) (names []string, stillMatches bool) {
 	if call.method != "getByRole" && call.method != "getByLabel" {
 		return nil, false
@@ -212,7 +212,8 @@ func ariaNamedControls(call editableLocator, snapshot string) (names []string, s
 		if call.method == "getByRole" && role != call.role || call.method == "getByLabel" && !labelledRoles[role] {
 			continue
 		}
-		if strings.Contains(strings.ToLower(name), strings.ToLower(call.value)) {
+		if (call.exact == "true" && name == call.value) ||
+			(call.exact != "true" && strings.Contains(strings.ToLower(name), strings.ToLower(call.value))) {
 			return nil, true
 		}
 		// A whitespace-only name would substring-match nearly every named

@@ -26,16 +26,62 @@ export type InspectPageArgs = {
  *
  * Bounded and best-effort by design: if the page is still changing when the
  * budget runs out we snapshot anyway and report what we saw, rather than failing.
+ * Returns whether it did settle, so the result can say so.
  */
-async function waitForDomToSettle(page: Page, timeoutMs = 5_000, quietMs = 250): Promise<void> {
+async function waitForDomToSettle(page: Page, timeoutMs = 5_000, quietMs = 250): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
   let previous = -1;
   while (Date.now() < deadline) {
     const count = await page.evaluate(() => document.getElementsByTagName('*').length);
-    if (count > 0 && count === previous) return;
+    if (count > 0 && count === previous) return true;
     previous = count;
     await page.waitForTimeout(quietMs);
   }
+  return false;
+}
+
+/** What became of one part of an inspection; the statuses are those of a scan check. */
+export type InspectionPart = {
+  part: 'headings' | 'controls' | 'forms' | 'accessibility_tree';
+  status: 'completed' | 'incomplete' | 'not_run';
+  reason?: string;
+  /** Set for a bounded list: how many there were, and how many are listed. */
+  total?: number;
+  examined?: number;
+};
+
+export type InspectionCoverage = {
+  /** No requested part is incomplete. A bounded list is complete; compare its counts. */
+  complete: boolean;
+  /** The number of elements stopped changing before the snapshot. */
+  domSettled: boolean;
+  parts: InspectionPart[];
+};
+
+/** Account for every part of an inspection, requested or not. */
+export function inspectionCoverage(seen: {
+  domSettled: boolean;
+  controls: { total: number; examined: number };
+  /** The browser's names could not be used for every control. */
+  namesEstimated: boolean;
+  formsRequested: boolean;
+  treeRequested: boolean;
+  /** Undefined when the browser's tree could not be read. */
+  tree?: { total: number; examined: number };
+}): InspectionCoverage {
+  const parts: InspectionPart[] = [
+    { part: 'headings', status: 'completed' },
+    seen.namesEstimated
+      ? { part: 'controls', status: 'incomplete', reason: 'accessible names were estimated from the DOM', ...seen.controls }
+      : { part: 'controls', status: 'completed', ...seen.controls },
+    { part: 'forms', status: seen.formsRequested ? 'completed' : 'not_run' },
+    !seen.treeRequested
+      ? { part: 'accessibility_tree', status: 'not_run' }
+      : seen.tree
+        ? { part: 'accessibility_tree', status: 'completed', ...seen.tree }
+        : { part: 'accessibility_tree', status: 'incomplete', reason: "the browser's accessibility tree could not be read" },
+  ];
+  return { complete: parts.every((entry) => entry.status !== 'incomplete'), domSettled: seen.domSettled, parts };
 }
 
 
@@ -261,6 +307,8 @@ const MAX_INTERACTIVE = 250;
 
 type BrowserAccessibility = {
   tree: AccessibilityTreeNode[];
+  /** Nodes the tree has, including those beyond the limit of `tree`. */
+  treeTotal: number;
   /**
    * Chromium's computed name for each `INTERACTIVE_SELECTOR` match, by index.
    * `name` is undefined for a matched element that has no tree node because it
@@ -321,8 +369,8 @@ async function readBrowserAccessibility(page: Page): Promise<BrowserAccessibilit
     const tree = flattenAccessibilityTree(nodes, (id) => {
       const tag = tags.get(id);
       return tag && !tag.startsWith('#') ? tag : undefined;
-    });
-    return { tree, interactiveNames };
+    }, Number.POSITIVE_INFINITY);
+    return { tree: tree.slice(0, MAX_ACCESSIBILITY_NODES), treeTotal: tree.length, interactiveNames };
   } finally {
     await session.detach().catch(() => undefined);
   }
@@ -392,8 +440,8 @@ export async function inspectPage(args: InspectPageArgs) {
     storageStatePath: args.storageStatePath,
     acknowledgePrivateContent: args.acknowledgePrivateContent,
   }, async (page) => {
-    await waitForDomToSettle(page);
-    const snapshot = await page.evaluate(
+    const domSettled = await waitForDomToSettle(page);
+    const { interactiveTotal, ...snapshot } = await page.evaluate(
       ({ includeForms, interactiveSelector, maxInteractive }) => {
         const text = (value: string | null | undefined) => (value || '').replace(/\s+/g, ' ').trim();
         // Where a control's name came from decides how much a locator built on
@@ -575,7 +623,8 @@ export async function inspectPage(args: InspectPageArgs) {
           return tag;
         };
 
-        const interactive = Array.from(document.querySelectorAll(interactiveSelector))
+        const matched = Array.from(document.querySelectorAll(interactiveSelector));
+        const interactive = matched
           .slice(0, maxInteractive)
           .map((el) => {
             const role = roleFor(el);
@@ -679,6 +728,7 @@ export async function inspectPage(args: InspectPageArgs) {
           url: location.href,
           headings,
           interactive,
+          interactiveTotal: matched.length,
           forms,
         };
       },
@@ -716,14 +766,24 @@ export async function inspectPage(args: InspectPageArgs) {
     );
     if (accessibilityWarning) warnings.push(accessibilityWarning);
 
+    const treeRequested = args.includeAccessibilityTree ?? true;
+
     return redactSensitiveData({
       ...snapshot,
       url: safeUrlForDisplay(snapshot.url),
+      coverage: inspectionCoverage({
+        domSettled,
+        controls: { total: interactiveTotal, examined: interactive.length },
+        namesEstimated: accessibilityWarning !== undefined,
+        formsRequested: args.includeForms ?? true,
+        treeRequested,
+        tree: browserAccessibility && { total: browserAccessibility.treeTotal, examined: browserAccessibility.tree.length },
+      }),
       diagnostics,
       warnings: warnings.length > 0 ? warnings : undefined,
       interactive,
       forms: snapshot.forms.map((form) => ({ ...form, action: safeUrlForDisplay(form.action) })),
-      accessibilityTree: args.includeAccessibilityTree ?? true ? browserAccessibility?.tree : undefined,
+      accessibilityTree: treeRequested ? browserAccessibility?.tree : undefined,
       testability: summarizeTestability(interactive),
       selectorGuidance: [
         'recommendedLocator is already ranked: test id, then id, then a label-derived role name, then a text-derived one, then a placeholder. Prefer it over building your own.',

@@ -24,6 +24,17 @@ function targetStopReason(error: TestError | undefined) {
   return /^(?:Error: )?9lives target stopped: ([a-z_]{1,64})(?: \(accepted 1-[0-9]{1,7} ms\))?$/.exec(error?.message ?? '')?.[1];
 }
 
+// The status a test's author declared, before any attempt ran. Playwright
+// applies skip and fixme to test.expectedStatus while it loads the file, but a
+// declared fail (test.fail('title', ...), a suite-level test.fail() or
+// test.fail(true)) is only an annotation until the worker starts the test.
+// Skip and fixme take precedence over fail, as they do in Playwright.
+function declaredStatus(test: TestCase) {
+  const types = new Set((test.annotations ?? []).map(annotation => annotation.type));
+  if (test.expectedStatus === 'skipped' || types.has('skip') || types.has('fixme')) return 'skipped';
+  return types.has('fail') ? 'failed' : test.expectedStatus;
+}
+
 // Worker logs, error messages, step titles, URLs and attachment bodies never enter
 // the protocol. IDs are hashes; Go persists only this bounded metadata stream.
 export default class EngineReporter implements Reporter {
@@ -35,7 +46,8 @@ export default class EngineReporter implements Reporter {
   private stepSeq = 0;
   private suite?: Suite;
   // The expected status of each test before any attempt ran. Playwright
-  // updates test.expectedStatus only when an attempt ends, so a test_begin
+  // updates test.expectedStatus and test.annotations when an attempt ends, so
+  // both are read once, in onBegin (see declaredStatus). A test_begin
   // frame carries the declaration (test.fail('title', ...) or a suite-level
   // modifier) and test_end the final value; Go reads a difference as a
   // modifier that ran during the attempt, in the body or in an after hook.
@@ -62,7 +74,7 @@ export default class EngineReporter implements Reporter {
   }
   onBegin(_config: FullConfig, suite: Suite) {
     this.suite = suite;
-    for (const test of suite.allTests()) this.declared.set(test.id, test.expectedStatus);
+    for (const test of suite.allTests()) this.declared.set(test.id, declaredStatus(test));
     this.emit('hello', {capabilities: this.target ? [...capabilities, targetVersion] : capabilities, totalTests: suite.allTests().length, ...(this.target ? {targetVersion} : {})});
     if (this.target) {
       for (const test of suite.allTests()) {
@@ -72,7 +84,7 @@ export default class EngineReporter implements Reporter {
     }
   }
   onTestBegin(test: TestCase, result: TestResult) {
-    this.emit('test_begin', {testId: this.testId(test), retry: result.retry, expectedStatus: this.declared.get(test.id) ?? test.expectedStatus});
+    this.emit('test_begin', {testId: this.testId(test), retry: result.retry, expectedStatus: this.declared.get(test.id) ?? declaredStatus(test)});
   }
   onStepEnd(test: TestCase, result: TestResult, step: TestStep) {
     // expect.poll, toPass and custom matchers report the assertions they run,

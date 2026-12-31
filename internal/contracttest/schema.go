@@ -30,7 +30,9 @@ type SchemaOptions struct {
 
 // Schema derives a JSON Schema (draft 2020-12) from the Go type that
 // encoding/json serializes, so a published schema cannot drift from the
-// output without a test noticing. Fields tagged omitempty are optional;
+// output without a test noticing. Fields tagged omitempty are optional.
+// A field tagged jsonschema:"optional" is always written today but may be
+// missing from earlier documents of the same version. As in encoding/json,
 // slices, maps and pointers without omitempty may encode as null.
 func Schema(root reflect.Type, opts SchemaOptions) ([]byte, error) {
 	g := schemaGenerator{defs: map[string]any{}, names: map[reflect.Type]string{}, enums: opts.Enums, closed: opts.Closed, open: opts.Open}
@@ -120,7 +122,7 @@ func (g *schemaGenerator) fields(t reflect.Type, properties map[string]any, requ
 			return fmt.Errorf("%s.%s: %w", t.Name(), field.Name, err)
 		}
 		properties[name] = schema
-		if !omitEmpty {
+		if !omitEmpty && field.Tag.Get("jsonschema") != "optional" {
 			*required = append(*required, name)
 		}
 	}
@@ -134,7 +136,9 @@ func nullable(schema map[string]any) map[string]any {
 // value returns the schema of t; mayBeNull marks a field whose nil value is
 // encoded rather than omitted.
 func (g *schemaGenerator) value(t reflect.Type, mayBeNull bool) (map[string]any, error) {
-	mayBeNull = mayBeNull && !g.closed
+	// A closed document has no null lists, but a pointer that is always
+	// written is null when it is nil.
+	mayBeNull = mayBeNull && (!g.closed || t.Kind() == reflect.Pointer)
 	if values, ok := g.enums[t]; ok {
 		return map[string]any{"type": "string", "enum": values}, nil
 	}

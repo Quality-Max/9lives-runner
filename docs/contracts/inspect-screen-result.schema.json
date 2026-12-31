@@ -1,0 +1,295 @@
+{
+  "$defs": {
+    "ScreenControl": {
+      "additionalProperties": false,
+      "properties": {
+        "bounds": {
+          "type": "string"
+        },
+        "className": {
+          "type": "string"
+        },
+        "identifier": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "locator": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        },
+        "package": {
+          "type": "string"
+        },
+        "resourceId": {
+          "type": "string"
+        },
+        "stability": {
+          "enum": [
+            "stable",
+            "repeated",
+            "copy",
+            "none"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "className",
+        "label",
+        "bounds",
+        "stability"
+      ],
+      "type": "object"
+    },
+    "ScreenScope": {
+      "additionalProperties": false,
+      "properties": {
+        "package": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "ScreenTestability": {
+      "additionalProperties": false,
+      "properties": {
+        "controls": {
+          "type": "integer"
+        },
+        "copy": {
+          "type": "integer"
+        },
+        "none": {
+          "type": "integer"
+        },
+        "note": {
+          "type": "string"
+        },
+        "repeated": {
+          "type": "integer"
+        },
+        "score": {
+          "type": "integer"
+        },
+        "stable": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "controls",
+        "stable",
+        "repeated",
+        "copy",
+        "none",
+        "score"
+      ],
+      "type": "object"
+    },
+    "Tool": {
+      "additionalProperties": false,
+      "properties": {
+        "browserCheckProtocol": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version",
+        "browserCheckProtocol"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://github.com/Quality-Max/9lives-runner/blob/main/docs/contracts/inspect-screen-result.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "platform": {
+            "const": "android"
+          }
+        }
+      },
+      "then": {
+        "allOf": [
+          {
+            "required": [
+              "nodeCount"
+            ]
+          }
+        ],
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "elementCount"
+              ]
+            },
+            {
+              "properties": {
+                "controls": {
+                  "contains": {
+                    "required": [
+                      "identifier"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "controls"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "platform": {
+            "const": "ios"
+          }
+        }
+      },
+      "then": {
+        "allOf": [
+          {
+            "required": [
+              "elementCount"
+            ]
+          }
+        ],
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "nodeCount"
+              ]
+            },
+            {
+              "properties": {
+                "controls": {
+                  "contains": {
+                    "required": [
+                      "resourceId"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "controls"
+              ]
+            },
+            {
+              "properties": {
+                "controls": {
+                  "contains": {
+                    "required": [
+                      "package"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "controls"
+              ]
+            },
+            {
+              "properties": {
+                "scope": {
+                  "required": [
+                    "package"
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "description": "One device screen inspection: controls ranked by the handle a 9lives driver has for them. inspect_screen returns the same document. Validate a document with the schema of the release named in tool.version.",
+  "properties": {
+    "apps": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "controls": {
+      "items": {
+        "$ref": "#/$defs/ScreenControl"
+      },
+      "type": "array"
+    },
+    "elementCount": {
+      "type": "integer"
+    },
+    "nodeCount": {
+      "type": "integer"
+    },
+    "platform": {
+      "enum": [
+        "android",
+        "ios"
+      ],
+      "type": "string"
+    },
+    "scope": {
+      "$ref": "#/$defs/ScreenScope"
+    },
+    "testIds": {
+      "additionalProperties": {
+        "type": "integer"
+      },
+      "type": "object"
+    },
+    "testIdsTruncated": {
+      "type": "boolean"
+    },
+    "testability": {
+      "$ref": "#/$defs/ScreenTestability"
+    },
+    "tool": {
+      "$ref": "#/$defs/Tool"
+    },
+    "truncated": {
+      "type": "integer"
+    },
+    "version": {
+      "const": 1,
+      "type": "integer"
+    },
+    "warnings": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "version",
+    "tool",
+    "scope",
+    "platform",
+    "apps",
+    "controls",
+    "testability",
+    "testIds",
+    "warnings"
+  ],
+  "title": "9l inspect --android|--ios --format json",
+  "type": "object"
+}
