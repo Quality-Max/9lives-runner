@@ -487,7 +487,7 @@ test('attached phone diagnostics are metadata only and classify observer stalene
   const activity = '  Window #1 Window{4d5e6f u0 dev.ninelives.fixture/dev.ninelives.fixture.MainActivity}:';
   const dialog = '  Window #2 Window{7a8b9c u0 dev.ninelives.fixture/dev.ninelives.fixture.MainActivity}:';
   const focus = '  mCurrentFocus=Window{4d5e6f u0 dev.ninelives.fixture/dev.ninelives.fixture.MainActivity}';
-  let windows = [activity, dialog, focus].join('\n'), windowReads = 0, truncated = false;
+  let windows = [activity, dialog, focus].join('\n'), windowReads = 0, truncated = false, absent = false;
   const serial = `test-${randomUUID()}`;
   let driver, plain;
   try {
@@ -523,7 +523,7 @@ test('attached phone diagnostics are metadata only and classify observer stalene
       let value = null;
       if (url.endsWith('/status')) value = {ready: true};
       else if (url.endsWith('/session')) value = {sessionId: 'owned-session', capabilities: {'appium:udid': serial}};
-      else if (url.endsWith('/elements')) value = [{'element-6066-11e4-a52e-4f735466cecf': 'ref-0'}];
+      else if (url.endsWith('/elements')) value = absent ? [] : [{'element-6066-11e4-a52e-4f735466cecf': 'ref-0'}];
       else if (url.endsWith('/window/rect')) value = {x: 0, y: 0, width: 1080, height: 2340};
       else if (url.endsWith('/rect')) value = {x: 0, y: 0, width: 200, height: 80};
       else if (url.endsWith('/displayed')) value = true;
@@ -582,6 +582,19 @@ test('attached phone diagnostics are metadata only and classify observer stalene
       await between(context());
       windows = [activity, focus].join('\n');
       assert.equal(await driver.recheck(context(), {operation: 'assert-hidden'}), undefined);
+    }
+    // Another input drops the touch's point even when it fails before it is
+    // sent; a failed read (the control case) still reports the touch.
+    for (const [operation, act, kept] of [
+      ['query-text', c => field.text(c), true], ['tap', c => field.tap(c), false], ['fill', c => field.fill('1', c), false],
+      ['submit', c => field.submit(c), false], ['scroll', c => field.scroll('down', 1, c), false],
+    ]) {
+      await driver.tapAt({x: 1000, y: 2300}, context());
+      absent = true;
+      await assert.rejects(act(context()), /missing_resource_id/, operation);
+      absent = false;
+      const failed = await driver.diagnose({operation, reason: 'operation_failed', elapsedMs: 1}, context());
+      assert.deepEqual([failed.x, failed.y, failed.point], kept ? [1000, 2300, true] : [undefined, undefined, undefined], operation);
     }
     // A visibility read alone keeps the dismissal sequence armed.
     windows = [activity, dialog, focus].join('\n');

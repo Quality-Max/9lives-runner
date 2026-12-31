@@ -449,7 +449,8 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
   // control should be gone), nothing else.
   // A touch's requested point stays with its observation, so a failure
   // after the touch (the hidden assertion) still reports where it was sent;
-  // any other gesture replaces it.
+  // any other input to the app replaces or drops it, before it can fail: a
+  // tap that never resolves its control was not sent to the earlier point.
   let lastGesture: WindowObservation | undefined, lastPoint: {x: number; y: number} | undefined, armed = false;
   const observeGesture = async (c: TargetContext, point?: {x: number; y: number}) => {
     if (!diagnostics) return;
@@ -458,6 +459,7 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
     armed = lastGesture !== undefined;
   };
   const disarm = () => { armed = false; };
+  const dropPoint = () => { lastPoint = undefined; };
   // A baseline reading is clean only when every component was observed as
   // declared; a difference is a dirty reason; anything else is unknown and
   // can neither classify the state nor count as a restored baseline.
@@ -692,12 +694,12 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
   // The element a fill resolved, kept for its submit: a text alias no longer
   // matches once the fill replaced that text.
   const handle = (id: string): TargetHandle => { let filledRef: string | undefined; return {
-    tap: async c => { const ref = await resolveOne(id, c); await observeGesture(c); await endpoint(`/element/${ref}/click`, c, 'POST', {}); },
+    tap: async c => { dropPoint(); const ref = await resolveOne(id, c); await observeGesture(c); await endpoint(`/element/${ref}/click`, c, 'POST', {}); },
     // A user's fill: a touch focuses the field (so checks an app runs on
     // focus changes run), then its text is replaced. Setting text alone
     // never focused it.
     fill: async (value, c) => {
-      disarm();
+      disarm(); dropPoint();
       filledRef = undefined;
       const ref = await resolveOne(id, c);
       // Only a text field is tapped: a tap on a control a selector wrongly
@@ -715,7 +717,7 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
     // The input method's done action goes to whichever field has focus, so
     // it is sent only while this field reports focus, never to another one.
     submit: async c => {
-      disarm();
+      disarm(); dropPoint();
       const ref = filledRef ?? await resolveOne(id, c);
       const focused = await endpoint(`/element/${ref}/attribute/focused`, c);
       if (focused !== true && focused !== 'true') throw failure('field_not_focused');
@@ -774,6 +776,7 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
     // One supported UiAutomator2 gesture inside the resolved element; the
     // driver reports whether more content exists, which is not retained.
     scroll: async (direction, percent, c) => {
+      dropPoint();
       const ref = await resolveOne(id, c);
       await observeGesture(c);
       await endpoint('/execute/sync', c, 'POST', {script: 'mobile: scrollGesture', args: [{elementId: ref, direction, percent}]});
@@ -1365,6 +1368,7 @@ function createAndroidDriver(options: AndroidTargetOptions, native?: {agentAPK: 
     async hideKeyboard(c) {
       disarm();
       if (!await keyboardShown(c)) return;
+      dropPoint();
       await endpoint('/back', c, 'POST', {});
       // Read again only while a wait and a read, half again as slow as the
       // slowest so far, still fit the bound. A wait that overruns it anyway

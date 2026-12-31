@@ -111,9 +111,10 @@ const documentation = {
 
 const stableVersion = String.raw`(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)`;
 const versionPattern = {
-  // Not the first part of a longer version or of a beta.
-  latest: `${stableVersion}(?![\\w-]|\\.\\d)`,
-  beta: `${stableVersion}-beta(?:\\.(?:0|[1-9]\\d*))?(?![\\w-]|\\.\\d)`,
+  // Not the first part of a longer version, of a beta or of a version with
+  // build metadata, which no release uses: that mention is refused.
+  latest: `${stableVersion}(?![\\w+-]|\\.\\d)`,
+  beta: `${stableVersion}-beta(?:\\.(?:0|[1-9]\\d*))?(?![\\w+-]|\\.\\d)`,
 };
 
 // A mention as a pattern whose groups are, in order, its versions and its *

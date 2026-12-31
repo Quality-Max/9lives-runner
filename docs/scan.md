@@ -16,7 +16,7 @@ fixes:
 | Check | What it reports |
 | --- | --- |
 | `console` | JavaScript errors, warnings and failed requests |
-| `links` | Broken and redirecting links, up to `--max-links` |
+| `links` | Broken and redirecting links, up to `--max-links`. With `--storage-state` only when [named in `--checks`](#links-of-a-signed-in-page) |
 | `accessibility` | Missing alt text, unlabelled controls, nameless interactive elements, heading structure |
 | `performance` | Core Web Vitals LCP and CLS, plus TTFB and FCP load timings (INP, the third Core Web Vital, needs real interaction and is not measured) |
 | `seo` | Title and meta description |
@@ -47,6 +47,35 @@ file and `--acknowledge-private-content`. Loopback targets need
 answers 401 or 403 is not graded: the command exits 3 and names the
 [next step](setup-diagnostics.md#get-a-useful-result-without-an-account). Scans are
 observations from one cold page load, not test results.
+
+### Links of a signed-in page
+
+With `--storage-state`, a default scan runs every check except `links`. A
+same-origin link would be requested as the signed-in user, and its address
+does not show whether a GET signs them out or changes data. The report lists
+the check as not run, with the reason, and claims nothing about the links.
+
+To check them, name the check. That is your consent to these requests:
+
+```sh
+9l scan http://localhost:3000/account --allow-private-network \
+  --storage-state playwright/.auth/user.json --acknowledge-private-content \
+  --checks links,seo,accessibility
+```
+
+In MCP, put `links` in the `checks` of `scan_url`. Name every check you want,
+because the list replaces the default one.
+
+Links whose path or query names a sign-out or a data change, such as `logout`,
+`deleteAccount`, `unsubscribe` or `/user/update`, are still not requested and
+are reported as `info` findings. That goes by the name only. A link with a
+neutral name that changes data on a GET is requested, and a redirect is
+followed, also to a sign-out. Use a disposable account whose data may change.
+Links to other origins are requested without the session.
+
+A baseline that checked links cannot be fully compared with a scan that did not:
+its link findings are listed as not compared, never as fixed, and the scan is
+`INCOMPLETE`. Name `links` again, or save a new baseline without it.
 
 ## Gate a pipeline
 
@@ -85,8 +114,8 @@ Every report states one verdict, and the exit code follows it:
 | none | 2 | Invalid arguments, including an unknown severity or an unusable baseline; no browser started |
 | `INCOMPLETE` | 3 | No policy violation was found, but a requested check did not finish, or there is no result |
 
-Every check that runs is required: all nine by default, or those named by
-`--checks`. `INCOMPLETE` applies with or without a policy, when:
+Every check that runs is required: all nine by default (all but `links` with
+`--storage-state`), or those named by `--checks`. `INCOMPLETE` applies with or without a policy, when:
 
 - the target is unreachable or refused, the browser is missing, or
   `--timeout` passed. The report then has no findings or score;
@@ -107,7 +136,8 @@ Every check that runs is required: all nine by default, or those named by
 The JSON result has `verdict`, `verdictReasons`, `policy` with the violating
 counts, and `coverage`: whether the page was `served` and `loaded`, and the
 `status` of each check (`completed`, `incomplete` with a `reason`, or
-`not_run` for `links` with `--max-links 0`). `limits` lists declared bounds
+`not_run` with a `reason` for `links` with `--max-links 0`, or with
+`--storage-state` when `--checks` does not name it). `limits` lists declared bounds
 that do not change the verdict, such as links beyond `--max-links`, links
 that gave no HTTP answer (reported as medium findings) or responses that hid
 their size. Read them before treating `PASS` as full coverage.
@@ -283,7 +313,7 @@ not suppressed: they stay in every report, and `--fail-on` still counts them.
 | | JUnit | SARIF 2.1.0 |
 | --- | --- | --- |
 | Check completed | passing testcase `<check> check` | nothing, or a `note` for each limit |
-| Check excluded with `--max-links 0` | `<skipped>` | `note` notification |
+| Links excluded with `--max-links 0`, or by a storage state without `--checks links` | `<skipped>` | `note` notification |
 | Check does not apply, such as mixed content on an HTTP page | `<skipped>` | `note` result |
 | Check did not finish | `<error>` | `error` notification, `executionSuccessful: false` |
 | Comparison with the baseline incomplete | suite `9l scan baseline` with an `<error>` | `error` notification for `baseline`, `executionSuccessful: false` |
