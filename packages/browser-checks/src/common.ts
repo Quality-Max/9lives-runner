@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { assertNodeRunsPlaywright, browserInstallCommand, playwrightCommand } from './doctor';
-import type { Browser, BrowserContext, BrowserType, Page, Request, Response } from 'playwright';
+import type { Browser, BrowserContext, BrowserType, Page, Request, Response, Route } from 'playwright';
 import type { RuleId } from './rules';
 import { SAFE_REJECTION, assertSafeNetworkUrl, type NetworkPolicyOptions } from './network-policy';
 import { startPolicyProxy } from './policy-proxy';
@@ -379,8 +379,9 @@ export async function withPage<T>(
     allowPrivateNetwork?: boolean;
     storageStatePath?: string;
     acknowledgePrivateContent?: boolean;
+    intercept?: RequestInterceptor;
   },
-  fn: (page: Page, browser: Browser, load: LoadDocument) => Promise<T>
+  fn: (page: Page, browser: Browser, load: LoadDocument, response: Response | null) => Promise<T>
 ): Promise<T> {
   const initialUrl = await assertSafeNetworkUrl(options.url, { allowPrivateNetwork: options.allowPrivateNetwork }).catch((error) => {
     throw withDestinationAdvice(error);
@@ -425,13 +426,13 @@ export async function withPage<T>(
       }
       throw error;
     }
-    await enforceBrowserNetworkPolicy(context, policy);
+    await enforceBrowserNetworkPolicy(context, policy, options.intercept);
     const page = await context.newPage();
     page.setDefaultTimeout(15_000);
     const { load, assertPermitted } = watchDocumentAccess(page, storageStatePath !== undefined);
-    await load(() => page.goto(validateHttpUrl(options.url), { waitUntil: 'domcontentloaded', timeout: 30_000 }));
+    const response = await load(() => page.goto(validateHttpUrl(options.url), { waitUntil: 'domcontentloaded', timeout: 30_000 }));
     try {
-      return await fn(page, browser, load);
+      return await fn(page, browser, load, response);
     } finally {
       // Replaces a result, or an error caused by the page changing underneath
       // a check, when the document it describes was a denied one.
@@ -514,13 +515,21 @@ export async function loadBaselineFindings(baseline: string | { findings?: unkno
   return findings as Finding[];
 }
 
+/**
+ * Sees each request the network policy permitted, before it is sent, and
+ * returns true when it answered or ended the request itself. It must not throw.
+ */
+export type RequestInterceptor = (route: Route) => Promise<boolean>;
+
 export async function enforceBrowserNetworkPolicy(
   context: Pick<BrowserContext, 'route' | 'routeWebSocket'>,
-  options: NetworkPolicyOptions
+  options: NetworkPolicyOptions,
+  intercept?: RequestInterceptor
 ): Promise<void> {
   await context.route('**/*', async (route) => {
     try {
       await assertSafeNetworkUrl(route.request().url(), options);
+      if (await intercept?.(route)) return;
       await route.continue();
     } catch {
       await route.abort('blockedbyclient');

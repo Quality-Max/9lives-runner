@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "about": "What a developer or coding agent wants to know about failure states, the documentation they would read, the command it must lead to, and the exit that command must give on each build of demo/recovery. <origin> is that application.",
+  "cases": [
+    {"intent": "Does checkout recover when its API fails?", "document": "docs/faults.md", "command": "9l faults <origin> --scenarios recovery.json --allow-private-network", "build": "healthy", "exit": 0, "verdict": "PASS"},
+    {"intent": "Show which failure state is broken and reproduce it", "document": "docs/faults.md", "command": "9l faults <origin> --scenarios recovery.json --allow-private-network --repro tests/recovery.spec.ts", "build": "broken", "exit": 1, "verdict": "FAIL"},
+    {"intent": "Gate CI on recovery behavior with a JUnit report", "document": "docs/faults.md", "command": "9l faults <origin> --scenarios recovery.json --allow-private-network --junit faults.xml", "build": "broken", "exit": 1, "verdict": "FAIL"},
+    {"intent": "An agent reading llms.txt looks for a way to test error states", "document": "website/public/llms.txt", "command": "9l faults <origin> --scenarios recovery.json --allow-private-network", "build": "healthy", "exit": 0, "verdict": "PASS"}
+  ]
+}

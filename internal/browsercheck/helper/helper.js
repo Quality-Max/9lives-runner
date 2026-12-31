@@ -9,6 +9,7 @@ exports.handleRequest = handleRequest;
 const inspect_page_1 = require("./inspect-page");
 const report_1 = require("./report");
 const scan_url_1 = require("./scan-url");
+const fault_scenario_1 = require("./fault-scenario");
 const redact_1 = require("./redact");
 const doctor_1 = require("./doctor");
 const android_1 = require("./android");
@@ -37,6 +38,9 @@ async function handleRequest(request) {
             if (request.format === 'markdown')
                 return { version: exports.HELPER_PROTOCOL_VERSION, result, text: (0, report_1.renderInspectReport)(result) };
             return { version: exports.HELPER_PROTOCOL_VERSION, result };
+        }
+        if (request.tool === 'fault_scenario') {
+            return { version: exports.HELPER_PROTOCOL_VERSION, result: await (0, fault_scenario_1.runFaultScenario)(request.args) };
         }
         if (request.tool === 'inspect_android') {
             const result = await (0, inspect_android_1.inspectAndroid)(request.args);

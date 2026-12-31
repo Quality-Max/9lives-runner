@@ -25,6 +25,7 @@
     "demo:bank": "node demo/bank/run-demo.cjs",
     "demo:lab": "node demo/release-lab/run-demo.cjs",
     "demo:first-run": "npm run build && node demo/first-run/run-demo.cjs",
+    "demo:recovery": "node demo/recovery/run-demo.cjs",
     "smoke:demo": "node scripts/demo-smoke.cjs",
     "demo:shop": "node demo/release-lab/app/server.cjs",
     "smoke:android": "npm run build && node scripts/android-smoke.cjs",

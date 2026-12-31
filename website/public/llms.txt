@@ -318,6 +318,14 @@ Healing runs the failing spec, verifies a selector-only candidate in an isolated
 
 `scan` checks console errors and failed requests, broken links, accessibility, LCP and CLS, SEO, security headers, cookies and trackers, mixed content and page weight, with a 0–100 score. It exits 0 (PASS), 1 (FAIL: a finding at or above `--fail-on`, or a new one under `--fail-on-new`), 2 (invalid arguments) or 3 (INCOMPLETE: a requested check did not finish). `inspect` ranks each control's locators (test id, role and label before text and position) and gives a page testability verdict. Both observe one cold page load on your machine; they are not field data or a full accessibility audit. Private and loopback addresses are refused unless `--allow-private-network` permits a loopback target.
 
+### Check that an application recovers from a failed request
+
+```sh
+9l faults http://localhost:3000 --scenarios recovery.json --allow-private-network
+```
+
+Experimental. A scenario file declares a fault (`status`, `empty`, `abort` or `delay`) for one request, the steps that cause it and what the page must show, such as kept input, an error with a retry control or finished loading. It exits 0 (PASS), 1 (FAIL: a declared expectation was not met), 2 (invalid arguments) or 3 (INCOMPLETE, such as a fault that no request received). `--repro FILE.spec.ts` writes a Playwright reproduction of the failed scenarios. To check whether an existing test notices a failed request, use `9l prove`. Guide: https://github.com/Quality-Max/9lives-runner/blob/main/docs/faults.md
+
 ### Connect a coding agent through MCP
 
 Choose one command in a trusted project. The default server can execute project code without a separate approval prompt.

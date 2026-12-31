@@ -8,6 +8,14 @@ SDK versions.
 
 ### Added
 
+- Experimental `9l faults <origin> --scenarios FILE` checks how an application
+  recovers when a request fails, comes back empty or takes long. A scenario
+  declares the fault, the steps and the expected behavior, and optionally the
+  recovery once the fault is lifted. A fault that no request received, an
+  unread expectation, a timeout or a cancellation is `INCOMPLETE`, never a
+  pass. It writes Markdown, versioned JSON, JUnit and a Playwright reproduction
+  of the failed scenarios. See [faults](docs/faults.md) and
+  `npm run demo:recovery` (#87).
 - `9l scan --json`, `--junit` and `--sarif <file>` write the JSON result, a
   JUnit XML report and a SARIF 2.1.0 log of one page load. The JSON result is
   now a versioned contract with a

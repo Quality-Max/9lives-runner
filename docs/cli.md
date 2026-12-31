@@ -667,7 +667,14 @@
   required when several devices are attached; `--package` keeps one app's
   controls. The page flags do not apply. See [page checks](scan.md#test-ids-on-an-android-screen).
 
-Both take `--viewport WIDTHxHEIGHT` (default 1366x900) and, for a page behind
+- `9l faults <origin> --scenarios FILE` (experimental): inject the declared
+  fault into matching requests and check the declared recovery. `--junit` and
+  `--repro` write a JUnit report and a Playwright spec of the failed scenarios.
+  Exits 0 (PASS), 1 (FAIL), 2 (invalid arguments) or 3 (INCOMPLETE, such as a
+  fault that no request received). It uses the network policy described below
+  and takes `--viewport` and `--allow-private-network`. See [faults](faults.md).
+
+`scan` and `inspect` take `--viewport WIDTHxHEIGHT` (default 1366x900) and, for a page behind
 a login, `--storage-state <file>` with `--acknowledge-private-content`: the
 Playwright storage-state file must be inside the working directory, its
 cookies and storage are loaded into a throwaway browser context and never

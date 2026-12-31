@@ -20,6 +20,9 @@
         "executionReceipt": {
           "type": "string"
         },
+        "faultResult": {
+          "type": "integer"
+        },
         "plan": {
           "type": "integer"
         },

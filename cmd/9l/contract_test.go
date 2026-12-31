@@ -12,6 +12,7 @@ import (
 	"github.com/Quality-Max/9lives-runner/internal/appenv"
 	"github.com/Quality-Max/9lives-runner/internal/assessment"
 	"github.com/Quality-Max/9lives-runner/internal/contracttest"
+	"github.com/Quality-Max/9lives-runner/internal/faults"
 	"github.com/Quality-Max/9lives-runner/internal/report/scanresult"
 	"github.com/Quality-Max/9lives-runner/internal/runner"
 )
@@ -23,6 +24,12 @@ var contractEnums = map[reflect.Type][]string{
 	reflect.TypeFor[scanresult.Verdict]():        {scanPass, scanFail, scanIncomplete},
 	reflect.TypeFor[scanresult.CheckStatus]():    {"completed", "incomplete", "not_run"},
 	reflect.TypeFor[scanresult.Severity]():       severities,
+	reflect.TypeFor[faults.Kind]():               enumValues(faults.Kinds),
+	reflect.TypeFor[faults.Action]():             enumValues(faults.Actions),
+	reflect.TypeFor[faults.State]():              enumValues(faults.States),
+	reflect.TypeFor[faults.Observed]():           enumValues(faults.AllObserved),
+	reflect.TypeFor[faults.ExpectationStatus]():  enumValues(faults.ExpectationStatuses),
+	reflect.TypeFor[faults.RequestOutcome]():     enumValues(faults.RequestOutcomes),
 	reflect.TypeFor[appenv.Platform]():           {"linux/amd64", "linux/arm64"},
 	reflect.TypeFor[appenv.StepKind]():           {"migrate", "seed"},
 	reflect.TypeFor[appenv.FileKind]():           {"dockerfile", "lockfile", "fixture", "smoke", "smoke-input"},
@@ -53,6 +60,8 @@ var publishedContracts = []struct {
 	{"run-repeat", "9l run --repeat N --format json", "Aggregate of a repeated run: pass rate, failure categories and the member run IDs. Each member is an ordinary run with its own result and receipts; outcome is passed only when every requested member ran and passed.", reflect.TypeFor[RepeatSummary](), RepeatSummaryVersion, false},
 	{"assess-suite", "9l assess <several specs|dir|glob> --format json", "Advisory combined assessment of several files.", reflect.TypeFor[assessment.SuiteReport](), assessment.SuiteVersion, false},
 	{"scan-result", "9l scan --format json", "One page scan: verdict, coverage, findings and their movement since a baseline. Validate a document with the schema of the release named in tool.version.", reflect.TypeFor[scanresult.Document](), scanresult.Version, true},
+	{"fault-scenarios", "9l faults --scenarios", "Faults, steps and expectations to check an application with. A document this schema accepts must still pass the rules in docs/faults.md.", reflect.TypeFor[faults.File](), faults.ScenariosVersion, true},
+	{"fault-result", "9l faults --format json", "What each declared fault scenario established. PASS needs a request that received the fault and every expectation met.", reflect.TypeFor[faults.Document](), faults.ResultVersion, true},
 	{"env-inspect", "9l env inspect --format json", "What a checkout says about preparing its application, and what a person must still decide. The draft is not a valid recipe and nothing in it is an approval. Source values that are not conventional are named, not repeated.", reflect.TypeFor[appenv.Inspection](), appenv.InspectionVersion, false},
 	{"app-environment-recipe", "Application environment recipe", "How to prepare one application under test. A document this schema accepts must still pass the rules in docs/app-environments.md.", reflect.TypeFor[appenv.Recipe](), appenv.RecipeVersion, true},
 	{"app-environment-approval", "Application environment approval", "The exact inputs a reviewer accepted for one provider and tenant. The record is not signed.", reflect.TypeFor[appenv.Approval](), appenv.ApprovalVersion, true},
@@ -62,8 +71,49 @@ var publishedContracts = []struct {
 
 type object = map[string]any
 
+func enumValues[T ~string](values []T) []string {
+	names := make([]string, len(values))
+	for index, value := range values {
+		names[index] = string(value)
+	}
+	return names
+}
+
+// faultRules tie a verdict to the evidence it needs, for the document and for
+// each scenario.
+func faultRules() []any {
+	verdict := func(value scanresult.Verdict) object {
+		return object{"properties": object{"verdict": object{"const": string(value)}}, "required": []string{"verdict"}}
+	}
+	injected := object{"properties": object{"injected": object{"minimum": 1}}}
+	return []any{
+		object{"if": verdict(scanPass), "then": object{"properties": object{
+			"summary":   object{"properties": object{"failed": object{"const": 0}, "incomplete": object{"const": 0}, "passed": object{"minimum": 1}}},
+			"scenarios": object{"minItems": 1, "items": verdict(scanPass)},
+		}}},
+		object{"if": verdict(scanFail), "then": object{"properties": object{
+			"summary":   object{"properties": object{"failed": object{"minimum": 1}}},
+			"scenarios": object{"contains": verdict(scanFail)},
+		}}},
+		object{"properties": object{"scenarios": object{"items": object{"allOf": []any{
+			object{
+				"if": verdict(scanPass),
+				"then": object{"not": object{"required": []string{"reasons"}}, "properties": object{
+					"requests":     injected,
+					"expectations": object{"minItems": 1, "items": object{"properties": object{"status": object{"const": string(faults.Met)}}}},
+				}},
+				"else": object{"required": []string{"reasons"}, "properties": object{"reasons": object{"minItems": 1}}},
+			},
+			object{"if": verdict(scanFail), "then": object{"properties": object{
+				"requests":     injected,
+				"expectations": object{"contains": object{"properties": object{"status": object{"const": string(faults.Unmet)}}}},
+			}}},
+		}}}}},
+	}
+}
+
 // contractRules tie the members of a scan result to its verdict.
-var contractRules = map[string][]any{"scan-result": {
+var contractRules = map[string][]any{"fault-result": faultRules(), "scan-result": {
 	object{
 		"if": object{"properties": object{"verdict": object{"const": scanPass}}},
 		"then": object{

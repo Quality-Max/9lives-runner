@@ -87,6 +87,8 @@ func run(args []string, out, errOut io.Writer) int {
 		return confirmCommand(args[1:], out, errOut)
 	case "scan":
 		return scanCommand(args[1:], out, errOut)
+	case "faults":
+		return faultsCommand(args[1:], out, errOut)
 	case "inspect":
 		return inspectCommand(args[1:], out, errOut)
 	case "env":
@@ -148,6 +150,9 @@ Usage:
   9l inspect <url> [--format markdown|json] [--allow-private-network]  # ranked locators and testability
   9l inspect --android [--serial SERIAL] [--package PKG] | --ios [--udid UDID] [--wda-products DIR]  # test IDs on a device screen
           # scan and inspect: [--viewport WxH] [--storage-state FILE --acknowledge-private-content]
+  9l faults <origin> --scenarios FILE [--format markdown|json] [--out FILE] [--junit FILE] [--repro FILE.spec.ts] [--allow-private-network] [--viewport WxH]
+          # experimental: fail, empty or delay one request and check the recovery the file declares
+          # exit 0 PASS, 1 FAIL (an expectation was not met), 2 invalid arguments, 3 INCOMPLETE (such as no request matched)
   9l env inspect [DIR] [--source FILE] [--recipe FILE | --write recipe.json] [--format text|json]
           # experimental: propose an application-environment recipe from a checkout, or compare one; reads files, runs nothing
   9l tier1 --format json  # one offline version:1 JSON proposal request on stdin
