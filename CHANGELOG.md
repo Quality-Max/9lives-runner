@@ -44,6 +44,14 @@ SDK versions.
   `INCOMPLETE`, and scan results, including `scan_url`, carry `coverage`:
   what happened to each requested check. See
   [gate a pipeline](docs/scan.md#gate-a-pipeline) (#81).
+- Experimental `9l faults <origin> --scenarios FILE` checks how an application
+  recovers when a request fails, comes back empty or takes long. A scenario
+  declares the fault, the steps and the expected behavior, and optionally the
+  recovery once the fault is lifted. A fault that no request received, an
+  unread expectation, a timeout or a cancellation is `INCOMPLETE`, never a
+  pass. It writes Markdown, versioned JSON, JUnit and a Playwright reproduction
+  of the failed scenarios. See [faults](docs/faults.md) and
+  `npm run demo:recovery` (#87).
 - `9l scan --map NAME=URL` declares which application an address serves, so
   scans of two preview deployments compare without reporting every finding as
   fixed and new. `--route` names a page its path does not identify and

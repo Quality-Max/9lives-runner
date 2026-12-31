@@ -34,6 +34,7 @@ platform to distinguish an assertion failure from a missing report.
 | [Login goal example](login-goal-example.md) | You want an optional isolated SDK harness for bounded login-modal actions |
 | [Compatibility](compatibility.md) | You need the qualified CLI, SDK, Playwright, Node and native-target pairings |
 | [Page checks](scan.md) | You want `9l scan` and `9l inspect`: nine observation categories from one page load and ranked locators |
+| [Faults](faults.md) | You want to check that the application recovers when a request fails, comes back empty or takes long (experimental) |
 | [Shared targets](targets.md) | You want one deterministic scenario dispatched to web and native targets |
 | [iOS driver](ios-driver.md) | You want the experimental iOS Simulator target (since 0.7.0) and its limits |
 | [Native driver setup](device-protocol.md#install-and-check-drivers) | You want to install, list or diagnose the opt-in Android and iOS agents |
@@ -96,6 +97,7 @@ with a maintainer status note. They describe the release the reviewer used.
 | Bounded goals | `n9l.goal(...)` over finite observed controls | Completion is unverified; live model accuracy and cost are unqualified |
 | Test assessment | `assess` and source/branch provenance | Advisory static review; it does not establish executed assertion coverage |
 | Fault proof | Experimental `prove`: re-run a spec once per injected fetch/XHR fault and report which an assertion caught | Needs `@9l/playwright` 0.1.1 (0.1.3 for the `--faults` opt-in kinds); a caught fault shows an assertion failed, not that it checks the right thing |
+| Fault recovery | Experimental `faults`: inject a declared status, empty response, failed connection or delay and check the recovery the scenario expects | Judges only declared expectations; a fault that no request received is INCOMPLETE; one run in Chromium |
 | Finding confirmation | Experimental `confirm`: run a reproduction spec on the unfixed and fixed Git revisions, each in its own checkout, and report confirmed, not-reproduced, fix-ineffective or regressed | Code under test must be started or imported from the checkout; confirmed shows the spec tells the revisions apart, not that it tests the finding |
 | Healing | Offline Tier 1 proposals and experimental native Tier 2 verification | Preserve assertions; verify candidates in isolation before application |
 | Page checks | `scan`: nine checks from one Chromium page load, baselines, [accepted baselines and expiring debt](scan.md#accept-a-baseline), `--fail-on` and `--fail-on-new`, JSON, JUnit and SARIF reports; `inspect`: ranked locators and testability | Observations, not test results; one cold load, not field data; loopback needs explicit consent |

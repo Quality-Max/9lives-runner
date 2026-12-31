@@ -5,6 +5,7 @@
 import { inspectPage, type InspectPageArgs } from './inspect-page';
 import { type InspectResult, renderInspectReport, renderIssues, renderReport, type ScanResult } from './report';
 import { scanUrl, type ScanUrlArgs } from './scan-url';
+import { type FaultScenarioArgs, runFaultScenario } from './fault-scenario';
 import type { Severity } from './common';
 import { redactSensitiveText } from './redact';
 import { diagnose } from './doctor';
@@ -17,7 +18,7 @@ export const HELPER_PROTOCOL_VERSION = 1;
 
 export type HelperRequest = {
   version: number;
-  tool: 'scan_url' | 'inspect_page' | 'inspect_android' | 'inspect_ios' | 'doctor' | 'test_dir';
+  tool: 'scan_url' | 'inspect_page' | 'inspect_android' | 'inspect_ios' | 'fault_scenario' | 'doctor' | 'test_dir';
   args: Record<string, unknown>;
   format?: 'json' | 'markdown' | 'issue';
   minSeverity?: Severity;
@@ -45,6 +46,9 @@ export async function handleRequest(request: HelperRequest): Promise<HelperRespo
       const result = (await inspectPage(request.args as InspectPageArgs)) as InspectResult;
       if (request.format === 'markdown') return { version: HELPER_PROTOCOL_VERSION, result, text: renderInspectReport(result) };
       return { version: HELPER_PROTOCOL_VERSION, result };
+    }
+    if (request.tool === 'fault_scenario') {
+      return { version: HELPER_PROTOCOL_VERSION, result: await runFaultScenario(request.args as FaultScenarioArgs) };
     }
     if (request.tool === 'inspect_android') {
       const result = await inspectAndroid(request.args as InspectAndroidArgs);

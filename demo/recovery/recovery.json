@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "scenarios": [
+    {
+      "name": "A refused order keeps the form and can be retried",
+      "page": "/checkout",
+      "fault": {"kind": "status", "method": "POST", "path": "/api/orders", "status": 503},
+      "steps": [
+        {"action": "fill", "target": {"label": "Email"}, "value": "buyer@example.com"},
+        {"action": "click", "target": {"role": "button", "name": "Place order"}}
+      ],
+      "expect": [
+        {"target": {"role": "alert"}, "state": "text", "value": "We could not place your order."},
+        {"target": {"label": "Email"}, "state": "value", "value": "buyer@example.com"},
+        {"target": {"role": "button", "name": "Retry"}, "state": "enabled"}
+      ],
+      "recovery": {
+        "steps": [{"action": "click", "target": {"role": "button", "name": "Retry"}}],
+        "expect": [
+          {"target": {"role": "status"}, "state": "text", "value": "Order confirmed"},
+          {"target": {"role": "alert"}, "state": "hidden"}
+        ]
+      },
+      "timeoutMs": 2000
+    },
+    {
+      "name": "A dropped connection is reported",
+      "page": "/checkout",
+      "fault": {"kind": "abort", "method": "POST", "path": "/api/orders"},
+      "steps": [{"action": "click", "target": {"role": "button", "name": "Place order"}}],
+      "expect": [{"target": {"role": "alert"}, "state": "visible"}],
+      "timeoutMs": 2000
+    },
+    {
+      "name": "An empty cart says so",
+      "page": "/checkout",
+      "fault": {"kind": "empty", "method": "GET", "path": "/api/cart", "body": "[]"},
+      "expect": [
+        {"target": {"text": "Your cart is empty"}, "state": "visible"},
+        {"target": {"role": "progressbar"}, "state": "hidden"}
+      ],
+      "timeoutMs": 2000
+    },
+    {
+      "name": "A slow cart still finishes loading",
+      "page": "/checkout",
+      "fault": {"kind": "delay", "method": "GET", "path": "/api/cart", "delayMs": 1000},
+      "expect": [
+        {"target": {"text": "Blue mug"}, "state": "visible"},
+        {"target": {"role": "progressbar"}, "state": "hidden"}
+      ],
+      "timeoutMs": 2000
+    }
+  ]
+}

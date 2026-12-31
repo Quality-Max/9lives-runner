@@ -1,0 +1,565 @@
+{
+  "$defs": {
+    "Coverage": {
+      "additionalProperties": false,
+      "properties": {
+        "expectationsDeclared": {
+          "type": "integer"
+        },
+        "expectationsDetermined": {
+          "type": "integer"
+        },
+        "httpStatus": {
+          "type": "integer"
+        },
+        "stepsCompleted": {
+          "type": "integer"
+        },
+        "stepsDeclared": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "stepsDeclared",
+        "stepsCompleted",
+        "expectationsDeclared",
+        "expectationsDetermined"
+      ],
+      "type": "object"
+    },
+    "Fault": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "type": "string"
+        },
+        "delayMs": {
+          "type": "integer"
+        },
+        "kind": {
+          "enum": [
+            "status",
+            "empty",
+            "abort",
+            "delay"
+          ],
+          "type": "string"
+        },
+        "method": {
+          "type": "string"
+        },
+        "origin": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "status": {
+          "type": "integer"
+        },
+        "times": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind",
+        "method",
+        "path"
+      ],
+      "type": "object"
+    },
+    "Judged": {
+      "additionalProperties": false,
+      "properties": {
+        "observed": {
+          "enum": [
+            "visible",
+            "hidden",
+            "absent",
+            "enabled",
+            "disabled",
+            "matches",
+            "differs",
+            "ambiguous",
+            "unreadable",
+            "not_checked"
+          ],
+          "type": "string"
+        },
+        "recovery": {
+          "type": "boolean"
+        },
+        "state": {
+          "enum": [
+            "visible",
+            "hidden",
+            "enabled",
+            "disabled",
+            "value",
+            "text"
+          ],
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "met",
+            "unmet",
+            "unknown"
+          ],
+          "type": "string"
+        },
+        "target": {
+          "$ref": "#/$defs/Target"
+        }
+      },
+      "required": [
+        "recovery",
+        "target",
+        "state",
+        "status",
+        "observed"
+      ],
+      "type": "object"
+    },
+    "Request": {
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "type": "string"
+        },
+        "outcome": {
+          "enum": [
+            "injected",
+            "passed_through",
+            "after_lift",
+            "unfinished"
+          ],
+          "type": "string"
+        },
+        "resourceType": {
+          "enum": [
+            "stylesheet",
+            "image",
+            "media",
+            "font",
+            "script",
+            "texttrack",
+            "xhr",
+            "fetch",
+            "eventsource",
+            "manifest",
+            "beacon",
+            "ping",
+            "cspreport",
+            "other"
+          ],
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "method",
+        "url",
+        "resourceType",
+        "outcome"
+      ],
+      "type": "object"
+    },
+    "Requests": {
+      "additionalProperties": false,
+      "properties": {
+        "afterLift": {
+          "type": "integer"
+        },
+        "injected": {
+          "type": "integer"
+        },
+        "matched": {
+          "type": "integer"
+        },
+        "passedThrough": {
+          "type": "integer"
+        },
+        "samples": {
+          "items": {
+            "$ref": "#/$defs/Request"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "matched",
+        "injected",
+        "passedThrough",
+        "afterLift",
+        "samples"
+      ],
+      "type": "object"
+    },
+    "Result": {
+      "additionalProperties": false,
+      "properties": {
+        "coverage": {
+          "$ref": "#/$defs/Coverage"
+        },
+        "expectations": {
+          "items": {
+            "$ref": "#/$defs/Judged"
+          },
+          "type": "array"
+        },
+        "fault": {
+          "$ref": "#/$defs/Fault"
+        },
+        "name": {
+          "type": "string"
+        },
+        "observations": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "page": {
+          "type": "string"
+        },
+        "reasons": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "requests": {
+          "$ref": "#/$defs/Requests"
+        },
+        "verdict": {
+          "enum": [
+            "PASS",
+            "FAIL",
+            "INCOMPLETE"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "verdict",
+        "page",
+        "fault",
+        "coverage",
+        "requests",
+        "expectations"
+      ],
+      "type": "object"
+    },
+    "Summary": {
+      "additionalProperties": false,
+      "properties": {
+        "declared": {
+          "type": "integer"
+        },
+        "failed": {
+          "type": "integer"
+        },
+        "incomplete": {
+          "type": "integer"
+        },
+        "passed": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "declared",
+        "passed",
+        "failed",
+        "incomplete"
+      ],
+      "type": "object"
+    },
+    "Target": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string"
+        },
+        "testId": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "Tool": {
+      "additionalProperties": false,
+      "properties": {
+        "browserCheckProtocol": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version",
+        "browserCheckProtocol"
+      ],
+      "type": "object"
+    },
+    "Viewport": {
+      "additionalProperties": false,
+      "properties": {
+        "height": {
+          "type": "integer"
+        },
+        "width": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "width",
+        "height"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://github.com/Quality-Max/9lives-runner/blob/main/docs/contracts/fault-result.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "verdict": {
+            "const": "PASS"
+          }
+        },
+        "required": [
+          "verdict"
+        ]
+      },
+      "then": {
+        "properties": {
+          "scenarios": {
+            "items": {
+              "properties": {
+                "verdict": {
+                  "const": "PASS"
+                }
+              },
+              "required": [
+                "verdict"
+              ]
+            },
+            "minItems": 1
+          },
+          "summary": {
+            "properties": {
+              "failed": {
+                "const": 0
+              },
+              "incomplete": {
+                "const": 0
+              },
+              "passed": {
+                "minimum": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "verdict": {
+            "const": "FAIL"
+          }
+        },
+        "required": [
+          "verdict"
+        ]
+      },
+      "then": {
+        "properties": {
+          "scenarios": {
+            "contains": {
+              "properties": {
+                "verdict": {
+                  "const": "FAIL"
+                }
+              },
+              "required": [
+                "verdict"
+              ]
+            }
+          },
+          "summary": {
+            "properties": {
+              "failed": {
+                "minimum": 1
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "properties": {
+        "scenarios": {
+          "items": {
+            "allOf": [
+              {
+                "else": {
+                  "properties": {
+                    "reasons": {
+                      "minItems": 1
+                    }
+                  },
+                  "required": [
+                    "reasons"
+                  ]
+                },
+                "if": {
+                  "properties": {
+                    "verdict": {
+                      "const": "PASS"
+                    }
+                  },
+                  "required": [
+                    "verdict"
+                  ]
+                },
+                "then": {
+                  "not": {
+                    "required": [
+                      "reasons"
+                    ]
+                  },
+                  "properties": {
+                    "expectations": {
+                      "items": {
+                        "properties": {
+                          "status": {
+                            "const": "met"
+                          }
+                        }
+                      },
+                      "minItems": 1
+                    },
+                    "requests": {
+                      "properties": {
+                        "injected": {
+                          "minimum": 1
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "if": {
+                  "properties": {
+                    "verdict": {
+                      "const": "FAIL"
+                    }
+                  },
+                  "required": [
+                    "verdict"
+                  ]
+                },
+                "then": {
+                  "properties": {
+                    "expectations": {
+                      "contains": {
+                        "properties": {
+                          "status": {
+                            "const": "unmet"
+                          }
+                        }
+                      }
+                    },
+                    "requests": {
+                      "properties": {
+                        "injected": {
+                          "minimum": 1
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "description": "What each declared fault scenario established. PASS needs a request that received the fault and every expectation met.",
+  "properties": {
+    "limitations": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "origin": {
+      "type": "string"
+    },
+    "repro": {
+      "type": "string"
+    },
+    "scenarios": {
+      "items": {
+        "$ref": "#/$defs/Result"
+      },
+      "type": "array"
+    },
+    "summary": {
+      "$ref": "#/$defs/Summary"
+    },
+    "tool": {
+      "$ref": "#/$defs/Tool"
+    },
+    "verdict": {
+      "enum": [
+        "PASS",
+        "FAIL",
+        "INCOMPLETE"
+      ],
+      "type": "string"
+    },
+    "version": {
+      "const": 1,
+      "type": "integer"
+    },
+    "viewport": {
+      "$ref": "#/$defs/Viewport"
+    }
+  },
+  "required": [
+    "version",
+    "tool",
+    "verdict",
+    "summary",
+    "limitations",
+    "origin",
+    "viewport",
+    "scenarios"
+  ],
+  "title": "9l faults --format json",
+  "type": "object"
+}

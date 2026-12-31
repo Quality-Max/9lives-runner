@@ -26,6 +26,9 @@
         "executionReceipt": {
           "type": "string"
         },
+        "faultResult": {
+          "type": "integer"
+        },
         "inspectResult": {
           "type": "integer"
         },

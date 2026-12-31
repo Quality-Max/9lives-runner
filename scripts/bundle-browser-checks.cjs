@@ -8,6 +8,8 @@ const assert = require('node:assert/strict');
 const root = path.resolve(__dirname, '..');
 const source = path.join(root, 'packages/browser-checks/dist');
 const destination = path.join(root, 'internal/browsercheck/helper');
+// Reproductions of 9l faults contain this source, so they settle as the helper does.
+const settle = [path.join(root, 'packages/browser-checks/src/settle.ts'), path.join(root, 'internal/faults/settle.ts')];
 
 function scripts(dir, prefix = '') {
   if (!fs.existsSync(dir)) return [];
@@ -26,6 +28,7 @@ if (process.argv.includes('--check')) {
     assert.equal(fs.readFileSync(path.join(destination, name), 'utf8'), fs.readFileSync(path.join(source, name), 'utf8'),
       `embedded browser checks differ: ${name}; run node scripts/bundle-browser-checks.cjs`);
   }
+  assert.equal(fs.readFileSync(settle[1], 'utf8'), fs.readFileSync(settle[0], 'utf8'), 'embedded settle.ts differs; run node scripts/bundle-browser-checks.cjs');
   console.log(`Embedded browser checks match packages/browser-checks (${built.length} files).`);
 } else {
   fs.rmSync(destination, { recursive: true, force: true });
@@ -33,5 +36,6 @@ if (process.argv.includes('--check')) {
     fs.mkdirSync(path.dirname(path.join(destination, name)), { recursive: true });
     fs.copyFileSync(path.join(source, name), path.join(destination, name));
   }
+  fs.copyFileSync(settle[0], settle[1]);
   console.log(`Embedded ${built.length} browser-check files in internal/browsercheck/helper.`);
 }

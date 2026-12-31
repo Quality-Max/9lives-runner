@@ -123,7 +123,8 @@ func Run(parent context.Context, request Request, options Options) (Response, er
 	// removes it on exit. Stopping a Windows job, or killing any process,
 	// skips that, so keep the profile in the scratch removed below. The device
 	// inspections keep the user's directory: adb's server outlives them.
-	if request.Tool == "scan_url" || request.Tool == "inspect_page" {
+	switch request.Tool {
+	case "scan_url", "inspect_page", "fault_scenario":
 		command.Env = append(command.Env, "TMPDIR="+scratch, "TEMP="+scratch, "TMP="+scratch)
 	}
 	var capture *reclaim.Scratch

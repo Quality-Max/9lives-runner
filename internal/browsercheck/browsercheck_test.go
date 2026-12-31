@@ -94,7 +94,7 @@ func TestRunKeepsPageCheckTemporaryFilesInItsScratch(t *testing.T) {
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("TMPDIR", temp)
-	for tool, own := range map[string]string{"scan_url": `{"own":true}`, "inspect_page": `{"own":true}`, "inspect_android": `{"own":false}`} {
+	for tool, own := range map[string]string{"scan_url": `{"own":true}`, "inspect_page": `{"own":true}`, "fault_scenario": `{"own":true}`, "inspect_android": `{"own":false}`} {
 		response, err := Run(context.Background(), Request{Tool: tool}, Options{Root: t.TempDir(), Timeout: time.Minute})
 		if err != nil || string(response.Result) != own {
 			t.Fatalf("%s: %s, %v", tool, response.Result, err)

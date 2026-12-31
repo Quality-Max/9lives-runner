@@ -12,6 +12,7 @@ import (
 	"github.com/Quality-Max/9lives-runner/internal/appenv"
 	"github.com/Quality-Max/9lives-runner/internal/assessment"
 	"github.com/Quality-Max/9lives-runner/internal/browsercheck"
+	"github.com/Quality-Max/9lives-runner/internal/faults"
 	"github.com/Quality-Max/9lives-runner/internal/report/inspectresult"
 	"github.com/Quality-Max/9lives-runner/internal/report/scanresult"
 	"github.com/Quality-Max/9lives-runner/internal/runner"
@@ -44,6 +45,7 @@ type Contracts struct {
 	Assess        int `json:"assess"`
 	AssessSuite   int `json:"assessSuite"`
 	RunRepeat     int `json:"runRepeat"`
+	FaultResult   int `json:"faultResult,omitempty"`
 	ScanResult    int `json:"scanResult,omitempty"`
 	// ScanObservation is the scan_url result. InspectResult and
 	// InspectScreenResult are those of `9l inspect` and of the inspect_page
@@ -63,7 +65,7 @@ type Contracts struct {
 	Engine               string `json:"engine"`
 }
 
-var commands = []string{"plan", "run", "status", "result", "cancel", "assess", "provenance", "prove", "confirm", "tier1", "heal-native", "heal", "mcp", "scan", "baseline", "inspect", "env", "doctor", "driver", "version", "update", "star", "meter"}
+var commands = []string{"plan", "run", "status", "result", "cancel", "assess", "provenance", "prove", "confirm", "tier1", "heal-native", "heal", "mcp", "scan", "baseline", "inspect", "faults", "env", "doctor", "driver", "version", "update", "star", "meter"}
 
 func versionInfo() VersionInfo {
 	return VersionInfo{
@@ -73,7 +75,8 @@ func versionInfo() VersionInfo {
 			Plan:   runner.PlanVersion, RunResult: runner.RunSummaryVersion, RunStatus: runner.RunStatusVersion,
 			Receipt: runner.ReceiptVersion, ProgressEvent: runner.ProgressEventVersion,
 			Assess: assessment.ReportVersion, AssessSuite: assessment.SuiteVersion, RunRepeat: RepeatSummaryVersion,
-			ScanResult: scanresult.Version, ScanObservation: scanresult.ObservationVersion,
+			FaultResult: faults.ResultVersion,
+			ScanResult:  scanresult.Version, ScanObservation: scanresult.ObservationVersion,
 			InspectResult: inspectresult.PageVersion, InspectScreenResult: inspectresult.ScreenVersion,
 			MCPResult: MCPToolResultVersion, MCPRunResult: MCPRunResultVersion, BrowserCheckProtocol: browsercheck.ProtocolVersion,
 			AcceptedBaseline: acceptedbaseline.Version,

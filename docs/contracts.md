@@ -21,14 +21,14 @@ runner and its contract versions before decoding anything else:
   "cliVersion": "0.12.1",
   "contracts": {
     "driver": 1, "plan": 1, "runResult": 2, "runStatus": 2, "receipt": 2,
-    "progressEvent": 1, "assess": 3, "assessSuite": 1, "runRepeat": 1, "scanResult": 1, "scanObservation": 1,
+    "progressEvent": 1, "assess": 3, "assessSuite": 1, "runRepeat": 1, "faultResult": 1, "scanResult": 1, "scanObservation": 1,
     "inspectResult": 1, "inspectScreenResult": 1, "mcpResult": 1, "mcpRunResult": 2,
     "browserCheckProtocol": 1, "acceptedBaseline": 1, "envInspect": 1,
     "executionReceipt": "execution-receipt/1.0", "engine": "9l.engine/1"
   },
   "commands": [
     "plan", "run", "status", "result", "cancel", "assess", "provenance", "prove",
-    "confirm", "tier1", "heal-native", "heal", "mcp", "scan", "baseline", "inspect", "env",
+    "confirm", "tier1", "heal-native", "heal", "mcp", "scan", "baseline", "inspect", "faults", "env",
     "doctor", "driver", "version", "update", "star", "meter"
   ],
   "mcpTools": [
@@ -349,6 +349,8 @@ independent validation in the SDK job:
 | `receipt.json` | [receipt.schema.json](contracts/receipt.schema.json) |
 | `events.jsonl` line | [progress-event.schema.json](contracts/progress-event.schema.json) |
 | `9l run --repeat N --format json`, and `repeats/<batchId>.json` in the receipt directory | [run-repeat.schema.json](contracts/run-repeat.schema.json) |
+| `9l faults --scenarios <file>` (input) | [fault-scenarios.schema.json](contracts/fault-scenarios.schema.json) |
+| `9l faults --format json` | [fault-result.schema.json](contracts/fault-result.schema.json) |
 | `9l scan --format json` or `--json <file>` | [scan-result.schema.json](contracts/scan-result.schema.json) |
 | `scan_url` MCP tool | [scan-observation.schema.json](contracts/scan-observation.schema.json) |
 | `9l inspect <url> --format json`, and the `inspect_page` MCP tool | [inspect-result.schema.json](contracts/inspect-result.schema.json) |

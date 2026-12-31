@@ -369,13 +369,13 @@ async function withPage(options, fn) {
             }
             throw error;
         }
-        await enforceBrowserNetworkPolicy(context, policy);
+        await enforceBrowserNetworkPolicy(context, policy, options.intercept);
         const page = await context.newPage();
         page.setDefaultTimeout(15_000);
         const { load, assertPermitted } = watchDocumentAccess(page, storageStatePath !== undefined);
-        await load(() => page.goto(validateHttpUrl(options.url), { waitUntil: 'domcontentloaded', timeout: 30_000 }));
+        const response = await load(() => page.goto(validateHttpUrl(options.url), { waitUntil: 'domcontentloaded', timeout: 30_000 }));
         try {
-            return await fn(page, browser, load);
+            return await fn(page, browser, load, response);
         }
         finally {
             // Replaces a result, or an error caused by the page changing underneath
@@ -449,10 +449,12 @@ async function loadBaseline(baseline) {
     const { coverage, unrecorded, wordless } = parsed;
     return { findings: findings, document: coverage?.page?.document, unrecorded: unrecorded === true, ...(wordless === true ? { wordless } : {}) };
 }
-async function enforceBrowserNetworkPolicy(context, options) {
+async function enforceBrowserNetworkPolicy(context, options, intercept) {
     await context.route('**/*', async (route) => {
         try {
             await (0, network_policy_1.assertSafeNetworkUrl)(route.request().url(), options);
+            if (await intercept?.(route))
+                return;
             await route.continue();
         }
         catch {
