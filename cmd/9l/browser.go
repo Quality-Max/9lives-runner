@@ -20,6 +20,7 @@ import (
 
 	"github.com/Quality-Max/9lives-runner/internal/assessment"
 	"github.com/Quality-Max/9lives-runner/internal/browsercheck"
+	"github.com/Quality-Max/9lives-runner/internal/realpath"
 	"github.com/Quality-Max/9lives-runner/internal/report/scanresult"
 	"github.com/Quality-Max/9lives-runner/internal/repro"
 )
@@ -248,13 +249,14 @@ func (a inspectArguments) request(root string) (browsercheck.Request, error) {
 }
 
 // workspaceFile resolves a file the helper will read, which must be a
-// regular file inside root after symbolic links, and returns it relative to root.
+// regular file inside root after symbolic links and Windows junctions, and
+// returns it relative to root.
 func workspaceFile(root, raw, label string) (string, error) {
-	absolute := raw
-	if !filepath.IsAbs(absolute) {
-		absolute = filepath.Join(root, raw)
+	absolute, err := realpath.Join(root, raw)
+	if err != nil {
+		return "", toolError{label + " is outside the working directory"}
 	}
-	resolved, err := filepath.EvalSymlinks(absolute)
+	resolved, err := realpath.Resolve(absolute)
 	if err != nil {
 		return "", toolError{label + " must name an existing file in the working directory"}
 	}
@@ -263,18 +265,18 @@ func workspaceFile(root, raw, label string) (string, error) {
 		return "", toolError{label + " must name a regular file"}
 	}
 	relative, err := filepath.Rel(root, resolved)
-	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) || filepath.IsAbs(relative) {
+	if err != nil || !realpath.Within(root, resolved) {
 		return "", toolError{label + " is outside the working directory"}
 	}
 	return filepath.ToSlash(relative), nil
 }
 
 // workingRoot is the directory browser checks and reproductions are
-// confined to: where 9l was started, after symbolic links.
+// confined to: where 9l was started, after symbolic links and junctions.
 func workingRoot() (string, error) {
 	cwd, err := os.Getwd()
 	if err == nil {
-		cwd, err = filepath.EvalSymlinks(cwd)
+		cwd, err = realpath.Resolve(cwd)
 	}
 	return cwd, err
 }

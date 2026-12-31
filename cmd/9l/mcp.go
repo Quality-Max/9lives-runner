@@ -25,6 +25,7 @@ import (
 	"github.com/Quality-Max/9lives-runner/internal/healing/tier2"
 	"github.com/Quality-Max/9lives-runner/internal/meter"
 	"github.com/Quality-Max/9lives-runner/internal/prove/wrongtarget"
+	"github.com/Quality-Max/9lives-runner/internal/realpath"
 	"github.com/Quality-Max/9lives-runner/internal/runner"
 )
 
@@ -424,10 +425,7 @@ func mcpCommand(args []string, in io.Reader, out, errOut io.Writer) int {
 	server := &mcpServer{approval: approval, allowedOrigins: originFlags.origins, passEnv: passEnv, allowEnv: allowEnv, provider: provider, model: *model, runTimeout: nativeRunTimeout(),
 		receiptDir: *receiptDir, healReceipt: *healReceipts, out: out, log: errOut, meter: meterServer(errOut), calls: map[string]context.CancelFunc{}, healSlot: make(chan struct{}, 1)}
 	{
-		cwd, err := os.Getwd()
-		if err == nil {
-			cwd, err = filepath.EvalSymlinks(cwd)
-		}
+		cwd, err := workingRoot()
 		if err != nil {
 			fmt.Fprintln(errOut, "9l: mcp cannot resolve its working directory")
 			return exitUsage
@@ -834,9 +832,16 @@ func (s *mcpServer) contained(raw string, allowDir bool) (string, error) {
 	if strings.TrimSpace(raw) == "" {
 		return "", toolError{"a path is required"}
 	}
+	outside := toolError{"path is outside the server's working directory: " + raw + "; start `9l mcp` in the project root or set NINELIVES_MCP_UNRESTRICTED=1"}
 	absolute, err := filepath.Abs(raw)
+	if err == nil && s.root != "" {
+		// Refuse a Windows network path before looking it up.
+		if _, err := realpath.Join(s.root, absolute); err != nil {
+			return "", outside
+		}
+	}
 	if err == nil {
-		absolute, err = filepath.EvalSymlinks(absolute)
+		absolute, err = realpath.Resolve(absolute)
 	}
 	if err != nil {
 		return "", toolError{"path not found: " + raw}
@@ -845,11 +850,8 @@ func (s *mcpServer) contained(raw string, allowDir bool) (string, error) {
 	if err != nil || !(info.Mode().IsRegular() || (allowDir && info.IsDir())) {
 		return "", toolError{"not a regular file: " + raw}
 	}
-	if s.root != "" {
-		relative, err := filepath.Rel(s.root, absolute)
-		if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
-			return "", toolError{"path is outside the server's working directory: " + raw + "; start `9l mcp` in the project root or set NINELIVES_MCP_UNRESTRICTED=1"}
-		}
+	if s.root != "" && !realpath.Within(s.root, absolute) {
+		return "", outside
 	}
 	return absolute, nil
 }

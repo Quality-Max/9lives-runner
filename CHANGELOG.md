@@ -180,6 +180,19 @@ SDK versions.
 
 ### Fixed
 
+- On Windows, a directory junction inside the project could lead
+  `generate_playwright_repro` to write outside it. `output_path`,
+  `storage_state_path` and `baseline` now follow junctions before the check and
+  refuse drive-relative, rooted and network paths without contacting a server.
+  On every platform, a refused `output_path` no longer creates directories
+  behind a link, and a link that appears during the write cannot redirect it
+  (#105).
+- On Windows, `9l mcp` follows directory junctions when it checks that a spec,
+  config or assessed path is inside its working directory, and refuses network
+  paths there without contacting a server. `NINELIVES_MCP_UNRESTRICTED=1` is
+  unchanged (#105).
+- A stopped `9l scan` or `9l inspect` page check no longer leaves its browser
+  profile in the temporary directory when the helper is killed (#105).
 - `generate_playwright_repro` no longer writes TypeScript annotations into a
   `.js`, `.mjs` or `.cjs` file, and creates no directories outside the project
   when `output_path` crosses a symbolic link (#103).

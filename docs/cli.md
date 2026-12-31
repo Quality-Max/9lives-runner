@@ -709,6 +709,22 @@ target, a missing browser or `--timeout` (default 300 s, or
 `NINELIVES_RUN_TIMEOUT`). `scan` also exits 3 when a requested check did not
 finish or the target answered with an HTTP error.
 
+On Windows, `--storage-state` and `--baseline` also refuse drive-relative
+(`C:x`), rooted (`\x`), device and network paths, and a directory junction
+that leads out of the working directory.
+
+A platform is qualified for page checks when the checks, their cancellation
+and timeout, and the removal of their processes and temporary files have
+passed there in real Chromium:
+
+| Platform | Page checks |
+| --- | --- |
+| Linux amd64 | Qualified in the `sdk` job |
+| macOS arm64 | Qualified locally and in the `macos-15` job |
+| Windows amd64 | Qualified in the `windows-2022` job |
+| Windows arm64 | Qualified in the `windows-11-arm` job |
+| Linux arm64, macOS amd64 | Unqualified. The checks do not run there |
+
 ```bash
 9l scan https://example.com --format markdown
 9l scan http://localhost:3000/ --allow-private-network --format json --out scan.json
