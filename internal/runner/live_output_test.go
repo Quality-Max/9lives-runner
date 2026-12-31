@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -272,57 +274,85 @@ func TestLiveOutputLeavesNoGoroutineBehind(t *testing.T) {
 }
 
 // slowWriter accepts every line, but slowly, like a terminal over a slow link.
+// Each write takes the next delay; the last one repeats.
 type slowWriter struct {
-	delay time.Duration
+	delays []time.Duration
 	recordingWriter
 }
 
 func (w *slowWriter) Write(p []byte) (int, error) {
-	time.Sleep(w.delay)
+	time.Sleep(w.delays[min(len(w.lines()), len(w.delays)-1)])
 	return w.recordingWriter.Write(p)
 }
 
 // A terminal that is slow but working loses the rest of one attempt that
 // printed too much, with a note, and keeps showing the attempts after it.
+//
+// Slow and stuck differ only in how long one write has taken, so on a real
+// clock a loaded host that stops the writer in the middle of a short write
+// makes it look stuck (#232). The fake clock counts only the writer's own delay.
 func TestLiveOutputSlowWriterAbandonsOneAttemptButStaysEnabled(t *testing.T) {
 	previous := liveCloseWait
 	liveCloseWait = 200 * time.Millisecond
 	t.Cleanup(func() { liveCloseWait = previous })
-	sink := &slowWriter{delay: 5 * time.Millisecond}
-	live := newLiveSink(sink)
-	chatty := live.startAttempt("job-001")
-	for i := 0; i < 200; i++ { // about one second of writing at 5 ms a line
-		_, _ = chatty.Stdout().Write([]byte(fmt.Sprintf("line %d\n", i)))
-	}
-	started := time.Now()
-	chatty.close()
-	if elapsed := time.Since(started); elapsed > liveCloseWait+liveAbandonWait+time.Second {
-		t.Fatalf("close waited %s", elapsed)
-	}
-	if live.disabled.Load() {
-		t.Fatal("a slow but working writer was disabled")
-	}
-	next := live.startAttempt("job-002")
-	_, _ = next.Stdout().Write([]byte("after\n"))
-	next.close()
-	text := sink.text()
-	if !strings.Contains(text, "[job-002 stdout] after\n") {
-		t.Fatalf("the next attempt's output was not shown: %q", text[max(0, len(text)-300):])
-	}
-	if strings.Contains(text, "[job-001 stdout] line 199\n") {
-		t.Fatal("the abandoned attempt's last line was still written")
-	}
-	// The note follows the abandoned drain. When that drain needs longer than
-	// liveAbandonWait to stop, close returns first and the note comes later, so
-	// wait for it instead of expecting it at once (#232).
-	const note = "[job-001] [9l: the rest of this attempt's output was not shown in time]\n"
-	for deadline := time.Now().Add(15 * time.Second); !strings.Contains(sink.text(), note); time.Sleep(5 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			text = sink.text()
-			t.Fatalf("no note for the abandoned lines: %q", text[max(0, len(text)-300):])
-		}
-	}
-	if got := strings.Count(sink.text(), note); got != 1 {
-		t.Fatalf("the note was written %d times, want once", got)
+	const ms = time.Millisecond
+	for _, test := range []struct {
+		name   string
+		delays []time.Duration
+		// shown is how many lines are written: those finished within
+		// liveCloseWait and the one in progress when it passes.
+		shown int
+		// closed is when close returns.
+		closed time.Duration
+	}{
+		// The 29th line runs from 196 to 203 ms, then the note takes 7 ms.
+		{"many short writes", []time.Duration{7 * ms}, 29, 210 * ms},
+		// The second line has taken 90 ms at the deadline; 100 ms is stuck.
+		{"a write just short of stuck", []time.Duration{110 * ms}, 2, 330 * ms},
+		// The second line ends at 550 ms, after close stopped waiting for it,
+		// so the note comes later.
+		{"a write that outlasts close", []time.Duration{150 * ms, 400 * ms, 7 * ms}, 2, 200*ms + liveAbandonWait},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// If a check fails, let the drain finish: a bubble whose test
+				// has returned with a goroutine asleep panics.
+				defer time.Sleep(time.Hour)
+				sink := &slowWriter{delays: test.delays}
+				live := newLiveSink(sink)
+				chatty := live.startAttempt("job-001")
+				var want []string
+				for i := 0; i < 200; i++ { // over a second of writing
+					line := fmt.Sprintf("line %d\n", i)
+					_, _ = chatty.Stdout().Write([]byte(line))
+					if i < test.shown {
+						want = append(want, "[job-001 stdout] "+line)
+					}
+				}
+				want = append(want, "[job-001] [9l: the rest of this attempt's output was not shown in time]\n")
+				started := time.Now()
+				chatty.close()
+				elapsed := time.Since(started)
+				if live.disabled.Load() {
+					t.Fatal("a slow but working writer was disabled")
+				}
+				if elapsed != test.closed {
+					t.Fatalf("close waited %s, want %s", elapsed, test.closed)
+				}
+				// Let a late note finish before the next attempt: a goroutine
+				// waiting for the sink's mutex would stop the fake clock.
+				time.Sleep(time.Second)
+				if got := sink.lines(); !slices.Equal(got, want) {
+					t.Fatalf("the abandoned attempt showed %q, want %q", got, want)
+				}
+				next := live.startAttempt("job-002")
+				_, _ = next.Stdout().Write([]byte("after\n"))
+				next.close()
+				want = append(want, "[job-002 stdout] after\n")
+				if got := sink.lines(); !slices.Equal(got, want) {
+					t.Fatalf("after the next attempt: %q, want %q", got, want)
+				}
+			})
+		})
 	}
 }

@@ -371,11 +371,13 @@ test('the launcher examples pin the launcher version, which is no later than the
 });
 
 test('--launcher moves the manifest and every pin to the declared release, and refuses otherwise without writing', () => {
-  const files = ['packages/cli/package.json', 'docs/install.md', 'docs/mcp.md'];
-  const tree = (declared, pinned, mcp = `npx @9l/cli@${pinned} mcp\n@9l/cli@${pinned}\n`) => versionTree(declared, {
+  const files = ['packages/cli/package.json', 'server.json', 'docs/install.md', 'docs/mcp.md'];
+  const entry = (...versions) => JSON.stringify({version: versions[0], packages: [{version: versions[1]}]}, null, 2);
+  const tree = (declared, pinned, mcp = `npx @9l/cli@${pinned} mcp\n@9l/cli@${pinned}\n`, registry = entry(pinned, pinned)) => versionTree(declared, {
     [files[0]]: `{\n  "name": "@9l/cli",\n  "version": "${pinned}"\n}\n`,
-    [files[1]]: `9l-cli-${pinned}.tgz since 0.6.0\n`,
-    [files[2]]: mcp,
+    [files[1]]: registry,
+    [files[2]]: `9l-cli-${pinned}.tgz since 0.6.0\n`,
+    [files[3]]: mcp,
   });
   const check = (copy, run) => {
     try { run(copy); } finally { fs.rmSync(copy, {recursive: true, force: true}); }
@@ -388,15 +390,18 @@ test('--launcher moves the manifest and every pin to the declared release, and r
 
     assert.deepEqual(syncLauncher(copy), {from: '0.6.9', to: '0.8.0', files});
     assert.deepEqual(launcherPins(copy), {version: '0.8.0', drift: []});
-    assert.equal(fs.readFileSync(path.join(copy, files[1]), 'utf8'), '9l-cli-0.8.0.tgz since 0.6.0\n');
+    assert.equal(fs.readFileSync(path.join(copy, files[1]), 'utf8'), entry('0.8.0', '0.8.0'));
+    assert.equal(fs.readFileSync(path.join(copy, files[2]), 'utf8'), '9l-cli-0.8.0.tgz since 0.6.0\n');
     assert.deepEqual(syncLauncher(copy).files, []);
-    fs.appendFileSync(path.join(copy, files[2]), '@9l/cli@0.7.1\n');
-    assert.deepEqual(launcherPins(copy).drift, ['docs/mcp.md: @9l/cli@0.7.1, not 0.8.0']);
+    fs.appendFileSync(path.join(copy, files[3]), '@9l/cli@0.7.1\n');
+    fs.writeFileSync(path.join(copy, files[1]), entry('0.8.0', '0.7.1'));
+    assert.deepEqual(launcherPins(copy).drift, ['docs/mcp.md: @9l/cli@0.7.1, not 0.8.0', 'server.json: 0.7.1, not 0.8.0']);
   });
   for (const [args, reason] of [
     [['0.8.0-beta.1', '0.7.1'], /pins stable releases/],
     [['0.7.1', '0.8.0'], /names 0\.8\.0, later than 0\.7\.1/],
     [['0.8.0', '0.7.1', 'no example\n'], /docs\/mcp\.md: expected an @9l\/cli pin/],
+    [['0.8.0', '0.7.1', undefined, entry('0.7.1', '0.7.0')], /server\.json: expected "version": "0\.7\.1" exactly twice/],
   ]) check(tree(...args), copy => {
     const before = readAll(copy, files);
     assert.throws(() => syncLauncher(copy), reason);

@@ -5,6 +5,9 @@ on:
     paths:
       - '.github/workflows/launcher.yml'
       - 'packages/cli/**'
+      - 'server.json'
+      - 'scripts/mcp-registry.cjs'
+      - 'scripts/release-version.cjs'
       - 'install/**'
       - 'website/public/install.sh'
       - 'docs/install.md'
@@ -14,6 +17,9 @@ on:
     paths:
       - '.github/workflows/launcher.yml'
       - 'packages/cli/**'
+      - 'server.json'
+      - 'scripts/mcp-registry.cjs'
+      - 'scripts/release-version.cjs'
       - 'install/**'
       - 'website/public/install.sh'
       - 'docs/install.md'
