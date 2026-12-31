@@ -90,7 +90,7 @@ best effort. Raw environment, configuration and provider logs are never kept.
 
 ```bash
 9l env inspect                                   # print a draft and what is open
-9l env inspect --write app-environment.json      # also save it as a new file
+9l env inspect --write app-environment.json      # also save it as a new, private file
 9l env inspect --recipe app-environment.json     # check a recipe you wrote or edited
 ```
 
@@ -126,21 +126,41 @@ refuses anchors, aliases, merge keys, tags, duplicate or non-string keys,
 several documents, and numbers that would print differently, such as `0755`.
 Docker's merge of an override file is reported, not performed.
 
-Values are withheld when their name or shape could be a credential, and become
-secret references to review. This is broader than the recipe's rule, so expect
-harmless values among them. A credential under an ordinary name and in an
-ordinary shape is not recognized and would appear in the report.
+**Source values are not repeated.** An environment variable or build argument
+is listed by name, for you to fill in; one that looks like a credential
+becomes a secret reference. The only values a draft copies are `NODE_ENV`,
+`RAILS_ENV` or `RACK_ENV` set to `development`, `test` or `production`, and a
+numeric `PORT`. A command is copied only when each argument is a known program
+or word, a source file name or a port. Service, package, image, path, stage
+and volume names are copied, so do not put private data in names.
 
 Limits: 30 seconds, 100,000 directory entries, 24 levels, 128 files and 16 MiB
 read. Exceeding one gives an error, not a partial report. Hidden, `vendor`,
 `node_modules` and virtual environment directories and nested repositories are
 not entered, and links are not followed. Conventional `.env`, key and session
-files are listed as skipped and never opened.
+files are listed as skipped and never opened. A Dockerfile must be named
+`Dockerfile`, `Dockerfile.<name>` or `<name>.Dockerfile`; a Compose file or
+recipe that names any other file does not make the inspection read it.
 
 With `--recipe`, the command validates the recipe, checks that its files exist
 and its Dockerfiles are in the subset, and reports where a manifest states
-something else. It never proposes removing a field. `consistent` means no
-difference was found, not that the application works.
+something else. Values are compared in memory: `value-differs` and
+`not-in-recipe` name the variable or argument, never either value.
+
+`consistent` means that everything the source states was compared and agrees,
+not that the application works. A refused Compose member, an unreadable or
+empty source, an override or another Compose file beside it stays a
+requirement even when the recipe is complete, because it was not compared. The
+recipe does settle what only it can say, such as pinned digests, health
+deadlines, a health check where the source has none, secrets, egress and the
+smoke. Its extra settings
+are not reported, and a removal is never proposed.
+
+Recipe files, for `--recipe` and `--write`, are named `recipe.json` or
+`app-environment.json`, optionally with a prefix or suffix such as
+`shop-recipe.json` or `app-environment.staging.json`. Other names, and hidden
+or dependency directories, are refused before anything is read. A saved draft
+is readable by its owner only.
 
 The drafted slice is a web application with PostgreSQL; other images are
 marked `unverified-service`. Migration and seed commands are found only as

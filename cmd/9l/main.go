@@ -147,7 +147,7 @@ Usage:
   9l inspect <url> [--format markdown|json] [--allow-private-network]  # ranked locators and testability
   9l inspect --android [--serial SERIAL] [--package PKG] | --ios [--udid UDID] [--wda-products DIR]  # test IDs on a device screen
           # scan and inspect: [--viewport WxH] [--storage-state FILE --acknowledge-private-content]
-  9l env inspect [DIR] [--source FILE] [--recipe FILE | --write FILE.json] [--format text|json]
+  9l env inspect [DIR] [--source FILE] [--recipe FILE | --write recipe.json] [--format text|json]
           # experimental: propose an application-environment recipe from a checkout, or compare one; reads files, runs nothing
   9l tier1 --format json  # one offline version:1 JSON proposal request on stdin
   9l assess <spec|dir|'glob'>... [--requirements <contract.json>] [--format text|json] [--titles] [--limits]

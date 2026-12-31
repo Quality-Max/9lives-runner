@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -283,10 +284,10 @@ func TestInspectWithholdsCredentialShapes(t *testing.T) {
         LICENSE_KEY: canary-f
 `
 	report := inspect(t, tree(t, map[string]string{"compose.yaml": compose, "Dockerfile": "FROM scratch\n"}), InspectOptions{})
-	if output := text(t, report); strings.Contains(output, "canary") || !strings.Contains(output, "hello") {
+	if output := text(t, report); strings.Contains(output, "canary") || strings.Contains(output, "hello") || !strings.Contains(output, `{"name":"GREETING"}`) {
 		t.Fatalf("output=%s", output)
 	}
-	expectOpen(t, report, "services.app.start secret-literal", "services.app.health.command secret-literal", "services.job.build.args secret-literal", "secrets.db-pwd secret-reference")
+	expectOpen(t, report, "services.app.start secret-literal", "services.app.health.command secret-literal", "services.job.build.args.SIGNING secret-literal", "services.job.build.args.LICENSE_KEY secret-literal", "services.app.environment.GREETING value-required", "secrets.db-pwd secret-reference")
 }
 
 func TestInspectLeavesOpenWhatTheRepositoryDoesNotDecide(t *testing.T) {
@@ -582,20 +583,23 @@ func TestInspectReportsAnUnusableRecipe(t *testing.T) {
 func TestWriteDraftCreatesOnlyOneNewConfinedFile(t *testing.T) {
 	dir := tree(t, shop())
 	draft := *inspect(t, dir, InspectOptions{}).Draft
-	if err := WriteDraft(dir, "app/environment.json", draft); err != nil {
+	if err := WriteDraft(dir, "app/recipe.json", draft); err != nil {
 		t.Fatal(err)
 	}
 	want, _ := DraftBytes(draft)
-	got, err := os.ReadFile(filepath.Join(dir, "app", "environment.json"))
+	got, err := os.ReadFile(filepath.Join(dir, "app", "recipe.json"))
 	if err != nil || !bytes.Equal(got, want) {
 		t.Fatalf("err=%v", err)
 	}
+	if info, err := os.Stat(filepath.Join(dir, "app", "recipe.json")); err != nil || runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+		t.Errorf("mode=%v err=%v", info.Mode(), err)
+	}
 	outside := t.TempDir()
-	links := os.Symlink(outside, filepath.Join(dir, "linked")) == nil && os.Symlink(filepath.Join(outside, "new.json"), filepath.Join(dir, "dangling.json")) == nil
+	links := os.Symlink(outside, filepath.Join(dir, "linked")) == nil && os.Symlink(filepath.Join(outside, "new.json"), filepath.Join(dir, "dangling-recipe.json")) == nil
 	for name, wantCode := range map[string]string{
-		"app/environment.json": "output-exists", "app/package.json": "output-exists", "../out.json": "invalid-path", "/tmp/out.json": "invalid-path",
-		".git/out.json": "invalid-path", "app/out.ts": "invalid-path", ".aws/out.json": "sensitive-path", "gone/out.json": "output-directory",
-		"linked/out.json": "output-directory", "dangling.json": "output-exists",
+		"app/recipe.json": "output-exists", "app/package.json": "unsupported-recipe-path", "app/env.json": "unsupported-recipe-path", "../recipe.json": "invalid-path", "/tmp/recipe.json": "invalid-path",
+		".git/recipe.json": "invalid-path", "app/recipe.ts": "unsupported-recipe-path", ".aws/recipe.json": "sensitive-path", ".github/recipe.json": "unsupported-recipe-path", "gone/recipe.json": "output-directory",
+		"linked/recipe.json": "output-directory", "dangling-recipe.json": "output-exists",
 	} {
 		if !links && (strings.HasPrefix(name, "linked") || strings.HasPrefix(name, "dangling")) {
 			continue
@@ -607,8 +611,179 @@ func TestWriteDraftCreatesOnlyOneNewConfinedFile(t *testing.T) {
 	if entries, _ := os.ReadDir(outside); len(entries) != 0 {
 		t.Error("a draft was written outside the workspace")
 	}
-	if again, _ := os.ReadFile(filepath.Join(dir, "app", "environment.json")); !bytes.Equal(again, want) {
+	if again, _ := os.ReadFile(filepath.Join(dir, "app", "recipe.json")); !bytes.Equal(again, want) {
 		t.Error("an existing file changed")
+	}
+}
+
+// plainCompose agrees with the kit's recipe.
+const plainCompose = `services:
+  db:
+    image: postgres:17
+    environment: {POSTGRES_DB: shop, POSTGRES_PASSWORD: canary}
+  app:
+    build: {context: app, target: runtime}
+    command: ["node", "server.js"]
+    working_dir: /srv/app
+    depends_on: [db]
+    ports: ["3000"]
+`
+
+// A complete recipe does not make up for what the inspection could not see.
+func TestInspectComparisonKeepsWhatWasNotObserved(t *testing.T) {
+	compose := func(extra string) map[string]string { return map[string]string{"compose.yaml": plainCompose + extra} }
+	replaced := func(old, new string) map[string]string {
+		return map[string]string{"compose.yaml": strings.Replace(plainCompose, old, new, 1)}
+	}
+	var many strings.Builder
+	for index := range maxServices + 1 {
+		many.WriteString("  s" + strings.Repeat("x", index) + ":\n    image: a:1\n")
+	}
+	tests := []struct {
+		name    string
+		changes map[string]string
+		want    string // empty: consistent
+	}{
+		{"control", compose(""), ""},
+		{"value decided by the recipe", compose("    environment: {DATABASE_HOST: db, DATABASE_PASSWORD: canary, PUBLIC_ORIGIN: }\n"), ""},
+		{"build argument in the recipe", replaced("target: runtime", "target: runtime, args: {APP_MODE: test}"), ""},
+		{"no services", map[string]string{"compose.yaml": "services: {}\n"}, "services invalid-count"},
+		{"too many services", map[string]string{"compose.yaml": "services:\n" + many.String()}, "services invalid-count"},
+		{"unreadable source", map[string]string{"compose.yaml": "services: [\n"}, "source invalid-yaml"},
+		{"no source", map[string]string{"compose.yaml": "", "app/Dockerfile": ""}, "source no-application"},
+		{"privileged", compose("    privileged: true\n"), "services.app.privileged privileged-workload"},
+		{"network", compose("networks: {canary: }\n"), "source host-network"},
+		{"include", compose("include: [canary.yaml]\n"), "source compose-include"},
+		{"unknown member", compose("    canary: 1\n"), "services.app unsupported-feature"},
+		{"env_file", compose("    env_file: canary\n"), "services.app.env_file host-environment"},
+		{"mount", compose("    volumes: ['./canary:/x']\n"), "services.app.volumes unsafe-mount"},
+		{"user", compose("    user: canary\n"), "services.app.user unsupported-feature"},
+		{"entrypoint", compose("    entrypoint: [canary]\n"), "services.app.start entrypoint-override"},
+		{"shell command", replaced(`["node", "server.js"]`, "canary"), "services.app.command shell-form"},
+		{"interpolated image", replaced("postgres:17", "postgres:${CANARY}"), "services.db.image interpolation"},
+		{"unusable service name", compose("  Canary:\n    image: a:1\n"), "services invalid-name"},
+		{"override file", map[string]string{"compose.yaml": plainCompose, "compose.override.yml": "services: {}\n"}, "source compose-override"},
+		{"other Compose file", map[string]string{"compose.yaml": plainCompose, "compose.prod.yaml": "services: {}\n"}, "source compose-variant"},
+		{"variable the recipe lacks", compose("    environment: {APP_HINT: canary}\n"), "services.app.environment.APP_HINT not-in-recipe"},
+		{"variable from the host the recipe lacks", compose("    environment: {APP_HINT: }\n"), "services.app.environment.APP_HINT not-in-recipe"},
+		{"variable with another value", compose("    environment: {DATABASE_HOST: canary}\n"), "services.app.environment.DATABASE_HOST value-differs"},
+		{"build argument with another value", replaced("target: runtime", "target: runtime, args: {APP_MODE: canary}"), "services.app.build.args.APP_MODE value-differs"},
+		{"build argument the recipe lacks", replaced("target: runtime", "target: runtime, args: {APP_HINT: canary}"), "services.app.build.args.APP_HINT not-in-recipe"},
+		{"command with a value", replaced(`"server.js"`, `"server.js", "canary"`), "services.app.start value-required"},
+		{"health command with a value", compose("    healthcheck: {test: [CMD, probe, canary]}\n"), "services.app.health.command value-required"},
+		{"unsupported Dockerfile name", replaced("context: app", "context: app, dockerfile: canary.txt"), "services.app.build.dockerfile unsupported-input"},
+		{"migrations without a step", map[string]string{"compose.yaml": plainCompose, "app/package.json": `{"scripts":{},"scripts":{}}`}, "repository invalid-json"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			files := with(reviewed(t), test.changes)
+			files["app/canary.txt"] = "canary\n"
+			dir := tree(t, files)
+			report := inspect(t, dir, InspectOptions{Recipe: recipePath})
+			if (report.Status == InspectionConsistent) != (test.want == "") {
+				t.Errorf("status=%s open=%q changes=%s", report.Status, open(report), text(t, report.Changes))
+			}
+			if test.want != "" {
+				expectOpen(t, report, test.want)
+			}
+			draft := inspect(t, dir, InspectOptions{})
+			for _, output := range []string{text(t, report), text(t, draft)} {
+				if strings.Contains(output, "canary") {
+					t.Errorf("a source value is repeated: %s", output)
+				}
+			}
+		})
+	}
+	t.Run("linked override", func(t *testing.T) {
+		dir := tree(t, with(reviewed(t), compose("")))
+		if os.Symlink("gone", filepath.Join(dir, "docker-compose.override.yml")) != nil {
+			t.Skip("symlinks unavailable")
+		}
+		expectOpen(t, inspect(t, dir, InspectOptions{Recipe: recipePath}), "source compose-override")
+	})
+}
+
+// A change never shows a command's free arguments, from either side.
+func TestInspectChangesWithholdCommandValues(t *testing.T) {
+	recipe := strings.Replace(string(readKit(t, "recipe.json", nil)), `"server.js"`, `"server.js", "--hint", "canary-recipe"`, 1)
+	report := inspect(t, tree(t, with(reviewed(t), map[string]string{"compose.yaml": plainCompose, recipePath: recipe})), InspectOptions{Recipe: recipePath})
+	if len(report.Changes) != 1 || report.Changes[0].Field != "services.app.start" || report.Changes[0].From != withheldText || strings.Contains(text(t, report), "canary") {
+		t.Fatalf("changes=%s", text(t, report.Changes))
+	}
+	same := strings.Replace(plainCompose, `"server.js"`, `"server.js", "--hint", "canary-recipe"`, 1)
+	report = inspect(t, tree(t, with(reviewed(t), map[string]string{"compose.yaml": same, recipePath: recipe})), InspectOptions{Recipe: recipePath})
+	if report.Status != InspectionConsistent || strings.Contains(text(t, report), "canary") {
+		t.Fatalf("status=%s open=%q", report.Status, open(report))
+	}
+}
+
+func TestConventionalText(t *testing.T) {
+	for _, value := range [][2]string{{"NODE_ENV", "canary"}, {"PORT", "0"}, {"PORT", "080"}, {"PORT", "80 "}, {"PORT", "70000"}, {"APP_HINT", "test"}, {"NODE_ENV", ""}} {
+		if conventionalValue(value[0], value[1]) {
+			t.Errorf("%q is conventional", value)
+		}
+	}
+	if !conventionalValue("NODE_ENV", "production") || !conventionalValue("PORT", "3000") {
+		t.Error("a conventional value is refused")
+	}
+	for _, args := range [][]string{{"canary"}, {"node", "canary"}, {"sh", "-c", "x"}, {"node", "--hint=x.js"}, {"node", "https://x.js"}, {"node", "my-token.js"}, {"env", "A=b", "node"}, {"node", "a b.js"}} {
+		if conventionalCommand(&Command{Args: args}) {
+			t.Errorf("%q is conventional", args)
+		}
+	}
+	for _, args := range [][]string{{"npm", "run", "start"}, {"node", "./dist/server.js"}, {"python", "-m", "manage.py", "0.0.0.0", "--port", "8000"}} {
+		if !conventionalCommand(&Command{Args: args}) {
+			t.Errorf("%q is not conventional", args)
+		}
+	}
+}
+
+// Neither the repository nor an option can point the inspection at a file of
+// another kind. Nothing about such a file is reported, not even its digest.
+func TestInspectOpensOnlySupportedNames(t *testing.T) {
+	files := with(reviewed(t), map[string]string{"app/canary.txt": "x\n", "vendor/Dockerfile": "FROM scratch\n", "lib/.git": "x\n", "lib/Dockerfile": "FROM scratch\n"})
+	opened := func(t *testing.T, report Inspection, name string) bool {
+		t.Helper()
+		return slices.ContainsFunc(report.Files, func(f InspectedFile) bool { return f.Path == name })
+	}
+	for name, build := range map[string]string{
+		"app/canary.txt": "{context: app, dockerfile: canary.txt}", "app/package.json": "{context: app, dockerfile: package.json}",
+		"vendor/Dockerfile": "vendor", "lib/Dockerfile": "lib", "compose.yaml": "{context: ., dockerfile: compose.yaml}",
+	} {
+		files["compose.yaml"] = "services:\n  app:\n    build: " + build + "\n"
+		report := inspect(t, tree(t, files), InspectOptions{})
+		if name != "compose.yaml" && opened(t, report, name) || !slices.ContainsFunc(report.Requirements, func(r Requirement) bool {
+			return (r.Code == "unsupported-input" || r.Code == "input-unavailable") && r.Evidence[0] == Evidence{Path: "compose.yaml", Line: 3}
+		}) {
+			t.Errorf("%s: files=%+v open=%q", name, report.Files, open(report))
+		}
+	}
+	files["compose.yaml"] = plainCompose
+	files[recipePath] = strings.Replace(files[recipePath], "app/Dockerfile", "app/canary.txt", 1)
+	report := inspect(t, tree(t, files), InspectOptions{Recipe: recipePath})
+	expectOpen(t, report, "services.app.build.dockerfile unsupported-input")
+	if opened(t, report, "app/canary.txt") {
+		t.Error("a recipe made the inspection read another file")
+	}
+	dir := tree(t, files)
+	for _, name := range []string{"app/package.json", "env.json", "cypress.env.json", "credentials.json", "user.json", "x.postman_environment.json", "session-recipe.json", "app/canary.txt",
+		"vendor/recipe.json", ".auth/recipe.json", ".9lives/recipe.json", "storageState.json", "../recipe.json"} {
+		_, err := Inspect(context.Background(), InspectOptions{Workspace: dir, Recipe: name})
+		if err == nil || strings.Contains(err.Error(), "canary") || strings.Contains(err.Error(), path.Base(name)) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for _, name := range []string{"recipe.json", "shop-recipe.json", "envs/app-environment.staging.json"} {
+		if err := recipeFile(name, "recipe"); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for _, name := range []string{"app/canary.txt", "vendor/Dockerfile"} {
+		report := inspect(t, dir, InspectOptions{Source: name})
+		expectOpen(t, report, "source unsupported-source")
+		if len(report.Files) != 0 || strings.Contains(text(t, report.Requirements), "canary") {
+			t.Errorf("%s: files=%+v", name, report.Files)
+		}
 	}
 }
 

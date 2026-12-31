@@ -731,8 +731,10 @@ current directory; the other paths are relative to it.
 
 - `--source FILE` chooses the Compose file or Dockerfile when several exist.
 - `--recipe FILE` checks and compares an existing recipe instead of drafting.
-- `--write FILE.json` also saves the draft as a new file. It never replaces a
-  file or creates a directory.
+- `--write FILE` also saves the draft as a new file only its owner can read. It
+  never replaces a file or creates a directory.
+- Recipe files need a name such as `recipe.json`, `shop-recipe.json` or
+  `app-environment.json`.
 - `--format text|json`: the JSON follows
   [env-inspect.schema.json](contracts/env-inspect.schema.json).
 

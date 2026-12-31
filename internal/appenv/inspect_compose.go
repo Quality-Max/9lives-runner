@@ -64,24 +64,35 @@ func (i *inspection) compose(source string, raw []byte) {
 	}
 }
 
-// checkComposeValue applies the subset to a value read from YAML, where a
-// volume without options is null rather than an empty object.
+// checkComposeValue applies the subset to a value read from YAML. YAML writes
+// a member without options as null where the subset expects an empty object,
+// and the subset's JSON reader refuses null before it can name the member.
 func checkComposeValue(top map[string]any) error {
-	top = maps.Clone(top)
-	if volumes, ok := top["volumes"].(map[string]any); ok {
-		volumes = maps.Clone(volumes)
-		for name, options := range volumes {
-			if options == nil {
-				volumes[name] = map[string]any{}
-			}
-		}
-		top["volumes"] = volumes
-	}
-	raw, err := json.Marshal(top)
+	raw, err := json.Marshal(withoutNull(top))
 	if err != nil {
 		return reject("invalid-schema", "document")
 	}
 	return CheckCompose(raw)
+}
+
+func withoutNull(value any) any {
+	switch value := value.(type) {
+	case nil:
+		return map[string]any{}
+	case map[string]any:
+		object := make(map[string]any, len(value))
+		for name, item := range value {
+			object[name] = withoutNull(item)
+		}
+		return object
+	case []any:
+		items := make([]any, len(value))
+		for index, item := range value {
+			items[index] = withoutNull(item)
+		}
+		return items
+	}
+	return value
 }
 
 type composeDraft struct {
@@ -243,6 +254,10 @@ func (c *composeDraft) build(service *Service, at, name string, value any) docke
 		c.rejected(at, err, evidence("context"))
 		return dockerFacts{}
 	}
+	if !shareable(dockerfile) || !c.supportedInput(dockerfile) || !dockerfileAny.MatchString(path.Base(dockerfile)) {
+		c.require(at+".dockerfile", "unsupported-input", evidence("dockerfile"))
+		return dockerFacts{}
+	}
 	c.signal(at+".context", ConfidenceHigh, evidence("context"))
 	confidence := ConfidenceMedium // the default name
 	if ok {
@@ -254,25 +269,31 @@ func (c *composeDraft) build(service *Service, at, name string, value any) docke
 	}
 	for _, item := range assignments(settings["args"]) {
 		where := c.evidence(name, "build", "args", item.key)
-		if !envName.MatchString(item.name) {
+		if !envName.MatchString(item.name) || !shareable(item.name) {
 			c.require(at+".args", "invalid-name", where)
+			continue
+		}
+		field := at + ".args." + item.name
+		c.observed = append(c.observed, observation{service: service.Name, field: field, argument: item.name, value: item.value, line: where.Line})
+		if !conventionalValue(item.name, item.value) {
+			code := "value-required"
+			if withheld(item.name, item.value) {
+				code = "secret-literal"
+			}
+			c.require(field, code, where)
 			continue
 		}
 		candidate := build
 		candidate.Args = append(slices.Clone(build.Args), BuildArg{item.name, item.value})
-		if withheld(item.name, item.value) {
-			c.require(at+".args", "secret-literal", where)
-		} else if err := candidate.validate(at); err != nil {
+		if err := candidate.validate(at); err != nil {
 			c.rejected(at+".args", err, where)
-		} else {
-			build = candidate
+			continue
 		}
-	}
-	if len(build.Args) > 0 {
-		c.signal(at+".args", ConfidenceHigh, evidence("args"))
+		build = candidate
+		c.signal(at+".args", ConfidenceHigh, where)
 	}
 	service.Build = &build
-	return c.dockerfile("services."+service.Name, build)
+	return c.dockerfile("services."+service.Name, build, evidence("dockerfile"))
 }
 
 type assignmentItem struct {
@@ -307,9 +328,56 @@ func assignments(value any) []assignmentItem {
 	return items
 }
 
-// withheld is deliberately wider than the recipe's own rule: a recipe is
-// written by a person, while these values are repeated without anyone having
-// looked at them.
+// observation is a value or command of the source as written. Exactly one of
+// variable, argument and command is set.
+type observation struct {
+	service, field     string
+	variable, argument string
+	value              string
+	line               int
+	unset              bool // decided outside the source, so there is no value
+	command            *Command
+}
+
+// conventionalValue lists the only assignments a report repeats: a few names
+// whose complete set of values says nothing about the project.
+func conventionalValue(name, value string) bool {
+	switch name {
+	case "NODE_ENV", "RAILS_ENV", "RACK_ENV":
+		return slices.Contains([]string{"development", "test", "production"}, value)
+	case "PORT":
+		port, err := strconv.Atoi(value)
+		return err == nil && port > 0 && port <= 65535 && strconv.Itoa(port) == value
+	}
+	return false
+}
+
+var (
+	commandPrograms = []string{"node", "npm", "yarn", "pnpm", "bun", "deno", "python", "python3", "ruby", "bundle", "rails", "php", "java", "go", "gunicorn", "uvicorn", "nginx", "postgres", "pg_isready", "redis-server"}
+	commandWords    = []string{"run", "start", "serve", "server", "exec", "dev", "test", "preview", "-m", "-jar", "-h", "--host", "-p", "--port", "localhost", "127.0.0.1", "0.0.0.0"}
+	commandFile     = regexp.MustCompile(`^(?:\./|/)?(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)?\.(?:[cm]?js|ts|py|rb|php|jar)$`)
+	commandWorkdir  = regexp.MustCompile(`^(?:/[A-Za-z0-9_-]+)*$`)
+	commandNumber   = regexp.MustCompile(`^[0-9]{1,5}$`)
+)
+
+// conventionalCommand reports whether every part of a command is a known
+// program or word, a port or a source file. Any other argument can carry a
+// value, so the command is not repeated.
+func conventionalCommand(command *Command) bool {
+	if command == nil || len(command.Args) == 0 || !slices.Contains(commandPrograms, command.Args[0]) || !commandWorkdir.MatchString(command.Workdir) ||
+		slices.ContainsFunc(append(slices.Clone(command.Args), command.Workdir), func(arg string) bool {
+			return argumentSecret.MatchString(arg) || opaqueValue.MatchString(arg)
+		}) {
+		return false
+	}
+	return !slices.ContainsFunc(command.Args[1:], func(arg string) bool {
+		return !slices.Contains(commandWords, arg) && !commandFile.MatchString(arg) && !commandNumber.MatchString(arg)
+	})
+}
+
+// withheld reports whether a value or its name looks like a credential. It is
+// wider than the recipe's own rule and only decides between a secret and an
+// open value: neither is repeated.
 func withheld(name, value string) bool {
 	return value != "" && (looseSecret.MatchString(name) || urlUserinfo.MatchString(value) || opaqueValue.MatchString(value) || credentialText(value))
 }
@@ -341,6 +409,7 @@ func (c *composeDraft) environment(service *Service, at, name string, value any)
 			return
 		}
 		field := at + "." + item.name
+		c.observed = append(c.observed, observation{service: service.Name, field: field, variable: item.name, value: item.value, line: evidence.Line, unset: !item.set || strings.Contains(item.value, "$")})
 		switch {
 		case withheld(item.name, item.value) || looseSecret.MatchString(item.name):
 			if secret := c.secret(item.name, service.Name, evidence); secret != "" {
@@ -354,8 +423,14 @@ func (c *composeDraft) environment(service *Service, at, name string, value any)
 				c.rejected(field, err, evidence)
 				continue
 			}
-			value := item.value
-			service.Environment = append(service.Environment, EnvVar{Name: item.name, Value: &value})
+			// Without a source the entry is invalid until a person fills it in.
+			variable := EnvVar{Name: item.name}
+			if conventionalValue(item.name, item.value) {
+				variable.Value = &item.value
+			} else {
+				c.require(field, "value-required", evidence)
+			}
+			service.Environment = append(service.Environment, variable)
 			c.signal(field, ConfidenceHigh, evidence)
 		}
 	}
@@ -407,11 +482,12 @@ func (c *composeDraft) start(service *Service, at, name string, accepted map[str
 		}
 		return
 	}
-	c.command(&service.Start, Command{args, workdir}, at+".start", c.evidence(name, "command"))
+	c.command(service.Name, &service.Start, Command{args, workdir}, at+".start", c.evidence(name, "command"))
 }
 
-// command drafts a command unless one of its arguments may hold a credential.
-func (c *composeDraft) command(target **Command, command Command, field string, evidence Evidence) {
+// command drafts a conventional command and leaves any other one open.
+func (c *composeDraft) command(service string, target **Command, command Command, field string, evidence Evidence) {
+	c.observed = append(c.observed, observation{service: service, field: field, command: &command, line: evidence.Line})
 	if err := command.validate(field); err != nil {
 		c.rejected(field, err, evidence)
 		return
@@ -420,6 +496,10 @@ func (c *composeDraft) command(target **Command, command Command, field string, 
 		return argumentSecret.MatchString(arg) || urlUserinfo.MatchString(arg) || opaqueValue.MatchString(arg)
 	}) {
 		c.require(field, "secret-literal", evidence)
+		return
+	}
+	if !conventionalCommand(&command) {
+		c.require(field, "value-required", evidence)
 		return
 	}
 	*target = &command
@@ -509,7 +589,7 @@ func (c *composeDraft) health(service *Service, at, name string, accepted map[st
 		c.require(at, "health-missing", c.evidence(name))
 		return
 	}
-	c.command(&service.Health.Command, Command{Args: stringItems(settings["test"])[1:]}, at+".command", evidence)
+	c.command(service.Name, &service.Health.Command, Command{Args: stringItems(settings["test"])[1:]}, at+".command", evidence)
 	if text, ok := settings["interval"].(string); ok {
 		if interval, err := time.ParseDuration(text); err == nil && interval >= time.Second && interval%time.Second == 0 && int(interval/time.Second) <= service.Health.TimeoutSeconds {
 			service.Health.IntervalSeconds = int(interval / time.Second)

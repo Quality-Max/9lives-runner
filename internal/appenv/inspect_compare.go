@@ -4,10 +4,15 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 )
+
+// withheldText replaces the earlier value of a change that is not repeated.
+const withheldText = `"(withheld)"`
 
 type recipeField struct{ name, value string }
 
@@ -77,19 +82,14 @@ func recipeFields(r Recipe) []recipeField {
 }
 
 // compare checks a recipe against the checkout and against what its source
-// states. The author has already decided the open questions of a draft, so
-// only facts from a manifest or a firm convention can contradict the recipe.
+// states. Only facts from a manifest or a firm convention can contradict the
+// recipe. An open point of the inspection stays open unless the recipe itself
+// supplies the missing fact: what the tool refused or could not read was not
+// compared, however complete the recipe is.
 func (i *inspection) compare(name string) {
-	found, blocked := i.draft, []Requirement{}
-	for _, requirement := range i.report.Requirements {
-		// What could not be read still limits the comparison.
-		if requirement.Field == "repository" || requirement.Field == "source" && len(found.Services) == 0 {
-			blocked = append(blocked, requirement)
-		}
-	}
-	sourceUndecided := slices.DeleteFunc(slices.Clone(i.report.Ambiguities), func(a Ambiguity) bool { return a.Field != "source" })
-	signals := i.report.Signals
-	i.report.Requirements, i.report.Ambiguities, i.report.Signals = blocked, sourceUndecided, []Signal{}
+	found, signals := i.draft, i.report.Signals
+	requirements, ambiguities := i.report.Requirements, i.report.Ambiguities
+	i.report.Signals = []Signal{}
 	i.report.Status = InspectionNeedsReview
 	raw, ok := i.content(name, MaxRecipeBytes)
 	if !ok {
@@ -105,7 +105,10 @@ func (i *inspection) compare(name string) {
 		i.rejected(field, err, Evidence{Path: name})
 		return
 	}
-	i.references(recipe)
+	i.report.Requirements = slices.DeleteFunc(requirements, func(r Requirement) bool { return i.settled(r, recipe) })
+	i.report.Ambiguities = slices.DeleteFunc(ambiguities, func(a Ambiguity) bool { return settledChoice(a, recipe) })
+	i.references(name, recipe)
+	i.compareObserved(recipe)
 	for _, s := range found.Services {
 		i.compareService(recipe, s, signals)
 	}
@@ -126,6 +129,109 @@ func (i *inspection) compare(name string) {
 	}
 }
 
+// settledCodes are questions every valid recipe answers, because it cannot be
+// valid without the fact, or answers through a check made below. A code that
+// is not listed, such as one for a refused Compose member, is never settled.
+var settledCodes = []string{
+	"name-missing", "egress-review", "external-service", "image-not-pinned", "unverified-service", "service-renamed", "lockfile-missing",
+	"health-missing", "health-timing", "endpoint-missing", "playwright-missing", "smoke-environment", "smoke-missing", "smoke-review",
+	"fixture-missing", "fixture-review", "secret-reference", "reserved-environment", "seed-missing", "step-review", "migration-files", "migration-missing",
+}
+
+func (i *inspection) settled(requirement Requirement, recipe Recipe) bool {
+	switch requirement.Code {
+	case "database-missing":
+		return slices.ContainsFunc(recipe.Services, func(s Service) bool { return isPostgres(s.Image) })
+	case "migration-command":
+		return hasStep(recipe, StepMigrate)
+	case "value-required", "secret-literal", "host-environment", "interpolation":
+		return slices.ContainsFunc(i.observed, func(o observation) bool { return o.field == requirement.Field && o.verdict(recipe) != "" })
+	}
+	return slices.Contains(settledCodes, requirement.Code)
+}
+
+func settledChoice(ambiguity Ambiguity, recipe Recipe) bool {
+	service := func(suffix string, match func(Service) bool) bool {
+		return slices.ContainsFunc(recipe.Services, func(s Service) bool { return ambiguity.Field == "services."+s.Name+suffix && match(s) })
+	}
+	switch ambiguity.Code {
+	case "multiple-endpoints", "multiple-configs", "multiple-specs":
+		return true
+	case "multiple-commands":
+		return hasStep(recipe, StepKind(strings.TrimPrefix(ambiguity.Field, "steps.")))
+	case "conflicting-lockfiles":
+		return service(".build.lockfiles", func(s Service) bool { return s.Build != nil && len(s.Build.Lockfiles) > 0 })
+	case "conflicting-ports":
+		return service(".ports", func(s Service) bool {
+			return slices.ContainsFunc(s.Ports, func(p Port) bool {
+				return slices.ContainsFunc(ambiguity.Candidates, func(c Candidate) bool { return c.Value == strconv.Itoa(p.Port) })
+			})
+		})
+	}
+	return false
+}
+
+func hasStep(recipe Recipe, kind StepKind) bool {
+	return slices.ContainsFunc(recipe.Steps, func(s Step) bool { return s.Kind == kind })
+}
+
+// verdict compares an observation with a recipe: "same", "decided" when the
+// recipe gives the value another source, "differs", "missing", or "" when the
+// recipe has nothing to compare it with.
+func (o observation) verdict(recipe Recipe) string {
+	index := slices.IndexFunc(recipe.Services, func(s Service) bool { return s.Name == o.service })
+	if index < 0 {
+		return ""
+	}
+	service := recipe.Services[index]
+	literal := func(value string) string {
+		if o.unset {
+			return "decided"
+		}
+		if value == o.value {
+			return "same"
+		}
+		return "differs"
+	}
+	switch {
+	case o.command != nil:
+		for _, command := range []*Command{service.Start, service.Health.Command} {
+			if (command == service.Start) == strings.HasSuffix(o.field, ".start") && command != nil && compact(command) == compact(o.command) {
+				return "same"
+			}
+		}
+		return "" // a difference is a change, or stays open
+	case o.variable != "":
+		for _, v := range service.Environment {
+			if v.Name == o.variable && v.Value != nil {
+				return literal(*v.Value)
+			} else if v.Name == o.variable {
+				return "decided"
+			}
+		}
+	case service.Build != nil:
+		for _, arg := range service.Build.Args {
+			if arg.Name == o.argument {
+				return literal(arg.Value)
+			}
+		}
+	}
+	return "missing"
+}
+
+// compareObserved reports values that disagree without showing either side.
+func (i *inspection) compareObserved(recipe Recipe) {
+	for _, o := range i.observed {
+		evidence := Evidence{Path: i.report.Source, Line: o.line}
+		switch o.verdict(recipe) {
+		case "differs":
+			i.require(o.field, "value-differs", evidence)
+		case "missing":
+			i.require(o.field, "not-in-recipe", evidence)
+		}
+	}
+}
+
 func (i *inspection) change(op ChangeOp, field, from, to string, signals []Signal) {
 	i.report.Changes = append(i.report.Changes, Change{op, field, from, to})
 	for _, signal := range signals {
@@ -142,33 +248,42 @@ func (i *inspection) compareService(recipe Recipe, observed Service, signals []S
 		i.change(ChangeAdd, at, "", compact(observed), signals)
 		return
 	}
-	existing := map[string]string{}
+	existing, hidden := map[string]string{}, map[string]bool{}
 	for _, field := range recipeFields(Recipe{Services: recipe.Services[index : index+1]}) {
 		existing[field.name] = field.value
 	}
-	for _, v := range recipe.Services[index].Environment {
-		if v.Value != nil && withheld(v.Name, *v.Value) {
-			existing[at+".environment."+v.Name] = compact(EnvVar{Name: v.Name}) // the value may be a credential
+	// A recipe's own command can hold a value, like the source's.
+	for member, command := range map[string]*Command{".start": recipe.Services[index].Start, ".health.command": recipe.Services[index].Health.Command} {
+		if command != nil && !conventionalCommand(command) {
+			hidden[at+member] = true
 		}
 	}
 	for _, field := range recipeFields(Recipe{Services: []Service{observed}}) {
+		member := strings.TrimPrefix(field.name, at+".")
+		if strings.HasPrefix(member, "environment.") || member == "build.args" {
+			continue // compareObserved
+		}
 		firm := slices.ContainsFunc(signals, func(s Signal) bool {
-			return s.Field == field.name && (s.Confidence == ConfidenceHigh || s.Confidence == ConfidenceMedium)
+			// Another health check than the conventional one is the author's choice.
+			return s.Field == field.name && (s.Confidence == ConfidenceHigh || s.Confidence == ConfidenceMedium && member != "health.command")
 		})
-		if !firm || agrees(strings.TrimPrefix(field.name, at+"."), recipe.Services[index], observed, existing[field.name] == field.value) {
+		if !firm || agrees(member, recipe.Services[index], observed, existing[field.name] == field.value) {
 			continue
 		}
 		op := ChangeAdd
 		if existing[field.name] != "" {
 			op = ChangeReplace
 		}
-		i.change(op, field.name, existing[field.name], field.value, signals)
+		from := existing[field.name]
+		if hidden[field.name] {
+			from = withheldText
+		}
+		i.change(op, field.name, from, field.value, signals)
 	}
 }
 
 // agrees allows what a recipe adds on purpose: a digest, its own names for
-// ports and volumes, further dependencies, another health check and a
-// variable bound to a secret or endpoint.
+// ports and volumes, and further dependencies.
 func agrees(member string, recipe, observed Service, equal bool) bool {
 	if equal {
 		return true
@@ -182,14 +297,6 @@ func agrees(member string, recipe, observed Service, equal bool) bool {
 		return covers(recipe.Volumes, observed.Volumes, func(a, b Volume) bool { return a.Path == b.Path })
 	case member == "dependsOn":
 		return covers(recipe.DependsOn, observed.DependsOn, func(a, b string) bool { return a == b })
-	case member == "build.args":
-		return recipe.Build != nil && covers(recipe.Build.Args, observed.Build.Args, func(a, b BuildArg) bool { return a == b })
-	case member == "health.command":
-		return true
-	case strings.HasPrefix(member, "environment."):
-		return slices.ContainsFunc(recipe.Environment, func(v EnvVar) bool {
-			return "environment."+v.Name == member && v.Value == nil
-		})
 	}
 	return false
 }
@@ -209,12 +316,13 @@ func normalizedImage(image string) string {
 
 // references checks that a recipe's files exist as plain files and that its
 // Dockerfiles are inside the subset.
-func (i *inspection) references(recipe Recipe) {
+func (i *inspection) references(source string, recipe Recipe) {
+	from := Evidence{Path: source}
 	check := func(field, name string) bool {
 		if i.regular(name) {
 			return true
 		}
-		i.require(field, "input-unavailable", Evidence{Path: name})
+		i.require(field, "input-unavailable", from)
 		return false
 	}
 	for _, s := range recipe.Services {
@@ -225,10 +333,14 @@ func (i *inspection) references(recipe Recipe) {
 		for _, lockfile := range s.Build.Lockfiles {
 			check(at+".lockfiles", lockfile)
 		}
+		if !i.supportedInput(s.Build.Dockerfile) || !dockerfileAny.MatchString(path.Base(s.Build.Dockerfile)) {
+			i.require(at+".dockerfile", "unsupported-input", from)
+			continue
+		}
 		if !check(at+".dockerfile", s.Build.Dockerfile) {
 			continue
 		}
-		if raw, ok := i.content(s.Build.Dockerfile, maxDockerfile); ok {
+		if raw, ok := i.content(s.Build.Dockerfile, maxDockerfile, from); ok {
 			if _, err := dockerImages(raw, s.Build.Target, s.Build.Dockerfile); err != nil {
 				i.rejected(at+".dockerfile", err, Evidence{Path: s.Build.Dockerfile})
 			}
@@ -243,14 +355,18 @@ func (i *inspection) references(recipe Recipe) {
 	check("smoke.config", recipe.Smoke.Config)
 }
 
-// regular also finds files below directories the listing leaves out, and
-// refuses links anywhere in the path.
+// regular reports a plain file with no link or nested repository in its path.
 func (i *inspection) regular(name string) bool {
 	parts := strings.Split(name, "/")
 	for n := 1; n <= len(parts); n++ {
 		info, err := i.root.Lstat(filepath.FromSlash(strings.Join(parts[:n], "/")))
 		if err != nil || (n < len(parts) && !info.IsDir()) || (n == len(parts) && !info.Mode().IsRegular()) {
 			return false
+		}
+		if n < len(parts) {
+			if _, err := i.root.Lstat(filepath.FromSlash(strings.Join(parts[:n], "/") + "/.git")); err == nil {
+				return false
+			}
 		}
 	}
 	return true

@@ -35,7 +35,7 @@ func TestEnvInspectCommand(t *testing.T) {
 		code := run(append([]string{"env", "inspect", dir}, args...), &out, &errOut)
 		return code, out.String(), errOut.String()
 	}
-	if code, out, _ := call("--write", "env.json"); code != exitIncomplete || !strings.Contains(out, "Blocked") || snapshot() != "" {
+	if code, out, _ := call("--write", "recipe.json"); code != exitIncomplete || !strings.Contains(out, "Blocked") || snapshot() != "" {
 		t.Fatalf("blocked: code=%d out=%s files=%q", code, out, snapshot())
 	}
 	put("compose.yaml", "services:\n  app:\n    build: .\n    environment: {MODE: test, API_TOKEN: canary}\n")
@@ -50,26 +50,26 @@ func TestEnvInspectCommand(t *testing.T) {
 			t.Errorf("text lacks %q:\n%s", want, out)
 		}
 	}
-	code, out, _ = call("--format", "json", "--write", "env.json")
+	code, out, _ = call("--format", "json", "--write", "recipe.json")
 	var report appenv.Inspection
 	if err := json.Unmarshal([]byte(out), &report); err != nil || code != 0 || report.Version != appenv.InspectionVersion || strings.Contains(out, "canary") {
 		t.Fatalf("code=%d err=%v out=%s", code, err, out)
 	}
-	saved, err := os.ReadFile(filepath.Join(dir, "env.json"))
+	saved, err := os.ReadFile(filepath.Join(dir, "recipe.json"))
 	if err != nil || bytes.Contains(saved, []byte("canary")) {
 		t.Fatalf("saved draft: %v", err)
 	}
-	put("env.json", "mine")
-	if code, _, errOut := call("--write", "env.json"); code != exitUsage || !strings.Contains(errOut, "output-exists") {
+	put("recipe.json", "mine")
+	if code, _, errOut := call("--write", "recipe.json"); code != exitUsage || !strings.Contains(errOut, "output-exists") {
 		t.Fatalf("overwrite: code=%d err=%s", code, errOut)
 	}
-	if kept, _ := os.ReadFile(filepath.Join(dir, "env.json")); string(kept) != "mine" {
+	if kept, _ := os.ReadFile(filepath.Join(dir, "recipe.json")); string(kept) != "mine" {
 		t.Fatal("an existing file was replaced")
 	}
-	if code, out, _ := call("--recipe", "env.json"); code != exitFailed || !strings.Contains(out, "invalid-json") {
+	if code, out, _ := call("--recipe", "recipe.json"); code != exitFailed || !strings.Contains(out, "invalid-json") {
 		t.Fatalf("recipe: code=%d out=%s", code, out)
 	}
-	for _, args := range [][]string{{"--recipe", "env.json", "--write", "b.json"}, {"--format", "yaml"}, {"--source="}, {"other"}, {"--write", "../b.json"}, {"--unknown"}} {
+	for _, args := range [][]string{{"--recipe", "recipe.json", "--write", "recipe-b.json"}, {"--format", "yaml"}, {"--source="}, {"other"}, {"--write", "../recipe-b.json"}, {"--unknown"}} {
 		if code, _, _ := call(args...); code != exitUsage {
 			t.Errorf("%q: code=%d", args, code)
 		}

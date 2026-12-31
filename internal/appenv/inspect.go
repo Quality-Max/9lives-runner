@@ -151,6 +151,7 @@ type SkippedPath struct {
 var inspectionLimits = []string{
 	"Nothing from the repository was executed: no build, package script, configuration file, hook or service.",
 	"The draft is a proposal, not an approval. A person must review every field.",
+	"Environment values, build arguments and unusual commands are not repeated. Each is listed for a person to fill in.",
 	"Playwright configuration, specs and lockfiles are listed by name; their content is not read.",
 	"Files Git ignores are not told apart. Capturing the inputs for an approval does that.",
 }
@@ -159,6 +160,7 @@ var inspectionLimits = []string{
 var inspectionMessages = map[string]string{
 	"compose-include":        "Compose includes and extends are not followed. Describe the resulting service in the recipe.",
 	"compose-override":       "Docker Compose would merge this override file. It was not read; add what it changes yourself.",
+	"compose-variant":        "Another Compose file is beside the source and was not read. Confirm nothing in it is needed.",
 	"conflicting-lockfiles":  "Lockfiles or the packageManager field name different package managers. Keep the one the build uses.",
 	"conflicting-ports":      "The Compose file and the Dockerfile name different ports. Choose the port the application listens on.",
 	"database-missing":       "The application depends on a PostgreSQL client, but no PostgreSQL service was found. Add one.",
@@ -190,6 +192,7 @@ var inspectionMessages = map[string]string{
 	"multiple-sources":       "Several Compose files or Dockerfiles could describe the application. Choose one with --source.",
 	"name-missing":           "Give the recipe a name.",
 	"no-application":         "No Compose file or Dockerfile was found. Write the recipe by hand.",
+	"not-in-recipe":          "The source sets this and the recipe does not. Add it, or confirm it is not needed.",
 	"not-observed":           "The recipe has a service the source does not. Confirm it is intended.",
 	"playwright-missing":     "No Playwright configuration was found. A recipe needs one ordinary spec as its smoke.",
 	"privileged-workload":    "Host privileges cannot be described in a recipe.",
@@ -208,7 +211,10 @@ var inspectionMessages = map[string]string{
 	"too-large":              "The input is over an inspection limit and was not used.",
 	"unsafe-mount":           "Bind mounts, volume options and unsafe targets cannot be described in a recipe.",
 	"unsupported-source":     "The selected source must be a Compose file or a Dockerfile.",
+	"unsupported-input":      "The file is not named like a Dockerfile, or is in an excluded directory. It was not read.",
 	"unverified-service":     "Only a web application with PostgreSQL is in the first supported slice. Check this service yourself.",
+	"value-differs":          "The source and the recipe set different values. Neither is shown; compare them yourself.",
+	"value-required":         "The source sets a value that is not repeated here. Look at it and decide what the recipe should say.",
 	"yaml-unsupported":       "The file uses a YAML feature that is refused, such as an anchor, a tag, a repeated key or an unusual number.",
 }
 
@@ -235,6 +241,7 @@ var (
 	signInName      = regexp.MustCompile(`(?i)(?:sign|log)(?:ed)?-?_?in|auth`)
 	migrationFile   = regexp.MustCompile(`(?:^|/)(?:migrations?|db/migrate|alembic/versions)/`)
 	fixtureFile     = regexp.MustCompile(`(?:^|/)(?:(?:fixtures|seeds?)/[^/]+\.(?:json|sql|csv|ya?ml)|seed\.(?:json|sql|csv))$`)
+	recipeName      = regexp.MustCompile(`(?i)^(?:[a-z0-9-]+[.-])?(?:recipe|app-environment)(?:[.-][a-z0-9-]+)?\.json$`)
 	looseImage      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._/:@-]{0,254}$`)
 	looseSecret     = regexp.MustCompile(`(?i)pass|pwd|secret|token|cred|key|auth|dsn|salt|cert|cookie|session`)
 	argumentSecret  = regexp.MustCompile(`(?i)pass|pwd|secret|token|credential|api_?-?key`)
@@ -253,10 +260,15 @@ var (
 )
 
 type inspection struct {
-	ctx      context.Context
-	root     *os.Root
-	report   Inspection
-	files    []string // clean, visible, regular files, sorted
+	ctx    context.Context
+	root   *os.Root
+	report Inspection
+	files  []string // clean, visible, regular files, sorted
+	// composeFiles also has links and other entries named like Compose files.
+	composeFiles []string
+	// observed holds what the source sets but a report does not repeat. It
+	// is compared with a recipe in memory and never leaves the inspection.
+	observed []observation
 	entries  int
 	bytes    int64
 	read     map[string][]byte
@@ -269,11 +281,17 @@ type inspection struct {
 // It starts no process, opens no connection and evaluates no configuration.
 // Conventional environment, key and session files are never opened.
 func Inspect(ctx context.Context, opts InspectOptions) (Inspection, error) {
-	for _, selected := range []string{opts.Source, opts.Recipe} {
-		if selected != "" {
-			if err := repoPath(selected, "selected path"); err != nil {
-				return Inspection{}, err
-			}
+	if opts.Source != "" {
+		if err := repoPath(opts.Source, "source"); err != nil {
+			return Inspection{}, err
+		}
+		if !shareable(opts.Source) {
+			return Inspection{}, reject("invalid-path", "source")
+		}
+	}
+	if opts.Recipe != "" {
+		if err := recipeFile(opts.Recipe, "recipe"); err != nil {
+			return Inspection{}, err
 		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, inspectTimeLimit)
@@ -314,6 +332,30 @@ func Inspect(ctx context.Context, opts InspectOptions) (Inspection, error) {
 	return i.report, nil
 }
 
+// recipeFile accepts only names that say they are a recipe. Many other JSON
+// files hold credentials, sessions or exported environments, and a digest of
+// one must not end up in a report.
+func recipeFile(name, at string) error {
+	if err := repoPath(name, at); err != nil {
+		return err
+	}
+	if base := path.Base(name); excluded(name) || !shareable(name) || !recipeName.MatchString(base) || looseSecret.MatchString(base) {
+		return reject("unsupported-recipe-path", at)
+	}
+	return nil
+}
+
+// excluded reports whether a path runs through a directory the listing never
+// enters.
+func excluded(name string) bool {
+	parts := strings.Split(name, "/")
+	return slices.ContainsFunc(parts[:len(parts)-1], skipDirectory)
+}
+
+func skipDirectory(name string) bool {
+	return assessment.SkipDirectory(name) || slices.Contains([]string{"vendor", "venv", "__pycache__"}, name)
+}
+
 func emptyDraft() Recipe {
 	return Recipe{
 		Version: RecipeVersion, Platforms: slices.Clone(platforms), Services: []Service{}, Steps: []Step{}, Fixtures: []Fixture{},
@@ -348,7 +390,7 @@ func (i *inspection) walk(directory string, depth int) error {
 	for _, entry := range entries {
 		name := path.Join(directory, entry.Name())
 		if entry.IsDir() {
-			if assessment.SkipDirectory(entry.Name()) || slices.Contains([]string{"vendor", "venv", "__pycache__"}, entry.Name()) {
+			if skipDirectory(entry.Name()) {
 				continue
 			}
 			if !cleanRepoPath(name) || !shareable(name) {
@@ -363,6 +405,9 @@ func (i *inspection) walk(directory string, depth int) error {
 				return err
 			}
 			continue
+		}
+		if composeAny.MatchString(entry.Name()) && cleanRepoPath(name) && shareable(name) {
+			i.composeFiles = append(i.composeFiles, name) // of any type: Docker follows a link
 		}
 		switch {
 		case !cleanRepoPath(name) || !shareable(name):
@@ -399,17 +444,32 @@ func (i *inspection) has(name string) bool {
 	return ok
 }
 
+// supportedInput is the complete list of what an inspection may open. The
+// repository can name other files, but not make the inspection read them.
+func (i *inspection) supportedInput(name string) bool {
+	base := path.Base(name)
+	return !excluded(name) && !sensitivePath(name) && (composeAny.MatchString(base) || dockerfileAny.MatchString(base) || base == "package.json" || name == i.report.Recipe)
+}
+
 // content reads one plain file. The digest check refuses links and files
-// that change while they are read.
-func (i *inspection) content(name string, limit int64) ([]byte, bool) {
+// that change while they are read. A failure cites where the name came from,
+// when that is given, instead of repeating a name nobody has checked.
+func (i *inspection) content(name string, limit int64, from ...Evidence) ([]byte, bool) {
 	if raw, ok := i.read[name]; ok {
 		return raw, true
 	}
 	if i.fatal != nil || i.ctx.Err() != nil {
 		return nil, false
 	}
-	if sensitivePath(name) || !i.regular(name) {
-		i.require("repository", "input-unavailable", Evidence{Path: name})
+	if !i.supportedInput(name) {
+		i.require("repository", "unsupported-input", from...)
+		return nil, false
+	}
+	if from == nil {
+		from = []Evidence{{Path: name}}
+	}
+	if !i.regular(name) {
+		i.require("repository", "input-unavailable", from...)
 		return nil, false
 	}
 	if len(i.read) == maxInspectFiles {
@@ -417,13 +477,13 @@ func (i *inspection) content(name string, limit int64) ([]byte, bool) {
 		return nil, false
 	}
 	if info, err := i.root.Lstat(filepath.FromSlash(name)); err == nil && info.Size() > limit {
-		i.require("repository", "too-large", Evidence{Path: name})
+		i.require("repository", "too-large", from...)
 		return nil, false
 	}
 	var raw bytes.Buffer
 	sum, size, err := runner.HashWorkspaceFile(i.root, name, limit, func(int64) io.Writer { return &raw })
 	if err != nil {
-		i.require("repository", "input-unavailable", Evidence{Path: name})
+		i.require("repository", "input-unavailable", from...)
 		return nil, false
 	}
 	if i.bytes += size; i.bytes > maxInspectBytes {
@@ -498,8 +558,8 @@ func (i *inspection) services(selected string) {
 	}
 	switch {
 	case selected != "":
-		if name := path.Base(selected); !composeAny.MatchString(name) && !dockerfileAny.MatchString(name) {
-			i.require("source", "unsupported-source", Evidence{Path: selected})
+		if name := path.Base(selected); excluded(selected) || !composeAny.MatchString(name) && !dockerfileAny.MatchString(name) {
+			i.require("source", "unsupported-source")
 			return
 		}
 	case len(candidates) == 0:
@@ -516,9 +576,14 @@ func (i *inspection) services(selected string) {
 		i.dockerfileService(selected)
 		return
 	}
-	for _, name := range i.matching(base(composeOverride)) {
-		if path.Dir(name) == path.Dir(selected) && name != selected {
+	for _, name := range i.composeFiles {
+		if path.Dir(name) != path.Dir(selected) || name == selected {
+			continue
+		}
+		if composeOverride.MatchString(path.Base(name)) {
 			i.require("source", "compose-override", Evidence{Path: name})
+		} else {
+			i.require("source", "compose-variant", Evidence{Path: name})
 		}
 	}
 	if raw, ok := i.content(selected, MaxRecipeBytes); ok {
@@ -584,9 +649,9 @@ type dockerFacts struct {
 
 // dockerfile reports what a build's Dockerfile leaves open and returns the
 // ports its built stage exposes.
-func (i *inspection) dockerfile(at string, build Build) dockerFacts {
+func (i *inspection) dockerfile(at string, build Build, from ...Evidence) dockerFacts {
 	name := build.Dockerfile
-	raw, ok := i.content(name, maxDockerfile)
+	raw, ok := i.content(name, maxDockerfile, from...)
 	if !ok {
 		return dockerFacts{}
 	}
@@ -982,13 +1047,11 @@ func DraftBytes(draft Recipe) ([]byte, error) {
 }
 
 // WriteDraft creates one new file below the workspace. It never replaces a
-// file, creates a directory or writes through a link.
+// file, creates a directory or writes through a link. Only the owner can read
+// the file, because an unreviewed draft may still say more than intended.
 func WriteDraft(workspace, name string, draft Recipe) error {
-	if err := repoPath(name, "output"); err != nil {
+	if err := recipeFile(name, "output"); err != nil {
 		return err
-	}
-	if path.Ext(name) != ".json" {
-		return reject("invalid-path", "output")
 	}
 	raw, err := DraftBytes(draft)
 	if err != nil {
@@ -1004,7 +1067,7 @@ func WriteDraft(workspace, name string, draft Recipe) error {
 			return reject("output-directory", name)
 		}
 	}
-	file, err := root.OpenFile(filepath.FromSlash(name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	file, err := root.OpenFile(filepath.FromSlash(name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		if os.IsExist(err) {
 			return reject("output-exists", name)

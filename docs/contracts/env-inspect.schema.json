@@ -856,7 +856,7 @@
   },
   "$id": "https://github.com/Quality-Max/9lives-runner/blob/main/docs/contracts/env-inspect.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "What a checkout says about preparing its application, and what a person must still decide. The draft is not a valid recipe and nothing in it is an approval.",
+  "description": "What a checkout says about preparing its application, and what a person must still decide. The draft is not a valid recipe and nothing in it is an approval. Source values that are not conventional are named, not repeated.",
   "properties": {
     "ambiguities": {
       "anyOf": [

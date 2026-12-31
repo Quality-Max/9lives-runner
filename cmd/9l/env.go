@@ -31,7 +31,7 @@ func envInspectCommand(ctx context.Context, args []string, out, errOut io.Writer
 	fs.SetOutput(errOut)
 	source := fs.String("source", "", "Compose file or Dockerfile that describes the application, relative to DIR")
 	recipe := fs.String("recipe", "", "compare this existing recipe, relative to DIR, instead of drafting one")
-	write := fs.String("write", "", "also save the draft as this new .json file, relative to DIR; an existing file is never replaced")
+	write := fs.String("write", "", "also save the draft as this new file, such as recipe.json, relative to DIR; an existing file is never replaced")
 	format := fs.String("format", "text", "text or json")
 	if err := fs.Parse(flagsFirst(args, map[string]bool{"--source": true, "--recipe": true, "--write": true, "--format": true})); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -42,7 +42,7 @@ func envInspectCommand(ctx context.Context, args []string, out, errOut io.Writer
 	emptyPath := false
 	fs.Visit(func(f *flag.Flag) { emptyPath = emptyPath || f.Name != "format" && f.Value.String() == "" })
 	if fs.NArg() > 1 || (*format != "text" && *format != "json") || (*recipe != "" && *write != "") || emptyPath {
-		fmt.Fprintln(errOut, "9l: env inspect takes one directory, --format text|json, --source FILE, and either --recipe FILE or --write FILE.json")
+		fmt.Fprintln(errOut, "9l: env inspect takes one directory, --format text|json, --source FILE, and either --recipe FILE or --write FILE")
 		return exitUsage
 	}
 	directory := "."
@@ -51,13 +51,11 @@ func envInspectCommand(ctx context.Context, args []string, out, errOut io.Writer
 	}
 	report, err := appenv.Inspect(ctx, appenv.InspectOptions{Workspace: directory, Source: *source, Recipe: *recipe})
 	if err != nil {
-		fmt.Fprintln(errOut, "9l:", err)
-		return exitUsage
+		return envInspectError(errOut, err)
 	}
 	if *write != "" && report.Draft != nil {
 		if err := appenv.WriteDraft(directory, *write, *report.Draft); err != nil {
-			fmt.Fprintln(errOut, "9l:", err)
-			return exitUsage
+			return envInspectError(errOut, err)
 		}
 		fmt.Fprintf(errOut, "9l: wrote the draft to %q. It is not a valid recipe until its requirements are resolved.\n", *write)
 	}
@@ -77,6 +75,15 @@ func envInspectCommand(ctx context.Context, args []string, out, errOut io.Writer
 		return exitFailed
 	}
 	return 0
+}
+
+func envInspectError(errOut io.Writer, err error) int {
+	fmt.Fprintln(errOut, "9l:", err)
+	var rejection *appenv.Error
+	if errors.As(err, &rejection) && rejection.Code == "unsupported-recipe-path" {
+		fmt.Fprintln(errOut, "9l: name the recipe like recipe.json, shop-recipe.json or app-environment.json, outside hidden and dependency directories")
+	}
+	return exitUsage
 }
 
 func writeEnvInspection(out io.Writer, report appenv.Inspection) {

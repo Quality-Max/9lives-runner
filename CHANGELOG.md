@@ -61,7 +61,8 @@ SDK versions.
   Dockerfile and related files, and drafts a recipe for review. It names the
   evidence and confidence of each field, and leaves ambiguous or missing ones
   open. `--recipe` compares an existing recipe instead; `--write` saves the
-  draft as one new file. It executes nothing, opens no connection and does not
+  draft as one new private file. Environment values and build arguments are
+  named, not repeated. It executes nothing, opens no connection and does not
   read `.env`, key or session files. See
   [inspecting a checkout](docs/app-environments.md#inspect-a-checkout) (#154).
 
