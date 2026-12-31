@@ -1,0 +1,86 @@
+name: Upstream canary
+
+# Meets a new Playwright release, and the Chromium it installs, before users
+# report it. CI qualifies fixed versions; this resolves the newest one every
+# day. Every step runs once, so an intermittent failure stays visible.
+on:
+  schedule:
+    - cron: '53 5 * * *'
+  pull_request:
+    paths:
+      - 'scripts/fresh-install-canary*.cjs'
+      - 'scripts/select-playwright.cjs'
+      - '.github/workflows/upstream-canary.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: upstream-canary-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The whole retry budget: npm may repeat a failed download twice.
+  npm_config_fetch_retries: '2'
+
+# These jobs run packages nobody here has reviewed yet. They hold no secret or
+# write access and neither read nor write a dependency cache, which release
+# builds share.
+jobs:
+  published:
+    name: Published CLI and SDK, fresh install
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Drop the runner's Microsoft apt source
+        run: sudo grep -rls packages.microsoft.com /etc/apt/sources.list.d/ | xargs -r sudo rm -f
+      - name: Install the published packages and run real Chromium tests
+        run: node scripts/fresh-install-canary.cjs --with-deps
+
+  source:
+    name: This source on the newest Playwright
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: 1.27.3
+          cache: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      # select-playwright.cjs refuses a prerelease or a version outside the
+      # SDK peer range, so a new major release fails here.
+      - name: Select the newest Playwright release and install without lockfiles
+        run: |
+          version="$(npm view @playwright/test@latest version)"
+          node scripts/select-playwright.cjs "$version"
+          rm package-lock.json testdata/playwright/package-lock.json
+          npm install --no-audit --no-fund
+          npm install --prefix testdata/playwright --no-audit --no-fund
+          node scripts/select-playwright.cjs --check "$version"
+          echo "Playwright $version" >> "$GITHUB_STEP_SUMMARY"
+      - run: npm test
+      - name: Drop the runner's Microsoft apt source
+        run: sudo grep -rls packages.microsoft.com /etc/apt/sources.list.d/ | xargs -r sudo rm -f
+      - run: npm exec -- playwright install --with-deps chromium
+      - run: npm run smoke:demo
+        timeout-minutes: 5
+      - run: npm run smoke
+      - run: npm run smoke:browser
+      - run: npm run smoke:prove
+      - run: npm run smoke:package
+      - name: Exercise ordinary Playwright specs
+        run: go run ./cmd/9l run testdata/playwright/tests/pass.spec.ts --format json --receipt-dir "$RUNNER_TEMP/9lives-receipts"

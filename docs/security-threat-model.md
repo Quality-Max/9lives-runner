@@ -225,6 +225,7 @@ and system diagnostics are outside the worker's control. Use synthetic data.
 | Release sources and build jobs → GitHub Releases, npm, Go module consumers | GitHub distributes CLI archives, checksums and workflow attestations. npm distributes the SDK through trusted publishing. `go install` builds from a Go module version using the Go toolchain's module trust settings. These paths have distinct verification; the CLI archive attestation applies to the GitHub archive. [Release workflow](../.github/workflows/release.yml), [Install and verification](install.md) |
 | npm launcher → GitHub Releases and the local binary cache | The `@9l/cli` launcher, not published to npm yet, runs with the user's permissions and passes its environment to `9l`. On first launch it downloads `SHA256SUMS` and one archive for its own version over HTTPS, follows redirects only to GitHub hosts, and commits the binary to the cache after the checksum, archive members and reported version match. Later launches compare the binary with the digest stored beside it. That detects damage, not a writer who can change both files. The launcher does not check the archive's attestation, so it trusts the GitHub release for both files. [Launcher tests](../packages/cli/test/launch.test.cjs), [Launcher guide](install.md#version-pinned-launcher) |
 | Registry state check → npm registry and MCP Registry | A maintainer can run `node scripts/mcp-registry.cjs --state`. It sends anonymous GET requests that name the public package, server and version to `registry.npmjs.org` and `registry.modelcontextprotocol.io`, refuses redirects, and bounds each answer to 1 MiB and 30 seconds. An unreadable answer is an error, never "not published". It holds no credential and publishes nothing. No workflow runs it, and the `9l` CLI and MCP server never contact the MCP Registry. [Registry tests](../scripts/mcp-registry.test.cjs), [Registry entry](releases.md#mcp-registry-entry) |
+| Scheduled repository checks → npm registry, Go vulnerability database, GitHub code scanning | Hosted runners send the public lockfiles' package names and versions to `registry.npmjs.org` and fetch advisories from `vuln.go.dev`. CodeQL stores its results in this repository's code scanning. Another job installs and runs the newest published Playwright, SDK and CLI. None reads a secret, and only CodeQL's token has a write scope, `security-events`. The `9l` CLI and SDK contact none of these for the checks. [Workflow policy tests](../internal/workflowpolicy/workflows_test.go), [Repository canaries](repository-canaries.md) |
 
 ## Abuse cases and residual risks
 
@@ -401,6 +402,16 @@ secret receives no token. Output names where a match is, never the term.
 The checks do not contain someone with write access: a workflow on their own
 branch can read repository secrets or report a job under the required name.
 See the [maintainer steps](blocked-terms.md).
+
+### Scheduled canaries
+
+The upstream canary runs package versions nobody here has reviewed, so a
+compromised release would execute on its runner. The runner is disposable, the
+checkout keeps no token, and the job has read-only access and no secret. It
+neither restores nor saves a dependency cache, because a cache written on
+`main` can reach a release build. It still has open network access, as every
+hosted job does. A vulnerability without a published advisory, and code CodeQL
+has no query for, pass unnoticed.
 
 ## Review trigger
 

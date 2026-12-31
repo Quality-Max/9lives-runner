@@ -8,6 +8,12 @@ SDK versions.
 
 ### Added
 
+- Repository checks: CodeQL, a daily sweep of the committed lockfiles and Go
+  module for published vulnerabilities, and a daily canary that installs the
+  newest Playwright and Chromium with the published CLI and SDK and with this
+  source. Browser and demo jobs have explicit time limits. See
+  [repository canaries](docs/repository-canaries.md) (#90). The CLI and SDK
+  are unchanged.
 - `9l scan --fail-on <severity>` exits 1 when any finding is at or above the
   severity, with or without a baseline. It is independent of
   `--fail-on-new`. Every scan report now states `PASS`, `FAIL` or

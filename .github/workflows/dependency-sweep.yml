@@ -1,0 +1,48 @@
+name: Dependency sweep
+
+# New advisories appear for dependencies that have not changed, so the
+# existing tree is checked every day. A pull request is checked only when it
+# changes a dependency or the sweep itself. docs/repository-canaries.md
+# explains the results.
+on:
+  schedule:
+    - cron: '37 5 * * *'
+  pull_request:
+    paths:
+      - 'go.mod'
+      - 'go.sum'
+      - '**/package-lock.json'
+      - 'scripts/dependency-sweep*.cjs'
+      - '.github/workflows/dependency-sweep.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependency-sweep-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sweep:
+    name: Known vulnerabilities
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The Go version matches the release build, so its standard library is
+      # checked too. No dependency cache: see docs/repository-canaries.md.
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: 1.27.3
+          cache: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Install the pinned Go scanner
+        run: GOBIN="$RUNNER_TEMP/bin" go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+      - name: Check every committed lockfile and the Go module
+        run: node scripts/dependency-sweep.cjs --govulncheck "$RUNNER_TEMP/bin/govulncheck"

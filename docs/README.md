@@ -62,6 +62,7 @@ platform to distinguish an assertion failure from a missing report.
 | [Adoption scorecard](adoption-scorecard.md) | You run a consented adoption pilot and need its measures, privacy rules and summary script (demonstration data only) |
 | [Release runbook](releases.md) | You are qualifying and publishing a distribution |
 | [Blocked terms check](blocked-terms.md) | You maintain the required check or need to recheck a missed pull request |
+| [Repository canaries](repository-canaries.md) | You maintain the CodeQL, dependency and upstream browser checks, or one of them failed |
 | [Website and installer](website.md) | You are changing 9lives.run or the `install.sh` it serves |
 
 Dated benchmark and validation records document their own source and limits.
