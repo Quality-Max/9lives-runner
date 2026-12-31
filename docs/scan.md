@@ -25,7 +25,9 @@ fixes:
 | `mixed_content` | HTTP subresources and form actions on an HTTPS page |
 | `weight` | Transfer bytes, request count, render-blocking resources, oversized and uncompressed assets |
 
-The Markdown report opens with the grade and the categories to fix first:
+The Markdown report opens with the verdict. With a baseline it then lists new,
+fixed, accepted and not compared findings, and then every check that did not
+finish. The grade and the categories to fix first follow:
 
 > **Grade: 🔴 F  (0 / 100)**   ·   15 issues found
 >
@@ -36,7 +38,7 @@ The Markdown report opens with the grade and the categories to fix first:
 > | Security headers | `██████████` 4 | 🟠 medium |
 
 `--baseline` compares against an earlier JSON result and reports new, fixed
-and unchanged findings, so a pipeline can fail only on regressions.
+and accepted findings (in the baseline and still there), so a pipeline can fail only on regressions.
 `9l inspect` returns the page's ranked locators (test id, role and label
 before text and position), each control's stability and a testability
 verdict. A page behind a login is checked with a Playwright storage-state
@@ -119,6 +121,91 @@ compared, so check that the baseline belongs to the same page. With `--out`
 naming the baseline file, a scan with incomplete coverage leaves that file
 unchanged, also when its verdict is `FAIL`. Reports name the kind of failure
 only; the full error text goes to stderr.
+
+## Reports for CI
+
+One scan can write every report, so all of them describe the same page load:
+
+```sh
+9l scan http://localhost:3000/ --allow-private-network --fail-on high --json scan.json --junit scan.xml --sarif scan.sarif
+```
+
+`--json`, `--junit` and `--sarif` are written next to the `--format` output.
+In GitHub Actions, append the Markdown report to the job summary. The step
+still fails with the scan's exit code, and the summary is kept:
+
+```sh
+9l scan http://localhost:3000/ --allow-private-network --fail-on high --json scan.json --junit scan.xml >> "$GITHUB_STEP_SUMMARY"
+```
+
+The JSON result is the contract
+([schema](contracts/scan-result.schema.json), version 1), and the other files
+are rendered from it. Beside the verdict, coverage and findings it has:
+
+- `tool`: the `9l` version and the browser helper's protocol version;
+- `scope`: what was asked for: viewport, link limit, weight budget, and
+  whether a storage state (`storageStateProvided`) or a baseline
+  (`baselineProvided`) was given. Neither says that a login or a comparison
+  succeeded; a comparison that took place is in `delta`;
+- `summary`: how many checks completed, did not finish or were not run, and
+  how many findings are new, accepted, fixed or not compared;
+- `policy.violations`: the `id` of each finding that breaks a policy;
+- `limitations`: what the result does not establish, in words. It says that
+  a page load was observed only when the page was served and loaded.
+
+The report files and `--out` must name different files. Both `scan` and
+`inspect` refuse to write a report to the `--storage-state` file.
+Only a JSON result may replace the baseline
+(`--format json --out` or `--json`). Links, `..` and directories that do not
+exist yet are resolved first, and a conflict exits 2 before anything is
+written or a browser starts. New files are readable by their owner only (mode
+0600). `--json`, `--junit` and `--sarif` always replace the file with such a
+file, while `--out` keeps the mode of an existing one.
+
+A `reason` or `limits` text that this `9l` does not know is replaced in every
+format, because it could quote an error message.
+
+Every finding has a `rule`, the kind of problem, such as
+`security_headers/content-security-policy`. It is the same on every page. The
+`id` names one instance and is what baselines compare. Accepted findings
+are not suppressed: they stay in every report, and `--fail-on` still counts them.
+
+| | JUnit | SARIF 2.1.0 |
+| --- | --- | --- |
+| Check completed | passing testcase `<check> check` | nothing, or a `note` for each limit |
+| Check excluded with `--max-links 0` | `<skipped>` | `note` notification |
+| Check does not apply, such as mixed content on an HTTP page | `<skipped>` | `note` result |
+| Check did not finish | `<error>` | `error` notification, `executionSuccessful: false` |
+| Finding that breaks a policy | its own `<failure>` | result with `violatesPolicy: true` |
+| Any other finding | listed in the check's `<system-out>` | result with `violatesPolicy: false` |
+| Fixed finding | not listed | counted in the run's `summary` |
+
+A JUnit file has a `<failure>` exactly when the verdict is `FAIL`, and an
+`INCOMPLETE` scan always has an `<error>`. SARIF maps `critical` and `high` to
+`error`, `medium` to `warning`, `low` and `info` to `note`, and keeps the
+original in `properties.severity`. `ruleId` is the rule,
+`partialFingerprints["9livesFinding/v1"]` the finding's `id`, and
+`baselineState` is `new` or `unchanged` with a baseline.
+
+SARIF results have only logical locations, the URL and the element, because a
+scan does not know the source file or line. GitHub code scanning
+[requires a `physicalLocation`](https://docs.github.com/en/code-security/reference/code-scanning/sarif-files/sarif-support),
+so do not upload this file there. Use the job summary or the JUnit file.
+
+On 2026-12-31 one `FAIL` scan with an unfinished, an excluded and an
+inapplicable check was read locally by these consumers, which counted what the
+JSON result states:
+
+| File | Consumer | Read |
+| --- | --- | --- |
+| JUnit | `mikepenz/action-junit-report` 6.7.1, its published bundle without a GitHub connection | 6 tests: 2 passed, 2 skipped, 2 failed (it counts errors as failed) |
+| JUnit | `junitparser` 4.0.2 | 6 tests, 1 failure, 1 error, 2 skipped |
+| SARIF | Microsoft SARIF Multitool 5.10.0, `validate` | no error or warning |
+| SARIF | `sarif-tools` 3.0.5, `summary` | 1 error, 2 notes |
+
+No upload to a hosted service was tested. The reports quote page text with
+known credential shapes removed; treat them like a screenshot of the page
+before you share them.
 
 ## Failed requests
 

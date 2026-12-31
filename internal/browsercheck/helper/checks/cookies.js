@@ -45,33 +45,35 @@ function analyzeCookies(input) {
     const pageHost = (0, trackers_1.hostOf)(input.pageUrl);
     const isHttps = input.pageUrl.startsWith('https://');
     const applicationSteps = `1. Open ${input.pageUrl}\n2. Open DevTools → Application → Cookies\n3. Compare the flags on the listed cookies`;
-    const group = (matched, severity, message, suggestion) => {
+    const group = (rule, matched, severity, message, suggestion) => {
         if (matched.length === 0)
             return;
         findings.push({
             severity,
             category: 'cookies',
+            rule,
             message: message(matched.length),
             evidence: matched.map(describe),
             repro: applicationSteps,
             suggestion,
         });
     };
-    group(input.cookies.filter((cookie) => cookie.sameSite === 'None' && !cookie.secure), 'high', (count) => `${count} cookie${count === 1 ? ' is' : 's are'} SameSite=None without Secure.`, 'Browsers reject SameSite=None without Secure. Set Secure, or use SameSite=Lax when cross-site delivery is not required.');
+    group('cookies/samesite-none-without-secure', input.cookies.filter((cookie) => cookie.sameSite === 'None' && !cookie.secure), 'high', (count) => `${count} cookie${count === 1 ? ' is' : 's are'} SameSite=None without Secure.`, 'Browsers reject SameSite=None without Secure. Set Secure, or use SameSite=Lax when cross-site delivery is not required.');
     if (isHttps) {
-        group(input.cookies.filter((cookie) => !cookie.secure), 'medium', (count) => `${count} cookie${count === 1 ? ' is' : 's are'} missing the Secure flag on an HTTPS page.`, 'Set Secure so the cookie is never sent over plaintext HTTP.');
+        group('cookies/missing-secure', input.cookies.filter((cookie) => !cookie.secure), 'medium', (count) => `${count} cookie${count === 1 ? ' is' : 's are'} missing the Secure flag on an HTTPS page.`, 'Set Secure so the cookie is never sent over plaintext HTTP.');
     }
-    group(input.cookies.filter((cookie) => SESSION_COOKIE.test(cookie.name) && !cookie.httpOnly), 'medium', (count) => `${count} session or authentication cookie${count === 1 ? ' is' : 's are'} readable from JavaScript.`, 'Set HttpOnly on session and authentication cookies so injected script cannot exfiltrate them.');
-    group(input.cookies.filter((cookie) => !cookie.httpOnly && !SESSION_COOKIE.test(cookie.name)), 'low', (count) => `${count} cookie${count === 1 ? ' is' : 's are'} missing HttpOnly.`, 'Set HttpOnly unless client-side JavaScript genuinely needs to read the cookie.');
-    group(input.cookies.filter((cookie) => !cookie.sameSite), 'low', (count) => `${count} cookie${count === 1 ? ' has' : 's have'} no explicit SameSite attribute.`, 'Declare SameSite explicitly instead of relying on the browser default, which varies by client.');
+    group('cookies/session-cookie-readable', input.cookies.filter((cookie) => SESSION_COOKIE.test(cookie.name) && !cookie.httpOnly), 'medium', (count) => `${count} session or authentication cookie${count === 1 ? ' is' : 's are'} readable from JavaScript.`, 'Set HttpOnly on session and authentication cookies so injected script cannot exfiltrate them.');
+    group('cookies/missing-httponly', input.cookies.filter((cookie) => !cookie.httpOnly && !SESSION_COOKIE.test(cookie.name)), 'low', (count) => `${count} cookie${count === 1 ? ' is' : 's are'} missing HttpOnly.`, 'Set HttpOnly unless client-side JavaScript genuinely needs to read the cookie.');
+    group('cookies/missing-samesite', input.cookies.filter((cookie) => !cookie.sameSite), 'low', (count) => `${count} cookie${count === 1 ? ' has' : 's have'} no explicit SameSite attribute.`, 'Declare SameSite explicitly instead of relying on the browser default, which varies by client.');
     if (pageHost) {
-        group(input.cookies.filter((cookie) => (0, trackers_1.isThirdParty)(cookie.domain.replace(/^\./, ''), pageHost)), 'medium', (count) => `${count} third-party cookie${count === 1 ? ' is' : 's are'} set on this page.`, 'Third-party cookies are blocked by default in several browsers. Confirm the feature still works without them.');
+        group('cookies/third-party-cookie', input.cookies.filter((cookie) => (0, trackers_1.isThirdParty)(cookie.domain.replace(/^\./, ''), pageHost)), 'medium', (count) => `${count} third-party cookie${count === 1 ? ' is' : 's are'} set on this page.`, 'Third-party cookies are blocked by default in several browsers. Confirm the feature still works without them.');
     }
     const trackers = observedTrackers(input.requestUrls);
     if (trackers.length > 0) {
         findings.push({
             severity: 'info',
             category: 'cookies',
+            rule: 'cookies/third-party-tracker',
             message: `${trackers.length} known third-party tracker${trackers.length === 1 ? '' : 's'} contacted during load.`,
             evidence: trackers.map((tracker) => `${tracker.name} — ${tracker.host} (${tracker.category})`),
             repro: `1. Open ${input.pageUrl}\n2. Open DevTools → Network\n3. Filter by the listed hosts`,
@@ -81,6 +83,7 @@ function analyzeCookies(input) {
             findings.push({
                 severity: 'high',
                 category: 'cookies',
+                rule: 'cookies/tracker-before-consent',
                 message: 'Trackers loaded before the consent banner was answered.',
                 evidence: {
                     consentBannerSelector: input.consentBanner.selector,

@@ -270,6 +270,7 @@ async function scanUrl(args, screenshotFile) {
                 findings.push({
                     severity: message.type === 'error' ? 'high' : 'medium',
                     category: 'console',
+                    rule: message.type === 'error' ? 'console/error' : 'console/warning',
                     message: `${message.type}: ${text}`,
                     evidence: locationUrl ? { ...message.location, url: (0, network_policy_1.safeUrlForDisplay)(locationUrl) } : message.location,
                     repro: `1. Open ${displayUrl}\n2. Open DevTools → Console\n3. Observe: ${text}`,
@@ -285,6 +286,7 @@ async function scanUrl(args, screenshotFile) {
                 findings.push({
                     severity: 'info',
                     category: 'network',
+                    rule: 'network/aborted-by-page',
                     message: exports.BENIGN_ABORT_MESSAGE,
                     url: (0, network_policy_1.safeUrlForDisplay)(aborted.url),
                     repro: `1. Open ${displayUrl}\n2. Open DevTools → Network\n3. Observe prefetch and RSC requests end with net::ERR_ABORTED when a navigation supersedes them`,
@@ -373,6 +375,7 @@ async function scanUrl(args, screenshotFile) {
                         issues.push({
                             severity: 'medium',
                             category: 'accessibility',
+                            rule: 'accessibility/image-alt',
                             message: 'Image is missing alt text.',
                             selector: selectorFor(img),
                             suggestion: 'Add meaningful alt text or alt="" for decorative images.',
@@ -389,6 +392,7 @@ async function scanUrl(args, screenshotFile) {
                         issues.push({
                             severity: 'high',
                             category: 'accessibility',
+                            rule: 'accessibility/control-label',
                             message: 'Form control has no accessible label.',
                             selector: selectorFor(input),
                             suggestion: 'Associate the control with a visible label or aria-label.',
@@ -452,6 +456,7 @@ async function scanUrl(args, screenshotFile) {
                     issues.push({
                         severity: 'medium',
                         category: 'accessibility',
+                        rule: 'accessibility/keyboard-access',
                         message: 'Element appears clickable but cannot be focused or activated from a keyboard.',
                         selector: selectorFor(el),
                         suggestion: hasInteractiveRole
@@ -465,6 +470,7 @@ async function scanUrl(args, screenshotFile) {
                         issues.push({
                             severity: 'medium',
                             category: 'accessibility',
+                            rule: 'accessibility/accessible-name',
                             message: 'Interactive element has no accessible name.',
                             selector: selectorFor(el),
                             suggestion: 'Add visible text or aria-label.',
@@ -476,6 +482,7 @@ async function scanUrl(args, screenshotFile) {
                     issues.push({
                         severity: h1Count === 0 ? 'medium' : 'low',
                         category: 'accessibility',
+                        rule: 'accessibility/single-h1',
                         message: `Expected exactly one h1, found ${h1Count}.`,
                         suggestion: 'Use one clear h1 for the page topic.',
                     });
@@ -501,6 +508,7 @@ async function scanUrl(args, screenshotFile) {
                 findings.push({
                     severity: 'low',
                     category: 'seo',
+                    rule: 'seo/title',
                     message: 'Page title is missing or very short.',
                     repro: `curl -s ${displayUrl} | grep -i '<title>'`,
                     suggestion: 'Add a descriptive <title> (10+ chars).',
@@ -510,6 +518,7 @@ async function scanUrl(args, screenshotFile) {
                 findings.push({
                     severity: 'low',
                     category: 'seo',
+                    rule: 'seo/meta-description',
                     message: 'Meta description is missing or very short.',
                     repro: `curl -s ${displayUrl} | grep -i '<meta name="description"'`,
                     suggestion: 'Add a <meta name="description"> (50–160 chars).',
@@ -714,6 +723,7 @@ async function checkLinks(baseUrl, hrefs, maxLinks, allowPrivateNetwork, private
                     findings.push({
                         severity: 'info',
                         category: 'links',
+                        rule: 'links/not-requested',
                         message: 'Link not requested with the session because it looks like it signs out or changes data.',
                         url: (0, network_policy_1.safeUrlForDisplay)(url),
                         suggestion: 'Check this link by hand if it should be verified.',
@@ -731,6 +741,7 @@ async function checkLinks(baseUrl, hrefs, maxLinks, allowPrivateNetwork, private
                 findings.push({
                     severity: status >= 500 ? 'high' : 'medium',
                     category: 'links',
+                    rule: 'links/http-error',
                     message: `Link returned HTTP ${status}.`,
                     url: (0, network_policy_1.safeUrlForDisplay)(url),
                     suggestion: 'Update, redirect, or remove the broken link.',
@@ -742,6 +753,7 @@ async function checkLinks(baseUrl, hrefs, maxLinks, allowPrivateNetwork, private
             findings.push({
                 severity: 'medium',
                 category: 'links',
+                rule: 'links/no-answer',
                 message: `Link check failed: ${err instanceof Error ? err.message : 'network request failed'}`,
                 url: (0, network_policy_1.safeUrlForDisplay)(href),
             });
@@ -799,6 +811,7 @@ function checkSecurityHeaders(headers, url) {
             findings.push({
                 severity: 'info',
                 category: 'security_headers',
+                rule: 'security_headers/strict-transport-security-not-applicable',
                 message: 'HSTS does not apply: the page itself was served over HTTP.',
                 suggestion: 'Serve the page over HTTPS, then rescan to check for Strict-Transport-Security.',
             });
@@ -807,6 +820,7 @@ function checkSecurityHeaders(headers, url) {
         findings.push({
             severity,
             category: 'security_headers',
+            rule: `security_headers/${header}`,
             message: `Missing ${header} header.`,
             repro: `curl -sI ${url} | grep -i ${header}`,
             suggestion,

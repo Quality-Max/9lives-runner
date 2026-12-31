@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/Quality-Max/9lives-runner/internal/browsercheck"
+	"github.com/Quality-Max/9lives-runner/internal/report/scanresult"
 )
 
 // The helper reports what it ran and found; this file decides what that means
@@ -27,26 +27,21 @@ const (
 
 const maxBaselineBytes = 10 << 20
 
-// scanPolicy is what the caller asked the scan to fail on. The two rules are
-// independent: violating either one fails the scan.
-type scanPolicy struct {
-	FailOn    string `json:"failOn,omitempty"`
-	FailOnNew bool   `json:"failOnNew"`
-	// Counts of violating findings, present only for a rule that was judged.
-	AtOrAbove   *int `json:"atOrAboveThreshold,omitempty"`
-	NewFindings *int `json:"newFindings,omitempty"`
-}
+// scanPolicy is what the caller asked the scan to fail on.
+type scanPolicy = scanresult.Policy
 
 type scanDecision struct {
-	Verdict string     `json:"verdict"`
-	Policy  scanPolicy `json:"policy"`
-	// Reasons explain a verdict other than PASS.
-	Reasons  []string `json:"verdictReasons,omitempty"`
+	scanresult.Decision
 	required []string
 	// usable is false when there is no result, or one that cannot be trusted.
 	usable bool
 	// complete is true when every requested check finished, whatever the verdict.
 	complete bool
+}
+
+// incompleteScan is the decision for a scan without evidence to judge.
+func incompleteScan(policy scanPolicy, required []string, reason string) scanDecision {
+	return scanDecision{Decision: scanresult.Decision{Verdict: scanIncomplete, Policy: policy, Reasons: []string{reason}}, required: uniqueStrings(required)}
 }
 
 // decideScan judges one helper result. required are the requested checks;
@@ -57,10 +52,11 @@ type scanDecision struct {
 // the findings describe an error page. Otherwise a violated policy is FAIL
 // even when another check did not finish: more evidence could not undo it.
 func decideScan(policy scanPolicy, required []string, linksExcluded bool, raw json.RawMessage) scanDecision {
-	d := scanDecision{Verdict: scanIncomplete, Policy: policy, required: uniqueStrings(required)}
+	refused := incompleteScan(policy, required, errScanEvidence.Error())
+	d := refused
+	d.Reasons = nil
 	fields, err := unambiguousJSON(raw)
-	// The verdict is decided here; a result that brings its own could override it.
-	for _, name := range []string{"verdict", "policy", "verdictReasons"} {
+	for _, name := range scanHeaderFields {
 		if _, ok := fields[name]; ok {
 			err = errScanEvidence
 		}
@@ -73,16 +69,14 @@ func decideScan(policy scanPolicy, required []string, linksExcluded bool, raw js
 		err = errScanEvidence
 	}
 	if err != nil {
-		d.Reasons = []string{errScanEvidence.Error()}
-		return d
+		return refused
 	}
 
 	var gaps []string
 	for _, entry := range evidence.Coverage.Checks {
 		switch {
 		case !slices.Contains(d.required, entry.Check), entry.Status == "not_run" && !linksExcluded:
-			d.Reasons = []string{errScanEvidence.Error()}
-			return d
+			return refused
 		case entry.Status == "incomplete":
 			gaps = append(gaps, entry.Check+": "+safeCoverageReason(entry.Reason))
 		}
@@ -93,11 +87,13 @@ func decideScan(policy scanPolicy, required []string, linksExcluded bool, raw js
 	d.usable, d.complete = true, len(gaps) == 0
 
 	var violations []string
+	violating := map[string]bool{}
 	if policy.FailOn != "" {
-		above, threshold := 0, slices.Index(severities, policy.FailOn)
+		above, threshold := 0, slices.Index(severities, string(policy.FailOn))
 		for _, finding := range *evidence.Findings {
 			if slices.Index(severities, finding.Severity) <= threshold {
 				above++
+				violating[*finding.ID] = true
 			}
 		}
 		d.Policy.AtOrAbove = &above
@@ -107,9 +103,18 @@ func decideScan(policy scanPolicy, required []string, linksExcluded bool, raw js
 	}
 	if policy.FailOnNew {
 		fresh := len(*evidence.Delta.New)
+		for _, finding := range *evidence.Delta.New {
+			violating[*finding.ID] = true
+		}
 		d.Policy.NewFindings = &fresh
 		if fresh > 0 {
 			violations = append(violations, fmt.Sprintf("%d new finding(s) since baseline", fresh))
+		}
+	}
+
+	for _, finding := range *evidence.Findings {
+		if violating[*finding.ID] {
+			d.Policy.Violations = append(d.Policy.Violations, *finding.ID)
 		}
 	}
 
@@ -126,7 +131,7 @@ func decideScan(policy scanPolicy, required []string, linksExcluded bool, raw js
 
 // scanWithoutResult is the decision for a scan that returned nothing to judge.
 func scanWithoutResult(policy scanPolicy, required []string, err error) scanDecision {
-	return scanDecision{Verdict: scanIncomplete, Policy: policy, Reasons: []string{scanFailureReason(err)}, required: uniqueStrings(required)}
+	return incompleteScan(policy, required, scanFailureReason(err))
 }
 
 // scanFailureReason names why there is no result without quoting the error,
@@ -171,11 +176,11 @@ func (d scanDecision) exitCode() int {
 
 func (d scanDecision) summary() string {
 	if d.Verdict != scanPass {
-		return d.Verdict + ": " + strings.Join(d.Reasons, "; ")
+		return string(d.Verdict) + ": " + strings.Join(d.Reasons, "; ")
 	}
 	var rules []string
 	if d.Policy.FailOn != "" {
-		rules = append(rules, "no finding at or above "+d.Policy.FailOn)
+		rules = append(rules, "no finding at or above "+string(d.Policy.FailOn))
 	}
 	if d.Policy.FailOnNew {
 		rules = append(rules, "no new finding since baseline")
@@ -186,45 +191,25 @@ func (d scanDecision) summary() string {
 	return scanPass + ": the requested checks completed; " + strings.Join(rules, "; ")
 }
 
-// annotate adds the verdict to the JSON result and to the rendered report.
-func (d scanDecision) annotate(response browsercheck.Response, format string) browsercheck.Response {
-	head, err := json.Marshal(d)
-	body := bytes.TrimSpace(response.Result)
-	if err == nil && len(body) > 2 && body[0] == '{' {
-		response.Result = slices.Concat(head[:len(head)-1], []byte(","), body[1:])
-	}
+// annotate adds the verdict to the rendered report.
+func (d scanDecision) annotate(text, format string) string {
 	line := d.markdownLine()
 	if format == "issue" {
-		response.Text = d.commentLine() + response.Text
-	} else if title, rest, found := strings.Cut(response.Text, "\n\n"); found {
-		response.Text = title + "\n\n" + line + "\n\n" + rest
-	} else {
-		response.Text = line + "\n\n" + response.Text
+		return d.commentLine() + text
 	}
-	return response
+	if title, rest, found := strings.Cut(text, "\n\n"); found {
+		return title + "\n\n" + line + "\n\n" + rest
+	}
+	return line + "\n\n" + text
 }
 
-// emptyReport replaces a missing or contradictory result with INCOMPLETE.
-// It has no findings or score and cannot be used as a baseline.
-func (d scanDecision) emptyReport(target, format string) browsercheck.Response {
-	display := displayURL(target)
-	no := false
-	coverage := scanCoverage{Complete: &no, Page: pageCoverage{Served: &no, Loaded: &no, NetworkIdle: &no}}
-	for _, check := range d.required {
-		coverage.Checks = append(coverage.Checks, checkCoverage{Check: check, Status: "incomplete", Reason: "the scan produced no usable result"})
-	}
-	result, _ := json.Marshal(struct {
-		scanDecision
-		URL      string       `json:"url"`
-		Checks   []string     `json:"checks"`
-		Coverage scanCoverage `json:"coverage"`
-	}{d, display, d.required, coverage})
-	text := "# QA Scan\n\n" + d.markdownLine() + "\n\n`" + display + "`\n\n" +
-		fmt.Sprintf("**Coverage:** ⚠️ incomplete, 0 of %d checks completed\n", len(d.required))
+// emptyReport is the rendered form of emptyDocument.
+func (d scanDecision) emptyReport(target, format string) string {
 	if format == "issue" {
-		text = d.commentLine()
+		return d.commentLine()
 	}
-	return browsercheck.Response{Result: result, Text: text}
+	return "# QA Scan\n\n" + d.markdownLine() + "\n\n`" + displayURL(target) + "`\n\n" +
+		fmt.Sprintf("**Coverage:** ⚠️ incomplete, 0 of %d checks completed\n", len(d.required))
 }
 
 func (d scanDecision) markdownLine() string {

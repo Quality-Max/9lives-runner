@@ -20,6 +20,7 @@ function analyzeMixedContent(input) {
             {
                 severity: 'info',
                 category: 'mixed_content',
+                rule: 'mixed_content/not-applicable',
                 message: 'Mixed content does not apply: the page itself was served over HTTP.',
                 suggestion: 'Serve the page over HTTPS, then rescan to check its subresources.',
             },
@@ -52,6 +53,7 @@ function analyzeMixedContent(input) {
         findings.push({
             severity: 'high',
             category: 'mixed_content',
+            rule: 'mixed_content/active',
             message: `${active.size} active mixed-content subresource${active.size === 1 ? ' is' : 's are'} requested over HTTP.`,
             evidence: Array.from(active).slice(0, 20),
             repro: networkSteps,
@@ -62,6 +64,7 @@ function analyzeMixedContent(input) {
         findings.push({
             severity: 'medium',
             category: 'mixed_content',
+            rule: 'mixed_content/passive',
             message: `${passive.size} passive mixed-content resource${passive.size === 1 ? ' is' : 's are'} requested over HTTP.`,
             evidence: Array.from(passive).slice(0, 20),
             repro: networkSteps,
@@ -72,6 +75,7 @@ function analyzeMixedContent(input) {
         findings.push({
             severity: 'high',
             category: 'mixed_content',
+            rule: 'mixed_content/form-action',
             message: `${formActions.size} form${formActions.size === 1 ? '' : 's'} submit${formActions.size === 1 ? 's' : ''} to an insecure HTTP endpoint.`,
             evidence: Array.from(formActions).slice(0, 20),
             repro: `1. Open ${input.pageUrl}\n2. Inspect the form element\n3. Read its action attribute`,

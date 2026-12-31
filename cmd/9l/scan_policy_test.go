@@ -10,6 +10,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/Quality-Max/9lives-runner/internal/report/scanresult"
 )
 
 const scanPageHead = `<!doctype html><html lang="en"><head><title>Order overview page</title>` +
@@ -178,11 +180,11 @@ func TestScanStatesTheVerdictInEveryFormat(t *testing.T) {
 
 func TestScanIssueVerdictStaysInsideOneComment(t *testing.T) {
 	for _, decision := range []scanDecision{
-		{Verdict: scanPass},
-		{Verdict: scanIncomplete, Reasons: []string{"example > limit\r\n---> <next> & text"}},
+		{Decision: scanresult.Decision{Verdict: scanPass}},
+		{Decision: scanresult.Decision{Verdict: scanIncomplete, Reasons: []string{"example > limit\r\n---> <next> & text"}}},
 	} {
 		line := decision.commentLine()
-		body, ok := strings.CutPrefix(line, "<!-- 9lives: result "+decision.Verdict+": ")
+		body, ok := strings.CutPrefix(line, "<!-- 9lives: result "+string(decision.Verdict)+": ")
 		body, closed := strings.CutSuffix(body, " -->\n")
 		if !ok || !closed || body == "" || strings.ContainsAny(body, "<>\r\n") || strings.Contains(body, "--") {
 			t.Errorf("expected a single verdict comment, got %q", line)
@@ -526,7 +528,7 @@ func TestScanReportsDoNotRepeatHelperPayloads(t *testing.T) {
 	const canary = "canary--><script>"
 	quoted, _ := json.Marshal(canary)
 	answer := func(result string) string {
-		return `{"version":1,"text":"# QA Scan\n\nreport\n","result":` + result + `}`
+		return `{"version":1,"text":"# QA Scan\n\nreport\n","result":` + strings.ReplaceAll(result, `"category":"seo",`, `"category":"seo","rule":"seo/title",`) + `}`
 	}
 	unfinished := scanResult(t, `"complete":true`, `"complete":false`, seoDone, `{"check":"seo","status":"incomplete","reason":`+string(quoted)+`}`)
 	for name, tc := range map[string]struct {

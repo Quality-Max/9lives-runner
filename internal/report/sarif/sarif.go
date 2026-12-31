@@ -1,0 +1,199 @@
+// Package sarif renders a page scan as SARIF 2.1.0.
+//
+// A scan observes a running page, so its results have logical locations only:
+// the URL and the element. No result names a source file or a line, because
+// the scan does not know them.
+package sarif
+
+import (
+	"encoding/json"
+
+	"github.com/Quality-Max/9lives-runner/internal/report/plain"
+	"github.com/Quality-Max/9lives-runner/internal/report/scanresult"
+)
+
+// FingerprintName is the partialFingerprints member that holds a finding's ID.
+const FingerprintName = "9livesFinding/v1"
+
+const maxTextBytes = 2 << 10
+
+type log struct {
+	Schema  string `json:"$schema"`
+	Version string `json:"version"`
+	Runs    []run  `json:"runs"`
+}
+
+type run struct {
+	Tool        tool         `json:"tool"`
+	Invocations []invocation `json:"invocations"`
+	Results     []result     `json:"results"`
+	Properties  runFacts     `json:"properties"`
+}
+
+type tool struct {
+	Driver driver `json:"driver"`
+}
+
+type driver struct {
+	Name           string `json:"name"`
+	Version        string `json:"version"`
+	InformationURI string `json:"informationUri"`
+	Rules          []rule `json:"rules"`
+}
+
+type rule struct {
+	ID               string  `json:"id"`
+	ShortDescription message `json:"shortDescription"`
+}
+
+type message struct {
+	Text string `json:"text"`
+}
+
+type invocation struct {
+	// ExecutionSuccessful is false when a requested check did not finish.
+	ExecutionSuccessful bool           `json:"executionSuccessful"`
+	Notifications       []notification `json:"toolExecutionNotifications,omitempty"`
+}
+
+type notification struct {
+	Level      string     `json:"level"`
+	Message    message    `json:"message"`
+	Properties checkFacts `json:"properties"`
+}
+
+type checkFacts struct {
+	Check  string                 `json:"check"`
+	Status scanresult.CheckStatus `json:"status"`
+}
+
+type result struct {
+	RuleID              string            `json:"ruleId"`
+	RuleIndex           int               `json:"ruleIndex"`
+	Level               string            `json:"level"`
+	Message             message           `json:"message"`
+	Locations           []location        `json:"locations"`
+	PartialFingerprints map[string]string `json:"partialFingerprints"`
+	BaselineState       string            `json:"baselineState,omitempty"`
+	OccurrenceCount     int               `json:"occurrenceCount,omitempty"`
+	Properties          resultFacts       `json:"properties"`
+}
+
+type resultFacts struct {
+	Severity scanresult.Severity `json:"severity"`
+	Category string              `json:"category"`
+	// ViolatesPolicy is true for a finding that is a reason for FAIL.
+	ViolatesPolicy bool `json:"violatesPolicy"`
+}
+
+type location struct {
+	LogicalLocations []logicalLocation `json:"logicalLocations"`
+}
+
+type logicalLocation struct {
+	Name               string `json:"name,omitempty"`
+	FullyQualifiedName string `json:"fullyQualifiedName"`
+	Kind               string `json:"kind"`
+}
+
+// runFacts carry the scan's own verdict and accounting, which SARIF has no
+// member for. Fixed findings appear only as a count: a consumer that ignores
+// baselineState would show an "absent" result as an open problem.
+type runFacts struct {
+	Verdict     scanresult.Verdict `json:"verdict"`
+	Reasons     []string           `json:"verdictReasons,omitempty"`
+	Policy      scanresult.Policy  `json:"policy"`
+	Summary     scanresult.Summary `json:"summary"`
+	Limitations []string           `json:"limitations"`
+}
+
+// Render builds the SARIF log of a scan. It is a pure function of the document.
+func Render(scan scanresult.Document) ([]byte, error) {
+	output := run{
+		Tool:        tool{driver{Name: scan.Tool.Name, Version: scan.Tool.Version, InformationURI: "https://github.com/Quality-Max/9lives-runner"}},
+		Invocations: []invocation{{ExecutionSuccessful: scan.Coverage.Complete && scan.Verdict != scanresult.Incomplete, Notifications: notifications(scan)}},
+		Results:     []result{},
+		Properties: runFacts{Verdict: scan.Verdict, Policy: scan.Policy, Summary: scan.Summary,
+			Reasons: lines(scan.Reasons), Limitations: lines(scan.Limitations)},
+	}
+	for _, each := range scanresult.Rules {
+		output.Tool.Driver.Rules = append(output.Tool.Driver.Rules, rule{ID: each.ID, ShortDescription: message{each.Title}})
+	}
+	if scan.Findings != nil {
+		for _, finding := range *scan.Findings {
+			output.Results = append(output.Results, render(scan, finding))
+		}
+	}
+	raw, err := json.MarshalIndent(log{Schema: "https://json.schemastore.org/sarif-2.1.0.json", Version: "2.1.0", Runs: []run{output}}, "", "  ")
+	return append(raw, '\n'), err
+}
+
+func render(scan scanresult.Document, finding scanresult.Finding) result {
+	where := finding.URL
+	if where == "" {
+		where = scan.URL
+	}
+	output := result{
+		RuleID: finding.Rule, RuleIndex: scanresult.RuleIndex(finding.Rule), Level: level(finding.Severity),
+		Message:             message{plain.OneLine(finding.Message, maxTextBytes)},
+		PartialFingerprints: map[string]string{FingerprintName: finding.ID},
+		OccurrenceCount:     finding.Occurrences,
+		Properties:          resultFacts{Severity: finding.Severity, Category: finding.Category, ViolatesPolicy: scan.Violates(finding.ID)},
+	}
+	for _, url := range append([]string{where}, finding.URLs...) {
+		if finding.URL == "" && len(finding.URLs) > 0 && url == where {
+			continue // The finding lists its own URLs instead of one.
+		}
+		output.Locations = append(output.Locations, location{[]logicalLocation{{FullyQualifiedName: plain.OneLine(url, maxTextBytes), Kind: "resource"}}})
+	}
+	if finding.Selector != "" {
+		selector := plain.OneLine(finding.Selector, maxTextBytes)
+		output.Locations = []location{{[]logicalLocation{{Name: selector, FullyQualifiedName: plain.OneLine(where, maxTextBytes) + " " + selector, Kind: "element"}}}}
+	}
+	switch scan.Movement(finding.ID) {
+	case scanresult.New:
+		output.BaselineState = "new"
+	case scanresult.Accepted:
+		output.BaselineState = "unchanged"
+	}
+	return output
+}
+
+// level maps the five severities onto SARIF's three; properties.severity keeps the original.
+func level(severity scanresult.Severity) string {
+	switch severity {
+	case "critical", "high":
+		return "error"
+	case "medium":
+		return "warning"
+	}
+	return "note"
+}
+
+// notifications report every check that is not fully covered.
+func notifications(scan scanresult.Document) []notification {
+	var output []notification
+	for _, check := range scan.Coverage.Checks {
+		add := func(level, text string) {
+			output = append(output, notification{Level: level, Message: message{check.Check + ": " + plain.OneLine(text, maxTextBytes)}, Properties: checkFacts{check.Check, check.Status}})
+		}
+		switch check.Status {
+		case scanresult.Unfinished:
+			add("error", "the check did not finish: "+check.Reason)
+		case scanresult.NotRun:
+			add("note", "not run: "+check.Reason)
+		}
+		for _, limit := range check.Limits {
+			add("note", limit)
+		}
+	}
+	return output
+}
+
+func lines(values []string) []string {
+	var output []string
+	for _, value := range values {
+		output = append(output, plain.OneLine(value, maxTextBytes))
+	}
+	return output
+}

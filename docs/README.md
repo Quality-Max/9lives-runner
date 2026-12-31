@@ -97,7 +97,7 @@ with a maintainer status note. They describe the release the reviewer used.
 | Fault proof | Experimental `prove`: re-run a spec once per injected fetch/XHR fault and report which an assertion caught | Needs `@9l/playwright` 0.1.1 (0.1.3 for the `--faults` opt-in kinds); a caught fault shows an assertion failed, not that it checks the right thing |
 | Finding confirmation | Experimental `confirm`: run a reproduction spec on the unfixed and fixed Git revisions, each in its own checkout, and report confirmed, not-reproduced, fix-ineffective or regressed | Code under test must be started or imported from the checkout; confirmed shows the spec tells the revisions apart, not that it tests the finding |
 | Healing | Offline Tier 1 proposals and experimental native Tier 2 verification | Preserve assertions; verify candidates in isolation before application |
-| Page checks | `scan`: nine checks from one Chromium page load, baselines, `--fail-on` and `--fail-on-new`; `inspect`: ranked locators and testability | Observations, not test results; one cold load, not field data; loopback needs explicit consent |
+| Page checks | `scan`: nine checks from one Chromium page load, baselines, `--fail-on` and `--fail-on-new`, JSON, JUnit and SARIF reports; `inspect`: ranked locators and testability | Observations, not test results; one cold load, not field data; loopback needs explicit consent |
 | Reproductions | MCP `generate_playwright_repro` writes a deterministic spec for a finding, URL or goal | Runs nothing; review it, then `run_test` or `confirm_finding` |
 
 See the [CLI reference](cli.md), [assessment guide](test-assessment.md), [prove](prove.md), [confirm](confirm.md),

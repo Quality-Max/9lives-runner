@@ -12,13 +12,12 @@ import (
 	"bytes"
 	"encoding/xml"
 	"fmt"
-	"math"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
+	"github.com/Quality-Max/9lives-runner/internal/report/plain"
 	"github.com/Quality-Max/9lives-runner/internal/runner"
 )
 
@@ -69,6 +68,7 @@ type testcase struct {
 	Failure    *problem    `xml:"failure"`
 	Error      *problem    `xml:"error"`
 	Skipped    *skipped    `xml:"skipped"`
+	SystemOut  string      `xml:"system-out,omitempty"`
 }
 
 type problem struct {
@@ -619,48 +619,16 @@ func seconds(milliseconds int64) string {
 	return strconv.FormatFloat(float64(max(milliseconds, 0))/1000, 'f', 3, 64)
 }
 
-// text prepares free text for the document: without terminal escapes or
-// characters XML 1.0 forbids, redacted and bounded on a rune boundary.
-func text(value string, limit int) string {
-	return bound(runner.RedactText(xmlText(value)), limit)
-}
-
-// xmlText is value without terminal escapes or characters XML 1.0 forbids.
-func xmlText(value string) string {
-	value = strings.ToValidUTF8(runner.StripTerminalEscapes(value), "")
-	return strings.Map(func(char rune) rune {
-		switch {
-		case char == '\t' || char == '\n':
-			return char
-		case char == '\r':
-			return -1
-		case char < 0x20 || char == 0x7f || (char >= 0x80 && char <= 0x9f) || char == 0xfffe || char == 0xffff || char == utf8.RuneError:
-			return -1
-		}
-		return char
-	}, value)
-}
+func text(value string, limit int) string { return plain.Text(value, limit) }
 
 // oneLine is text on a single line, for names and attribute values.
-func oneLine(value string, limit int) string {
-	return bound(strings.Join(strings.Fields(text(value, math.MaxInt)), " "), limit)
-}
+func oneLine(value string, limit int) string { return plain.OneLine(value, limit) }
 
 // testName is a test's title as a testcase name: the receipt's title rules
 // (runner.TestTitle) rather than the redaction for output, so the name is the
 // one Playwright reports and joins with another report of the same suite.
 func testName(title string) string {
-	return bound(strings.Join(strings.Fields(xmlText(runner.TestTitle(title))), " "), maxNameBytes)
+	return bound(strings.Join(strings.Fields(plain.Printable(runner.TestTitle(title))), " "), maxNameBytes)
 }
 
-func bound(value string, limit int) string {
-	if len(value) <= limit {
-		return value
-	}
-	const ellipsis = "…"
-	cut := max(limit-len(ellipsis), 0)
-	for cut > 0 && !utf8.RuneStart(value[cut]) {
-		cut--
-	}
-	return value[:cut] + ellipsis
-}
+func bound(value string, limit int) string { return plain.Bound(value, limit) }
