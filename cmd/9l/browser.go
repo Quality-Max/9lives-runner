@@ -21,6 +21,7 @@ import (
 	"github.com/Quality-Max/9lives-runner/internal/assessment"
 	"github.com/Quality-Max/9lives-runner/internal/browsercheck"
 	"github.com/Quality-Max/9lives-runner/internal/realpath"
+	"github.com/Quality-Max/9lives-runner/internal/report/scanresult"
 	"github.com/Quality-Max/9lives-runner/internal/repro"
 )
 
@@ -336,7 +337,10 @@ func scanCommand(args []string, out, errOut io.Writer) int {
 	failOnNew := fs.Bool("fail-on-new", false, "exit 1 when the scan finds anything absent from --baseline")
 	failOn := fs.String("fail-on", "", "exit 1 when any finding is at or above this severity: "+strings.Join(severities, ", "))
 	budget := fs.String("weight-budget", "", "page-weight budget as NAME=VALUE pairs: total_bytes, request_count, render_blocking, image_bytes, script_bytes")
-	valued := map[string]bool{"--checks": true, "--max-links": true, "--format": true, "--min-severity": true, "--out": true, "--baseline": true, "--fail-on": true, "--weight-budget": true}
+	jsonPath := fs.String("json", "", "also write the versioned JSON result to this file")
+	junitPath := fs.String("junit", "", "also write a JUnit XML report to this file")
+	sarifPath := fs.String("sarif", "", "also write a SARIF 2.1.0 log to this file")
+	valued := map[string]bool{"--checks": true, "--max-links": true, "--format": true, "--min-severity": true, "--out": true, "--baseline": true, "--fail-on": true, "--weight-budget": true, "--json": true, "--junit": true, "--sarif": true}
 	page := addPageFlags(fs, valued)
 	timeout := page.timeout
 	if fs.Parse(flagsFirst(args, valued)) != nil {
@@ -350,12 +354,18 @@ func scanCommand(args []string, out, errOut io.Writer) int {
 		fmt.Fprintln(errOut, "9l: --fail-on-new needs --baseline to compare against")
 		return exitUsage
 	}
-	policy := scanPolicy{FailOn: *failOn, FailOnNew: *failOnNew}
+	policy := scanPolicy{FailOn: scanresult.Severity(*failOn), FailOnNew: *failOnNew}
 	// An explicitly empty value, such as an unset CI variable, must not turn the gate off.
-	failOnSet := false
-	fs.Visit(func(f *flag.Flag) { failOnSet = failOnSet || f.Name == "fail-on" })
-	if failOnSet && !slices.Contains(severities, *failOn) {
+	set := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	if set["fail-on"] && !slices.Contains(severities, *failOn) {
 		fmt.Fprintln(errOut, "9l: --fail-on must be one of "+strings.Join(severities, ", "))
+		return exitUsage
+	}
+	files, err := newScanFiles(map[string]string{"json": *jsonPath, "junit": *junitPath, "sarif": *sarifPath}, set,
+		scanPaths{out: *outPath, baseline: *baseline, storageState: *page.storageState, outJSON: *format == "json"})
+	if err != nil {
+		fmt.Fprintln(errOut, "9l:", err)
 		return exitUsage
 	}
 	root, err := workingRoot()
@@ -395,6 +405,10 @@ func scanCommand(args []string, out, errOut io.Writer) int {
 	if len(required) == 0 {
 		required = browsercheck.Checks
 	}
+	if err := files.prepare(); err != nil {
+		fmt.Fprintln(errOut, "9l:", err)
+		return exitUsage
+	}
 	response, err := browserCheck(request, root, *timeout, errOut)
 	var decision scanDecision
 	if err != nil {
@@ -402,12 +416,21 @@ func scanCommand(args []string, out, errOut io.Writer) int {
 	} else {
 		decision = decideScan(policy, required, *maxLinks == 0, response.Result)
 	}
+	scope := scan.scope()
+	var document scanresult.Document
 	if decision.usable {
-		response = decision.annotate(response, *format)
-	} else {
-		response = decision.emptyReport(fs.Arg(0), *format)
+		if document, response, err = decision.document(scope, response); err == nil {
+			response.Text = decision.annotate(response.Text, *format)
+		} else {
+			decision = incompleteScan(policy, required, errScanEvidence.Error())
+		}
 	}
-	if !decision.complete && *outPath != "" && *baseline != "" && sameFile(*outPath, *baseline) {
+	if !decision.usable {
+		document, response.Result = decision.emptyDocument(scope, fs.Arg(0))
+		response.Text = decision.emptyReport(fs.Arg(0), *format)
+	}
+	code := files.write(decision, document, response.Result, *baseline, errOut)
+	if !decision.complete && *outPath != "" && *baseline != "" && samePath(*outPath, *baseline) {
 		fmt.Fprintln(errOut, "9l: --out names the baseline, which an incomplete scan does not replace")
 	} else if writeReport(response, *format == "json", *outPath, out, errOut) != nil {
 		return exitIncomplete
@@ -415,7 +438,7 @@ func scanCommand(args []string, out, errOut io.Writer) int {
 	if decision.Verdict != scanPass || *outPath != "" {
 		fmt.Fprintln(errOut, "9l: scan", decision.summary())
 	}
-	return decision.exitCode()
+	return code
 }
 
 func inspectCommand(args []string, out, errOut io.Writer) int {
@@ -469,6 +492,10 @@ func inspectCommand(args []string, out, errOut io.Writer) int {
 	pageArgs, err := page.arguments(fs.Arg(0))
 	if err != nil {
 		fmt.Fprintln(errOut, "9l:", err)
+		return exitUsage
+	}
+	if *outPath != "" && pageArgs.StorageStatePath != "" && samePath(*outPath, pageArgs.StorageStatePath) {
+		fmt.Fprintln(errOut, "9l: --out names the storage state")
 		return exitUsage
 	}
 	inspect := inspectArguments{pageArguments: pageArgs, Format: *format}
@@ -615,15 +642,24 @@ func browserCheck(request browsercheck.Request, root string, timeout time.Durati
 	return response, err
 }
 
+func indentedJSON(raw json.RawMessage) ([]byte, error) {
+	var indented bytes.Buffer
+	if err := json.Indent(&indented, raw, "", "  "); err != nil {
+		return nil, err
+	}
+	indented.WriteByte('\n')
+	return indented.Bytes(), nil
+}
+
 func writeReport(response browsercheck.Response, asJSON bool, outPath string, out, errOut io.Writer) error {
 	text := response.Text
 	if asJSON {
-		var indented bytes.Buffer
-		if err := json.Indent(&indented, response.Result, "", "  "); err != nil {
+		indented, err := indentedJSON(response.Result)
+		if err != nil {
 			fmt.Fprintln(errOut, "9l: the browser check returned an unreadable result")
 			return err
 		}
-		text = indented.String()
+		text = string(indented)
 	}
 	if !strings.HasSuffix(text, "\n") {
 		text += "\n"
@@ -632,7 +668,9 @@ func writeReport(response browsercheck.Response, asJSON bool, outPath string, ou
 		_, err := io.WriteString(out, text)
 		return err
 	}
-	if err := os.WriteFile(outPath, []byte(text), 0o644); err != nil {
+	// A new file is private: the report can quote a page behind a login. An
+	// existing file keeps its mode.
+	if err := os.WriteFile(outPath, []byte(text), 0o600); err != nil {
 		fmt.Fprintln(errOut, "9l: report could not be written:", outPath)
 		return err
 	}

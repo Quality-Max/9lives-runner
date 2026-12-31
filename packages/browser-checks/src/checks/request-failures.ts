@@ -276,6 +276,7 @@ function describe(request: FailedRequest, pageUrl: string): { key: unknown[]; va
     finding: {
       severity: texts.length > 0 ? 'high' : 'medium',
       category: served ? 'console' : 'network',
+      rule: served ? 'console/http-error' : 'network/request-failed',
       message,
       url,
       evidence,
@@ -341,6 +342,7 @@ export function failedRequestFindings(failed: readonly FailedRequest[], pageUrl:
     {
       severity: omitted[0].severity,
       category: 'network',
+      rule: 'network/more-failed-requests',
       message: OMITTED_REQUESTS_MESSAGE,
       occurrences: omitted.reduce((sum, finding) => sum + (finding.occurrences ?? 1), 0),
       repro: `1. Open ${pageUrl}\n2. Open DevTools → Network\n3. Filter for failed requests`,

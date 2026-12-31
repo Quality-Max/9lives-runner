@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/Quality-Max/9lives-runner/internal/browsercheck"
+	"github.com/Quality-Max/9lives-runner/internal/report/scanresult"
 )
 
 // Reading a scan result, whether the helper just returned it or a baseline
@@ -64,7 +65,7 @@ type scanEvidence struct {
 // names without regard to case and keeps the last of several, so another
 // spelling of one could replace it.
 var scanFieldNames = []string{
-	"version", "verdict", "verdictReasons", "policy", "checks", "coverage", "complete", "page", "served", "httpStatus", "loaded", "networkIdle",
+	"version", "tool", "verdict", "verdictReasons", "policy", "violations", "summary", "limitations", "scope", "url", "score", "rule", "checks", "coverage", "complete", "page", "served", "httpStatus", "loaded", "networkIdle",
 	"check", "status", "reason", "limits", "total", "examined", "findingCount", "findings", "id", "severity", "category", "message", "delta", "new", "unchanged", "fixed", "notCompared",
 }
 
@@ -138,7 +139,7 @@ func readScanEvidence(data []byte) (scanEvidence, error) {
 		if !finding.valid() || finding.ID == nil || ids[*finding.ID] != nil {
 			return evidence, errScanEvidence
 		}
-		if status := statuses[checkForCategory(finding.Category)]; status == "" || status == "not_run" {
+		if status := statuses[scanresult.CheckOf(finding.Category)]; status == "" || status == "not_run" {
 			return evidence, errScanEvidence
 		}
 		ids[*finding.ID] = finding
@@ -234,21 +235,13 @@ func (e scanEvidence) deltaAgrees(current map[string]*scanFinding) bool {
 		fixed bool
 	}{{*e.Delta.Fixed, true}, {e.Delta.NotCompared, false}} {
 		for _, finding := range group.items {
-			if !finding.valid() || finding.ID == nil || compared[*finding.ID] || covered[checkForCategory(finding.Category)] != group.fixed {
+			if !finding.valid() || finding.ID == nil || compared[*finding.ID] || covered[scanresult.CheckOf(finding.Category)] != group.fixed {
 				return false
 			}
 			compared[*finding.ID] = true
 		}
 	}
 	return true
-}
-
-// checkForCategory names the check that produces findings of a category.
-func checkForCategory(category string) string {
-	if category == "network" || category == "telemetry" {
-		return "console"
-	}
-	return category
 }
 
 // coverageReason matches the reasons the helper gives for an unfinished check.
@@ -273,6 +266,119 @@ func safeCoverageReason(reason string) string {
 	return "did not complete"
 }
 
+// coverageLimit matches the limits the helper declares. Like the reasons they
+// hold no page content, and anything else is not repeated.
+var coverageLimit = regexp.MustCompile(`^(?:` + strings.Join([]string{
+	`the browser named no Largest Contentful Paint candidate, so LCP was not graded`,
+	`some responses did not disclose their size, so byte totals are a lower bound`,
+	`[0-9]{1,9} of [0-9]{1,9} links checked \(max_links [0-9]{1,3}\)`,
+	`[0-9]{1,9} not requested because they look like they sign out or change data`,
+	`[0-9]{1,9} gave no HTTP answer and are reported as findings`,
+}, "|") + `)$`)
+
+const (
+	excludedReason = "max_links is 0"
+	unknownLimit   = "a limit applied that this 9l does not recognize"
+)
+
+// safeCoverage returns a result whose reasons and limits are only those the
+// helper is known to write, with its coverage, and whether any other text was
+// withheld. A result without such text keeps its bytes.
+func safeCoverage(result json.RawMessage) (json.RawMessage, scanresult.Coverage, bool, error) {
+	var coverage scanresult.Coverage
+	start, end, err := memberSpan(result, "coverage")
+	if err != nil {
+		return nil, coverage, false, err
+	}
+	decoder := json.NewDecoder(bytes.NewReader(result[start:end]))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&coverage) != nil {
+		return nil, coverage, false, errScanEvidence
+	}
+	withheld := false
+	for index := range coverage.Checks {
+		check := &coverage.Checks[index]
+		reason := check.Reason
+		switch check.Status {
+		case scanresult.Unfinished:
+			reason = safeCoverageReason(reason)
+		case scanresult.NotRun:
+			reason = excludedReason
+		}
+		withheld = withheld || reason != check.Reason
+		check.Reason = reason
+		var limits []string
+		for _, limit := range check.Limits {
+			if !coverageLimit.MatchString(limit) {
+				limit, withheld = unknownLimit, true
+			}
+			limits = append(limits, limit)
+		}
+		check.Limits = uniqueStrings(limits)
+	}
+	if !withheld {
+		return result, coverage, false, nil
+	}
+	clean, err := json.Marshal(coverage)
+	if err != nil {
+		return nil, coverage, false, err
+	}
+	return slices.Concat(result[:start], clean, result[end:]), coverage, true, nil
+}
+
+// memberSpan finds the value of a top-level member of the object in data.
+func memberSpan(data []byte, name string) (int, int, error) {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	if token, err := decoder.Token(); err != nil || token != json.Delim('{') {
+		return 0, 0, errScanEvidence
+	}
+	for decoder.More() {
+		key, err := decoder.Token()
+		var value json.RawMessage
+		if err != nil || decoder.Decode(&value) != nil {
+			return 0, 0, errScanEvidence
+		}
+		if key == name {
+			end := int(decoder.InputOffset())
+			return end - len(value), end, nil
+		}
+	}
+	return 0, 0, errScanEvidence
+}
+
+// coverageText replaces the coverage section of a Markdown report with one
+// written from coverage. The issue format has no such section and names only
+// the unfinished checks. The helper escapes line breaks in page text, so the
+// first line that starts like the section is the section.
+func coverageText(text string, coverage scanresult.Coverage) string {
+	const heading = "**Coverage:** "
+	lines := strings.Split(text, "\n")
+	start := slices.IndexFunc(lines, func(line string) bool { return strings.HasPrefix(line, heading) })
+	if start < 0 {
+		return text
+	}
+	end := start + 1
+	for end < len(lines) && (lines[end] == "" || strings.HasPrefix(lines[end], "- ")) {
+		end++
+	}
+	section := []string{lines[start], ""}
+	for _, check := range coverage.Checks {
+		switch check.Status {
+		case scanresult.Unfinished:
+			section = append(section, "- "+check.Check+": incomplete: "+check.Reason)
+		case scanresult.NotRun:
+			section = append(section, "- "+check.Check+": not run: "+check.Reason)
+		}
+		for _, limit := range check.Limits {
+			section = append(section, "- "+check.Check+": "+limit)
+		}
+	}
+	if len(section) > 2 {
+		section = append(section, "")
+	}
+	return strings.Join(slices.Concat(lines[:start], section, lines[end:]), "\n")
+}
+
 // checkBaseline refuses a document that cannot be compared with a scan, before
 // a browser starts. Treating one as an empty baseline would misreport every
 // comparison. A result written before coverage existed, by 9l or by the
@@ -289,7 +395,7 @@ func checkBaseline(data []byte) error {
 	}
 	if raw, ok := fields["version"]; ok {
 		var version *int
-		if json.Unmarshal(raw, &version) != nil || version == nil || *version != MCPToolResultVersion {
+		if json.Unmarshal(raw, &version) != nil || version == nil || (*version != MCPToolResultVersion && *version != scanresult.Version) {
 			return toolError{"baseline has an unsupported result version; create it again with this 9l"}
 		}
 	}

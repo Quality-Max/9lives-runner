@@ -309,6 +309,7 @@ Healing runs the failing spec, verifies a selector-only candidate in an isolated
 9l scan http://localhost:3000/ --allow-private-network --format json --out scan.json
 9l scan http://localhost:3000/ --allow-private-network --fail-on high
 9l scan http://localhost:3000/ --allow-private-network --baseline scan.json --fail-on-new
+9l scan http://localhost:3000/ --allow-private-network --json scan.json --junit scan.xml --sarif scan.sarif  # one page load, every report
 9l scan https://example.com --weight-budget total_bytes=500000,request_count=40
 9l inspect http://localhost:3000/login --allow-private-network
 9l inspect http://localhost:3000/account --allow-private-network \

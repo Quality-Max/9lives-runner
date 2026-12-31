@@ -1,3 +1,4 @@
+import type { RuleId } from '../rules';
 import type { Finding } from '../common';
 import type { VitalsSignal } from './signals';
 
@@ -56,6 +57,7 @@ export type VitalsMetrics = VitalsSignal & {
 
 type Threshold = {
   key: 'lcpMs' | 'clsScore' | 'fcpMs' | 'ttfbMs';
+  rule: RuleId;
   label: string;
   good: number;
   poor: number;
@@ -67,6 +69,7 @@ type Threshold = {
 const THRESHOLDS: Threshold[] = [
   {
     key: 'lcpMs',
+    rule: 'performance/largest-contentful-paint',
     label: 'Largest Contentful Paint',
     good: 2500,
     poor: 4000,
@@ -75,6 +78,7 @@ const THRESHOLDS: Threshold[] = [
   },
   {
     key: 'clsScore',
+    rule: 'performance/cumulative-layout-shift',
     label: 'Cumulative Layout Shift',
     good: 0.1,
     poor: 0.25,
@@ -83,6 +87,7 @@ const THRESHOLDS: Threshold[] = [
   },
   {
     key: 'ttfbMs',
+    rule: 'performance/time-to-first-byte',
     label: 'Time to First Byte',
     good: 800,
     poor: 1800,
@@ -91,6 +96,7 @@ const THRESHOLDS: Threshold[] = [
   },
   {
     key: 'fcpMs',
+    rule: 'performance/first-contentful-paint',
     label: 'First Contentful Paint',
     good: 1800,
     poor: 3000,
@@ -129,6 +135,7 @@ export function analyzeVitals(sample: VitalsSignal, pageUrl: string): { findings
     findings.push({
       severity: poor ? (value > threshold.poor * 2 ? 'high' : 'medium') : 'low',
       category: 'performance',
+      rule: threshold.rule,
       message: `${threshold.label} is ${threshold.format(value)} (${poor ? 'poor' : 'needs improvement'}; good is ${threshold.format(threshold.good)} or less).`,
       evidence: { value, good: threshold.good, poor: threshold.poor },
       repro: `1. Open ${pageUrl} in an incognito window\n2. Open DevTools → Lighthouse or Performance\n3. Reload with an empty cache and read ${threshold.label}`,

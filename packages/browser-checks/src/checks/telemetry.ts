@@ -1,3 +1,5 @@
+import type { RuleId } from '../rules';
+
 /**
  * Recognise the request shapes that telemetry and analytics SDKs use for their
  * own transport.
@@ -208,7 +210,7 @@ export function describeTelemetryFailure(
   signature: TelemetrySignature,
   displayUrl: string,
   failure: string
-): { severity: 'medium'; category: 'telemetry'; message: string; url: string; evidence: unknown; suggestion: string } {
+): { severity: 'medium'; category: 'telemetry'; rule: RuleId; message: string; url: string; evidence: unknown; suggestion: string } {
   const credential = signature.credential;
   const quoted = credential
     ? `${credential.param}=${isQuotable(credential.value) ? credential.value : '[REDACTED]'}`
@@ -217,6 +219,7 @@ export function describeTelemetryFailure(
   return {
     severity: 'medium',
     category: 'telemetry',
+    rule: signature.placeholderCredential ? 'telemetry/placeholder-credential' : 'telemetry/request-failed',
     message: signature.placeholderCredential
       ? `${signature.name} is initialized with a placeholder credential and its requests fail.`
       : `${signature.name} telemetry requests fail on this page.`,

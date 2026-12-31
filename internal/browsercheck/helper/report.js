@@ -3,6 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.meter = meter;
 exports.renderIssues = renderIssues;
 exports.renderReport = renderReport;
+exports.inlineText = inlineText;
 exports.cell = cell;
 exports.codeSpan = codeSpan;
 exports.renderInspectReport = renderInspectReport;
@@ -59,19 +60,47 @@ function coverageLines(coverage) {
     const lines = [`**Coverage:** ${coverage.complete ? '' : '⚠️ incomplete, '}${completed} of ${coverage.checks.length} checks completed`, ''];
     const details = coverage.checks.flatMap((entry) => {
         const status = entry.status === 'completed' ? [] : [`${entry.status === 'not_run' ? 'not run' : 'incomplete'}: ${entry.reason ?? 'no reason recorded'}`];
-        return [...status, ...(entry.limits ?? [])].map((detail) => `- ${entry.check}: ${detail}`);
+        return [...status, ...(entry.limits ?? [])].map((detail) => `- ${entry.check}: ${inlineText(detail)}`);
     });
     if (details.length > 0)
         lines.push(...details, '');
     return lines;
 }
+/** How many findings of each kind the comparison lists by name; the rest are counted. */
+const MAX_DELTA_ITEMS = 10;
+/**
+ * What changed since the baseline. Accepted findings are the ones the baseline
+ * already had: known and still there. Those the scan could not compare are
+ * listed apart, because they are not known to be fixed.
+ */
+function deltaLines(delta) {
+    if (!delta)
+        return [];
+    const lines = [`**Since baseline:** ${delta.verdict}`, ''];
+    const groups = [
+        ['New', delta.new],
+        ['Fixed', delta.fixed],
+        ['Accepted', delta.unchanged],
+        ['Not compared', delta.notCompared ?? []],
+    ];
+    for (const [label, items] of groups) {
+        for (const item of items.slice(0, MAX_DELTA_ITEMS)) {
+            lines.push(`- ${label}: ${inlineText(item.message)}${item.url ? ` (${codeSpan(item.url)})` : ''}`);
+        }
+        if (items.length > MAX_DELTA_ITEMS)
+            lines.push(`- ${label}: …and ${items.length - MAX_DELTA_ITEMS} more`);
+    }
+    if (groups.some(([, items]) => items.length > 0))
+        lines.push('');
+    return lines;
+}
 /** A finding's URL lines: the one URL it has, or the list a grouped finding carries. */
 function urlLines(finding) {
     if (finding.url)
-        return [`\`${finding.url}\``];
+        return [codeSpan(finding.url)];
     if (!finding.urls?.length)
         return [];
-    const lines = finding.urls.map((url) => `- \`${url}\``);
+    const lines = finding.urls.map((url) => `- ${codeSpan(url)}`);
     if (finding.omittedUrls)
         lines.push(`- …and ${finding.omittedUrls} more`);
     return lines;
@@ -92,9 +121,9 @@ function worstSeverity(findings) {
 function reproBlock(repro) {
     // Multi-line repros are DevTools step lists; one-liners are shell commands.
     if (repro.includes('\n')) {
-        return `**Reproduce:**\n\n${repro}\n`;
+        return `**Reproduce:**\n\n${repro.split('\n').map(inlineMarkdown).join('\n')}\n`;
     }
-    return `**Reproduce:**\n\n\`\`\`bash\n${repro}\n\`\`\`\n`;
+    return `**Reproduce:**\n\n\`\`\`bash\n${repro.replaceAll('```', '` ` `')}\n\`\`\`\n`;
 }
 /** Render measured values that are context rather than defects. */
 function measurementLines(metrics) {
@@ -116,12 +145,12 @@ function measurementLines(metrics) {
         rows.push(`| Page transfer | ${(0, signals_1.formatBytes)(weight.totalBytes)}${qualifier} across ${weight.requestCount} requests |`);
         const thirdParty = weight.thirdPartyOrigins.filter((origin) => origin.bytes > 0).slice(0, 3);
         if (thirdParty.length > 0) {
-            const summary = thirdParty.map((origin) => `${origin.host} ${(0, signals_1.formatBytes)(origin.bytes)}`).join(', ');
+            const summary = thirdParty.map((origin) => `${cell(inlineText(origin.host))} ${(0, signals_1.formatBytes)(origin.bytes)}`).join(', ');
             rows.push(`| Heaviest third parties | ${summary} |`);
         }
         const slowest = weight.slowestRequests[0];
         if (slowest) {
-            rows.push(`| Slowest request | ${slowest.durationMs}ms — ${slowest.url} |`);
+            rows.push(`| Slowest request | ${slowest.durationMs}ms — ${cell(inlineText(slowest.url))} |`);
         }
     }
     const lines = ['---', '', '## Measurements', '', '| Metric | Value |', '|--------|-------|', ...rows, ''];
@@ -228,6 +257,10 @@ function renderReport(result, opts = {}) {
     const lines = [];
     lines.push(`# QA Scan — ${host(result.url)}`);
     lines.push('');
+    // What changed and what was not checked come first: they decide whether the
+    // grade and the tables below mean anything.
+    lines.push(...deltaLines(result.delta));
+    lines.push(...coverageLines(result.coverage));
     lines.push(`**Grade: ${GRADE_EMOJI[grade]} ${grade}  (${result.score} / 100)**   ·   ` +
         `${result.findingCount} ${result.findingCount === 1 ? 'issue' : 'issues'} found   ·   scanned ${date}`);
     lines.push('');
@@ -235,26 +268,6 @@ function renderReport(result, opts = {}) {
     lines.push('');
     lines.push(`_${scoringLine(scoring)}_`);
     lines.push('');
-    lines.push(...coverageLines(result.coverage));
-    // The verdict goes above the tables: when a baseline was supplied, "did this
-    // change introduce anything?" is the question the reader came with.
-    if (result.delta) {
-        lines.push(`**Since baseline:** ${result.delta.verdict}`);
-        lines.push('');
-        const bullets = [
-            ['New', result.delta.new],
-            ['Fixed', result.delta.fixed],
-        ];
-        for (const [label, items] of bullets) {
-            for (const item of items.slice(0, 10)) {
-                lines.push(`- ${label}: ${item.message}${item.url ? ` (\`${item.url}\`)` : ''}`);
-            }
-            if (items.length > 10)
-                lines.push(`- ${label}: …and ${items.length - 10} more`);
-        }
-        if (result.delta.new.length > 0 || result.delta.fixed.length > 0)
-            lines.push('');
-    }
     // Category summary table — one row per check that actually ran, with a bar scaled to the noisiest
     // category so the shape of the result is readable before any row is.
     const counts = CHECK_META.filter((meta) => ranThese.has(meta.check)).map((meta) => ({
@@ -287,22 +300,22 @@ function renderReport(result, opts = {}) {
             lines.push('---');
             lines.push('');
             const times = f.occurrences && f.occurrences > 1 ? ` (seen ${f.occurrences} times)` : '';
-            lines.push(`## ${SEVERITY_EMOJI[f.severity]} ${f.severity} · ${f.message}${times}`);
+            lines.push(`## ${SEVERITY_EMOJI[f.severity]} ${f.severity} · ${inlineText(f.message)}${times}`);
             lines.push(...urlLines(f));
             if (f.selector)
-                lines.push(`Selector: \`${f.selector}\``);
+                lines.push(`Selector: ${codeSpan(f.selector)}`);
             lines.push('');
             if (f.repro) {
                 lines.push(reproBlock(f.repro));
             }
             if (f.suggestion) {
-                lines.push(`**Fix:** ${f.suggestion}`);
+                lines.push(`**Fix:** ${inlineMarkdown(f.suggestion)}`);
                 lines.push('');
             }
         }
     }
     if (result.screenshotPath) {
-        lines.push(`Screenshot: \`${result.screenshotPath}\``);
+        lines.push(`Screenshot: ${codeSpan(result.screenshotPath)}`);
         lines.push('');
     }
     lines.push('---');
@@ -318,6 +331,36 @@ const STABILITY_EMOJI = {
     none: '🔴',
 };
 const STABILITY_RANK = { stable: 0, acceptable: 1, fragile: 2, none: 3 };
+/**
+ * Page text as one line of plain Markdown text. A page chooses its console
+ * messages, so without this one could add a heading, an image, a link or HTML
+ * to a CI summary, or mention someone. Control and direction-changing
+ * characters are dropped.
+ */
+function inlineText(value) {
+    return value
+        .replace(/\s+/g, ' ')
+        .replace(/[\u0000-\u001f\u007f-\u009f\u200b\u200e\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g, '')
+        .trim()
+        .replace(/[\\`*[\]<>]/g, '\\$&')
+        .replace(/&(?=#|\w)/g, '&amp;')
+        .replace(/(^|[^\w`])@(?=\w)/g, '$1&#64;');
+}
+/**
+ * The same for text this package wrote around page text: simple code spans,
+ * such as a selector in a reproduction step, stay code spans.
+ */
+function inlineMarkdown(value) {
+    return value
+        .split(/((?<!`)`[^`\n]+`(?!`))/)
+        .map((part, index) => {
+        if (index % 2 === 1)
+            return part;
+        const text = inlineText(part);
+        return text && `${/^\s/.test(part) ? ' ' : ''}${text}${/\s$/.test(part) ? ' ' : ''}`;
+    })
+        .join('');
+}
 /** Escape a value for a Markdown table cell without breaking its code span. */
 function cell(value) {
     return value.replaceAll('|', '\\|').replaceAll('\n', ' ');

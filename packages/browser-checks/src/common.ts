@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { assertNodeRunsPlaywright, browserInstallCommand, playwrightCommand } from './doctor';
 import type { Browser, BrowserContext, BrowserType, Page, Request, Response } from 'playwright';
+import type { RuleId } from './rules';
 import { SAFE_REJECTION, assertSafeNetworkUrl, type NetworkPolicyOptions } from './network-policy';
 import { startPolicyProxy } from './policy-proxy';
 
@@ -18,6 +19,8 @@ export type Severity = 'critical' | 'high' | 'medium' | 'low' | 'info';
 export type Finding = {
   severity: Severity;
   category: string;
+  /** The kind of problem, the same on every page. Results written before it existed have none. */
+  rule: RuleId;
   message: string;
   evidence?: unknown;
   url?: string;
