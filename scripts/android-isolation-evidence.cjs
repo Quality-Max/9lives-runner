@@ -46,10 +46,19 @@ function assertIsolationState(tests, layers, terminals, mode) {
   const failed = terminals.filter(f => f.status === 'failed').map(f => f.testId);
   const records = layers ?? [];
   assert.deepEqual(records.map(l => l.testId).sort(), [...failed].sort(), 'isolation: one layer record per deliberate failure');
-  for (const {operation, reason, layer, control} of records) {
-    assert.deepEqual({operation, reason, layer, control}, {operation: 'assert-text', reason: 'assertion_failed', layer: 'app', control: 'present'},
-      'isolation: a deliberate failure must read a session status still on screen');
-  }
+  // Each refusal names what was missing: a control that left the screen, a
+  // last read the device never completed (the control may well be there; an
+  // `unread` one was not looked up again, which is not absence), or
+  // a layer other than the app.
+  terminals.forEach(({testId}, index) => {
+    const record = records.find(l => l.testId === testId);
+    if (!record) return;
+    const {operation, reason, layer, control, command, lookupBefore} = record, name = `isolation: test ${index + 1}`;
+    assert.deepEqual({operation, reason, control}, {operation: 'assert-text', reason: 'assertion_failed', control: 'present'},
+      `${name} must fail on a session status still on screen (control ${control})`);
+    assert.deepEqual({command, lookupBefore}, {command: 'none', lookupBefore: 'ok'}, `${name} must fail on a completed read, not a failed command`);
+    assert.equal(layer, 'app', `${name} must fail in the app layer`);
+  });
   // An activity Android recreates draws the same stored session again.
   const signIn = ['drawn out', 'click sign-in'];
   const expected = [

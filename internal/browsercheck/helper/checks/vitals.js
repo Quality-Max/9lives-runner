@@ -51,6 +51,7 @@ function readVitals() {
 const THRESHOLDS = [
     {
         key: 'lcpMs',
+        rule: 'performance/largest-contentful-paint',
         label: 'Largest Contentful Paint',
         good: 2500,
         poor: 4000,
@@ -59,6 +60,7 @@ const THRESHOLDS = [
     },
     {
         key: 'clsScore',
+        rule: 'performance/cumulative-layout-shift',
         label: 'Cumulative Layout Shift',
         good: 0.1,
         poor: 0.25,
@@ -67,6 +69,7 @@ const THRESHOLDS = [
     },
     {
         key: 'ttfbMs',
+        rule: 'performance/time-to-first-byte',
         label: 'Time to First Byte',
         good: 800,
         poor: 1800,
@@ -75,6 +78,7 @@ const THRESHOLDS = [
     },
     {
         key: 'fcpMs',
+        rule: 'performance/first-contentful-paint',
         label: 'First Contentful Paint',
         good: 1800,
         poor: 3000,
@@ -111,6 +115,7 @@ function analyzeVitals(sample, pageUrl) {
         findings.push({
             severity: poor ? (value > threshold.poor * 2 ? 'high' : 'medium') : 'low',
             category: 'performance',
+            rule: threshold.rule,
             message: `${threshold.label} is ${threshold.format(value)} (${poor ? 'poor' : 'needs improvement'}; good is ${threshold.format(threshold.good)} or less).`,
             evidence: { value, good: threshold.good, poor: threshold.poor },
             repro: `1. Open ${pageUrl} in an incognito window\n2. Open DevTools → Lighthouse or Performance\n3. Reload with an empty cache and read ${threshold.label}`,

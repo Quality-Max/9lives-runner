@@ -21,12 +21,12 @@ runner and its contract versions before decoding anything else:
   "cliVersion": "0.12.1",
   "contracts": {
     "driver": 1, "plan": 1, "runResult": 2, "runStatus": 2, "receipt": 2,
-    "progressEvent": 1, "assess": 3, "assessSuite": 1, "runRepeat": 1,
+    "progressEvent": 1, "assess": 3, "assessSuite": 1, "runRepeat": 1, "scanResult": 1, "envInspect": 1,
     "executionReceipt": "execution-receipt/1.0", "engine": "9l.engine/1"
   },
   "commands": [
     "plan", "run", "status", "result", "cancel", "assess", "provenance", "prove",
-    "confirm", "tier1", "heal-native", "heal", "mcp", "scan", "inspect",
+    "confirm", "tier1", "heal-native", "heal", "mcp", "scan", "inspect", "env",
     "doctor", "driver", "version", "update", "star", "meter"
   ]
 }
@@ -318,7 +318,8 @@ a result that is not complete as passed. See [cli.md](cli.md).
 JSON Schemas (draft 2020-12) are generated from the Go output types and
 checked by `go test ./cmd/9l`. Separately, `npm run smoke:contracts` uses
 Python `jsonschema==4.26.0` to validate real CLI, receipt and event documents
-against every schema below except `run-repeat`, and rejects invalid version, outcome, required
+against the schemas below except `run-repeat`. It validates `9l scan --sarif`
+against the OASIS SARIF 2.1.0 schema and rejects invalid version, outcome, required
 field, receipt status and attribution-count mutations and mistyped goal
 decision `requests` and `model` fields. CI requires this
 independent validation in the SDK job:
@@ -333,6 +334,7 @@ independent validation in the SDK job:
 | `receipt.json` | [receipt.schema.json](contracts/receipt.schema.json) |
 | `events.jsonl` line | [progress-event.schema.json](contracts/progress-event.schema.json) |
 | `9l run --repeat N --format json`, and `repeats/<batchId>.json` in the receipt directory | [run-repeat.schema.json](contracts/run-repeat.schema.json) |
+| `9l scan --format json` or `--json <file>` | [scan-result.schema.json](contracts/scan-result.schema.json) |
 | `9l assess` on one spec | [assess.schema.json](contracts/assess.schema.json) |
 | `9l assess` on several specs, a directory or a pattern | [assess-suite.schema.json](contracts/assess-suite.schema.json) |
 | `9l env inspect --format json` (experimental) | [env-inspect.schema.json](contracts/env-inspect.schema.json) |
@@ -348,6 +350,19 @@ with `--format json`. `9l version` lists none of them:
 [lifecycle record](contracts/app-environment.schema.json). Unlike the outputs
 above they are closed: an unknown member is an error, and any new field needs
 a new version.
+
+The scan result is closed too, so a misspelled or foreign member is an error.
+Validate a document with the schema of the release in its `tool.version`: a
+later release may add an optional member and keep the version. `evidence`,
+`metrics`, `scoring` and the baseline's own findings in `delta.fixed` and
+`delta.notCompared` stay open. The schema also ties members to the verdict: a
+`PASS` has complete coverage and no violation, a `FAIL` names its violations.
+`--baseline` accepts version 1 and results written before the version existed,
+and refuses any other version with exit 2 rather than treating it as empty.
+The `scan_url` MCP tool returns the same observations without `tool`, `scope`,
+`summary`, `limitations`, `policy` or a verdict, so its JSON is not this
+document; it is accepted as a baseline. The `9l inspect` JSON has no published
+schema yet.
 
 Every top-level object carries an integer `version`, pinned with `const` in
 its schema and listed under `contracts` in `9l version --format json`.

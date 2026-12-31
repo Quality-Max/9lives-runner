@@ -77,7 +77,8 @@ func TestMCPBrowserToolArgumentsAreRefusedBeforeABrowserStarts(t *testing.T) {
 		{"inspect_screen", map[string]any{"platform": "android", "format": "issue"}, "format must be json or markdown"},
 		{"inspect_screen", map[string]any{"platform": "android", "timeout": 0}, "timeout must be at least 1 second"},
 		{"inspect_screen", map[string]any{"platform": "android", "url": page}, "invalid arguments for inspect_screen"},
-		{"generate_playwright_repro", map[string]any{"url": page, "output_path": "../x.spec.ts"}, "escapes the project root"},
+		{"generate_playwright_repro", map[string]any{"url": page, "output_path": "../x.spec.ts", "finding": map[string]any{"category": "console", "message": "boom"}}, "escapes the project root"},
+		{"generate_playwright_repro", map[string]any{"url": page, "goal": "buy a book"}, "a page or a goal alone"},
 	} {
 		payload, isError := h.toolCall(t, i+1, call.name, call.args)
 		if !isError || !strings.Contains(payload["error"].(string), call.want) {
@@ -99,7 +100,7 @@ func TestMCPGenerateReproWritesInsideTheWorkingDirectory(t *testing.T) {
 	if err != nil || !strings.Contains(string(written), "from '@9l/playwright'") || string(written) != payload["code"] {
 		t.Fatalf("written %q, %v", written, err)
 	}
-	if payload, isError = h.toolCall(t, 2, "generate_playwright_repro", map[string]any{"url": "https://example.com/", "output_path": "tests/boom.spec.ts"}); !isError || !strings.Contains(payload["error"].(string), "overwrite") {
+	if payload, isError = h.toolCall(t, 2, "generate_playwright_repro", map[string]any{"url": "https://example.com/", "finding": map[string]any{"category": "console", "message": "boom"}, "output_path": "tests/boom.spec.ts"}); !isError || !strings.Contains(payload["error"].(string), "overwrite") {
 		t.Fatalf("second write: %v", payload)
 	}
 }

@@ -65,6 +65,7 @@ function analyzeWeight(input) {
         findings.push({
             severity: totalBytes > budget.totalBytes * 2 ? 'high' : 'medium',
             category: 'weight',
+            rule: 'weight/total-bytes',
             message: `Page transfers ${(0, signals_1.formatBytes)(totalBytes)}, over the ${(0, signals_1.formatBytes)(budget.totalBytes)} budget.`,
             evidence: { totalBytes, budgetBytes: budget.totalBytes, totalBytesComplete, bytesByResourceType },
             repro: networkSteps,
@@ -75,6 +76,7 @@ function analyzeWeight(input) {
         findings.push({
             severity: input.resources.length > budget.requestCount * 2 ? 'medium' : 'low',
             category: 'weight',
+            rule: 'weight/request-count',
             message: `Page makes ${input.resources.length} requests, over the ${budget.requestCount} budget.`,
             evidence: { requestCount: input.resources.length, budgetRequests: budget.requestCount },
             repro: networkSteps,
@@ -85,6 +87,7 @@ function analyzeWeight(input) {
         findings.push({
             severity: 'medium',
             category: 'weight',
+            rule: 'weight/render-blocking',
             message: `${input.renderBlocking.length} render-blocking resources in <head>, over the ${budget.renderBlocking} budget.`,
             evidence: input.renderBlocking.map((item) => `${item.kind}: ${item.url}`).slice(0, 20),
             repro: `1. Open ${input.pageUrl}\n2. View source\n3. Count <head> scripts without async/defer and non-print stylesheets`,
@@ -97,6 +100,7 @@ function analyzeWeight(input) {
         findings.push({
             severity: 'medium',
             category: 'weight',
+            rule: 'weight/large-image',
             message: `${bigImages.length} image${bigImages.length === 1 ? ' exceeds' : 's exceed'} ${(0, signals_1.formatBytes)(budget.imageBytes)}.`,
             evidence: bigImages.slice(0, 20).map((resource) => `${resource.url} — ${(0, signals_1.formatBytes)((0, signals_1.transferBytes)(resource))}`),
             repro: networkSteps,
@@ -108,6 +112,7 @@ function analyzeWeight(input) {
         findings.push({
             severity: 'medium',
             category: 'weight',
+            rule: 'weight/large-script',
             message: `${bigScripts.length} script${bigScripts.length === 1 ? ' exceeds' : 's exceed'} ${(0, signals_1.formatBytes)(budget.scriptBytes)}.`,
             evidence: bigScripts.slice(0, 20).map((resource) => `${resource.url} — ${(0, signals_1.formatBytes)((0, signals_1.transferBytes)(resource))}`),
             repro: networkSteps,
@@ -125,6 +130,7 @@ function analyzeWeight(input) {
         findings.push({
             severity: 'medium',
             category: 'weight',
+            rule: 'weight/uncompressed',
             message: `${uncompressed.length} text resource${uncompressed.length === 1 ? ' is' : 's are'} served without compression.`,
             evidence: uncompressed.slice(0, 20).map((resource) => `${resource.url} — ${(0, signals_1.formatBytes)((0, signals_1.transferBytes)(resource))}`),
             repro: `1. Open ${input.pageUrl}\n2. Open DevTools → Network\n3. Check the content-encoding response header on the listed resources`,
@@ -136,6 +142,7 @@ function analyzeWeight(input) {
         findings.push({
             severity: 'medium',
             category: 'weight',
+            rule: 'weight/third-party-origin',
             message: `Third-party origin ${heaviestThirdParty.host} accounts for ${(0, signals_1.formatBytes)(heaviestThirdParty.bytes)} of page weight.`,
             evidence: thirdPartyOrigins,
             repro: `1. Open ${input.pageUrl}\n2. Open DevTools → Network\n3. Sort by size and filter to ${heaviestThirdParty.host}`,

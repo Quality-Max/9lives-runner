@@ -12,6 +12,7 @@ import (
 	"github.com/Quality-Max/9lives-runner/internal/appenv"
 	"github.com/Quality-Max/9lives-runner/internal/assessment"
 	"github.com/Quality-Max/9lives-runner/internal/contracttest"
+	"github.com/Quality-Max/9lives-runner/internal/report/scanresult"
 	"github.com/Quality-Max/9lives-runner/internal/runner"
 )
 
@@ -19,6 +20,9 @@ var contractEnums = map[reflect.Type][]string{
 	reflect.TypeFor[runner.ReceiptStatus]():      {"passed", "failed", "canceled", "timed_out", "error", "partial", "not_selected"},
 	reflect.TypeFor[runner.RunOutcome]():         {"passed", "failed", "incomplete", "empty"},
 	reflect.TypeFor[runner.VerificationResult](): {"verified", "contradicted", "unreachable", "not_run"},
+	reflect.TypeFor[scanresult.Verdict]():        {scanPass, scanFail, scanIncomplete},
+	reflect.TypeFor[scanresult.CheckStatus]():    {"completed", "incomplete", "not_run"},
+	reflect.TypeFor[scanresult.Severity]():       severities,
 	reflect.TypeFor[appenv.Platform]():           {"linux/amd64", "linux/arm64"},
 	reflect.TypeFor[appenv.StepKind]():           {"migrate", "seed"},
 	reflect.TypeFor[appenv.FileKind]():           {"dockerfile", "lockfile", "fixture", "smoke", "smoke-input"},
@@ -48,12 +52,44 @@ var publishedContracts = []struct {
 	{"assess", "9l assess <one spec> --format json", "Advisory single-file source assessment. Static findings do not establish executed assertion coverage.", reflect.TypeFor[assessment.Report](), assessment.ReportVersion, false},
 	{"run-repeat", "9l run --repeat N --format json", "Aggregate of a repeated run: pass rate, failure categories and the member run IDs. Each member is an ordinary run with its own result and receipts; outcome is passed only when every requested member ran and passed.", reflect.TypeFor[RepeatSummary](), RepeatSummaryVersion, false},
 	{"assess-suite", "9l assess <several specs|dir|glob> --format json", "Advisory combined assessment of several files.", reflect.TypeFor[assessment.SuiteReport](), assessment.SuiteVersion, false},
+	{"scan-result", "9l scan --format json", "One page scan: verdict, coverage, findings and their movement since a baseline. Validate a document with the schema of the release named in tool.version.", reflect.TypeFor[scanresult.Document](), scanresult.Version, true},
 	{"env-inspect", "9l env inspect --format json", "What a checkout says about preparing its application, and what a person must still decide. The draft is not a valid recipe and nothing in it is an approval. Source values that are not conventional are named, not repeated.", reflect.TypeFor[appenv.Inspection](), appenv.InspectionVersion, false},
 	{"app-environment-recipe", "Application environment recipe", "How to prepare one application under test. A document this schema accepts must still pass the rules in docs/app-environments.md.", reflect.TypeFor[appenv.Recipe](), appenv.RecipeVersion, true},
 	{"app-environment-approval", "Application environment approval", "The exact inputs a reviewer accepted for one provider and tenant. The record is not signed.", reflect.TypeFor[appenv.Approval](), appenv.ApprovalVersion, true},
 	{"app-environment-preparation", "Application environment preparation", "Immutable artifacts built under one approval.", reflect.TypeFor[appenv.Preparation](), appenv.PreparationVersion, true},
 	{"app-environment", "Application environment lifecycle record", "State, ownership and readiness evidence of one environment generation.", reflect.TypeFor[appenv.Environment](), appenv.EnvironmentVersion, true},
 }
+
+type object = map[string]any
+
+// contractRules tie the members of a scan result to its verdict.
+var contractRules = map[string][]any{"scan-result": {
+	object{
+		"if": object{"properties": object{"verdict": object{"const": scanPass}}},
+		"then": object{
+			"required": []string{"findings"},
+			"not":      object{"required": []string{"verdictReasons"}},
+			"properties": object{
+				"policy":   object{"not": object{"required": []string{"violations"}}},
+				"coverage": object{"properties": object{"complete": object{"const": true}}},
+			},
+		},
+		"else": object{"required": []string{"verdictReasons"}, "properties": object{"verdictReasons": object{"minItems": 1}}},
+	},
+	object{
+		"if": object{"properties": object{"verdict": object{"const": scanFail}}},
+		"then": object{
+			"required":   []string{"findings"},
+			"properties": object{"policy": object{"required": []string{"violations"}, "properties": object{"violations": object{"minItems": 1}}}},
+		},
+	},
+	// The members of a usable result come together or not at all.
+	object{
+		"if":   object{"required": []string{"findings"}},
+		"then": object{"required": []string{"findingCount", "score"}, "properties": object{"summary": object{"required": []string{"findings"}}}},
+		"else": object{"not": object{"anyOf": []any{object{"required": []string{"findingCount"}}, object{"required": []string{"score"}}, object{"required": []string{"delta"}}}}},
+	},
+}}
 
 // TestPublishedContractSchemasMatchOutputTypes regenerates every schema under
 // docs/contracts from the Go types. Set NINELIVES_UPDATE_CONTRACTS=1 to
@@ -66,6 +102,7 @@ func TestPublishedContractSchemasMatchOutputTypes(t *testing.T) {
 			want, err := contracttest.Schema(contract.root, contracttest.SchemaOptions{
 				ID:    "https://github.com/Quality-Max/9lives-runner/blob/main/docs/contracts/" + contract.file + ".schema.json",
 				Title: contract.title, Description: contract.description, Version: contract.version, Enums: contractEnums, Closed: contract.closed,
+				Open: []reflect.Type{reflect.TypeFor[scanresult.BaselineFinding]()}, Rules: contractRules[contract.file],
 			})
 			if err != nil {
 				t.Fatal(err)

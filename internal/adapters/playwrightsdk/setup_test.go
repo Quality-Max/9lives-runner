@@ -109,6 +109,43 @@ func TestUnclearGatewayAnswerIsBoundToTheGatewayPhase(t *testing.T) {
 	}
 }
 
+func TestRejectedDriverConfigurationIsSetupBeforeOpen(t *testing.T) {
+	record := func(change map[string]any) map[string]any {
+		s := map[string]any{"classification": "mismatch", "reason": "driver-configuration", "stage": "open"}
+		for k, value := range change {
+			s[k] = value
+		}
+		return s
+	}
+	for _, target := range []string{"android:finance", "ios:finance"} {
+		identity := owner
+		identity.Target = target
+		// The factory throws inside the fixture, so no target operation ran.
+		f := setupFrames(target, record(nil))
+		f[4]["category"] = "fixture"
+		delete(f[4], "operation")
+		v, err := New().ValidateAttempt(stream(f), identity)
+		if err != nil || len(v.TargetSetup) != 1 || v.FailureCount != 1 || len(v.FailedTests) != 1 {
+			t.Fatalf("%s: rejected configuration not recorded: %+v %v", target, v, err)
+		}
+		if got := v.FailedTests[0]; got.Class != runner.FailureSetup || got.Setup != runner.SetupMismatch || got.Step != "fixture" || got.Operation != "" || got.Layer != "" || got.Validate() != nil {
+			t.Fatalf("%s: rejected configuration reads as another failure: %+v", target, got)
+		}
+		for name, change := range map[string]map[string]any{
+			"a phase": {"phase": "artifact"}, "a recheck": {"stage": "recheck"}, "another class": {"classification": "unknown"},
+		} {
+			if _, err := New().ValidateAttempt(stream(setupFrames(target, record(change))), identity); err == nil {
+				t.Fatalf("%s: accepted a driver configuration with %s", target, name)
+			}
+		}
+	}
+	identity := owner
+	identity.Target = "web:finance"
+	if _, err := New().ValidateAttempt(stream(setupFrames("web:finance", record(nil))), identity); err == nil {
+		t.Fatal("web target accepted a native driver configuration")
+	}
+}
+
 func TestSetupClassificationRejectsPassingTestsUnlessRecovered(t *testing.T) {
 	identity := owner
 	identity.Target = "android-fake:finance"

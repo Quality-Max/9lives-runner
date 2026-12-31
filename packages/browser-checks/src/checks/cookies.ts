@@ -1,3 +1,4 @@
+import type { RuleId } from '../rules';
 import type { Finding } from '../common';
 import type { CookieSignal } from './signals';
 import { hostOf, identifyTracker, isThirdParty, type TrackerCategory } from './trackers';
@@ -71,6 +72,7 @@ export function analyzeCookies(input: CookieCheckInput): Finding[] {
   const applicationSteps = `1. Open ${input.pageUrl}\n2. Open DevTools → Application → Cookies\n3. Compare the flags on the listed cookies`;
 
   const group = (
+    rule: RuleId,
     matched: CookieSignal[],
     severity: Finding['severity'],
     message: (count: number) => string,
@@ -80,6 +82,7 @@ export function analyzeCookies(input: CookieCheckInput): Finding[] {
     findings.push({
       severity,
       category: 'cookies',
+      rule,
       message: message(matched.length),
       evidence: matched.map(describe),
       repro: applicationSteps,
@@ -88,6 +91,7 @@ export function analyzeCookies(input: CookieCheckInput): Finding[] {
   };
 
   group(
+    'cookies/samesite-none-without-secure',
     input.cookies.filter((cookie) => cookie.sameSite === 'None' && !cookie.secure),
     'high',
     (count) => `${count} cookie${count === 1 ? ' is' : 's are'} SameSite=None without Secure.`,
@@ -96,6 +100,7 @@ export function analyzeCookies(input: CookieCheckInput): Finding[] {
 
   if (isHttps) {
     group(
+      'cookies/missing-secure',
       input.cookies.filter((cookie) => !cookie.secure),
       'medium',
       (count) => `${count} cookie${count === 1 ? ' is' : 's are'} missing the Secure flag on an HTTPS page.`,
@@ -104,6 +109,7 @@ export function analyzeCookies(input: CookieCheckInput): Finding[] {
   }
 
   group(
+    'cookies/session-cookie-readable',
     input.cookies.filter((cookie) => SESSION_COOKIE.test(cookie.name) && !cookie.httpOnly),
     'medium',
     (count) => `${count} session or authentication cookie${count === 1 ? ' is' : 's are'} readable from JavaScript.`,
@@ -111,6 +117,7 @@ export function analyzeCookies(input: CookieCheckInput): Finding[] {
   );
 
   group(
+    'cookies/missing-httponly',
     input.cookies.filter((cookie) => !cookie.httpOnly && !SESSION_COOKIE.test(cookie.name)),
     'low',
     (count) => `${count} cookie${count === 1 ? ' is' : 's are'} missing HttpOnly.`,
@@ -118,6 +125,7 @@ export function analyzeCookies(input: CookieCheckInput): Finding[] {
   );
 
   group(
+    'cookies/missing-samesite',
     input.cookies.filter((cookie) => !cookie.sameSite),
     'low',
     (count) => `${count} cookie${count === 1 ? ' has' : 's have'} no explicit SameSite attribute.`,
@@ -126,6 +134,7 @@ export function analyzeCookies(input: CookieCheckInput): Finding[] {
 
   if (pageHost) {
     group(
+      'cookies/third-party-cookie',
       input.cookies.filter((cookie) => isThirdParty(cookie.domain.replace(/^\./, ''), pageHost)),
       'medium',
       (count) => `${count} third-party cookie${count === 1 ? ' is' : 's are'} set on this page.`,
@@ -138,6 +147,7 @@ export function analyzeCookies(input: CookieCheckInput): Finding[] {
     findings.push({
       severity: 'info',
       category: 'cookies',
+      rule: 'cookies/third-party-tracker',
       message: `${trackers.length} known third-party tracker${trackers.length === 1 ? '' : 's'} contacted during load.`,
       evidence: trackers.map((tracker) => `${tracker.name} — ${tracker.host} (${tracker.category})`),
       repro: `1. Open ${input.pageUrl}\n2. Open DevTools → Network\n3. Filter by the listed hosts`,
@@ -148,6 +158,7 @@ export function analyzeCookies(input: CookieCheckInput): Finding[] {
       findings.push({
         severity: 'high',
         category: 'cookies',
+        rule: 'cookies/tracker-before-consent',
         message: 'Trackers loaded before the consent banner was answered.',
         evidence: {
           consentBannerSelector: input.consentBanner.selector,

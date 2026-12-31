@@ -25,7 +25,9 @@ fixes:
 | `mixed_content` | HTTP subresources and form actions on an HTTPS page |
 | `weight` | Transfer bytes, request count, render-blocking resources, oversized and uncompressed assets |
 
-The Markdown report opens with the grade and the categories to fix first:
+The Markdown report opens with the verdict. With a baseline it then lists new,
+fixed, accepted and not compared findings, and then every check that did not
+finish. The grade and the categories to fix first follow:
 
 > **Grade: 🔴 F  (0 / 100)**   ·   15 issues found
 >
@@ -36,7 +38,7 @@ The Markdown report opens with the grade and the categories to fix first:
 > | Security headers | `██████████` 4 | 🟠 medium |
 
 `--baseline` compares against an earlier JSON result and reports new, fixed
-and unchanged findings, so a pipeline can fail only on regressions.
+and accepted findings (in the baseline and still there), so a pipeline can fail only on regressions.
 `9l inspect` returns the page's ranked locators (test id, role and label
 before text and position), each control's stability and a testability
 verdict. A page behind a login is checked with a Playwright storage-state
@@ -119,6 +121,91 @@ compared, so check that the baseline belongs to the same page. With `--out`
 naming the baseline file, a scan with incomplete coverage leaves that file
 unchanged, also when its verdict is `FAIL`. Reports name the kind of failure
 only; the full error text goes to stderr.
+
+## Reports for CI
+
+One scan can write every report, so all of them describe the same page load:
+
+```sh
+9l scan http://localhost:3000/ --allow-private-network --fail-on high --json scan.json --junit scan.xml --sarif scan.sarif
+```
+
+`--json`, `--junit` and `--sarif` are written next to the `--format` output.
+In GitHub Actions, append the Markdown report to the job summary. The step
+still fails with the scan's exit code, and the summary is kept:
+
+```sh
+9l scan http://localhost:3000/ --allow-private-network --fail-on high --json scan.json --junit scan.xml >> "$GITHUB_STEP_SUMMARY"
+```
+
+The JSON result is the contract
+([schema](contracts/scan-result.schema.json), version 1), and the other files
+are rendered from it. Beside the verdict, coverage and findings it has:
+
+- `tool`: the `9l` version and the browser helper's protocol version;
+- `scope`: what was asked for: viewport, link limit, weight budget, and
+  whether a storage state (`storageStateProvided`) or a baseline
+  (`baselineProvided`) was given. Neither says that a login or a comparison
+  succeeded; a comparison that took place is in `delta`;
+- `summary`: how many checks completed, did not finish or were not run, and
+  how many findings are new, accepted, fixed or not compared;
+- `policy.violations`: the `id` of each finding that breaks a policy;
+- `limitations`: what the result does not establish, in words. It says that
+  a page load was observed only when the page was served and loaded.
+
+The report files and `--out` must name different files. Both `scan` and
+`inspect` refuse to write a report to the `--storage-state` file.
+Only a JSON result may replace the baseline
+(`--format json --out` or `--json`). Links, `..` and directories that do not
+exist yet are resolved first, and a conflict exits 2 before anything is
+written or a browser starts. New files are readable by their owner only (mode
+0600). `--json`, `--junit` and `--sarif` always replace the file with such a
+file, while `--out` keeps the mode of an existing one.
+
+A `reason` or `limits` text that this `9l` does not know is replaced in every
+format, because it could quote an error message.
+
+Every finding has a `rule`, the kind of problem, such as
+`security_headers/content-security-policy`. It is the same on every page. The
+`id` names one instance and is what baselines compare. Accepted findings
+are not suppressed: they stay in every report, and `--fail-on` still counts them.
+
+| | JUnit | SARIF 2.1.0 |
+| --- | --- | --- |
+| Check completed | passing testcase `<check> check` | nothing, or a `note` for each limit |
+| Check excluded with `--max-links 0` | `<skipped>` | `note` notification |
+| Check does not apply, such as mixed content on an HTTP page | `<skipped>` | `note` result |
+| Check did not finish | `<error>` | `error` notification, `executionSuccessful: false` |
+| Finding that breaks a policy | its own `<failure>` | result with `violatesPolicy: true` |
+| Any other finding | listed in the check's `<system-out>` | result with `violatesPolicy: false` |
+| Fixed finding | not listed | counted in the run's `summary` |
+
+A JUnit file has a `<failure>` exactly when the verdict is `FAIL`, and an
+`INCOMPLETE` scan always has an `<error>`. SARIF maps `critical` and `high` to
+`error`, `medium` to `warning`, `low` and `info` to `note`, and keeps the
+original in `properties.severity`. `ruleId` is the rule,
+`partialFingerprints["9livesFinding/v1"]` the finding's `id`, and
+`baselineState` is `new` or `unchanged` with a baseline.
+
+SARIF results have only logical locations, the URL and the element, because a
+scan does not know the source file or line. GitHub code scanning
+[requires a `physicalLocation`](https://docs.github.com/en/code-security/reference/code-scanning/sarif-files/sarif-support),
+so do not upload this file there. Use the job summary or the JUnit file.
+
+On 2026-12-31 one `FAIL` scan with an unfinished, an excluded and an
+inapplicable check was read locally by these consumers, which counted what the
+JSON result states:
+
+| File | Consumer | Read |
+| --- | --- | --- |
+| JUnit | `mikepenz/action-junit-report` 6.7.1, its published bundle without a GitHub connection | 6 tests: 2 passed, 2 skipped, 2 failed (it counts errors as failed) |
+| JUnit | `junitparser` 4.0.2 | 6 tests, 1 failure, 1 error, 2 skipped |
+| SARIF | Microsoft SARIF Multitool 5.10.0, `validate` | no error or warning |
+| SARIF | `sarif-tools` 3.0.5, `summary` | 1 error, 2 notes |
+
+No upload to a hosted service was tested. The reports quote page text with
+known credential shapes removed; treat them like a screenshot of the page
+before you share them.
 
 ## Failed requests
 
@@ -229,11 +316,58 @@ A row or wrapper with no name of its own that holds other controls is not
 counted; the controls inside it are. Hidden elements and keyboard keys are
 skipped, and a field is named by its label or placeholder, never its value.
 
+## Reproduce a finding
+
+Over MCP, `generate_playwright_repro` turns one finding into a Playwright spec
+that applies the scan's rule to a fresh page load:
+
+| Category | The spec asserts | Refused |
+| --- | --- | --- |
+| `console` | The reported message is not logged. Numbers and long hexadecimal IDs outside URLs may differ, and URLs may carry the credentials, query or fragment the scan removed | Text that is only a redaction |
+| `console` for a failed resource, `network`, `telemetry` | No request with the reported URL and method fails or answers 400 or above. `telemetry` covers every method | Superseded prefetches; the count of unlisted requests; a redacted URL; requests that differ only in a hidden query or credential |
+| `links` | The page's links to the reported URL answer below 400 | Links the scan did not request |
+| `accessibility` | The element at the reported selector has its alt text, label, name or keyboard access; exactly one `h1` | |
+| `seo` | Title of 10 and description of 50 characters or more | |
+| `security_headers` | The response has the missing header | HSTS on an HTTP page |
+| `cookies` | No cookie breaks the reported `Secure` or `HttpOnly` rule; no cookie from the reported third parties; no request to the reported trackers before any click | Both `SameSite` findings: Chromium and Playwright hide what they report |
+| `mixed_content` | No active, passive or form URL over HTTP | HTTP pages |
+| `performance` | CLS is 0.1 or less | LCP, FCP and TTFB: a time depends on the machine, so compare scans |
+| `weight` | The reported budget, compression or third-party share holds | |
+
+Pass the finding object unchanged. Its `id` marks the message as the scan's
+own text; without one, a `console` finding is not matched literally and any
+console message of that level fails the spec, and a `links` finding becomes one
+GET request to its `url`.
+
+A finding's URLs have no credentials, query or fragment, and a spec does not
+add them: URLs in a message are reduced the same way. A failing spec reports
+how many console messages matched, not their text. The `url` argument is
+different. It is the page to open and is written as given, so do not pass one
+with a secret in its query.
+
+To take a finding from scan to confirmed fix:
+
+1. `scan_url` the running page and pick one finding.
+2. `generate_playwright_repro` with that `finding`, the same `url` and
+   `sdk: true`. Review the spec; the scan's rule is a heuristic, and the spec
+   repeats it.
+3. `run_test` the returned `filePath`. It must fail on the finding's assertion.
+4. Fix the page without committing, then `confirm_finding` with that spec and
+   `unfixed: "HEAD"`. Each side runs in its own checkout, so the project must
+   start the page itself, for example with Playwright's `webServer`.
+
+The spec opens the page as a new visitor. A finding behind a login needs the
+project's own `storageState`. The page has ten seconds to become idle, and a
+finding that appears later is not seen. Because the scan hides queries, a
+request to the same URL and method with another query that still fails keeps
+the spec red.
+
 ## Agents
 
 Coding agents get the same checks from `9l mcp` as `scan_url`,
-`inspect_page` and `inspect_screen` (`platform: "android"` or `"ios"`), plus `generate_playwright_repro`, which writes a spec for a
-finding that `run_test` executes and `confirm_finding` checks across a fix.
+`inspect_page` and `inspect_screen` (`platform: "android"` or `"ios"`), plus `generate_playwright_repro`, which writes a [spec for a
+finding](#reproduce-a-finding) that `run_test` executes and `confirm_finding`
+checks across a fix.
 The standalone qmax-mcp npm server offered these checks.
 See [Move from qmax-mcp](migrate-from-qmax-mcp.md) to switch.
 

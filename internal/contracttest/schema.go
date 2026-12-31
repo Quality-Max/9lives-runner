@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 )
@@ -20,6 +21,11 @@ type SchemaOptions struct {
 	// Closed describes a document 9l reads rather than writes: unknown
 	// members and null lists are invalid.
 	Closed bool
+	// Open lists types inside a closed document that keep unknown members.
+	Open []reflect.Type
+	// Rules are further subschemas the root must satisfy, for conditions
+	// between members that a Go type cannot state.
+	Rules []any
 }
 
 // Schema derives a JSON Schema (draft 2020-12) from the Go type that
@@ -27,7 +33,7 @@ type SchemaOptions struct {
 // output without a test noticing. Fields tagged omitempty are optional;
 // slices, maps and pointers without omitempty may encode as null.
 func Schema(root reflect.Type, opts SchemaOptions) ([]byte, error) {
-	g := schemaGenerator{defs: map[string]any{}, names: map[reflect.Type]string{}, enums: opts.Enums, closed: opts.Closed}
+	g := schemaGenerator{defs: map[string]any{}, names: map[reflect.Type]string{}, enums: opts.Enums, closed: opts.Closed, open: opts.Open}
 	body, err := g.object(root)
 	if err != nil {
 		return nil, err
@@ -49,6 +55,9 @@ func Schema(root reflect.Type, opts SchemaOptions) ([]byte, error) {
 	for key, value := range body {
 		schema[key] = value
 	}
+	if len(opts.Rules) > 0 {
+		schema["allOf"] = opts.Rules
+	}
 	if len(g.defs) > 0 {
 		schema["$defs"] = g.defs
 	}
@@ -65,6 +74,7 @@ type schemaGenerator struct {
 	enums map[reflect.Type][]string
 
 	closed bool
+	open   []reflect.Type
 }
 
 var timeType = reflect.TypeFor[time.Time]()
@@ -75,7 +85,7 @@ func (g *schemaGenerator) object(t reflect.Type) (map[string]any, error) {
 		return nil, err
 	}
 	object := map[string]any{"type": "object", "properties": properties}
-	if g.closed {
+	if g.closed && !slices.Contains(g.open, t) {
 		object["additionalProperties"] = false
 	}
 	if len(required) > 0 {
