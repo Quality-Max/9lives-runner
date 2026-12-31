@@ -11,9 +11,9 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
-	"regexp"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/Quality-Max/9lives-runner/internal/providerhttp"
@@ -202,7 +202,32 @@ type CLIProvider struct {
 }
 
 func (p CLIProvider) Name() string { return p.name }
+
+func validateCLIModel(model string) error {
+	if strings.HasPrefix(strings.TrimSpace(model), "-") || strings.ContainsFunc(model, unicode.IsControl) {
+		return errors.New("invalid provider model")
+	}
+	return nil
+}
+
+// Keep the CLI login but exclude user configuration and tool providers
+// before any untrusted labels or test source reach the model. Never retry
+// without these options when an installed CLI rejects one.
+func codexArgs() []string {
+	args := []string{"exec", "--skip-git-repo-check", "--sandbox", "read-only", "--color", "never",
+		"--ephemeral", "--ignore-user-config", "--ignore-rules", "--no-subagents",
+		"-c", `web_search="disabled"`, "-c", "mcp_servers={}"}
+	for _, feature := range []string{"apps", "view_image", "shell_tool", "hooks", "plugins", "remote_plugin",
+		"browser_use", "computer_use", "image_generation", "skill_mcp_dependency_install", "memories", "goals"} {
+		args = append(args, "--disable", feature)
+	}
+	return args
+}
+
 func (p CLIProvider) Complete(ctx context.Context, prompt, model string) (string, error) {
+	if err := validateCLIModel(model); err != nil {
+		return "", err
+	}
 	if err := validateProviderPrompt(prompt); err != nil {
 		return "", err
 	}
@@ -217,9 +242,7 @@ func (p CLIProvider) Complete(ctx context.Context, prompt, model string) (string
 		}
 		command = exec.Command("claude", args...)
 	case "codex":
-		// A read-only sandbox: the answer is text, and model-generated shell
-		// commands must not write anything.
-		args := []string{"exec", "--skip-git-repo-check", "--sandbox", "read-only", "--color", "never"}
+		args := codexArgs()
 		if model != "" {
 			args = append(args, "--model", model)
 		}
@@ -319,12 +342,20 @@ const (
 	maxDiagnosticText  = 512
 )
 
-var terminalEscape = regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]`)
+// plainDiagnostic keeps line boundaries until the diagnostic is summarized.
+func plainDiagnostic(raw string) string {
+	return strings.Map(func(r rune) rune {
+		if r != '\n' && unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, runner.StripTerminalEscapes(raw))
+}
 
 // cliDiagnostic keeps the last lines of CLI output as one redacted line of at
 // most maxDiagnosticText bytes.
 func cliDiagnostic(raw string) string {
-	raw = runner.RedactText(terminalEscape.ReplaceAllString(raw, ""))
+	raw = runner.RedactText(plainDiagnostic(raw))
 	var lines []string
 	for _, line := range strings.Split(raw, "\n") {
 		if line = strings.TrimSpace(line); line != "" {

@@ -635,7 +635,7 @@ var waitedFor = regexp.MustCompile(`(?m)waiting for (.+?)[ \t]*$`)
 // notEditableReason says why editableFailure refused a failure: what the
 // call log waited for, or what kind of failure it was, and the boundary.
 func notEditableReason(failure string) string {
-	clean := terminalEscape.ReplaceAllString(failure, "")
+	clean := plainDiagnostic(failure)
 	lower := strings.ToLower(clean)
 	for _, unsafe := range []string{"network", "syntax", "navigation", "flow changed"} {
 		if strings.Contains(lower, unsafe) {

@@ -158,7 +158,9 @@ so a relocated login is found. API keys in the environment are not passed: an
 OpenCode setup that relies on `OPENAI_API_KEY` or similar needs
 `opencode auth login` instead. The spec source and the bounded failure text
 go to the CLI's service under that account, with the redacted ARIA snapshot
-of the failed page. Codex runs in its read-only
-sandbox and OpenCode with its read-only `plan` agent, both in an empty
+of the failed page. Codex runs in an ephemeral read-only sandbox with the
+same user configuration, MCP and tool restrictions as goal decisions.
+Older CLIs that reject these switches fail the call. OpenCode uses its
+read-only `plan` agent. Both run in an empty
 temporary directory. SDK goals (`9l run --sdk --goal-provider claude|codex|opencode`) can use the
 same logins; see [agent CLI providers](goals.md#agent-cli-providers).

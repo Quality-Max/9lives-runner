@@ -118,7 +118,9 @@ func TestCLIProviderForwardsExplicitModel(t *testing.T) {
 	}
 	dir := t.TempDir()
 	binary := filepath.Join(dir, "codex")
-	script := "#!/bin/sh\n[ \"$*\" = \"exec --skip-git-repo-check --sandbox read-only --color never --model chosen -\" ] || exit 7\ncat\n"
+	script := `#!/bin/sh
+case "$*" in "exec "*"--ignore-user-config "*"--disable shell_tool "*"--model chosen -") cat ;; *) exit 7 ;; esac
+`
 	if err := os.WriteFile(binary, []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -362,6 +364,9 @@ func TestTruncateCutsOnRuneBoundaries(t *testing.T) {
 }
 
 func TestCLIDiagnosticIsBoundedRedactedAndPlain(t *testing.T) {
+	if got := cliDiagnostic("one\x1b]8;;https://example.invalid\x07two\x1b]8;;\x1b\\\nthree\r\x07\t\x7f\u009cfour"); got != "onetwo | threefour" {
+		t.Error("the provider diagnostic retained a terminal sequence or control character")
+	}
 	raw := "\x1b[31mstarting\x1b[0m\n\nfailed: token=abc123 at https://u:pw@proxy.example\n" + strings.Repeat("é", 400)
 	got := cliDiagnostic(raw)
 	if strings.Contains(got, "abc123") || strings.Contains(got, "pw@") || strings.Contains(got, "\x1b") || strings.Contains(got, "\n") {
