@@ -265,9 +265,10 @@ query parameters:
 | Nothing answers, a timeout, a TLS failure or a refused redirect | Start the app and check its URL and port, or fix the certificate or scheme |
 | HTTP 401 or 403 for the page itself | Save a session with `playwright open --save-storage` and pass it, or renew an expired one |
 
-A page that answers 401 or 403 produces no report: `9l scan` and `9l inspect`
-exit 3. That holds for every load of the page itself, including the reload a
-scan reports on. A denied frame, script or checked link does not stop a scan.
+A page that answers 401 or 403 makes `9l scan` and `9l inspect` exit 3.
+The scan reports `INCOMPLETE` without a score. Inspection returns no page
+report. These checks cover every load of the page itself, including the
+reload. A denied frame, script or checked link does not stop a scan.
 A site that redirects to a login page answering 200 is still scanned,
 because 9l cannot tell that page from the one you wanted. Check the title in
 the report.

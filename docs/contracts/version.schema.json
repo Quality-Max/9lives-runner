@@ -14,6 +14,9 @@
         "engine": {
           "type": "string"
         },
+        "envInspect": {
+          "type": "integer"
+        },
         "executionReceipt": {
           "type": "string"
         },

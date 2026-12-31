@@ -157,7 +157,7 @@ var mcpTools = []map[string]any{
 	{
 		"name":        "scan_url",
 		"title":       "Scan a URL",
-		"description": "Load a URL once in Chromium and report graded findings from the selected checks, with a 0-100 score, reproduction steps and suggested fixes. performance is Core Web Vitals without INP; cookies includes trackers. Makes outbound requests.",
+		"description": "Load a URL once in Chromium and report graded findings from the selected checks, with a 0-100 score, reproduction steps and suggested fixes. coverage.complete false means a check did not finish. performance is Core Web Vitals without INP; cookies includes trackers. Makes outbound requests.",
 		"annotations": map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": true},
 		"inputSchema": map[string]any{
 			"type": "object",

@@ -59,6 +59,8 @@ func TestMCPBrowserToolArgumentsAreRefusedBeforeABrowserStarts(t *testing.T) {
 		{"scan_url", map[string]any{"url": page, "weight_budget": map[string]any{"total_bytes": 0}}, "weight_budget"},
 		{"scan_url", map[string]any{"url": page, "baseline": outside}, "baseline is outside the working directory"},
 		{"scan_url", map[string]any{"url": page, "baseline": []any{}}, "previous scan result"},
+		{"scan_url", map[string]any{"url": page, "baseline": map[string]any{"tests": []any{}}}, "findings array"},
+		{"scan_url", map[string]any{"url": page, "baseline": map[string]any{"verdict": "INCOMPLETE", "findings": []any{}}}, "incomplete scan"},
 		{"scan_url", map[string]any{"url": page, "storageStatePath": "state.json"}, "invalid arguments for scan_url"},
 		{"scan_url", map[string]any{"url": page, "timeout": 0}, "timeout must be at least 1 second"},
 		{"inspect_page", map[string]any{"url": page, "storage_state_path": "state.json"}, "requires acknowledge_private_content"},
@@ -183,6 +185,9 @@ func TestBrowserToolsScanAndInspectALocalPage(t *testing.T) {
 	payload, isError = h.toolCall(t, 2, "scan_url", map[string]any{"url": page, "allow_private_network": true, "checks": []string{"console", "accessibility"}})
 	if isError || payload["version"] != float64(MCPToolResultVersion) {
 		t.Fatalf("scan: %v", payload)
+	}
+	if coverage, _ := payload["coverage"].(map[string]any); coverage["complete"] != true || len(coverage["checks"].([]any)) != 2 {
+		t.Fatalf("scan coverage %v", payload["coverage"])
 	}
 	findings, _ := json.Marshal(payload["findings"])
 	if !strings.Contains(string(findings), "checkout calculation failed") || !strings.Contains(string(findings), `"category":"accessibility"`) {

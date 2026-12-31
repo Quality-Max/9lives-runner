@@ -99,6 +99,11 @@ const THRESHOLDS: Threshold[] = [
   },
 ];
 
+/** Labels of the graded metrics the browser reported no value for, which were therefore not assessed. */
+export function unavailableVitals(sample: VitalsSignal): string[] {
+  return THRESHOLDS.filter((threshold) => sample[threshold.key] === null).map((threshold) => threshold.label);
+}
+
 /**
  * Grade Core Web Vitals sampled during the scan.
  *

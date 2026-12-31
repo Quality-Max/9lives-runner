@@ -132,6 +132,10 @@ jobs:
       - run: npm run smoke:targets
       - name: Verify embedded browser checks and run them in real Chromium
         run: npm run smoke:browser
+      - name: Verify scan verdicts, coverage and existing baselines in Chromium
+        env:
+          NINELIVES_REQUIRE_BROWSER: '1'
+        run: go test ./cmd/9l -run '^(TestScanVerdictsAndExitCodes|TestScanDisclosesLinksBeyondTheLimit|TestScanStatesTheVerdictInEveryFormat|TestScanWithoutAResultReportsIncomplete|TestScanComparesWithAResultFromBeforeCoverage|TestScanComparesAgainstARetiredServerBaseline|TestAnIncompleteScanNeverReplacesItsBaseline|TestScanPolicyDiscoveryCases)$' -count=1
       - name: Qualify Playwright file selection, SDK JUnit timing, and browser tools
         env:
           NINELIVES_REQUIRE_BROWSER: '1'

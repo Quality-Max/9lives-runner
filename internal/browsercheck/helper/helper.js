@@ -9,6 +9,7 @@ exports.handleRequest = handleRequest;
 const inspect_page_1 = require("./inspect-page");
 const report_1 = require("./report");
 const scan_url_1 = require("./scan-url");
+const redact_1 = require("./redact");
 const doctor_1 = require("./doctor");
 const test_dir_1 = require("./test-dir");
 const android_1 = require("./android");
@@ -55,7 +56,7 @@ async function handleRequest(request) {
         return { version: exports.HELPER_PROTOCOL_VERSION, error: 'unknown browser check' };
     }
     catch (error) {
-        return { version: exports.HELPER_PROTOCOL_VERSION, error: error instanceof Error ? error.message : String(error) };
+        return { version: exports.HELPER_PROTOCOL_VERSION, error: (0, redact_1.redactSensitiveText)(error instanceof Error ? error.message : String(error)) };
     }
 }
 async function readStdin(limit) {

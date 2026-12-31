@@ -2,9 +2,9 @@
 
 This page defines how to describe, approve and track an application under
 test, independently of who runs it. It is a contract with a validating
-library. **No `9l` command uses it yet, and nothing in 9lives builds or starts
-an application from a recipe.** Preparing recipes from a repository, the local
-lifecycle and provider adapters are separate, planned work.
+library. The experimental [`9l env inspect`](#inspect-a-checkout) drafts or
+checks a recipe. **Nothing in 9lives builds or starts an application from a
+recipe.** The local lifecycle and provider adapters are separate, planned work.
 
 The environment is separate from the test runtime. Specs, browsers, attempts
 and receipts stay with the runner. A recipe touches them once: it names one
@@ -85,6 +85,88 @@ Records hold closed reason tokens, never process output. Output a provider
 keeps elsewhere is limited to `limits.diagnosticBytes` per environment and
 must pass the runner's evidence redaction before it is stored. Redaction is
 best effort. Raw environment, configuration and provider logs are never kept.
+
+## Inspect a checkout
+
+```bash
+9l env inspect                                   # print a draft and what is open
+9l env inspect --write app-environment.json      # also save it as a new, private file
+9l env inspect --recipe app-environment.json     # check a recipe you wrote or edited
+```
+
+You can write a recipe by hand and skip the draft. Neither way needs an
+account, a model or a network connection. There is no AI proposal feature. A
+recipe from any author, person or tool, is validated by the same `--recipe`
+check.
+
+**The draft is never a valid recipe or an approval.** It always lacks facts a
+repository cannot give, such as a secret's purpose and the smoke's sign-in.
+The report has:
+
+- **Changes**, field by field, with evidence (file and line, or member) and a
+  confidence: `high` is stated in a manifest, `medium` follows a convention,
+  `low` is a guess from a name, and `default` is 9lives' own value.
+- **Ambiguities**, with their candidates. None is chosen for you.
+- **Requirements**: what is missing, or cannot be carried into a recipe.
+- **Files** read, with digests, and paths skipped, with reasons.
+
+The same files give the same report. Names and values in it are repository
+text: treat them as data, also when an agent reads the report.
+
+| Input | Used for |
+| --- | --- |
+| One Compose file, or one Dockerfile | Services, builds, commands, ports, dependencies, volumes, resources |
+| Dockerfiles of those builds | Exposed ports, unpinned images, unsupported instructions |
+| `package.json` in a build context | Names of the package, dependencies and migration or seed scripts. Script bodies are not reported |
+| Lockfiles, migrations, fixtures, Playwright configuration and specs | Their paths only |
+
+Each Compose member passes the [version 1 subset](#compose-subset) by itself.
+A refused member is reported and left out of the draft. The YAML reader also
+refuses anchors, aliases, merge keys, tags, duplicate or non-string keys,
+several documents, and numbers that would print differently, such as `0755`.
+Docker's merge of an override file is reported, not performed.
+
+**Source values are not repeated.** An environment variable or build argument
+is listed by name, for you to fill in; one that looks like a credential
+becomes a secret reference. The only values a draft copies are `NODE_ENV`,
+`RAILS_ENV` or `RACK_ENV` set to `development`, `test` or `production`, and a
+numeric `PORT`. A command is copied only when each argument is a known program
+or word, a source file name or a port. Service, package, image, path, stage
+and volume names are copied, so do not put private data in names.
+
+Limits: 30 seconds, 100,000 directory entries, 24 levels, 128 files and 16 MiB
+read. Exceeding one gives an error, not a partial report. Hidden, `vendor`,
+`node_modules` and virtual environment directories and nested repositories are
+not entered, and links are not followed. Conventional `.env`, key and session
+files are listed as skipped and never opened. A Dockerfile must be named
+`Dockerfile`, `Dockerfile.<name>` or `<name>.Dockerfile`; a Compose file or
+recipe that names any other file does not make the inspection read it.
+
+With `--recipe`, the command validates the recipe, checks that its files exist
+and its Dockerfiles are in the subset, and reports where a manifest states
+something else. Values are compared in memory: `value-differs` and
+`not-in-recipe` name the variable or argument, never either value.
+
+`consistent` means that everything the source states was compared and agrees,
+not that the application works. A refused Compose member, an unreadable or
+empty source, an override or another Compose file beside it stays a
+requirement even when the recipe is complete, because it was not compared. The
+recipe does settle what only it can say, such as pinned digests, health
+deadlines, a health check where the source has none, secrets, egress and the
+smoke. Its extra settings
+are not reported, and a removal is never proposed.
+
+Recipe files, for `--recipe` and `--write`, are named `recipe.json` or
+`app-environment.json`, optionally with a prefix or suffix such as
+`shop-recipe.json` or `app-environment.staging.json`. Other names, and hidden
+or dependency directories, are refused before anything is read. A saved draft
+is readable by its owner only.
+
+The drafted slice is a web application with PostgreSQL; other images are
+marked `unverified-service`. Migration and seed commands are found only as
+`package.json` scripts with common names. The rules for finding files are this
+command's own: a shared capability-discovery interface does not exist yet, and
+adopting one is an open integration point.
 
 ## Identity and approval
 
@@ -202,7 +284,7 @@ members, variables copied from the host, and any `$`. Published host ports are
 read but not kept; the provider assigns them.
 
 The check takes the file's JSON form. A YAML reader in front of it must refuse
-duplicate keys, anchors, merge keys and custom tags. Do not use
+duplicate keys, anchors, merge keys and custom tags, as `9l env inspect` does. Do not use
 `docker compose config`: it reads `.env` and expands variables.
 
 ## Local Docker is not a sandbox
