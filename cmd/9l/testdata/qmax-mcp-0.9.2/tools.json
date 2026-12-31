@@ -1,0 +1,48 @@
+{
+  "scan_url": [
+    "url",
+    "checks",
+    "storageStatePath",
+    "acknowledgePrivateContent",
+    "baseline",
+    "maxLinks",
+    "screenshot",
+    "allowPrivateNetwork",
+    "format",
+    "minSeverity",
+    "weightBudget",
+    "weightBudget.totalBytes",
+    "weightBudget.requestCount",
+    "weightBudget.renderBlocking",
+    "weightBudget.imageBytes",
+    "weightBudget.scriptBytes",
+    "viewport"
+  ],
+  "inspect_page": [
+    "url",
+    "includeAccessibilityTree",
+    "includeForms",
+    "allowPrivateNetwork",
+    "storageStatePath",
+    "acknowledgePrivateContent",
+    "viewport"
+  ],
+  "generate_playwright_repro": [
+    "url",
+    "goal",
+    "finding",
+    "testName",
+    "outputPath",
+    "overwrite"
+  ],
+  "run_playwright_test": [
+    "testPath",
+    "code",
+    "baseUrl",
+    "browser",
+    "headed",
+    "timeoutMs",
+    "wallClockTimeoutMs",
+    "allowedEnv"
+  ]
+}

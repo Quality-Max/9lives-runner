@@ -219,9 +219,11 @@ function setReleaseVersion(next, {root = path.resolve(__dirname, '..'), refreshL
 // The @9l/cli launcher downloads the release named by its own version, and its
 // CI check runs that release. Its pin can therefore move only after the
 // release is published, so --set leaves it alone. Its client examples pin the
-// same version.
+// same version, and so does the MCP Registry entry, twice: its own version
+// and that of the npm package it runs.
 const launcher = {
   manifest: 'packages/cli/package.json',
+  registry: 'server.json',
   docs: ['docs/install.md', 'docs/mcp.md'],
   pin: /(@9l\/cli@|9l-cli-)(\d+\.\d+\.\d+(?:-[\w.]*\w)?)/g,
 };
@@ -234,10 +236,14 @@ function launcherPins(root = path.resolve(__dirname, '..')) {
     if (!pins.length) throw new Error(`${file}: expected an @9l/cli pin, found none`);
     return pins.filter(pin => pin[2] !== version).map(pin => `${file}: ${pin[0]}, not ${version}`);
   });
+  const entry = JSON.parse(fs.readFileSync(path.join(root, launcher.registry), 'utf8'));
+  for (const named of [entry.version, ...entry.packages.map(item => item.version)]) {
+    if (named !== version) drift.push(`${launcher.registry}: ${named}, not ${version}`);
+  }
   return {version, drift};
 }
 
-// syncLauncher moves the launcher and its documented pins to the declared
+// syncLauncher moves the launcher, its registry entry and its documented pins to the declared
 // stable release. It checks every file before writing any. It cannot tell
 // whether that release is published: the launcher workflow does.
 function syncLauncher(root = path.resolve(__dirname, '..')) {
@@ -245,10 +251,12 @@ function syncLauncher(root = path.resolve(__dirname, '..')) {
   if (releaseChannel(version) !== 'latest') throw new Error(`the launcher pins stable releases, not ${version}`);
   const {version: from} = launcherPins(root);
   if (compareVersions(from, version) > 0) throw new Error(`the launcher names ${from}, later than ${version}`);
-  const manifest = fs.readFileSync(path.join(root, launcher.manifest), 'utf8');
   const declaration = `"version": "${from}"`;
-  if (manifest.split(declaration).length !== 2) throw new Error(`${launcher.manifest}: expected ${declaration} exactly once`);
-  const edits = [{file: launcher.manifest, source: manifest, content: manifest.replace(declaration, `"version": "${version}"`)}];
+  const edits = [[launcher.manifest, 1, 'once'], [launcher.registry, 2, 'twice']].map(([file, count, times]) => {
+    const source = fs.readFileSync(path.join(root, file), 'utf8');
+    if (source.split(declaration).length !== count + 1) throw new Error(`${file}: expected ${declaration} exactly ${times}`);
+    return {file, source, content: source.replaceAll(declaration, `"version": "${version}"`)};
+  });
   for (const file of launcher.docs) {
     const source = fs.readFileSync(path.join(root, file), 'utf8');
     edits.push({file, source, content: source.replace(launcher.pin, `$1${version}`)});
@@ -271,8 +279,8 @@ module.exports = {semver, declaredVersions, releaseVersion, releaseChannel, comp
 // node scripts/release-version.cjs --set V  sets every declaration, and the
 //                                           documentation that names the release, to V
 // node scripts/release-version.cjs --docs   brings that documentation to the declared version
-// node scripts/release-version.cjs --launcher  moves the @9l/cli pin to the declared
-//                                           version, after that release is published
+// node scripts/release-version.cjs --launcher  moves the @9l/cli pin and server.json to the
+//                                           declared version, after that release is published
 if (require.main === module) {
   const args = process.argv.slice(2);
   const named = files => files.length ? files.join(', ') : 'no file (already current)';

@@ -23,6 +23,7 @@
  */
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.isPlaceholderCredential = isPlaceholderCredential;
+exports.redactTelemetryPath = redactTelemetryPath;
 exports.identifyTelemetryRequest = identifyTelemetryRequest;
 exports.describeTelemetryFailure = describeTelemetryFailure;
 const MATCHERS = [
@@ -59,8 +60,16 @@ const MATCHERS = [
         },
         credential: (path, params) => {
             const array = /\/array\/([^/]+)\/config(?:\.js)?$/.exec(path);
-            if (array)
-                return { param: 'project token', value: decodeURIComponent(array[1]) };
+            if (array) {
+                // A malformed escape still identifies the same kind of endpoint.
+                // Keep its opaque segment for grouping only.
+                let value = array[1];
+                try {
+                    value = decodeURIComponent(value);
+                }
+                catch { /* use the encoded form */ }
+                return { param: 'project token', value };
+            }
             const token = params.get('token') || params.get('api_key');
             return token ? { param: 'token', value: token } : undefined;
         },
@@ -133,6 +142,23 @@ function isPlaceholderCredential(value) {
         .split(/[^a-z0-9]+/)
         .some((segment) => PLACEHOLDER_WORDS.has(segment));
 }
+/**
+ * May this credential be quoted in a finding?
+ *
+ * Only a fixed placeholder on its own can be shown. A word like `test` can
+ * occur inside an arbitrary value, even a short one.
+ */
+function isQuotable(value) {
+    return PLACEHOLDER_WORDS.has(value);
+}
+/**
+ * Remove the credentials that telemetry SDKs put in a URL path, where dropping
+ * the query does not reach them: posthog-js loads /array/<token>/config.js.
+ * Accepts a URL, a path or text that contains one.
+ */
+function redactTelemetryPath(text) {
+    return text.replace(/(\/array\/)([^/\s'"`<>]+)(?=\/config\b)/g, (match, prefix, token) => isQuotable(token) ? match : `${prefix}[REDACTED]`);
+}
 /** Identify a telemetry transport request, or null when the URL is not one. */
 function identifyTelemetryRequest(rawUrl) {
     let url;
@@ -165,7 +191,9 @@ function identifyTelemetryRequest(rawUrl) {
  */
 function describeTelemetryFailure(signature, displayUrl, failure) {
     const credential = signature.credential;
-    const quoted = credential ? `${credential.param}=${credential.value}` : undefined;
+    const quoted = credential
+        ? `${credential.param}=${isQuotable(credential.value) ? credential.value : '[REDACTED]'}`
+        : undefined;
     return {
         severity: 'medium',
         category: 'telemetry',
@@ -173,7 +201,7 @@ function describeTelemetryFailure(signature, displayUrl, failure) {
             ? `${signature.name} is initialized with a placeholder credential and its requests fail.`
             : `${signature.name} telemetry requests fail on this page.`,
         url: displayUrl,
-        evidence: { fingerprint: signature.fingerprint, credential: quoted, failure },
+        evidence: { fingerprint: redactTelemetryPath(signature.fingerprint), credential: quoted, failure },
         suggestion: signature.placeholderCredential
             ? `A placeholder credential${quoted ? ` (\`${quoted}\`)` : ''} still counts as present, so the SDK initializes and fires doomed requests on every page load. In test environments prefer an empty DSN/token, which these SDKs treat as disabled, over a fake-but-present value.`
             : `Confirm the ${signature.name} endpoint is reachable in this environment, or disable the SDK with an empty DSN/token so it does not initialize and retry on every page load.`,

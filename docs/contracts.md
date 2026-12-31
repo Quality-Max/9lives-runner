@@ -336,6 +336,16 @@ independent validation in the SDK job:
 | `9l assess` on one spec | [assess.schema.json](contracts/assess.schema.json) |
 | `9l assess` on several specs, a directory or a pattern | [assess-suite.schema.json](contracts/assess-suite.schema.json) |
 
+Four more schemas describe documents of the
+[application-environment contract](app-environments.md). No `9l` command
+reads or writes them yet, so `9l version` does not list them:
+[recipe](contracts/app-environment-recipe.schema.json),
+[approval](contracts/app-environment-approval.schema.json),
+[preparation](contracts/app-environment-preparation.schema.json) and
+[lifecycle record](contracts/app-environment.schema.json). Unlike the outputs
+above they are closed: an unknown member is an error, and any new field needs
+a new version.
+
 Every top-level object carries an integer `version`, pinned with `const` in
 its schema and listed under `contracts` in `9l version --format json`.
 

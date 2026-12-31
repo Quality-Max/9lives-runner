@@ -17,6 +17,9 @@ type SchemaOptions struct {
 	Version int
 	// Enums lists the closed value sets of named string types.
 	Enums map[reflect.Type][]string
+	// Closed describes a document 9l reads rather than writes: unknown
+	// members and null lists are invalid.
+	Closed bool
 }
 
 // Schema derives a JSON Schema (draft 2020-12) from the Go type that
@@ -24,7 +27,7 @@ type SchemaOptions struct {
 // output without a test noticing. Fields tagged omitempty are optional;
 // slices, maps and pointers without omitempty may encode as null.
 func Schema(root reflect.Type, opts SchemaOptions) ([]byte, error) {
-	g := schemaGenerator{defs: map[string]any{}, names: map[reflect.Type]string{}, enums: opts.Enums}
+	g := schemaGenerator{defs: map[string]any{}, names: map[reflect.Type]string{}, enums: opts.Enums, closed: opts.Closed}
 	body, err := g.object(root)
 	if err != nil {
 		return nil, err
@@ -60,6 +63,8 @@ type schemaGenerator struct {
 	defs  map[string]any
 	names map[reflect.Type]string
 	enums map[reflect.Type][]string
+
+	closed bool
 }
 
 var timeType = reflect.TypeFor[time.Time]()
@@ -70,6 +75,9 @@ func (g *schemaGenerator) object(t reflect.Type) (map[string]any, error) {
 		return nil, err
 	}
 	object := map[string]any{"type": "object", "properties": properties}
+	if g.closed {
+		object["additionalProperties"] = false
+	}
 	if len(required) > 0 {
 		object["required"] = required
 	}
@@ -116,6 +124,7 @@ func nullable(schema map[string]any) map[string]any {
 // value returns the schema of t; mayBeNull marks a field whose nil value is
 // encoded rather than omitted.
 func (g *schemaGenerator) value(t reflect.Type, mayBeNull bool) (map[string]any, error) {
+	mayBeNull = mayBeNull && !g.closed
 	if values, ok := g.enums[t]; ok {
 		return map[string]any{"type": "string", "enum": values}, nil
 	}

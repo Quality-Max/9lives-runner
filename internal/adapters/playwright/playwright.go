@@ -240,7 +240,7 @@ func findProject(start string) (string, string, error) {
 			if json.Unmarshal(data, &manifest) == nil && (manifest.Dependencies["@playwright/test"] != "" || manifest.DevDependencies["@playwright/test"] != "") {
 				binary := installedBinary(directory)
 				if binary == "" {
-					return "", "", fmt.Errorf("Playwright is declared in %s but its local binary is missing; install project dependencies first", packagePath)
+					return "", "", fmt.Errorf("Playwright is declared in %s but its local binary is missing; install project dependencies first, then run 9l doctor in that directory", packagePath)
 				}
 				return directory, binary, nil
 			}
@@ -250,7 +250,7 @@ func findProject(start string) (string, string, error) {
 			break
 		}
 	}
-	return "", "", fmt.Errorf("no package.json with @playwright/test found; standalone scaffolding is not implemented yet")
+	return "", "", fmt.Errorf("no package.json with @playwright/test found; run 9l doctor in the project directory for the install command")
 }
 
 // installedBinary finds node_modules/.bin/playwright in the project or, for
@@ -690,7 +690,7 @@ func InstalledCommand(binary string, args ...string) ([]string, error) {
 	}
 	node, err := exec.LookPath("node")
 	if err != nil {
-		return nil, fmt.Errorf("Node.js is required to execute Playwright")
+		return nil, fmt.Errorf("Node is missing from PATH; install Node 24 LTS, then restart your terminal and MCP host")
 	}
 	return append([]string{node, cli}, args...), nil
 }

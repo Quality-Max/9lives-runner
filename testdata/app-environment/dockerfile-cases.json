@@ -1,0 +1,172 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "name": "pinned stages",
+      "dockerfile": "# syntax=docker/dockerfile:1@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nARG APP_MODE\nFROM --platform=$BUILDPLATFORM node:24@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa AS build\nWORKDIR /srv\nCOPY --chown=node:node . .\nRUN --mount=type=cache,target=/root/.npm npm ci\nFROM docker.io/library/debian@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb AS runtime\nCOPY --from=build /srv /srv\nCOPY --from=0 /srv /srv\nCMD [\"node\", \"server.js\"]\n",
+      "target": "runtime",
+      "code": "",
+      "images": [
+        "docker/dockerfile:1@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "node:24@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "docker.io/library/debian@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      ]
+    },
+    {
+      "name": "scratch and an earlier stage",
+      "dockerfile": "FROM node:24@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa AS build\nFROM build AS test\nFROM scratch\nCOPY --from=test / /\n",
+      "code": "",
+      "images": [
+        "node:24@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ]
+    },
+    {
+      "name": "continuations, comments and blank lines",
+      "dockerfile": "FROM node:24@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \\\n  # comment\n\n  AS build\nRUN npm ci \\\n  && npm test\n",
+      "target": "build",
+      "code": "",
+      "images": [
+        "node:24@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ]
+    },
+    {
+      "name": "CRLF",
+      "dockerfile": "FROM node:24@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\r\nRUN true\r\n",
+      "code": "",
+      "images": [
+        "node:24@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      ]
+    },
+    {
+      "name": "base by tag",
+      "dockerfile": "FROM node:24\n",
+      "code": "image-not-pinned"
+    },
+    {
+      "name": "second base by tag",
+      "dockerfile": "FROM node:24@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa AS build\nFROM debian:stable\n",
+      "code": "image-not-pinned"
+    },
+    {
+      "name": "base from an argument",
+      "dockerfile": "ARG BASE=node:24@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nFROM $BASE\n",
+      "code": "image-not-pinned"
+    },
+    {
+      "name": "base split over lines",
+      "dockerfile": "FROM \\\nnode:24\n",
+      "code": "image-not-pinned"
+    },
+    {
+      "name": "instruction split over lines",
+      "dockerfile": "FR\\\nOM node:24\n",
+      "code": "image-not-pinned"
+    },
+    {
+      "name": "base after a comment in a continuation",
+      "dockerfile": "FROM node:24@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nCOPY \\\n# comment\n--from=node:24 / /\n",
+      "code": "image-not-pinned"
+    },
+    {
+      "name": "copied from an image by tag",
+      "dockerfile": "FROM node:24@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nCOPY --from=nginx:latest /etc /etc\n",
+      "code": "image-not-pinned"
+    },
+    {
+      "name": "copied from a later stage name",
+      "dockerfile": "FROM node:24@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nCOPY --from=later / /\nFROM node:24@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa AS later\n",
+      "code": "image-not-pinned"
+    },
+    {
+      "name": "mounted from an image by tag",
+      "dockerfile": "FROM node:24@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nRUN --mount=type=bind,from=nginx:latest,target=/x true\n",
+      "code": "image-not-pinned"
+    },
+    {
+      "name": "frontend by tag",
+      "dockerfile": "# syntax=docker/dockerfile:1\nFROM node:24@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n",
+      "code": "image-not-pinned"
+    },
+    {
+      "name": "escape directive",
+      "dockerfile": "# escape=`\nFROM node:24@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n",
+      "code": "dockerfile-unsupported"
+    },
+    {
+      "name": "double backslash at a line end",
+      "dockerfile": "FROM node:24@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nRUN echo \\\\\nFROM node:24\n",
+      "code": "dockerfile-unsupported"
+    },
+    {
+      "name": "here-document",
+      "dockerfile": "FROM node:24@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nRUN <<EOF\nFROM x AS y\nEOF\n",
+      "code": "dockerfile-unsupported"
+    },
+    {
+      "name": "remote ADD",
+      "dockerfile": "FROM node:24@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nADD https://example.com/a.tgz /\n",
+      "code": "dockerfile-unsupported"
+    },
+    {
+      "name": "remote ADD as JSON",
+      "dockerfile": "FROM node:24@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nADD [\"https://example.com/a.tgz\", \"/\"]\n",
+      "code": "dockerfile-unsupported"
+    },
+    {
+      "name": "ADD of a Git repository",
+      "dockerfile": "FROM node:24@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nADD git@example.com:a/b.git /\n",
+      "code": "dockerfile-unsupported"
+    },
+    {
+      "name": "ADD of an argument",
+      "dockerfile": "FROM node:24@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nARG SOURCE\nADD $SOURCE /\n",
+      "code": "dockerfile-unsupported"
+    },
+    {
+      "name": "host network during build",
+      "dockerfile": "FROM node:24@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nRUN --network=host true\n",
+      "code": "dockerfile-unsupported"
+    },
+    {
+      "name": "insecure build",
+      "dockerfile": "FROM node:24@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nRUN --security=insecure true\n",
+      "code": "dockerfile-unsupported"
+    },
+    {
+      "name": "build secret",
+      "dockerfile": "FROM node:24@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nRUN --mount=type=secret,id=npm true\n",
+      "code": "dockerfile-unsupported"
+    },
+    {
+      "name": "forwarded SSH agent",
+      "dockerfile": "FROM node:24@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nRUN --mount=type=ssh true\n",
+      "code": "dockerfile-unsupported"
+    },
+    {
+      "name": "quoted flag",
+      "dockerfile": "FROM node:24@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nCOPY --from=\"node:24\" / /\n",
+      "code": "dockerfile-unsupported"
+    },
+    {
+      "name": "deferred instruction",
+      "dockerfile": "FROM node:24@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nONBUILD COPY --from=node:24 / /\n",
+      "code": "dockerfile-unsupported"
+    },
+    {
+      "name": "included file",
+      "dockerfile": "FROM node:24@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nINCLUDE other\n",
+      "code": "dockerfile-unsupported"
+    },
+    {
+      "name": "no stage",
+      "dockerfile": "ARG A\n",
+      "code": "dockerfile-unsupported"
+    },
+    {
+      "name": "unknown target",
+      "dockerfile": "FROM node:24@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa AS build\n",
+      "target": "runtime",
+      "code": "unknown-reference"
+    }
+  ]
+}

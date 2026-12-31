@@ -1,0 +1,30 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.Quality-Max/9lives",
+  "title": "9lives",
+  "description": "Run, assess and repair Playwright tests, scan pages and inspect failures from executed evidence.",
+  "version": "0.12.1",
+  "repository": {
+    "url": "https://github.com/Quality-Max/9lives-runner",
+    "source": "github",
+    "id": "1410483034",
+    "subfolder": "packages/cli"
+  },
+  "websiteUrl": "https://9lives.run/",
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "@9l/cli",
+      "version": "0.12.1",
+      "runtimeHint": "npx",
+      "runtimeArguments": [
+        { "type": "positional", "value": "-y" }
+      ],
+      "packageArguments": [
+        { "type": "positional", "value": "mcp" }
+      ],
+      "transport": { "type": "stdio" }
+    }
+  ]
+}

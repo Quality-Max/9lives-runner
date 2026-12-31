@@ -3,6 +3,9 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.nodeFix = void 0;
+exports.assertNodeRunsPlaywright = assertNodeRunsPlaywright;
+exports.playwrightCommand = playwrightCommand;
 exports.browserInstallCommand = browserInstallCommand;
 exports.proveProject = proveProject;
 exports.specChecks = specChecks;
@@ -15,6 +18,15 @@ const recommendedPlaywright = '1.66.0';
 const qualified = new Set(['1.61.1', '1.62.0', '1.62.1', '1.63.0', '1.64.0', '1.64.1', '1.65.0', '1.65.1', '1.65.2', recommendedPlaywright]);
 const safeVersion = /^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/;
 const safeToken = /^[a-z0-9][a-z0-9./-]{0,63}$/;
+// An unqualified release older than the recommended one can be upgraded. A
+// newer one gets no downgrade advice: only a later 9l can qualify it.
+function olderThanRecommended(version) {
+    const [a, b] = [version, recommendedPlaywright].map(item => item.split('-')[0].split('.').map(Number));
+    for (let index = 0; index < 3; index++)
+        if (a[index] !== b[index])
+            return a[index] < b[index];
+    return version.includes('-');
+}
 function names(value) {
     return Array.isArray(value) && value.length <= 32 && value.every(item => typeof item === 'string' && safeToken.test(item)) ? value : undefined;
 }
@@ -28,6 +40,7 @@ function declaredEngine(data) {
     const engine = { protocol, capabilities: names(capabilities), faults: names(faults) };
     return typeof engine.protocol === 'string' && safeToken.test(engine.protocol) && engine.capabilities && engine.faults ? engine : undefined;
 }
+exports.nodeFix = 'Install Node 24 LTS, then restart your terminal and MCP host.';
 // Read only package metadata, never project config or environment values.
 function metadata(load, name) {
     try {
@@ -39,7 +52,9 @@ function metadata(load, name) {
                     const data = JSON.parse((0, node_fs_1.readFileSync)(file, 'utf8'));
                     if (data.name === name && typeof data.version === 'string' && data.version.length <= 80 && safeVersion.test(data.version)) {
                         const engine = declaredEngine(data);
-                        return engine ? { version: data.version, directory, engine } : { version: data.version, directory };
+                        // Only the plain `>=20` form Playwright uses; any other range is not judged.
+                        const minimum = /^>=\s*(\d{1,3})(?:\.0){0,2}$/.exec(typeof data.engines?.node === 'string' ? data.engines.node : '');
+                        return { version: data.version, directory, ...(engine ? { engine } : {}), ...(minimum ? { minimumNode: Number(minimum[1]) } : {}) };
                     }
                 }
             }
@@ -54,10 +69,29 @@ function metadata(load, name) {
         return undefined;
     }
 }
-function browserInstallCommand(browser, root = process.cwd()) {
+// Playwright ends the process, without an exception, when Node is older than
+// it supports. Say so before loading it, or no report would reach the caller.
+function nodeTooOld(installed, node = process.versions.node) {
+    if (!installed?.minimumNode || Number(node.split('.')[0]) >= installed.minimumNode)
+        return undefined;
+    return `Playwright ${installed.version} needs Node ${installed.minimumNode} or newer and this is Node ${node}`;
+}
+function scanRuntime(root) {
     const load = (0, node_module_1.createRequire)(node_path_1.default.join(root, 'package.json'));
-    const installed = metadata(load, 'playwright') ?? metadata(load, '@playwright/test');
-    return installed ? `npx --yes playwright@${installed.version} install ${browser}` : `npx playwright install ${browser}`;
+    return metadata(load, 'playwright') ?? metadata(load, '@playwright/test');
+}
+function assertNodeRunsPlaywright(root = process.cwd()) {
+    const reason = nodeTooOld(scanRuntime(root));
+    if (reason)
+        throw new Error(`${reason}. ${exports.nodeFix}`);
+}
+/** The project's own Playwright CLI, pinned to the installed version. */
+function playwrightCommand(args, root = process.cwd()) {
+    const installed = scanRuntime(root);
+    return installed ? `npx --yes playwright@${installed.version} ${args}` : `npx playwright ${args}`;
+}
+function browserInstallCommand(browser, root = process.cwd()) {
+    return playwrightCommand(`install ${browser}`, root);
 }
 function executableCheck(found) {
     const self = typeof found.self === 'string' ? ` This executable: ${found.self}.` : '';
@@ -281,7 +315,7 @@ function diagnose(args, root = process.cwd(), android) {
     // downgrade for it.
     checks.push({ name: 'node', status: major < 22 ? 'missing' : major === 24 ? 'ok' : 'warning',
         message: `Node ${process.versions.node}; minimum 22, qualified on 24.${major >= 22 && major !== 24 ? ' Supported but outside the qualified matrix; report problems with the output of 9l doctor --format json.' : ''}`,
-        ...(major < 22 ? { fix: 'Install Node 24 LTS, then restart your terminal and MCP host.' } : {}) });
+        ...(major < 22 ? { fix: exports.nodeFix } : {}) });
     const spec = typeof args.spec === 'string' && node_path_1.default.isAbsolute(args.spec) ? args.spec : undefined;
     let load;
     if (spec) {
@@ -310,7 +344,7 @@ function diagnose(args, root = process.cwd(), android) {
     const runtime = metadata(load, 'playwright') ?? testRuntime;
     checks.push({ name: 'playwright-test', status: !test ? 'missing' : qualified.has(test.version) ? 'ok' : 'warning',
         message: test ? `@playwright/test ${test.version}${qualified.has(test.version) ? ' is qualified.' : ' is outside the qualified matrix.'}` : '@playwright/test is not installed locally.',
-        ...(!test ? { fix: `npm install --save-dev @playwright/test@${recommendedPlaywright}` } : {}) });
+        ...(!test || (!qualified.has(test.version) && olderThanRecommended(test.version)) ? { fix: `npm install --save-dev @playwright/test@${recommendedPlaywright}` } : {}) });
     const sdk = metadata(load, '@9l/playwright');
     const align = args.cliVersion && safeVersion.test(args.cliVersion) ? { fix: `npm install --save-dev @9l/playwright@${args.cliVersion}` } : {};
     if (!sdk) {
@@ -352,10 +386,29 @@ function diagnose(args, root = process.cwd(), android) {
         runtimes.set('run', testRuntime);
     for (const [mode, installed] of runtimes) {
         const fix = `npx --yes playwright@${installed.version} install chromium`;
+        const core = metadata((0, node_module_1.createRequire)(node_path_1.default.join(installed.directory, 'package.json')), 'playwright-core');
+        const tooOld = nodeTooOld(installed) ?? nodeTooOld(core);
+        if (tooOld) {
+            checks.push({ name: `${mode}/browser`, status: 'warning', message: `Browser files were not checked: ${tooOld}.`, fix: exports.nodeFix });
+            continue;
+        }
+        if (core && core.version !== installed.version) {
+            // Installing a browser cannot repair this; the packages disagree on the build.
+            checks.push({ name: `${mode}/browser`, status: 'warning',
+                message: `Browser files could not be verified: Playwright ${installed.version} resolves playwright-core ${core.version}, and the two must be the same version.`,
+                fix: 'Reinstall the project dependencies from the lockfile, for example with npm ci.' });
+            continue;
+        }
+        if (!qualified.has(installed.version)) {
+            checks.push({ name: `${mode}/browser`, status: 'warning',
+                message: `Browser files could not be verified: this 9l does not know the browser registry of Playwright ${installed.version}.`,
+                fix: olderThanRecommended(installed.version) ? `Update the project's Playwright packages to ${recommendedPlaywright}, then run 9l doctor again.`
+                    : 'Update 9l to a release that qualifies this Playwright version. Until then only a real run shows whether its browser is installed.' });
+            continue;
+        }
         try {
-            const core = metadata((0, node_module_1.createRequire)(node_path_1.default.join(installed.directory, 'package.json')), 'playwright-core');
-            if (!core || !qualified.has(installed.version) || core.version !== installed.version)
-                throw new Error('unqualified registry');
+            if (!core)
+                throw new Error('no playwright-core');
             // This is Playwright's installed registry, not application config. Restrict
             // its private API to the versions in our qualification matrix.
             const registry = require(node_path_1.default.join(core.directory, 'lib/coreBundle.js')).registry.registry;
@@ -378,9 +431,11 @@ function diagnose(args, root = process.cwd(), android) {
         checks.push(...android.checks);
     if (spec)
         checks.push(...specChecks(spec, args.paths === true, android !== undefined));
-    return { version: 1, cliVersion: args.cliVersion, platform: `${process.platform}/${process.arch}`,
-        ready: !checks.some(check => check.status === 'missing' || check.name.endsWith('/browser')), checks,
+    const ready = !checks.some(check => check.status === 'missing' || check.name.endsWith('/browser'));
+    return { version: 1, cliVersion: args.cliVersion, platform: `${process.platform}/${process.arch}`, ready, checks,
         unverified: ['Browser launch and Linux system libraries', 'Project config, target reachability and authentication', 'MCP host binary selection and agent/provider login',
             ...(spec ? ['testDir and testMatch unless literal'] : []), ...(android?.unverified ?? [])],
-        next: "Next: 9l assess 'tests/**/*.spec.ts' reviews your specs without an app or a browser. Then start your app and run one spec: 9l run tests/<name>.spec.ts. No account is required." };
+        next: ready
+            ? "Next: 9l assess 'tests/**/*.spec.ts' reviews your specs without an app or a browser. Then start your app and get a first result: 9l scan http://localhost:<port> --allow-private-network, or 9l run tests/<name>.spec.ts. No account is required."
+            : 'Next: apply the steps above for each missing or unverified prerequisite, then run 9l doctor again. No account is required.' };
 }

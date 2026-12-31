@@ -1,0 +1,52 @@
+{
+  "services": {
+    "db": {
+      "image": "postgres:17",
+      "environment": {
+        "POSTGRES_DB": "shop"
+      },
+      "volumes": [
+        "db-data:/var/lib/postgresql/data"
+      ],
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "pg_isready"
+        ],
+        "interval": "2s",
+        "retries": 30
+      }
+    },
+    "app": {
+      "build": {
+        "context": "./app",
+        "dockerfile": "Dockerfile",
+        "target": "runtime",
+        "args": [
+          "APP_MODE=test"
+        ]
+      },
+      "command": [
+        "node",
+        "server.js"
+      ],
+      "environment": [
+        "DATABASE_HOST=db"
+      ],
+      "depends_on": {
+        "db": {
+          "condition": "service_healthy"
+        }
+      },
+      "ports": [
+        "127.0.0.1:3000:3000"
+      ],
+      "cpus": 1,
+      "mem_limit": "1g",
+      "restart": "no"
+    }
+  },
+  "volumes": {
+    "db-data": {}
+  }
+}

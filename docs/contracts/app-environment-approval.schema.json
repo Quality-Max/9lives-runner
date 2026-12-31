@@ -1,0 +1,235 @@
+{
+  "$defs": {
+    "ContextIdentity": {
+      "additionalProperties": false,
+      "properties": {
+        "bytes": {
+          "type": "integer"
+        },
+        "files": {
+          "type": "integer"
+        },
+        "path": {
+          "type": "string"
+        },
+        "service": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "service",
+        "path",
+        "files",
+        "bytes",
+        "sha256"
+      ],
+      "type": "object"
+    },
+    "FileIdentity": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "dockerfile",
+            "lockfile",
+            "fixture",
+            "smoke",
+            "smoke-input"
+          ],
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "kind",
+        "sha256"
+      ],
+      "type": "object"
+    },
+    "ImageIdentity": {
+      "additionalProperties": false,
+      "properties": {
+        "reference": {
+          "type": "string"
+        },
+        "role": {
+          "enum": [
+            "service",
+            "base"
+          ],
+          "type": "string"
+        },
+        "service": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "service",
+        "role",
+        "reference"
+      ],
+      "type": "object"
+    },
+    "Inputs": {
+      "additionalProperties": false,
+      "properties": {
+        "commit": {
+          "type": "string"
+        },
+        "contexts": {
+          "items": {
+            "$ref": "#/$defs/ContextIdentity"
+          },
+          "type": "array"
+        },
+        "engine": {
+          "type": "string"
+        },
+        "files": {
+          "items": {
+            "$ref": "#/$defs/FileIdentity"
+          },
+          "type": "array"
+        },
+        "images": {
+          "items": {
+            "$ref": "#/$defs/ImageIdentity"
+          },
+          "type": "array"
+        },
+        "platform": {
+          "enum": [
+            "linux/amd64",
+            "linux/arm64"
+          ],
+          "type": "string"
+        },
+        "recipe": {
+          "$ref": "#/$defs/RecipeIdentity"
+        },
+        "uncommitted": {
+          "items": {
+            "$ref": "#/$defs/Uncommitted"
+          },
+          "type": "array"
+        },
+        "version": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version",
+        "engine",
+        "platform",
+        "commit",
+        "recipe",
+        "contexts",
+        "files",
+        "images",
+        "uncommitted"
+      ],
+      "type": "object"
+    },
+    "RecipeIdentity": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "sha256"
+      ],
+      "type": "object"
+    },
+    "Target": {
+      "additionalProperties": false,
+      "properties": {
+        "provider": {
+          "type": "string"
+        },
+        "tenant": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "provider"
+      ],
+      "type": "object"
+    },
+    "Uncommitted": {
+      "additionalProperties": false,
+      "properties": {
+        "change": {
+          "enum": [
+            "modified",
+            "added",
+            "deleted"
+          ],
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "change"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://github.com/Quality-Max/9lives-runner/blob/main/docs/contracts/app-environment-approval.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The exact inputs a reviewer accepted for one provider and tenant. The record is not signed.",
+  "properties": {
+    "approvedAt": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "expiresAt": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "inputs": {
+      "$ref": "#/$defs/Inputs"
+    },
+    "inputsSHA256": {
+      "type": "string"
+    },
+    "target": {
+      "$ref": "#/$defs/Target"
+    },
+    "version": {
+      "const": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "target",
+    "inputs",
+    "inputsSHA256",
+    "approvedAt",
+    "expiresAt"
+  ],
+  "title": "Application environment approval",
+  "type": "object"
+}
