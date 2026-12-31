@@ -216,8 +216,14 @@ func TestScanComparesAgainstARetiredServerBaseline(t *testing.T) {
 	if code, delta := scan(recorded); code != exitPassed || len(delta["new"]) != 0 || len(delta["fixed"]) != 0 || len(delta["unchanged"]) != len(findings) {
 		t.Fatalf("exit %d, delta %v", code, delta)
 	}
-	// The gate still fails when the old baseline lacks a finding.
+	// A truncated file is invalid. A complete legacy scan with one fewer
+	// finding is valid and must still fail the regression gate.
 	baseline["findings"] = findings[1:]
+	truncated, _ := json.Marshal(baseline)
+	if err := checkBaseline(truncated); err == nil || !strings.Contains(err.Error(), "truncated") {
+		t.Fatal("expected a truncated baseline to be refused")
+	}
+	baseline["findingCount"] = len(findings) - 1
 	shorter, _ := json.Marshal(baseline)
 	if code, delta := scan(shorter); code != exitFailed || len(delta["new"]) != 1 {
 		t.Fatalf("exit %d, delta %v", code, delta)
