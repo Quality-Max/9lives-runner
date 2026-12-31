@@ -142,7 +142,7 @@ Usage:
           # experimental: run once; on failure report observed facts and, with --jev, one bounded Jev diagnosis; never changes the result
   9l mcp [--pass-env NAME]... [--allow-env NAME]... [--allow-origin ORIGIN]... [--execution-approval MODE [--approval-reuse inputs]] [--provider NAME|none]  # MCP server on stdio: run_test, heal_test, assess_test, confirm_finding, prove_wrong_target,
           # scan_url, inspect_page, inspect_screen, generate_playwright_repro, list_failures, get_failure
-  9l scan <url> [--checks LIST] [--format markdown|json|issue] [--fail-on SEVERITY] [--baseline FILE [--fail-on-new]] [--allow-private-network]
+  9l scan <url> [--checks LIST] [--format markdown|json|issue] [--fail-on SEVERITY] [--baseline FILE [--fail-on-new]] [--map NAME=URL [--route PATH]] [--auth-context LABEL] [--allow-private-network]
           # one Chromium page load: console, links, accessibility, vitals, SEO, headers, cookies, mixed content, weight
           # exit 0 PASS, 1 FAIL (a policy was violated), 2 invalid arguments, 3 INCOMPLETE (a requested check did not finish)
   9l inspect <url> [--format markdown|json] [--allow-private-network]  # ranked locators and testability
@@ -1786,7 +1786,7 @@ func printReceiptNotes(w io.Writer, receipt runner.Receipt) {
 		fmt.Fprintf(w, "           %d failed test(s) count as expected only because test.fail() ran during the test; Playwright reports them green\n", receipt.RuntimeExpectedFailures)
 	}
 	if receipt.SkippedAfterAssertions > 0 {
-		fmt.Fprintf(w, "           %d skipped test(s) had already reported a passed assertion step; the body ran before the skip\n", receipt.SkippedAfterAssertions)
+		fmt.Fprintf(w, "           %d skipped test(s) had already reported a passed assertion step before the skip\n", receipt.SkippedAfterAssertions)
 	}
 	for _, setup := range receipt.TargetSetup {
 		fmt.Fprintf(w, "           %s\n", setupSummary(setup))

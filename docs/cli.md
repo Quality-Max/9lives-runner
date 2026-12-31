@@ -46,7 +46,9 @@
   `--grep-invert <regexp>` pass Playwright's title filters to every job.
   The plan shows each job's `selection`, the receipt's evidence command
   records the filter, and a selection that matches no test leaves the run
-  incomplete with a reason naming the selection, never green.
+  incomplete with a reason naming the selection, never green. With `--sdk`
+  the reason also names a spec that failed to load, because the engine
+  protocol does not tell the two apart.
 - Use `9l plan --changed-since origin/main` or `9l run --changed-since
   origin/main` to select Playwright specs from the Git working tree by
   comparing it with the merge base of the named ref and HEAD. The selection
@@ -102,9 +104,11 @@
   target is named only as `scheme://host:port` or `host:port`, never with
   its path, query, fragment or credentials; the reason is an HTTP status, a
   network error code, `no such host` (the resolver said the name does not
-  exist), `dns lookup timed out` or `dns lookup failed` (the resolver did not
-  answer), `timed out`, `certificate not trusted` or `tls handshake failed`. An https target with a self-signed certificate is not
-  trusted and never becomes ready; wait for its `host:port` instead, which
+  exist), `dns lookup timed out`, `dns lookup failed` (any other resolver
+  failure, such as SERVFAIL, which does not say whether the name exists),
+  `timed out`, `certificate not trusted` or `tls handshake failed`.
+  An https target with a self-signed certificate is not trusted and never
+  becomes ready; wait for its `host:port` instead, which
   checks only that it accepts connections. The host is a name, an IPv4
   address or a bracketed IPv6 literal (`[::1]:8080`, `http://[fe80::1%25en0]/`);
   any other host with a colon, such as `http://localhost:80:90`, is a usage
@@ -364,8 +368,9 @@
   project's next run may delete, and 9l does not retain page content unless
   asked. `--keep-attachments` copies them into the attempt's receipt
   directory with a SHA-256 digest (text redacted; at most 32 MiB per file and
-  128 MiB per attempt; only regular files inside the project, with one
-  exception: the two files of an Android driver's opt-in
+  128 MiB per attempt, both before and after redaction, which can lengthen
+  text; only regular files inside the project, with one exception:
+  the two files of an Android driver's opt-in
   [failure capture](android-driver.md#failure-screenshot-and-view-tree-opt-in)
   in a native target's private Playwright output, referenced only when
   copied. Nothing else from that output, which is deleted with the attempt,
@@ -644,6 +649,11 @@
   or not, is at or above that severity. The two policies are independent.
   Each report states `PASS`, `FAIL` or `INCOMPLETE` and what each check
   covered; see [gate a pipeline](scan.md#gate-a-pipeline).
+  `--map NAME=URL` (repeatable) says which application a base address serves,
+  so that scans of two previews can be compared; `--route` names a page its
+  path does not identify and `--auth-context` labels a `--storage-state`
+  session. A baseline from another page, viewport, session or rule version is
+  `INCOMPLETE`; see [compare previews](scan.md#compare-previews).
   `--weight-budget total_bytes=500000,request_count=40` scans against your
   own page-weight budget (also `render_blocking`, `image_bytes`,
   `script_bytes`).

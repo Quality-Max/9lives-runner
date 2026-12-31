@@ -1,4 +1,5 @@
 import type { Finding } from '../common';
+import type { EnvironmentMap } from '../identity';
 import { formatBytes, transferBytes, type RenderBlockingSignal, type ResourceSignal } from './signals';
 import { hostOf, identifyTracker, isThirdParty } from './trackers';
 
@@ -36,6 +37,7 @@ export type WeightInput = {
   resources: ResourceSignal[];
   renderBlocking: RenderBlockingSignal[];
   budget?: Partial<WeightBudget>;
+  environment?: EnvironmentMap;
 };
 
 const COMPRESSIBLE_TYPE = /^(text\/|application\/(javascript|json|xml|x-javascript)|image\/svg\+xml)/i;
@@ -178,10 +180,18 @@ export function analyzeWeight(input: WeightInput): { findings: Finding[]; metric
 
   const heaviestThirdParty = thirdPartyOrigins[0];
   if (heaviestThirdParty && totalBytes > 0 && heaviestThirdParty.bytes > totalBytes * 0.25) {
+    // A single host can serve both a mapped subtree and unrelated files.
+    // Keep every contributing service or unmapped origin in the group key.
+    const groups = new Set<string>();
+    for (const resource of input.resources) {
+      if (hostOf(resource.url) !== heaviestThirdParty.host) continue;
+      groups.add(input.environment?.resourceGroup(resource.url) ?? new URL(resource.url).origin);
+    }
     findings.push({
       severity: 'medium',
       category: 'weight',
       rule: 'weight/third-party-origin',
+      key: [...groups].sort(),
       message: `Third-party origin ${heaviestThirdParty.host} accounts for ${formatBytes(heaviestThirdParty.bytes)} of page weight.`,
       evidence: thirdPartyOrigins,
       repro: `1. Open ${input.pageUrl}\n2. Open DevTools → Network\n3. Sort by size and filter to ${heaviestThirdParty.host}`,

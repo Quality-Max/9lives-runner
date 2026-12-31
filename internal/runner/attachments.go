@@ -19,16 +19,22 @@ const (
 // retainAttachments copies each reported attachment into directory, so the
 // project's next run cannot delete it. Text attachments are redacted like
 // other evidence. A file that is missing, not regular, or over the size
-// limits stays a reference with Retained false. Adapters report only paths
-// inside the job's working directory.
+// limits stays a reference with Retained false. The limits apply to the
+// source and to the copy, because redaction can lengthen text. Adapters
+// report only paths inside the job's working directory.
 func retainAttachments(directory string, failures []TestFailure) {
+	retainAttachmentsWithin(directory, failures, maxRetainedAttachmentBytes, maxRetainedAttemptBytes)
+}
+
+func retainAttachmentsWithin(directory string, failures []TestFailure, fileLimit, attemptLimit int64) {
 	var total int64
 	copied := 0
 	for i := range failures {
 		for j := range failures[i].Attachments {
 			attachment := &failures[i].Attachments[j]
 			info, err := os.Lstat(attachment.Path)
-			if err != nil || !info.Mode().IsRegular() || info.Size() > maxRetainedAttachmentBytes || total+info.Size() > maxRetainedAttemptBytes {
+			limit := min(fileLimit, attemptLimit-total)
+			if err != nil || !info.Mode().IsRegular() || info.Size() > limit {
 				continue
 			}
 			if os.MkdirAll(directory, 0o700) != nil {
@@ -36,7 +42,7 @@ func retainAttachments(directory string, failures []TestFailure) {
 			}
 			copied++
 			name := fmt.Sprintf("%02d-%s", copied, safeAttachmentName(filepath.Base(attachment.Path)))
-			path, sum, size, err := copyAttachment(attachment.Path, filepath.Join(directory, name), textAttachment(attachment.ContentType))
+			path, sum, size, err := copyAttachment(attachment.Path, filepath.Join(directory, name), textAttachment(attachment.ContentType), limit)
 			if err != nil {
 				continue
 			}
@@ -114,7 +120,9 @@ func dropScratchReferences(failures []TestFailure, scratch string) {
 	}
 }
 
-func copyAttachment(source, target string, text bool) (string, string, int64, error) {
+// copyAttachment copies source to target when both what it reads and what it
+// writes are at most limit bytes; otherwise it leaves no copy.
+func copyAttachment(source, target string, text bool, limit int64) (string, string, int64, error) {
 	input, err := os.Open(source)
 	if err != nil {
 		return "", "", 0, err
@@ -122,11 +130,14 @@ func copyAttachment(source, target string, text bool) (string, string, int64, er
 	defer input.Close()
 	var contents []byte
 	if text {
-		raw, err := io.ReadAll(io.LimitReader(input, maxRetainedAttachmentBytes+1))
-		if err != nil || len(raw) > maxRetainedAttachmentBytes {
+		raw, err := io.ReadAll(io.LimitReader(input, limit+1))
+		if err != nil || int64(len(raw)) > limit {
 			return "", "", 0, fmt.Errorf("attachment unreadable or too large")
 		}
 		contents = redact(raw)
+		if int64(len(contents)) > limit {
+			return "", "", 0, fmt.Errorf("redacted attachment is too large")
+		}
 		path, sum, err := writeAtomic(filepath.Dir(target), filepath.Base(target), contents)
 		return path, sum, int64(len(contents)), err
 	}
@@ -135,9 +146,9 @@ func copyAttachment(source, target string, text bool) (string, string, int64, er
 		return "", "", 0, err
 	}
 	hash := sha256.New()
-	size, copyErr := io.Copy(io.MultiWriter(output, hash), io.LimitReader(input, maxRetainedAttachmentBytes+1))
+	size, copyErr := io.Copy(io.MultiWriter(output, hash), io.LimitReader(input, limit+1))
 	closeErr := output.Close()
-	if copyErr != nil || closeErr != nil || size > maxRetainedAttachmentBytes {
+	if copyErr != nil || closeErr != nil || size > limit {
 		_ = os.Remove(target)
 		return "", "", 0, fmt.Errorf("attachment could not be copied")
 	}

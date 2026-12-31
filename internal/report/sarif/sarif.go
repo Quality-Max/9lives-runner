@@ -15,6 +15,10 @@ import (
 // FingerprintName is the partialFingerprints member that holds a finding's ID.
 const FingerprintName = "9livesFinding/v1"
 
+// InstanceName is the member that holds its instance, which is the same at
+// another preview's address and when the wording changes.
+const InstanceName = "9livesInstance/v1"
+
 const maxTextBytes = 2 << 10
 
 type log struct {
@@ -51,7 +55,8 @@ type message struct {
 }
 
 type invocation struct {
-	// ExecutionSuccessful is false when a requested check did not finish.
+	// ExecutionSuccessful is false when a requested check or comparison did
+	// not finish.
 	ExecutionSuccessful bool           `json:"executionSuccessful"`
 	Notifications       []notification `json:"toolExecutionNotifications,omitempty"`
 }
@@ -62,9 +67,10 @@ type notification struct {
 	Properties checkFacts `json:"properties"`
 }
 
+// checkFacts name the check, or "baseline" for the comparison with one.
 type checkFacts struct {
-	Check  string                 `json:"check"`
-	Status scanresult.CheckStatus `json:"status"`
+	Check  string `json:"check"`
+	Status string `json:"status"`
 }
 
 type result struct {
@@ -84,6 +90,9 @@ type resultFacts struct {
 	Category string              `json:"category"`
 	// ViolatesPolicy is true for a finding that is a reason for FAIL.
 	ViolatesPolicy bool `json:"violatesPolicy"`
+	// What the baseline said about a finding that reads differently now.
+	PreviousSeverity scanresult.Severity `json:"previousSeverity,omitempty"`
+	PreviousMessage  string              `json:"previousMessage,omitempty"`
 }
 
 type location struct {
@@ -105,16 +114,18 @@ type runFacts struct {
 	Policy      scanresult.Policy  `json:"policy"`
 	Summary     scanresult.Summary `json:"summary"`
 	Limitations []string           `json:"limitations"`
+	// Comparison is the scan's own record, absent when the scan gave no result.
+	Comparison *scanresult.Comparison `json:"comparison,omitempty"`
 }
 
 // Render builds the SARIF log of a scan. It is a pure function of the document.
 func Render(scan scanresult.Document) ([]byte, error) {
 	output := run{
 		Tool:        tool{driver{Name: scan.Tool.Name, Version: scan.Tool.Version, InformationURI: "https://github.com/Quality-Max/9lives-runner"}},
-		Invocations: []invocation{{ExecutionSuccessful: scan.Coverage.Complete && scan.Verdict != scanresult.Incomplete, Notifications: notifications(scan)}},
+		Invocations: []invocation{{ExecutionSuccessful: scan.Coverage.Complete && !scan.ComparisonGap() && scan.Verdict != scanresult.Incomplete, Notifications: notifications(scan)}},
 		Results:     []result{},
 		Properties: runFacts{Verdict: scan.Verdict, Policy: scan.Policy, Summary: scan.Summary,
-			Reasons: lines(scan.Reasons), Limitations: lines(scan.Limitations)},
+			Reasons: lines(scan.Reasons), Limitations: lines(scan.Limitations), Comparison: scan.Comparison},
 	}
 	for _, each := range scanresult.Rules {
 		output.Tool.Driver.Rules = append(output.Tool.Driver.Rules, rule{ID: each.ID, ShortDescription: message{each.Title}})
@@ -136,9 +147,9 @@ func render(scan scanresult.Document, finding scanresult.Finding) result {
 	output := result{
 		RuleID: finding.Rule, RuleIndex: scanresult.RuleIndex(finding.Rule), Level: level(finding.Severity),
 		Message:             message{plain.OneLine(finding.Message, maxTextBytes)},
-		PartialFingerprints: map[string]string{FingerprintName: finding.ID},
+		PartialFingerprints: map[string]string{FingerprintName: finding.ID, InstanceName: finding.Instance},
 		OccurrenceCount:     finding.Occurrences,
-		Properties:          resultFacts{Severity: finding.Severity, Category: finding.Category, ViolatesPolicy: scan.Violates(finding.ID)},
+		Properties:          resultFacts{Severity: finding.Severity, Category: finding.Category, ViolatesPolicy: scan.Violates(finding.Instance)},
 	}
 	for _, url := range append([]string{where}, finding.URLs...) {
 		if finding.URL == "" && len(finding.URLs) > 0 && url == where {
@@ -150,11 +161,16 @@ func render(scan scanresult.Document, finding scanresult.Finding) result {
 		selector := plain.OneLine(finding.Selector, maxTextBytes)
 		output.Locations = []location{{[]logicalLocation{{Name: selector, FullyQualifiedName: plain.OneLine(where, maxTextBytes) + " " + selector, Kind: "element"}}}}
 	}
-	switch scan.Movement(finding.ID) {
+	switch scan.Movement(finding.Instance) {
 	case scanresult.New:
 		output.BaselineState = "new"
 	case scanresult.Accepted:
 		output.BaselineState = "unchanged"
+		if change := scan.Changed(finding.Instance); change != nil {
+			output.BaselineState = "updated"
+			output.Properties.PreviousSeverity = change.PreviousSeverity
+			output.Properties.PreviousMessage = plain.OneLine(change.PreviousMessage, maxTextBytes)
+		}
 	}
 	return output
 }
@@ -170,12 +186,12 @@ func level(severity scanresult.Severity) string {
 	return "note"
 }
 
-// notifications report every check that is not fully covered.
+// notifications report every check, and the comparison, that is not fully covered.
 func notifications(scan scanresult.Document) []notification {
 	var output []notification
 	for _, check := range scan.Coverage.Checks {
 		add := func(level, text string) {
-			output = append(output, notification{Level: level, Message: message{check.Check + ": " + plain.OneLine(text, maxTextBytes)}, Properties: checkFacts{check.Check, check.Status}})
+			output = append(output, notification{Level: level, Message: message{check.Check + ": " + plain.OneLine(text, maxTextBytes)}, Properties: checkFacts{check.Check, string(check.Status)}})
 		}
 		switch check.Status {
 		case scanresult.Unfinished:
@@ -184,6 +200,17 @@ func notifications(scan scanresult.Document) []notification {
 			add("note", "not run: "+check.Reason)
 		}
 		for _, limit := range check.Limits {
+			add("note", limit)
+		}
+	}
+	if baseline := scan.BaselineComparison(); baseline != nil {
+		add := func(level, text string) {
+			output = append(output, notification{Level: level, Message: message{"baseline: " + plain.OneLine(text, maxTextBytes)}, Properties: checkFacts{"baseline", string(baseline.Status)}})
+		}
+		for _, reason := range baseline.Reasons {
+			add("error", "the comparison is incomplete: "+reason)
+		}
+		for _, limit := range baseline.Limits {
 			add("note", limit)
 		}
 	}

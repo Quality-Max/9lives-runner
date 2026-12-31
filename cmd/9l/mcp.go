@@ -158,15 +158,18 @@ var mcpTools = []map[string]any{
 	{
 		"name":        "scan_url",
 		"title":       "Scan a URL",
-		"description": "Load a URL once in Chromium and report graded findings from the selected checks, with a 0-100 score, reproduction steps and suggested fixes. coverage.complete false means a check did not finish. performance is Core Web Vitals without INP; cookies includes trackers. Makes outbound requests.",
+		"description": "Scan a page in Chromium for findings, score (0-100), repro steps and fixes. coverage.complete=false means unfinished checks. Vitals exclude INP. Cookies include trackers. Makes outbound requests.",
 		"annotations": map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": true},
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": mergeProperties(pageProperties, map[string]any{
-				"checks":     map[string]any{"type": "array", "minItems": 1, "items": map[string]any{"type": "string", "enum": browsercheck.Checks}, "description": "Checks to run (default: all)"},
-				"baseline":   map[string]any{"type": []string{"string", "object"}, "description": "A previous JSON result or a path to one; adds a delta of new, fixed and unchanged findings"},
-				"max_links":  map[string]any{"type": "integer", "minimum": 0, "maximum": 250, "description": "Links to check (default 50)"},
-				"screenshot": map[string]any{"type": "boolean", "description": "Write a screenshot to a temporary file"},
+				"checks":       map[string]any{"type": "array", "minItems": 1, "items": map[string]any{"type": "string", "enum": browsercheck.Checks}, "description": "Defaults to all"},
+				"baseline":     map[string]any{"type": []string{"string", "object"}, "description": "Prior JSON or path for delta or mismatch reasons"},
+				"environment":  map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}, "description": "Map app names to preview URLs"},
+				"route":        map[string]any{"type": "string", "description": "Logical path for query or fragment"},
+				"auth_context": map[string]any{"type": "string", "description": "Role label, never a credential"},
+				"max_links":    map[string]any{"type": "integer", "minimum": 0, "maximum": 250, "description": "Links to check (default 50)"},
+				"screenshot":   map[string]any{"type": "boolean", "description": "Save a temporary screenshot"},
 				"weight_budget": map[string]any{
 					"type": "object",
 					"properties": map[string]any{
@@ -178,8 +181,8 @@ var mcpTools = []map[string]any{
 					},
 					"additionalProperties": false,
 				},
-				"format":       map[string]any{"type": "string", "enum": []string{"json", "markdown", "issue"}, "description": "markdown is a graded report, issue one tracker-ready block per finding (default json)"},
-				"min_severity": map[string]any{"type": "string", "enum": severities, "description": "With format issue, the lowest severity to include"},
+				"format":       map[string]any{"type": "string", "enum": []string{"json", "markdown", "issue"}, "description": "JSON by default, graded Markdown or one issue per finding"},
+				"min_severity": map[string]any{"type": "string", "enum": severities, "description": "Lowest severity for issue"},
 			}),
 			"required":             []string{"url"},
 			"additionalProperties": false,

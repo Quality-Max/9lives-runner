@@ -20,7 +20,7 @@ const {
   diffFindings,
   findingFingerprint,
   gradeFromScore,
-  loadBaselineFindings,
+  loadBaseline,
   scoreFromFindings,
   withFingerprints,
 } = require('../dist/common.js');
@@ -820,16 +820,16 @@ test('withFingerprints keeps an id a finding already carries', () => {
 test('a baseline may be handed over inline, and is validated either way', async () => {
   // The agent loop holds the previous result in memory; a pipeline persists it.
   const findings = [{ severity: 'low', category: 'seo', message: 'Page title is missing or very short.' }];
-  assert.deepEqual(await loadBaselineFindings({ findings }), findings);
+  assert.deepEqual(await loadBaseline({ findings }), { findings, document: undefined, unrecorded: false });
 
   // Anything that is not a scan result is rejected by name, not by TypeError.
-  await assert.rejects(() => loadBaselineFindings({}), /including its findings array/);
-  await assert.rejects(() => loadBaselineFindings({ findings: 'nope' }), /including its findings array/);
+  await assert.rejects(() => loadBaseline({}), /including its findings array/);
+  await assert.rejects(() => loadBaseline({ findings: 'nope' }), /including its findings array/);
 
   // A baseline path gets the same workspace confinement as storageStatePath.
-  await assert.rejects(() => loadBaselineFindings('/etc/passwd'), /baseline must be relative to the active workspace/);
-  await assert.rejects(() => loadBaselineFindings('../../etc/passwd'), /baseline (escapes the active workspace|must name an existing workspace file)/);
-  await assert.rejects(() => loadBaselineFindings('no-such-baseline.json'), /baseline must name an existing workspace file/);
+  await assert.rejects(() => loadBaseline('/etc/passwd'), /baseline must be relative to the active workspace/);
+  await assert.rejects(() => loadBaseline('../../etc/passwd'), /baseline (escapes the active workspace|must name an existing workspace file)/);
+  await assert.rejects(() => loadBaseline('no-such-baseline.json'), /baseline must name an existing workspace file/);
 });
 
 test('the report leads with the baseline verdict', () => {

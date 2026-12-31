@@ -173,7 +173,8 @@ type Receipt struct {
 	PassedWithoutAssertions int `json:"passedWithoutAssertions,omitempty"`
 	// RuntimeExpectedFailures counts failed tests that count as expected only
 	// because test.fail() ran during the attempt, and SkippedAfterAssertions
-	// skipped tests that had reported a passed assertion step first. Both
+	// skipped tests that had reported a passed assertion step first, in the
+	// body, a hook or a fixture; the stream does not say which. Both
 	// come from the SDK evidence stream and mark results the framework
 	// relabeled while the test ran; they do not change the status.
 	RuntimeExpectedFailures int    `json:"runtimeExpectedFailures,omitempty"`
