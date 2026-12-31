@@ -136,7 +136,7 @@ async function scanUrl(args, screenshotFile) {
         allowPrivateNetwork: args.allowPrivateNetwork,
         storageStatePath: args.storageStatePath,
         acknowledgePrivateContent: args.acknowledgePrivateContent,
-    }, async (page) => {
+    }, async (page, _browser, loadDocument) => {
         const responses = [];
         if (wantsInventory) {
             page.on('response', (response) => {
@@ -220,12 +220,15 @@ async function scanUrl(args, screenshotFile) {
             });
         });
         load = 'reloading';
-        const response = await page.reload({ waitUntil: 'networkidle', timeout: 30_000 }).catch(async () => {
+        const response = await loadDocument(() => page.reload({ waitUntil: 'networkidle', timeout: 30_000 })).catch(async (error) => {
+            // Retrying a denied reload could hide a session that just expired.
+            if (error instanceof common_1.DeniedAccessError)
+                throw error;
             // A page that never goes idle was observed for the whole wait. Keep that
             // and leave out what opening it again cancels or repeats.
             if (load === 'reported')
                 load = 'over';
-            return await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30_000 });
+            return await loadDocument(() => page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30_000 }));
         });
         mainHeaders = response?.headers() ?? {};
         if (checks.has('console')) {

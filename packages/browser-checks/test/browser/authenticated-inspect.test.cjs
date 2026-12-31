@@ -153,7 +153,11 @@ test('inspection and scans use authenticated storage state without returning it'
           acknowledgePrivateContent: true,
         }),
       (error) => {
-        assert.equal(error.message, 'storageStatePath must contain valid Playwright storage-state JSON.');
+        // The whole message, so nothing of the parse error or the file can be appended unnoticed.
+        assert.match(
+          error.message,
+          /^storageStatePath must contain valid Playwright storage-state JSON\. Sign in and save a new one: npx (?:--yes playwright@[0-9.]+|playwright) open --save-storage=<file> <url>\.$/
+        );
         assert.equal(error.message.includes('fixture-malformed-state-canary'), false);
         assert.equal(error.message.includes(invalidStatePath), false);
         return true;

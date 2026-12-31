@@ -3,6 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.SAFE_REJECTION = void 0;
 exports.assertSafeNetworkUrl = assertSafeNetworkUrl;
 exports.bareHostname = bareHostname;
 exports.pinnedLookup = pinnedLookup;
@@ -14,7 +15,7 @@ const node_https_1 = __importDefault(require("node:https"));
 const node_net_1 = __importDefault(require("node:net"));
 const node_stream_1 = require("node:stream");
 const telemetry_1 = require("./checks/telemetry");
-const SAFE_REJECTION = 'The requested network destination is not permitted by the local safety policy.';
+exports.SAFE_REJECTION = 'The requested network destination is not permitted by the local safety policy.';
 /** Validate a network target immediately before a browser or fetch request. */
 async function assertSafeNetworkUrl(input, options = {}) {
     let url;
@@ -111,15 +112,15 @@ function rejectionFor(url, hostname, options) {
     const explicitLoopback = isExplicitLoopbackHostname(hostname);
     if (!options.allowPrivateNetwork) {
         return explicitLoopback
-            ? `${SAFE_REJECTION} Loopback targets need explicit consent: allow_private_network: true (CLI: --allow-private-network), for deliberate local development testing only.`
-            : SAFE_REJECTION;
+            ? `${exports.SAFE_REJECTION} Loopback targets need explicit consent: allow_private_network: true (CLI: --allow-private-network), for deliberate local development testing only.`
+            : exports.SAFE_REJECTION;
     }
     if (explicitLoopback && options.privateNetworkOrigin && url.origin !== options.privateNetworkOrigin) {
-        return `${SAFE_REJECTION} allow_private_network approves only the loopback origin it was given, ${options.privateNetworkOrigin}; another local origin or port stays denied.`;
+        return `${exports.SAFE_REJECTION} allow_private_network approves only the loopback origin it was given, ${options.privateNetworkOrigin}; another local origin or port stays denied.`;
     }
     if (explicitLoopback)
-        return SAFE_REJECTION;
-    return (`${SAFE_REJECTION} allow_private_network extends it only to localhost, 127.0.0.0/8 and ::1 written in the URL itself. ` +
+        return exports.SAFE_REJECTION;
+    return (`${exports.SAFE_REJECTION} allow_private_network extends it only to localhost, 127.0.0.0/8 and ::1 written in the URL itself. ` +
         'Any other host stays denied when it resolves to a private, internal or loopback address, including a Docker Compose service name. ' +
         'To reach a local service, publish its port on the host and use http://localhost:<port>.');
 }

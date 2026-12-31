@@ -1,5 +1,6 @@
 import type { Request } from 'playwright';
 import {
+  DeniedAccessError,
   dedupeFindings,
   describeScoring,
   diffFindings,
@@ -202,7 +203,7 @@ export async function scanUrl(args: ScanUrlArgs, screenshotFile?: string) {
       storageStatePath: args.storageStatePath,
       acknowledgePrivateContent: args.acknowledgePrivateContent,
     },
-    async (page) => {
+    async (page, _browser, loadDocument) => {
     const responses: ResponseObservation[] = [];
     if (wantsInventory) {
       page.on('response', (response) => {
@@ -282,11 +283,13 @@ export async function scanUrl(args: ScanUrlArgs, screenshotFile?: string) {
     });
 
     load = 'reloading';
-    const response = await page.reload({ waitUntil: 'networkidle', timeout: 30_000 }).catch(async () => {
+    const response = await loadDocument(() => page.reload({ waitUntil: 'networkidle', timeout: 30_000 })).catch(async (error) => {
+      // Retrying a denied reload could hide a session that just expired.
+      if (error instanceof DeniedAccessError) throw error;
       // A page that never goes idle was observed for the whole wait. Keep that
       // and leave out what opening it again cancels or repeats.
       if (load === 'reported') load = 'over';
-      return await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30_000 });
+      return await loadDocument(() => page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30_000 }));
     });
     mainHeaders = response?.headers() ?? {};
 

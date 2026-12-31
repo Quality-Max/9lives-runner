@@ -91,7 +91,7 @@ func doctorCommand(args []string, out, errOut io.Writer) int {
 	if err != nil {
 		// Never echo a helper's arbitrary stderr or project paths from diagnostics.
 		if errors.Is(err, browsercheck.ErrNodeUnavailable) {
-			fmt.Fprintln(errOut, "9l: Node is missing from PATH. Install Node 24 LTS, then restart your terminal and MCP host.")
+			fmt.Fprintln(errOut, "9l:", browsercheck.ErrNodeUnavailable)
 		} else {
 			fmt.Fprintln(errOut, "9l: diagnostics could not complete; check Node 24 and run from your project directory.")
 		}

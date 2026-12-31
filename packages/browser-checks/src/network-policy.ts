@@ -12,7 +12,7 @@ export type NetworkPolicyOptions = {
   lookup?: (hostname: string, options: { all: true; verbatim: true }) => Promise<Array<{ address: string; family: number }>>;
 };
 
-const SAFE_REJECTION = 'The requested network destination is not permitted by the local safety policy.';
+export const SAFE_REJECTION = 'The requested network destination is not permitted by the local safety policy.';
 
 /** Validate a network target immediately before a browser or fetch request. */
 export async function assertSafeNetworkUrl(input: string | URL, options: NetworkPolicyOptions = {}): Promise<URL> {

@@ -60,6 +60,11 @@ SDK versions.
 
 ### Changed
 
+- `9l scan`, `9l inspect`, `scan_url` and `inspect_page` no longer report on a
+  page that answers HTTP 401 or 403, on the first load or on the reload a scan
+  reports on. Denied subresources and links are still findings. Such a page could score an A, and
+  `--fail-on-new` could pass on it after a session expired. They now end
+  without a result (exit 3) and say how to save and pass a session (#94).
 - The `@9l/cli` launcher source and its MCP client examples now pin 0.12.1
   instead of 0.8.3. The package also carries its license, notice and README,
   and the metadata a public npm package needs. It is still not published to
@@ -106,6 +111,17 @@ SDK versions.
   key is no longer shown, also when it is part of the path. Failures left over
   from the first of the two loads a scan makes are no longer counted. See
   [failed requests](docs/scan.md#failed-requests) (#88).
+- First-run errors name their next step, with the same text in the CLI and
+  MCP. A missing or too old Node is named by `scan`, `inspect` and `run`, which
+  reported a JSON parse error before. An installed browser that does not start
+  is explained without Playwright's launch log. Timeouts, TLS failures, refused
+  redirects and unknown hosts each say what to check. See
+  [first-run diagnostics](docs/setup-diagnostics.md#get-a-useful-result-without-an-account)
+  (#94).
+- `9l doctor` gives its full report on a Node too old for the installed
+  Playwright instead of stopping without one. An unqualified or mismatched
+  Playwright gets a step that can repair it, and a report that is not ready
+  ends by saying to apply the steps and run doctor again (#94).
 - Native iOS `browserState()` no longer keeps answering `other` after the app
   was relaunched outside the agent, or `app` after it was terminated there.
   The agent never let XCTest deliver the change while it waited for requests
