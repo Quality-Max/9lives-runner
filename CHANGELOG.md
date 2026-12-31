@@ -161,6 +161,10 @@ SDK versions.
 
 ### Fixed
 
+- `9l-prepare-biometric-avd` stops as soon as its emulator exits or fails to
+  start, instead of polling for the full boot limit, and that limit is now
+  elapsed time even when a device command hangs. It sends no further command
+  to a port whose emulator is gone.
 - On Windows, a directory junction inside the project could lead
   `generate_playwright_repro` to write outside it. `output_path`,
   `storage_state_path` and `baseline` now follow junctions before the check and
