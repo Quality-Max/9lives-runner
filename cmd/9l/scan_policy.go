@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net/url"
 	"os"
@@ -203,10 +204,8 @@ func (d scanDecision) annotate(response browsercheck.Response, format string) br
 	return response
 }
 
-// emptyReport stands in for the result of a scan that produced none, or one
-// that contradicts itself, so a
-// reader of the report sees INCOMPLETE rather than nothing or an earlier
-// report. It has no findings or score, and is refused as a baseline.
+// emptyReport replaces a missing or contradictory result with INCOMPLETE.
+// It has no findings or score and cannot be used as a baseline.
 func (d scanDecision) emptyReport(target, format string) browsercheck.Response {
 	display := displayURL(target)
 	no := false
@@ -234,7 +233,10 @@ func (d scanDecision) markdownLine() string {
 }
 
 func (d scanDecision) commentLine() string {
-	return "<!-- 9lives: result " + strings.ReplaceAll(d.summary(), "--", "- -") + " -->\n"
+	// Keep the marker on one line. End each matched pair with a non-hyphen
+	// so a third hyphen cannot form another pair at the replacement boundary.
+	summary := html.EscapeString(strings.Join(strings.Fields(d.summary()), " "))
+	return "<!-- 9lives: result " + strings.ReplaceAll(summary, "--", "-&#45;") + " -->\n"
 }
 
 // displayURL drops the parts of a URL that can carry a credential.

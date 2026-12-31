@@ -176,6 +176,20 @@ func TestScanStatesTheVerdictInEveryFormat(t *testing.T) {
 	}
 }
 
+func TestScanIssueVerdictStaysInsideOneComment(t *testing.T) {
+	for _, decision := range []scanDecision{
+		{Verdict: scanPass},
+		{Verdict: scanIncomplete, Reasons: []string{"example > limit\r\n---> <next> & text"}},
+	} {
+		line := decision.commentLine()
+		body, ok := strings.CutPrefix(line, "<!-- 9lives: result "+decision.Verdict+": ")
+		body, closed := strings.CutSuffix(body, " -->\n")
+		if !ok || !closed || body == "" || strings.ContainsAny(body, "<>\r\n") || strings.Contains(body, "--") {
+			t.Errorf("expected a single verdict comment, got %q", line)
+		}
+	}
+}
+
 func TestScanWithoutAResultReportsIncomplete(t *testing.T) {
 	root := browserProject(t)
 	closed := httptest.NewServer(http.NotFoundHandler())
