@@ -204,6 +204,10 @@ For clients that support MCP form elicitation, start the server with
 `--approval-reuse=inputs` to be asked once per set of
 [unchanged inputs](docs/mcp.md#approval-reuse).
 
+The server needs no account. If you have a QualityMax account,
+`9l mcp --hosted-qualitymax` adds two tools that
+[send data to it](docs/mcp.md#hosted-qualitymax-tools). It is off by default.
+
 Try this prompt for the [shared example](demo/transfer/README.md).
 
 > Run the transfer spec once per configured target. Use run_test if its

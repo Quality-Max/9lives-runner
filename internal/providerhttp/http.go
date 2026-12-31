@@ -13,17 +13,11 @@ import (
 // Do executes one request without retries or redirects. The caller owns its
 // context/deadline. HTTP failures return only the status, never the body or URL.
 func Do(req *http.Request, timeout time.Duration, maxResponseBytes int64) ([]byte, error) {
-	response, err := (&http.Client{Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(req)
+	response, err := Open(req, nil, timeout)
 	if err != nil {
-		if req.Context().Err() != nil {
-			return nil, req.Context().Err()
-		}
-		return nil, errors.New("provider request failed")
+		return nil, err
 	}
 	defer response.Body.Close()
-	if response.StatusCode < 200 || response.StatusCode > 299 {
-		return nil, &StatusError{Code: response.StatusCode}
-	}
 	raw, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes+1))
 	if err != nil {
 		if req.Context().Err() != nil {
@@ -35,6 +29,24 @@ func Do(req *http.Request, timeout time.Duration, maxResponseBytes int64) ([]byt
 		return nil, errors.New("provider response is too large")
 	}
 	return raw, nil
+}
+
+// Open is Do for a caller that needs the headers or reads a stream: it returns
+// a 2xx response whose body the caller must bound and close. The timeout also
+// covers reading the body. A nil transport is http.DefaultTransport.
+func Open(req *http.Request, transport http.RoundTripper, timeout time.Duration) (*http.Response, error) {
+	response, err := (&http.Client{Transport: transport, Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(req)
+	if err != nil {
+		if req.Context().Err() != nil {
+			return nil, req.Context().Err()
+		}
+		return nil, errors.New("provider request failed")
+	}
+	if response.StatusCode < 200 || response.StatusCode > 299 {
+		response.Body.Close()
+		return nil, &StatusError{Code: response.StatusCode}
+	}
+	return response, nil
 }
 
 type StatusError struct{ Code int }
