@@ -398,6 +398,34 @@ test('--set refuses reworded, repeated or later documentation before writing any
     /README\.md: the release mention .* names 99\.0\.0, later than /);
 });
 
+test('a mention with build metadata is refused in both channels, not partially rewritten', () => {
+  for (const [channel, named, next] of [['latest', '0.7.0', '0.7.1'], ['beta', '0.7.0-beta.1', '0.7.0-beta.2'], ['beta', '0.7.0-beta', '0.7.0-beta.1']]) {
+    const docs = {latest: [], beta: [], [channel]: [{file: 'doc.md', mentions: ['git tag -v v{version}']}]};
+    for (const [suffix, accepted] of [['', true], ['+build', false], ['+1', false]]) {
+      const text = `git tag -v v${named}${suffix}\n`;
+      const copy = versionTree(named, {'doc.md': text});
+      try {
+        const calls = [];
+        const set = () => setReleaseVersion(next, {root: copy, refreshLockfile: fakeNpm(calls), docs});
+        if (accepted) {
+          assert.deepEqual(documentationDrift(copy, docs), []);
+          set();
+          assert.equal(fs.readFileSync(path.join(copy, 'doc.md'), 'utf8'), `git tag -v v${next}\n`);
+          continue;
+        }
+        const refused = /doc\.md: expected the release mention git tag -v v\{version\} exactly once, found 0/;
+        assert.throws(() => documentationDrift(copy, docs), refused);
+        assert.throws(set, refused);
+        assert.equal(calls.length, 0, 'npm must not run after a refusal');
+        assert.equal(releaseVersion(copy), named);
+        assert.equal(fs.readFileSync(path.join(copy, 'doc.md'), 'utf8'), text);
+      } finally {
+        fs.rmSync(copy, {recursive: true, force: true});
+      }
+    }
+  }
+});
+
 test('the launcher examples pin the launcher version, which is no later than the release', () => {
   const {version, drift} = launcherPins();
   assert.deepEqual(drift, []);
