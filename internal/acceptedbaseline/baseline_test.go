@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -149,7 +150,7 @@ func TestStoreWritesOnlyItsFileAndCleansUp(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A temporary file of a 9l that was killed goes with the next change.
-	if err := os.WriteFile(filepath.Join(root, Directory, temporaryName+"dead"), []byte("x"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, Directory, temporaryName), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.Change(key, func(present []byte) ([]byte, error) {
@@ -180,8 +181,90 @@ func TestStoreWritesOnlyItsFileAndCleansUp(t *testing.T) {
 	if data, err := store.Read(key); err != nil || string(data) != "three" {
 		t.Fatalf("%q %v", data, err)
 	}
-	if err := store.Change(key, func([]byte) ([]byte, error) { return nil, nil }); err != nil || len(contents(t, root)) != 0 {
+	if err := store.Change(key, func([]byte) ([]byte, error) { return nil, nil }); err != nil || !slices.Equal(contents(t, root), want[:3]) {
 		t.Fatalf("removal: %v, %v", err, contents(t, root))
+	}
+}
+
+// Whatever a change does, it removes only what it made itself.
+func TestStoreLeavesUnrelatedFilesAndDirectories(t *testing.T) {
+	key, refused := Key(sample().Context), errors.New("refused")
+	outcomes := map[string]func([]byte) ([]byte, error){
+		"refused": func([]byte) ([]byte, error) { return nil, refused },
+		"nothing": func([]byte) ([]byte, error) { return nil, nil },
+	}
+	for name, change := range outcomes {
+		// Any part of the directories can exist already, also empty.
+		for depth := range parents() {
+			root := t.TempDir()
+			if err := os.MkdirAll(filepath.Join(root, parents()[depth]), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			before := contents(t, root)
+			_ = NewStore(root).Change(key, change)
+			if after := contents(t, root); !slices.Equal(after, before) {
+				t.Errorf("%s with %s: %v became %v", name, parents()[depth], before, after)
+			}
+		}
+	}
+
+	root := t.TempDir()
+	directory := filepath.Join(root, Directory)
+	if err := os.MkdirAll(filepath.Join(directory, temporaryName+".d"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{".tmp-notes", ".tmp-0123456789abcdef", temporaryName + "~", "notes.json"} {
+		if err := os.WriteFile(filepath.Join(directory, name), []byte("mine"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before := contents(t, root)
+	changes := []func([]byte) ([]byte, error){outcomes["refused"], func([]byte) ([]byte, error) { return []byte("one"), nil }, outcomes["nothing"]}
+	for _, change := range changes {
+		_ = NewStore(root).Change(key, change)
+	}
+	if after := contents(t, root); !slices.Equal(after, before) {
+		t.Errorf("%v became %v", before, after)
+	}
+	// Something else at the temporary name is not the store's to remove.
+	if err := os.Mkdir(filepath.Join(directory, temporaryName), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	before = contents(t, root)
+	if err := NewStore(root).Change(key, changes[1]); err == nil || !slices.Equal(contents(t, root), before) {
+		t.Errorf("%v: %v", err, contents(t, root))
+	}
+}
+
+func TestListingIsBounded(t *testing.T) {
+	root := t.TempDir()
+	store, key := NewStore(root), Key(sample().Context)
+	put := func([]byte) ([]byte, error) { return []byte("one"), nil }
+	if err := store.Change(key, put); err != nil {
+		t.Fatal(err)
+	}
+	for index := range maxEntries {
+		if err := os.WriteFile(filepath.Join(root, Directory, "note-"+strconv.Itoa(index)), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := store.Keys(); !errors.Is(err, errCrowded) {
+		t.Errorf("listing: %v", err)
+	}
+	other := sample().Context
+	other.Route = "/cart"
+	if err := store.Change(Key(other), put); !errors.Is(err, errCrowded) {
+		t.Errorf("a new file: %v", err)
+	}
+	// What is accepted already needs no listing.
+	if _, err := store.Read(key); err != nil {
+		t.Error(err)
+	}
+	if err := store.Change(key, put); err != nil {
+		t.Error(err)
+	}
+	if entries, _ := os.ReadDir(filepath.Join(root, Directory)); len(entries) != maxEntries+1 {
+		t.Errorf("%d entries", len(entries))
 	}
 }
 

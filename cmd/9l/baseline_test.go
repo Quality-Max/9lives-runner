@@ -255,8 +255,10 @@ func TestSuppressionsNeedAnIdentityAReasonAndADate(t *testing.T) {
 	refuseBaseline(t, "already accepted", "create", "scan.json")
 	refuseScan(t, "does not support", "--map", "shop=https://example.com", "--route", "/orders", "--accepted-baseline")
 	mustBaseline(t, "remove", key)
-	if memory(t) != "" {
-		t.Fatal(memory(t))
+	// The directories stay: an earlier command made them, not this one.
+	entries, err := os.ReadDir(filepath.FromSlash(acceptedbaseline.Directory))
+	if err != nil || len(entries) != 0 {
+		t.Fatalf("%v %v", err, entries)
 	}
 }
 

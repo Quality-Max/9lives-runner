@@ -1,8 +1,6 @@
 package acceptedbaseline
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"io"
 	"io/fs"
@@ -16,16 +14,21 @@ import (
 const Directory = ".9lives/memory/baselines"
 
 const (
-	extension     = ".json"
-	lockName      = ".lock"
-	temporaryName = ".tmp-"
+	extension = ".json"
+	lockName  = ".lock"
+	// One name is enough, because only the holder of the lock writes. It is
+	// also why a file left by a 9l that was killed is found without a search.
+	temporaryName = ".9l-baseline-write.tmp"
 	maxBaselines  = 500
+	// maxEntries bounds a listing, whatever else is in the directory.
+	maxEntries = 5000
 )
 
 var (
 	errDirectory = errors.New(Directory + " and the directories above it must be ordinary directories, not links")
 	errStorage   = errors.New("the accepted baselines could not be read or written")
 	errBusy      = errors.New("another 9l is changing the accepted baselines; if none is running, remove " + Directory + "/" + lockName)
+	errCrowded   = errors.New(Directory + " holds too many entries to list; move out the files that are not accepted baselines")
 	errTooMany   = errors.New("there are too many accepted baselines; remove those no longer used")
 )
 
@@ -46,34 +49,48 @@ func parents() []string {
 }
 
 // open returns the project's directory. present is false when nothing has been
-// accepted yet and create is false.
-func (s Store) open(create bool) (root *os.Root, present bool, err error) {
+// accepted yet and create is false. created are the directories this call made,
+// the outermost first; the caller removes those it did not need.
+func (s Store) open(create bool) (root *os.Root, present bool, created []string, err error) {
 	root, err = os.OpenRoot(s.root)
 	if err != nil {
-		return nil, false, errStorage
+		return nil, false, nil, errStorage
+	}
+	fail := func(err error) (*os.Root, bool, []string, error) {
+		removeEmpty(root, created)
+		root.Close()
+		return nil, false, nil, err
 	}
 	for _, name := range parents() {
 		info, err := root.Lstat(name)
 		if errors.Is(err, fs.ErrNotExist) {
 			if !create {
-				return root, false, nil
+				return root, false, nil, nil
 			}
 			mode := fs.FileMode(0o700)
 			if name == parents()[0] {
 				mode = 0o755 // Shared with the project's committed settings.
 			}
-			if err := root.Mkdir(name, mode); err != nil && !errors.Is(err, fs.ErrExist) {
-				root.Close()
-				return nil, false, errStorage
+			if err := root.Mkdir(name, mode); err == nil {
+				created = append(created, name)
+			} else if !errors.Is(err, fs.ErrExist) {
+				return fail(errStorage)
 			}
 			info, err = root.Lstat(name)
 		}
 		if err != nil || !info.IsDir() {
-			root.Close()
-			return nil, false, errDirectory
+			return fail(errDirectory)
 		}
 	}
-	return root, true, nil
+	return root, true, created, nil
+}
+
+// removeEmpty removes the directories that are still empty, the innermost
+// first. Remove refuses one that is not.
+func removeEmpty(root *os.Root, directories []string) {
+	for _, name := range slices.Backward(directories) {
+		_ = root.Remove(name)
+	}
 }
 
 func file(key string) string { return path.Join(Directory, key+extension) }
@@ -106,7 +123,7 @@ func (s Store) Read(key string) ([]byte, error) {
 	if !ValidKey(key) {
 		return nil, ErrMissing
 	}
-	root, present, err := s.open(false)
+	root, present, _, err := s.open(false)
 	if err != nil {
 		return nil, err
 	}
@@ -119,7 +136,7 @@ func (s Store) Read(key string) ([]byte, error) {
 
 // Keys lists the accepted baselines in a stable order.
 func (s Store) Keys() ([]string, error) {
-	root, present, err := s.open(false)
+	root, present, _, err := s.open(false)
 	if err != nil {
 		return nil, err
 	}
@@ -136,9 +153,12 @@ func names(root *os.Root) ([]string, error) {
 		return nil, errStorage
 	}
 	defer directory.Close()
-	entries, err := directory.Readdirnames(-1)
-	if err != nil {
+	entries, err := directory.Readdirnames(maxEntries + 1)
+	if err != nil && err != io.EOF {
 		return nil, errStorage
+	}
+	if len(entries) > maxEntries {
+		return nil, errCrowded
 	}
 	slices.Sort(entries)
 	return entries, nil
@@ -161,24 +181,18 @@ func keys(root *os.Root) ([]string, error) {
 // Change replaces the file of key with what change returns for its present
 // bytes, which are nil when there is none; returning nil removes it. No other
 // 9l changes the files meanwhile. When change or a write fails the file is as
-// before and nothing else is left behind.
+// before, and what this call made besides it is gone. Nothing else in the
+// directories is touched.
 func (s Store) Change(key string, change func(present []byte) ([]byte, error)) (err error) {
 	if !ValidKey(key) {
 		return ErrMissing
 	}
-	root, _, err := s.open(true)
+	root, _, created, err := s.open(true)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	// Directories that are empty afterwards were made for nothing; one that is
-	// not empty stays, because Remove refuses it.
-	defer func() {
-		all := parents()
-		for index := len(all) - 1; index >= 0; index-- {
-			_ = root.Remove(all[index])
-		}
-	}()
+	defer removeEmpty(root, created)
 	lock := path.Join(Directory, lockName)
 	if err := root.Mkdir(lock, 0o700); err != nil {
 		if errors.Is(err, fs.ErrExist) {
@@ -188,14 +202,9 @@ func (s Store) Change(key string, change func(present []byte) ([]byte, error)) (
 	}
 	defer root.Remove(lock)
 
-	entries, err := names(root)
-	if err != nil {
-		return err
-	}
-	for _, name := range entries {
-		if strings.HasPrefix(name, temporaryName) {
-			_ = root.Remove(path.Join(Directory, name)) // Left by a 9l that was killed.
-		}
+	temporary := path.Join(Directory, temporaryName)
+	if info, err := root.Lstat(temporary); err == nil && info.Mode().IsRegular() {
+		_ = root.Remove(temporary) // Left by a 9l that was killed.
 	}
 	present, err := read(root, key)
 	missing := errors.Is(err, ErrMissing)
@@ -225,15 +234,10 @@ func (s Store) Change(key string, change func(present []byte) ([]byte, error)) (
 			return errTooMany
 		}
 	}
-	return replace(root, file(key), next)
+	return replace(root, temporary, file(key), next)
 }
 
-func replace(root *os.Root, name string, content []byte) error {
-	var nonce [8]byte
-	if _, err := rand.Read(nonce[:]); err != nil {
-		return errStorage
-	}
-	temporary := path.Join(Directory, temporaryName+hex.EncodeToString(nonce[:]))
+func replace(root *os.Root, temporary, name string, content []byte) error {
 	written, err := root.OpenFile(temporary, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return errStorage
