@@ -179,7 +179,7 @@ function state(mode) {
   return {
     mode, terminals,
     tests: {first: app(signIn), second: app(mode === 'isolation' ? ['create', 'drawn out', 'focus in'] : [...signIn, 'focus out', 'create', 'drawn in', 'focus in'])},
-    layers: terminals.filter(f => f.status === 'failed').map(({testId}) => ({testId, operation: 'assert-text', reason: 'assertion_failed', layer: 'app', control: 'present'})),
+    layers: terminals.filter(f => f.status === 'failed').map(({testId}) => ({testId, operation: 'assert-text', reason: 'assertion_failed', layer: 'app', command: 'none', lookupBefore: 'ok', control: 'present'})),
   };
 }
 const checkState = s => assertIsolationState(s.tests, s.layers, s.terminals, s.mode);
@@ -203,12 +203,26 @@ for (const mode of ['isolation', 'isolation-defect']) {
   test(`${mode}: a deliberate failure on a control that left the screen does not qualify`, () => {
     // Same steps, status and reason as a qualifying run: only the layer
     // record tells a lost foreground from a session that reads signed in.
-    for (const change of [{control: 'absent'}, {control: 'absent', layer: 'unknown'}, {control: 'unread', layer: 'unknown'}, {layer: 'automation'}]) {
+    for (const change of [{control: 'absent'}, {control: 'absent', layer: 'unknown'}, {control: 'unread', layer: 'unknown'}]) {
       const s = state(mode);
       Object.assign(s.layers.at(-1), change);
-      refusesState(s, 'isolation: a deliberate failure must read a session status still on screen');
+      refusesState(s, `isolation: test ${s.layers.length} must fail on a session status still on screen (control ${change.control})`);
     }
+    const automation = state(mode); automation.layers.at(-1).layer = 'automation';
+    refusesState(automation, `isolation: test ${automation.layers.length} must fail in the app layer`);
     for (const layers of [undefined, []]) refusesState({...state(mode), layers}, 'isolation: one layer record per deliberate failure');
+  });
+
+  test(`${mode}: a mismatch whose last read never completed does not qualify, and is not called a missing control`, () => {
+    // Stalling a later poll locally reproduced the hosted record from
+    // 2026-12-31. Keep the app log intact to test the read guard alone.
+    state(mode).layers.forEach((_, index) => {
+      for (const change of [{layer: 'unknown', command: 'failed', lookupBefore: 'failed'}, {command: 'failed'}, {lookupBefore: 'failed'}]) {
+        const s = state(mode);
+        Object.assign(s.layers[index], change);
+        refusesState(s, `isolation: test ${index + 1} must fail on a completed read, not a failed command`);
+      }
+    });
   });
 
   test(`${mode}: an app log that was not read in full does not qualify`, () => {
