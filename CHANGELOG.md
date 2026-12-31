@@ -187,6 +187,19 @@ SDK versions.
 
 ### Fixed
 
+- With `--sdk`, a declared `test.fail('title', ...)`, a suite-level
+  `test.fail()` and `test.fail(true)` are no longer counted in
+  `runtimeExpectedFailures`. Playwright keeps them as annotations until the
+  test starts, so the reporter took them for a `test.fail()` that ran during
+  the test. A condition function and a call in the body or a hook still count.
+- With `--sdk`, a spec in which Playwright finds no test, such as one no
+  `--grep` title matches, says so and names the selection. It was reported as
+  an incompatible CLI and SDK pair. The run stays incomplete.
+- `--keep-attachments` applies its limits of 32 MiB per file and 128 MiB per
+  attempt to the redacted copy too. Redaction can lengthen text, so a copy
+  could exceed them. Such an attachment stays a reference.
+- The line for `skippedAfterAssertions` no longer says that the test body ran.
+  A passed assertion step can come from a hook or fixture.
 - When `links` is named for a scan with a session, `9l scan` also skips links whose
   name is a data change written as one word (`/deleteAccount`), an OIDC
   `endsession`, or an action segment such as `/user/update` or
