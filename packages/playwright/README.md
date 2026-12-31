@@ -81,7 +81,7 @@ macOS, Linux and Windows on amd64 and arm64.
 
 The Go `9l` executable is also required. Use the
 [CLI installation guide](https://github.com/Quality-Max/9lives-runner/blob/main/docs/install.md)
-for release availability or install from source with Go 1.27.3 or newer.
+for release availability or install from source with Go 1.27.5 or newer.
 This npm package does not install Go or
 bundle the runner, browsers or a hosted service. No platform account is needed.
 

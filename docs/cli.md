@@ -934,7 +934,7 @@ command reports when it reaches a limit or skips unsafe state.
 
 ## Build and use
 
-Go 1.27.3 or newer is required; CI pins 1.27.3. The Go runner and local SDK
+Go 1.27.5 or newer is required; CI pins 1.27.5. The Go runner and local SDK
 do not require a platform account. Python is needed only for the optional
 compatibility checks in the [development guide](development.md).
 

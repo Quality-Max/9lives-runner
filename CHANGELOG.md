@@ -212,6 +212,11 @@ SDK versions.
 
 ### Fixed
 
+- Builds use Go 1.27.5, and building from source now requires it. It fixes
+  five standard library advisories whose affected code `9l` can reach:
+  GO-2026-6859, GO-2026-7038, GO-2026-7049, GO-2026-7051 and GO-2026-7052.
+  Released binaries keep the Go version they were built with, so 0.12.1 and
+  earlier are not fixed.
 - `9l-prepare-biometric-avd` stops as soon as its emulator exits or fails to
   start, instead of polling for the full boot limit, and that limit is now
   elapsed time even when a device command hangs. It sends no further command
