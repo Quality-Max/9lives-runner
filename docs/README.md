@@ -95,7 +95,7 @@ with a maintainer status note. They describe the release the reviewer used.
 | Finding confirmation | Experimental `confirm`: run a reproduction spec on the unfixed and fixed Git revisions, each in its own checkout, and report confirmed, not-reproduced, fix-ineffective or regressed | Code under test must be started or imported from the checkout; confirmed shows the spec tells the revisions apart, not that it tests the finding |
 | Healing | Offline Tier 1 proposals and experimental native Tier 2 verification | Preserve assertions; verify candidates in isolation before application |
 | Page checks | `scan`: nine checks from one Chromium page load, baselines and `--fail-on-new`; `inspect`: ranked locators and testability | Observations, not test results; one cold load, not field data; loopback needs explicit consent |
-| Reproductions | MCP `generate_playwright_repro` writes a deterministic spec for a finding, URL or goal | Runs nothing; review it, then `run_test` or `confirm_finding` |
+| Reproductions | MCP `generate_playwright_repro` writes a spec that asserts what a `scan_url` finding observed, into the Playwright `testDir` | Refuses a finding [without a template](scan.md#reproduce-a-finding); runs nothing; review it, then `run_test` or `confirm_finding` |
 
 See the [CLI reference](cli.md), [assessment guide](test-assessment.md), [prove](prove.md), [confirm](confirm.md),
 [native Tier 1](native-tier1.md) and [native Tier 2](native-tier2.md).

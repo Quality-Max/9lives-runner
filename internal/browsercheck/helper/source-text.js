@@ -6,12 +6,14 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.scan = scan;
 exports.importBindings = importBindings;
+exports.matching = matching;
 exports.mergesValues = mergesValues;
 exports.calls = calls;
 exports.readsTest = readsTest;
 exports.testAliases = testAliases;
 exports.localFunctions = localFunctions;
 exports.registersTests = registersTests;
+exports.topLevel = topLevel;
 exports.callbackFixtures = callbackFixtures;
 // After these, a `/` starts a regex literal rather than a division.
 const regexAfterChar = new Set('(,=:[!&|?{};+-*%<>~^'.split(''));

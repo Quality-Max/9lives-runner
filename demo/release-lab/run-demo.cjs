@@ -108,7 +108,7 @@ async function mcpChapter(url) {
     assert.equal(tools.tools.length, 8);
     const generated = await call('generate_playwright_repro', {url, finding: {category: 'links', url: url + 'help', message: 'Support must be reachable'}, test_name: 'support link returns a successful response', output_path: 'tests/support-repro.spec.ts'});
     // Review the deterministic template before execution. Do not call generation a pass.
-    assert(generated.code.includes('expect(response.status()).toBeLessThan(400)'));
+    assert(generated.code.includes('expect(answer.status(), "Support must be reachable").toBeLessThan(400)'));
     assert(generated.code.includes(JSON.stringify(url + 'help')));
     await provenance('support-repro');
     const broken = await call('run_test', {spec: 'tests/support-repro.spec.ts', run_timeout: 30});

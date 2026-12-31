@@ -83,13 +83,13 @@ function executableCheck(found: Executable): Diagnostic {
 }
 
 const specLimit = 1024 * 1024;
-const configLimit = 256 * 1024;
+export const configLimit = 256 * 1024;
 const configExtensions = ['ts', 'js', 'mts', 'mjs', 'cts', 'cjs'];
 const sdkModule = '@9l/playwright';
 const testModule = '@playwright/test';
 
 // Read a regular file as text when it is within the limit; otherwise say why not.
-function readBounded(file: string, limit: number): { text?: string; reason: 'missing' | 'large' | 'ok' } {
+export function readBounded(file: string, limit: number): { text?: string; reason: 'missing' | 'large' | 'ok' } {
   try {
     const info = statSync(file);
     if (!info.isFile()) return { reason: 'missing' };
@@ -98,7 +98,7 @@ function readBounded(file: string, limit: number): { text?: string; reason: 'mis
   } catch { return { reason: 'missing' }; }
 }
 
-function nearestConfigIn(directory: string): string | undefined {
+export function nearestConfigIn(directory: string): string | undefined {
   for (const extension of configExtensions) {
     const candidate = path.join(directory, `playwright.config.${extension}`);
     try { if (statSync(candidate).isFile()) return candidate; } catch { /* Try the next name. */ }
@@ -106,7 +106,7 @@ function nearestConfigIn(directory: string): string | undefined {
   return undefined;
 }
 
-function declaresPlaywright(manifest: string): boolean {
+export function declaresPlaywright(manifest: string): boolean {
   const read = readBounded(manifest, configLimit);
   try {
     const data = JSON.parse(read.text ?? '');

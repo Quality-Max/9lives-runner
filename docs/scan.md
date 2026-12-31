@@ -122,11 +122,45 @@ A row or wrapper with no name of its own that holds other controls is not
 counted; the controls inside it are. Hidden elements and keyboard keys are
 skipped, and a field is named by its label or placeholder, never its value.
 
+## Reproduce a finding
+
+Over MCP, `generate_playwright_repro` turns one finding into a Playwright spec
+that applies the scan's rule to a fresh page load:
+
+| Category | The spec asserts | Refused |
+| --- | --- | --- |
+| `console` | The reported message is not logged; numbers and long hexadecimal IDs may differ | |
+| `network`, `telemetry` | The reported URL neither fails nor answers 400 or above | Superseded prefetches |
+| `links` | The page's links to the reported URL answer below 400 | Links the scan did not request |
+| `accessibility` | The element at the reported selector has its alt text, label, name or keyboard access; exactly one `h1` | |
+| `seo` | Title of 10 and description of 50 characters or more | |
+| `security_headers` | The response has the missing header | HSTS on an HTTP page |
+| `cookies` | No cookie breaks the reported `Secure` or `HttpOnly` rule; no cookie from the reported third parties; no request to the reported trackers before any click | Both `SameSite` findings: Chromium and Playwright hide what they report |
+| `mixed_content` | No active, passive or form URL over HTTP | HTTP pages |
+| `performance` | CLS is 0.1 or less | LCP, FCP and TTFB: a time depends on the machine, so compare scans |
+| `weight` | The reported budget, compression or third-party share holds | |
+
+To take a finding from scan to confirmed fix:
+
+1. `scan_url` the running page and pick one finding.
+2. `generate_playwright_repro` with that `finding`, the same `url` and
+   `sdk: true`. Review the spec; the scan's rule is a heuristic, and the spec
+   repeats it.
+3. `run_test` the returned `filePath`. It must fail on the finding's assertion.
+4. Fix the page without committing, then `confirm_finding` with that spec and
+   `unfixed: "HEAD"`. Each side runs in its own checkout, so the project must
+   start the page itself, for example with Playwright's `webServer`.
+
+The spec opens the page as a new visitor. A finding behind a login needs the
+project's own `storageState`. The page has ten seconds to become idle, and a
+finding that appears later is not seen.
+
 ## Agents
 
 Coding agents get the same checks from `9l mcp` as `scan_url`,
-`inspect_page` and `inspect_screen` (`platform: "android"` or `"ios"`), plus `generate_playwright_repro`, which writes a spec for a
-finding that `run_test` executes and `confirm_finding` checks across a fix.
+`inspect_page` and `inspect_screen` (`platform: "android"` or `"ios"`), plus `generate_playwright_repro`, which writes a [spec for a
+finding](#reproduce-a-finding) that `run_test` executes and `confirm_finding`
+checks across a fix.
 These checks were previously the separate qmax-mcp npm server.
 
 See the [CLI reference](cli.md) for every flag and the

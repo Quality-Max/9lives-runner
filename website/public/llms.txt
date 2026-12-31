@@ -341,7 +341,7 @@ Other MCP hosts use the same command. If another `9l` may come first on `PATH`, 
 }
 ```
 
-The server exposes these tools: `run_test`, `list_failures`, `get_failure`, `heal_test`, `assess_test`, `confirm_finding`, `prove_wrong_target`, `scan_url`, `inspect_page`, `inspect_screen` and `generate_playwright_repro`. Only `run_test` status `passed` means the spec passed with complete, validated evidence; `incomplete` is never a pass. `generate_playwright_repro` writes a spec and runs nothing; execute it with `run_test`. Paths must stay inside the directory the server started in.
+The server exposes these tools: `run_test`, `list_failures`, `get_failure`, `heal_test`, `assess_test`, `confirm_finding`, `prove_wrong_target`, `scan_url`, `inspect_page`, `inspect_screen` and `generate_playwright_repro`. Only `run_test` status `passed` means the spec passed with complete, validated evidence; `incomplete` is never a pass. `generate_playwright_repro` writes a spec that asserts one `scan_url` finding, refuses a finding it has no template for, and runs nothing; execute the spec with `run_test`. Paths must stay inside the directory the server started in.
 
 ### Estimate what a task costs an agent in tokens
 
@@ -359,7 +359,7 @@ The experimental [token meter](https://docs.9lives.run/docs/meter) estimates wha
 This prompt is not from the documentation; it combines the documented tools in order.
 
 ```text
-Use the 9lives MCP tools. Call generate_playwright_repro for the reported failure with sdk: true and an output_path inside the Playwright testDir. Review its assertion, then run_test and expect it to fail on the current code. After the fix, call confirm_finding with the reported revision as unfixed. Report the verdict and receipt paths, and say what was not checked.
+Use the 9lives MCP tools. For a scan_url finding call generate_playwright_repro with sdk: true; for any other failure write a spec inside the Playwright testDir that imports test from @9l/playwright. Review its assertion, then run_test and expect it to fail on the current code. After the fix, call confirm_finding with the reported revision as unfixed. Report the verdict and receipt paths, and say what was not checked.
 ```
 
 ### Add the 9lives QA skill to an agent

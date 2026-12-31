@@ -3,7 +3,11 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.configLimit = void 0;
 exports.browserInstallCommand = browserInstallCommand;
+exports.readBounded = readBounded;
+exports.nearestConfigIn = nearestConfigIn;
+exports.declaresPlaywright = declaresPlaywright;
 exports.proveProject = proveProject;
 exports.specChecks = specChecks;
 exports.diagnose = diagnose;
@@ -81,7 +85,7 @@ function executableCheck(found) {
         fix: "put this build's directory first on PATH, or configure the host with this executable's full path" };
 }
 const specLimit = 1024 * 1024;
-const configLimit = 256 * 1024;
+exports.configLimit = 256 * 1024;
 const configExtensions = ['ts', 'js', 'mts', 'mjs', 'cts', 'cjs'];
 const sdkModule = '@9l/playwright';
 const testModule = '@playwright/test';
@@ -111,7 +115,7 @@ function nearestConfigIn(directory) {
     return undefined;
 }
 function declaresPlaywright(manifest) {
-    const read = readBounded(manifest, configLimit);
+    const read = readBounded(manifest, exports.configLimit);
     try {
         const data = JSON.parse(read.text ?? '');
         return Boolean(data?.dependencies?.[testModule] || data?.devDependencies?.[testModule]);
@@ -226,7 +230,7 @@ function specChecks(spec, paths = false, android = false) {
         return checks;
     }
     const found = `config found: ${node_path_1.default.basename(config)}${paths ? ` in ${node_path_1.default.dirname(config)}` : ''}.`;
-    const contents = readBounded(config, configLimit);
+    const contents = readBounded(config, exports.configLimit);
     if (contents.reason !== 'ok') {
         checks.push({ name: 'spec/config', status: 'ok', message: `${found} testDir not verified: the config is too large to read.` });
         return checks;

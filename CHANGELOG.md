@@ -44,6 +44,16 @@ SDK versions.
 
 ### Changed
 
+- MCP `generate_playwright_repro` asserts what the `scan_url` finding observed,
+  such as the missing header, the cookie flag or the exceeded budget. It has
+  templates for every scan category and refuses a finding none of them can
+  assert, and a `url` or `goal` without a finding, instead of writing a spec
+  that passes on the broken page. `finding` is now required. Without
+  `output_path` the spec goes into the project's Playwright `testDir`, read
+  from the config as text, and falls back to `.9lives/repros` when the text
+  does not tell the directory. The result adds the spec's `assessment`. See
+  [reproduce a finding](docs/scan.md#reproduce-a-finding) (#103).
+
 - The `@9l/cli` launcher source and its MCP client examples now pin 0.12.1
   instead of 0.8.3. The package also carries its license, notice and README,
   and the metadata a public npm package needs. It is still not published to
@@ -72,6 +82,9 @@ SDK versions.
 
 ### Fixed
 
+- `generate_playwright_repro` no longer writes TypeScript annotations into a
+  `.js`, `.mjs` or `.cjs` file, and creates no directories outside the project
+  when `output_path` crosses a symbolic link (#103).
 - `9l assess` with `--baseline` or `--write-baseline` prints how many files
   failed per error code, such as `timeout: 2`, when an incomplete assessment
   stops it. It printed no cause before. Exit codes, budgets and retries are

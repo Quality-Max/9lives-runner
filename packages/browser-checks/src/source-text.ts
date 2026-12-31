@@ -188,7 +188,7 @@ const opens: { [key: string]: string } = { '(': ')', '[': ']', '{': '}' };
 const closes = new Set([')', ']', '}']);
 
 // The index of the bracket closing the one at `start`, within `limit` characters.
-function matching(code: string, start: number, limit = 4096): number | undefined {
+export function matching(code: string, start: number, limit = 4096): number | undefined {
   let depth = 0;
   for (let j = start; j < Math.min(code.length, start + limit); j++) {
     if (opens[code[j]]) depth++;
@@ -757,7 +757,7 @@ export function registersTests(code: string, local: string, registrars: Set<stri
 }
 
 // Top-level comma-separated parts of a bracket's contents.
-function topLevel(text: string): string[] {
+export function topLevel(text: string): string[] {
   const parts: string[] = [];
   let depth = 0;
   let from = 0;
