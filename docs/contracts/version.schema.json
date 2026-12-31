@@ -8,6 +8,9 @@
         "assessSuite": {
           "type": "integer"
         },
+        "browserCheckProtocol": {
+          "type": "integer"
+        },
         "driver": {
           "type": "integer"
         },
@@ -21,6 +24,18 @@
           "type": "string"
         },
         "faultResult": {
+          "type": "integer"
+        },
+        "inspectResult": {
+          "type": "integer"
+        },
+        "inspectScreenResult": {
+          "type": "integer"
+        },
+        "mcpResult": {
+          "type": "integer"
+        },
+        "mcpRunResult": {
           "type": "integer"
         },
         "plan": {
@@ -39,6 +54,9 @@
           "type": "integer"
         },
         "runStatus": {
+          "type": "integer"
+        },
+        "scanObservation": {
           "type": "integer"
         },
         "scanResult": {
@@ -85,6 +103,12 @@
     },
     "implementation": {
       "type": "string"
+    },
+    "mcpTools": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
     },
     "name": {
       "type": "string"

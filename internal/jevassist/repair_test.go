@@ -152,6 +152,16 @@ func TestGroundedRepairUsesEvidenceCapturedWhenTheOriginalRunEnded(t *testing.T)
 	})
 }
 
+func TestGroundedRepairCanRenameAnExactPrefix(t *testing.T) {
+	fake := &fakeJev{answers: grounding("c1", .9, .88, .95, .05, 1)}
+	original := failedRun(t, payFailure, `- button "Checkout now"`, time.Now())
+	candidate, raw, err := repairer(fake).Propose(t.Context(), paySource, payFailure, original)
+	want := strings.Replace(paySource, "name: 'Checkout'", "name: 'Checkout now'", 1)
+	if err != nil || fake.calls != 1 || candidate != want || raw.(RepairDecision).Status != "proposed" {
+		t.Fatal("an exact prefix should allow a proposal that preserves the exact option and assertion")
+	}
+}
+
 func TestGroundedRepairAbstainsWithoutClearEvidence(t *testing.T) {
 	now := time.Now()
 	for _, tc := range []struct {
@@ -166,7 +176,8 @@ func TestGroundedRepairAbstainsWithoutClearEvidence(t *testing.T) {
 		{"no editable locator", paySource, "Error: page.goto: net::ERR_CONNECTION_REFUSED", paySnapshot, now, nil, nil, "abstained", "no_editable_locator", false},
 		{"no snapshot", paySource, payFailure, "", now, nil, nil, "abstained", "insufficient_evidence", false},
 		{"CSS locator", strings.Replace(paySource, "getByRole('button', { name: 'Checkout', exact: true })", "locator('#checkout')", 1), "TimeoutError: locator.click: Timeout 1000ms exceeded.\n  - waiting for locator('#checkout')\n", paySnapshot, now, nil, nil, "abstained", "unsupported_locator_form", false},
-		{"old name still present", paySource, payFailure, "- button \"Checkout now\"", now, nil, nil, "abstained", "unsupported_locator_form", false},
+		{"old exact name still present", paySource, payFailure, "- button \"Checkout\"", now, nil, nil, "abstained", "unsupported_locator_form", false},
+		{"old substring still present", strings.Replace(paySource, ", exact: true", "", 1), strings.Replace(payFailure, ", exact: true", "", 1), "- button \"Checkout now\"", now, nil, nil, "abstained", "unsupported_locator_form", false},
 		{"only duplicate names", paySource, payFailure, "- button \"Pay\"\n- button \"Pay\"", now, nil, nil, "abstained", "no_candidate", false},
 		{"stale evidence", paySource, payFailure, paySnapshot, now.Add(-2 * time.Minute), nil, nil, "abstained", "stale_evidence", false},
 		{"locator inside an assertion", strings.Replace(paySource, "await page.getByRole('button', { name: 'Checkout', exact: true }).click();", "await expect(page.getByRole('button', { name: 'Checkout', exact: true })).toBeVisible();", 1), payFailure, paySnapshot, now, nil, nil, "abstained", "unsupported_source", false},

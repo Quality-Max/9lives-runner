@@ -155,12 +155,7 @@ jobs:
       - name: Verify scan verdicts, coverage and existing baselines in Chromium
         env:
           NINELIVES_REQUIRE_BROWSER: '1'
-        run: go test ./cmd/9l -run '^(TestScanVerdictsAndExitCodes|TestScanDisclosesLinksBeyondTheLimit|TestScanStatesTheVerdictInEveryFormat|TestScanWithoutAResultReportsIncomplete|TestScanComparesWithAResultFromBeforeCoverage|TestScanComparesAgainstARetiredServerBaseline|TestAnIncompleteScanNeverReplacesItsBaseline|TestScanPolicyDiscoveryCases)$' -count=1
-      - name: Verify fault injection and recovery verdicts in Chromium
-        env:
-          NINELIVES_REQUIRE_BROWSER: '1'
-          NINELIVES_REQUIRE_CONTRACT: '1'
-        run: go test ./cmd/9l -run '^(TestFaultsJudgeHealthyAndBrokenRecovery|TestFaultsWithoutEvidenceNeverPass|TestCancelledFaultsAreIncomplete|TestFaultSchemasBindTheVerdictToItsEvidence|TestFaultsDiscoveryCases|TestReproductionChecksTheSameStability|TestFaultsAcceptOverflowAndRedactedPaths)$' -count=1
+        run: go test ./cmd/9l -run '^(TestScanVerdictsAndExitCodes|TestScanDisclosesLinksBeyondTheLimit|TestScanStatesTheVerdictInEveryFormat|TestScanWithoutAResultReportsIncomplete|TestScanComparesWithAResultFromBeforeCoverage|TestScanComparesAgainstARetiredServerBaseline|TestAnIncompleteScanNeverReplacesItsBaseline|TestScanPolicyDiscoveryCases|TestInspectDocumentsOfUnusualPages)$' -count=1
       - name: Qualify Playwright file selection, SDK JUnit timing, and browser tools
         env:
           NINELIVES_REQUIRE_BROWSER: '1'
@@ -176,6 +171,11 @@ jobs:
           NINELIVES_TEST_HEAL_COMPETITION: '1'
           NINELIVES_WRONG_TARGET_SMOKE: '1'
         run: go test -p 1 ./cmd/9l ./internal/prove/wrongtarget -run '^(TestNativeHealingTargetChromium|TestNativeHealingCompetitionChromium|TestBrowserWrongTarget)$' -count=1
+      - name: Verify fault injection and recovery verdicts in Chromium
+        env:
+          NINELIVES_REQUIRE_BROWSER: '1'
+          NINELIVES_REQUIRE_CONTRACT: '1'
+        run: go test ./cmd/9l -run '^(TestFaultsJudgeHealthyAndBrokenRecovery|TestFaultsWithoutEvidenceNeverPass|TestCancelledFaultsAreIncomplete|TestFaultSchemasBindTheVerdictToItsEvidence|TestFaultsDiscoveryCases|TestReproductionChecksTheSameStability|TestFaultsAcceptOverflowAndRedactedPaths)$' -count=1
       - name: Qualify 9l prove fault injection in real Chromium
         run: npm run smoke:prove
       - name: Qualify 9l confirm across Git revisions in real Chromium

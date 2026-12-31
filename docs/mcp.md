@@ -139,6 +139,10 @@ tools cannot open a saved report. [Compare reporting options](agent-results.md).
 Each result is the JSON text content of the tool result, encoded on one
 line and with `<`, `>` and `&` written as themselves. A `run_test` result
 has `version: 2`; every other result, and every error, has `version: 1`.
+The JSON of `scan_url`, `inspect_page` and `inspect_screen` has a
+[published schema](contracts.md#scan-and-inspection-documents), and the two
+inspection results are the documents `9l inspect --format json` prints.
+`9l version --format json` lists these versions and the tools.
 Only `run_test` status `passed` means the spec passed with complete,
 validated evidence; `incomplete` is never a pass. Errors in the arguments,
 such as a missing or out-of-root path, return `isError: true` with an

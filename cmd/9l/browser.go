@@ -293,20 +293,6 @@ func browserFailure(err error) string {
 	return "browser check failed"
 }
 
-// withVersion adds the MCP result version to a helper result object
-// without reordering its fields.
-func withVersion(result json.RawMessage) json.RawMessage {
-	trimmed := bytes.TrimSpace(result)
-	if len(trimmed) < 2 || trimmed[0] != '{' {
-		return result
-	}
-	prefix := fmt.Sprintf(`{"version":%d`, MCPToolResultVersion)
-	if rest := bytes.TrimSpace(trimmed[1:]); len(rest) > 0 && rest[0] != '}' {
-		prefix += ","
-	}
-	return json.RawMessage(prefix + string(trimmed[1:]))
-}
-
 // pageFlags are the scan and inspect options that choose and load the page.
 type pageFlags struct {
 	allowPrivate, acknowledge *bool
@@ -561,9 +547,13 @@ func inspectCommand(args []string, out, errOut io.Writer) int {
 		fmt.Fprintln(errOut, "9l:", err)
 		return exitUsage
 	}
-	response, code := runBrowserCheck(request, root, *timeout, errOut)
-	if code != 0 {
-		return code
+	response, err := browserCheck(request, root, *timeout, errOut)
+	if err != nil {
+		return exitIncomplete
+	}
+	if response, err = inspect.document(response); err != nil {
+		fmt.Fprintln(errOut, "9l:", browserFailure(err))
+		return exitIncomplete
 	}
 	if writeReport(response, *format == "json", *outPath, out, errOut) != nil {
 		return exitIncomplete
@@ -673,15 +663,11 @@ func runScreenCheck(ctx context.Context, a screenArguments, root string, timeout
 		return browsercheck.Response{}, toolError{"platform must be android or ios"}
 	}
 	request := browsercheck.Request{Tool: "inspect_" + a.Platform, Args: args, Format: a.Format}
-	return browsercheck.Run(ctx, request, browsercheck.Options{Root: root, Timeout: timeout + 5*time.Second, Env: screenEnv[a.Platform]})
-}
-
-func runBrowserCheck(request browsercheck.Request, root string, timeout time.Duration, errOut io.Writer) (browsercheck.Response, int) {
-	response, err := browserCheck(request, root, timeout, errOut)
+	response, err := browsercheck.Run(ctx, request, browsercheck.Options{Root: root, Timeout: timeout + 5*time.Second, Env: screenEnv[a.Platform]})
 	if err != nil {
-		return response, exitIncomplete
+		return response, err
 	}
-	return response, 0
+	return a.document(response)
 }
 
 // browserCheck runs one helper check and prints why it gave no result.
@@ -848,11 +834,12 @@ func (s *mcpServer) browserTool(ctx context.Context, name string, raw json.RawMe
 		case args.Format == "markdown":
 			return textResult(response.Text), nil
 		}
-		return withVersion(response.Result), nil
+		return response.Result, nil
 	}
 	var request browsercheck.Request
 	var timeout time.Duration
 	var comparison *scanComparison
+	var inspect inspectArguments
 	if name == "scan_url" {
 		var args scanArguments
 		if err := decodeArguments(name, raw, &args); err != nil {
@@ -863,14 +850,13 @@ func (s *mcpServer) browserTool(ctx context.Context, name string, raw json.RawMe
 		}
 		request, comparison, err = args.request(root)
 	} else {
-		var args inspectArguments
-		if err := decodeArguments(name, raw, &args); err != nil {
+		if err := decodeArguments(name, raw, &inspect); err != nil {
 			return nil, err
 		}
-		if timeout, err = args.timeout(s.runTimeout); err != nil {
+		if timeout, err = inspect.timeout(s.runTimeout); err != nil {
 			return nil, err
 		}
-		request, err = args.request(root)
+		request, err = inspect.request(root)
 	}
 	if err != nil {
 		return nil, err
@@ -885,9 +871,15 @@ func (s *mcpServer) browserTool(ctx context.Context, name string, raw json.RawMe
 	if comparison != nil {
 		response.Result = comparison.withComparison(response.Result)
 		response.Text = comparison.withLine(response.Text, request.Format)
+		response, err = scanObservation(response)
+	} else {
+		response, err = inspect.document(response)
+	}
+	if err != nil {
+		return nil, toolError{browserFailure(err)}
 	}
 	if request.Format == "markdown" || request.Format == "issue" {
 		return textResult(response.Text), nil
 	}
-	return withVersion(response.Result), nil
+	return response.Result, nil
 }

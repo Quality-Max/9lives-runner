@@ -85,6 +85,63 @@ func TestFailedAttemptReferencesOrRetainsAttachments(t *testing.T) {
 	}
 }
 
+// Redaction can lengthen text, so the limits hold for the copy as well as the
+// source. A copy over either limit leaves the reference and no file, and does
+// not stop a later, smaller attachment from being retained.
+func TestRetentionLimitsCoverRedactedGrowth(t *testing.T) {
+	const growing = "token=a\n" // 8 bytes, 17 once redacted
+	for _, test := range []struct {
+		name                    string
+		fileLimit, attemptLimit int64
+		contentType             string
+		bodies                  []string
+		retained                []bool
+	}{
+		{"redacted copy over the file limit", 16, 100, "text/plain", []string{growing, "ok\n"}, []bool{false, true}},
+		{"redacted copy at the file limit", 17, 100, "text/plain", []string{growing}, []bool{true}},
+		{"redacted copy over the attempt's remainder", 100, 33, "text/plain", []string{growing, growing, "ok\n"}, []bool{true, false, true}},
+		{"redacted copies at the attempt limit", 100, 34, "text/plain", []string{growing, growing}, []bool{true, true}},
+		{"binary is copied unchanged", 8, 16, "application/octet-stream", []string{growing, growing, "x"}, []bool{true, true, false}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			source, directory := t.TempDir(), filepath.Join(t.TempDir(), "attachments")
+			failures := []TestFailure{{}}
+			for index, body := range test.bodies {
+				path := filepath.Join(source, fmt.Sprintf("%d.txt", index))
+				if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				failures[0].Attachments = append(failures[0].Attachments, TestAttachment{Name: "log", ContentType: test.contentType, Path: path})
+			}
+			retainAttachmentsWithin(directory, failures, test.fileLimit, test.attemptLimit)
+			var total int64
+			kept := 0
+			for index, attachment := range failures[0].Attachments {
+				if attachment.Retained != test.retained[index] {
+					t.Errorf("attachment %d retained=%v, want %v", index, attachment.Retained, test.retained[index])
+				}
+				if !attachment.Retained {
+					if filepath.Dir(attachment.Path) != source || attachment.SHA256 != "" {
+						t.Errorf("attachment %d is no longer a plain reference: %+v", index, attachment)
+					}
+					continue
+				}
+				kept++
+				info, err := os.Stat(attachment.Path)
+				if err != nil || info.Size() != attachment.Bytes || info.Size() > test.fileLimit {
+					t.Errorf("attachment %d: copy %v, recorded %d bytes: %v", index, info, attachment.Bytes, err)
+					continue
+				}
+				total += info.Size()
+			}
+			files, err := os.ReadDir(directory)
+			if err != nil || len(files) != kept || total > test.attemptLimit {
+				t.Errorf("%d files of %d bytes on disk, want %d within %d: %v", len(files), total, kept, test.attemptLimit, err)
+			}
+		})
+	}
+}
+
 // A retention request that found nothing to copy is recorded as such.
 func TestKeepAttachmentsWithoutAttachmentsIsRecorded(t *testing.T) {
 	plan := Plan{Version: 1, RunID: "run-no-attachments", Jobs: []Job{fakeJob("job-001", "test-failure", 0)}}

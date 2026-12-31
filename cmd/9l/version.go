@@ -10,7 +10,9 @@ import (
 	"github.com/Quality-Max/9lives-runner/internal/adapters/playwrightsdk"
 	"github.com/Quality-Max/9lives-runner/internal/appenv"
 	"github.com/Quality-Max/9lives-runner/internal/assessment"
+	"github.com/Quality-Max/9lives-runner/internal/browsercheck"
 	"github.com/Quality-Max/9lives-runner/internal/faults"
+	"github.com/Quality-Max/9lives-runner/internal/report/inspectresult"
 	"github.com/Quality-Max/9lives-runner/internal/report/scanresult"
 	"github.com/Quality-Max/9lives-runner/internal/runner"
 )
@@ -27,24 +29,38 @@ type VersionInfo struct {
 	CLIVersion     string    `json:"cliVersion"`
 	Contracts      Contracts `json:"contracts"`
 	Commands       []string  `json:"commands"`
+	// MCPTools are the tools `9l mcp` offers, in the order of tools/list.
+	MCPTools []string `json:"mcpTools,omitempty"`
 }
 
 // Contracts lists the version of each machine-readable output.
 type Contracts struct {
-	Driver           int    `json:"driver,omitempty"`
-	Plan             int    `json:"plan"`
-	RunResult        int    `json:"runResult"`
-	RunStatus        int    `json:"runStatus"`
-	Receipt          int    `json:"receipt"`
-	ProgressEvent    int    `json:"progressEvent"`
-	Assess           int    `json:"assess"`
-	AssessSuite      int    `json:"assessSuite"`
-	RunRepeat        int    `json:"runRepeat"`
-	ScanResult       int    `json:"scanResult,omitempty"`
-	FaultResult      int    `json:"faultResult,omitempty"`
-	EnvInspect       int    `json:"envInspect,omitempty"`
-	ExecutionReceipt string `json:"executionReceipt"`
-	Engine           string `json:"engine"`
+	Driver        int `json:"driver,omitempty"`
+	Plan          int `json:"plan"`
+	RunResult     int `json:"runResult"`
+	RunStatus     int `json:"runStatus"`
+	Receipt       int `json:"receipt"`
+	ProgressEvent int `json:"progressEvent"`
+	Assess        int `json:"assess"`
+	AssessSuite   int `json:"assessSuite"`
+	RunRepeat     int `json:"runRepeat"`
+	FaultResult   int `json:"faultResult,omitempty"`
+	ScanResult    int `json:"scanResult,omitempty"`
+	// ScanObservation is the scan_url result. InspectResult and
+	// InspectScreenResult are those of `9l inspect` and of the inspect_page
+	// and inspect_screen tools.
+	ScanObservation     int `json:"scanObservation,omitempty"`
+	InspectResult       int `json:"inspectResult,omitempty"`
+	InspectScreenResult int `json:"inspectScreenResult,omitempty"`
+	// MCPResult is every other MCP tool result and every MCP error;
+	// MCPRunResult is the run_test result.
+	MCPResult    int `json:"mcpResult,omitempty"`
+	MCPRunResult int `json:"mcpRunResult,omitempty"`
+	// BrowserCheckProtocol joins the binary and its embedded browser helper.
+	BrowserCheckProtocol int    `json:"browserCheckProtocol,omitempty"`
+	EnvInspect           int    `json:"envInspect,omitempty"`
+	ExecutionReceipt     string `json:"executionReceipt"`
+	Engine               string `json:"engine"`
 }
 
 var commands = []string{"plan", "run", "status", "result", "cancel", "assess", "provenance", "prove", "confirm", "tier1", "heal-native", "heal", "mcp", "scan", "inspect", "faults", "env", "doctor", "driver", "version", "update", "star", "meter"}
@@ -57,13 +73,24 @@ func versionInfo() VersionInfo {
 			Plan:   runner.PlanVersion, RunResult: runner.RunSummaryVersion, RunStatus: runner.RunStatusVersion,
 			Receipt: runner.ReceiptVersion, ProgressEvent: runner.ProgressEventVersion,
 			Assess: assessment.ReportVersion, AssessSuite: assessment.SuiteVersion, RunRepeat: RepeatSummaryVersion,
-			ScanResult:       scanresult.Version,
-			FaultResult:      faults.ResultVersion,
+			FaultResult: faults.ResultVersion,
+			ScanResult:  scanresult.Version, ScanObservation: scanresult.ObservationVersion,
+			InspectResult: inspectresult.PageVersion, InspectScreenResult: inspectresult.ScreenVersion,
+			MCPResult: MCPToolResultVersion, MCPRunResult: MCPRunResultVersion, BrowserCheckProtocol: browsercheck.ProtocolVersion,
 			EnvInspect:       appenv.InspectionVersion,
 			ExecutionReceipt: runner.CanonicalReceiptSchema, Engine: playwrightsdk.Version,
 		},
-		Commands: commands,
+		Commands: commands, MCPTools: mcpToolList(),
 	}
+}
+
+// mcpToolList names the tools tools/list advertises.
+func mcpToolList() []string {
+	names := make([]string, len(mcpTools))
+	for index, tool := range mcpTools {
+		names[index] = tool["name"].(string)
+	}
+	return names
 }
 
 func versionCommand(args []string, out, errOut io.Writer) int {

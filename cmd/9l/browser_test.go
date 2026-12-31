@@ -188,18 +188,6 @@ func TestMCPGenerateReproWritesInsideTheWorkingDirectory(t *testing.T) {
 	}
 }
 
-func TestWithVersionKeepsTheResultFields(t *testing.T) {
-	for raw, want := range map[string]string{
-		`{"url":"u","score":1}`: `{"version":1,"url":"u","score":1}`,
-		` {} `:                  `{"version":1}`,
-		`[1]`:                   `[1]`,
-	} {
-		if got := string(withVersion(json.RawMessage(raw))); got != want {
-			t.Fatalf("withVersion(%s) = %s", raw, got)
-		}
-	}
-}
-
 // browserProject returns a working directory that resolves the repository's
 // Playwright, or skips when it or Chromium is not installed; CI sets
 // NINELIVES_REQUIRE_BROWSER=1 where they are.
