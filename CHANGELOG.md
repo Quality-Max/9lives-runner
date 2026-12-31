@@ -20,6 +20,11 @@ SDK versions.
   summarizes them by phase and boot mode. See
   [measuring native startup](docs/native-startup.md) (#430). Startup behavior,
   receipts and defaults are unchanged.
+- A proposed MCP Registry entry, `server.json`, with offline checks that it
+  matches the `@9l/cli` launcher, satisfies the registry's schema and starts a
+  server that answers `initialize` and `tools/list`. Neither the entry nor the
+  launcher is published. See
+  [MCP Registry entry](docs/releases.md#mcp-registry-entry) (#114).
 - Native iOS drivers expose `agentTimings()` for the start of `xcodebuild`,
   runner installation and launch observations, connection and identification.
   The iOS smoke prints these milestones to show how far startup progressed
@@ -41,6 +46,11 @@ SDK versions.
   spec in `specs` and names the spec of every test. `--timeout` then bounds
   the whole group, and `9l plan` prints that bound. The default stays one
   invocation per spec. See the [CLI reference](docs/cli.md) (#384).
+
+- A [guide for moving from qmax-mcp](docs/migrate-from-qmax-mcp.md) maps the
+  standalone server's configuration, tool arguments, commands and exit codes
+  to `9l`. It covers the different default for execution approval. Tests check
+  it against the tools and a scan recorded from qmax-mcp 0.9.2 (#100).
 
 ### Changed
 

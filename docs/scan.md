@@ -159,7 +159,8 @@ skipped, and a field is named by its label or placeholder, never its value.
 Coding agents get the same checks from `9l mcp` as `scan_url`,
 `inspect_page` and `inspect_screen` (`platform: "android"` or `"ios"`), plus `generate_playwright_repro`, which writes a spec for a
 finding that `run_test` executes and `confirm_finding` checks across a fix.
-These checks were previously the separate qmax-mcp npm server.
+The standalone qmax-mcp npm server offered these checks.
+See [Move from qmax-mcp](migrate-from-qmax-mcp.md) to switch.
 
 See the [CLI reference](cli.md) for every flag and the
 [MCP server](mcp.md) for the agent tools.

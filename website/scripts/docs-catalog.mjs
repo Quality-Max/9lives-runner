@@ -31,6 +31,7 @@ export const catalog = {
   ],
   'Coding agents': [
     ['mcp', 'MCP server', 'Connect a coding agent to the 9lives MCP server, inspect a page, run a trusted test and decide which operations require explicit approval.'],
+    ['migrate-from-qmax-mcp', 'Move from qmax-mcp', 'Replace the qmax-mcp npm server with 9l mcp. Map its tools and arguments, keep the approval prompt before test runs and reuse saved scan baselines.'],
     ['agent-setup', 'Agent setup', 'Set up a trusted workspace for a coding agent, connect the 9lives MCP server and install the QA skill to run and review Playwright tests.'],
     ['agent-results', 'Agent-ready Playwright results', 'Compare Playwright JSON, CTRF, Smart Reporter, Report MCP and 9lives. Read pass, failure and timeout results in CI or fetch one failure over MCP.'],
     ['run-one-playwright-spec', 'Run one Playwright spec', 'Run one Chromium spec with a coding agent, locate the failed assertion and explain why checkout showed $20 while the shop saved $25.'],
