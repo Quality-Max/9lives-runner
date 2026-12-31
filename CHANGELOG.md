@@ -88,6 +88,13 @@ SDK versions.
   server that answers `initialize` and `tools/list`. Neither the entry nor the
   launcher is published. See
   [MCP Registry entry](docs/releases.md#mcp-registry-entry) (#114).
+- `9l mcp --hosted-qualitymax` (experimental, off by default) adds two tools,
+  `qualitymax_hosted_list_tools` and `qualitymax_hosted_call_tool`, for people
+  with a QualityMax account. They read `QUALITYMAX_API_KEY` in Go and send
+  requests only to `https://app.qualitymax.io/api/mcp/`, only when called.
+  Without the flag nothing is sent, and the local tools are the same either
+  way. With `--execution-approval=elicit` every hosted call asks for consent.
+  See [what is sent](docs/mcp.md#what-is-sent) (#106).
 - A manual, opt-in [adoption scorecard](docs/adoption-scorecard.md) for
   maintainers defines cohort denominators and consent, proposes draft retention
   limits for approval, and counts useful scans apart from useful runs.

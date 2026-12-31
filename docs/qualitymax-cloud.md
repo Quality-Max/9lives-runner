@@ -53,7 +53,8 @@ Give an agent connected to the hosted project this question.
 
 ## Keep the evidence separate
 
-A standalone `9l mcp` server has no access to your hosted project.
+A standalone `9l mcp` server has no access to your hosted project unless you
+start it with [`--hosted-qualitymax`](mcp.md#hosted-qualitymax-tools).
 A local pass does not create a cloud execution. Record each run's environment,
 revision and ID separately. [Hosted coding sessions](qualitymax-coding-sessions.md)
 can show local receipts alongside managed results and use their own qualified
