@@ -18,8 +18,12 @@ export function deviceRequestContext(c: TargetContext): TargetContext {
 
 // A session has exactly one connection. No later observation can succeed
 // after it closes, unlike a rejected read on a live channel.
+// `expiredDeadlineMs`: the pending request's own deadline closed it. Absent
+// for a lost transport, a cancellation and every other local close. A timer
+// can fire just before Date.now() reaches its deadline, so the clock alone
+// cannot tell a caller which of these happened.
 export class DeviceDisconnectedError extends Error {
-  constructor(code: 'connection_closed' | 'unavailable') { super(`9lives device: ${code}`); }
+  constructor(code: 'connection_closed' | 'unavailable', readonly expiredDeadlineMs?: number) { super(`9lives device: ${code}`); }
 }
 
 // Only a validated error reply establishes that the agent rejected a read.
@@ -108,12 +112,12 @@ export class DeviceChannel {
     this.used = 0;
   }
 
-  close(source: 'local' | 'transport' = 'local') {
+  close(source: 'local' | 'transport' = 'local', expiredDeadlineMs?: number) {
     // destroy() also emits close. Preserve the first cause for the probe.
     if (this.closedBy) return;
     this.closedBy = source;
     this.socket.destroy();
-    this.pending?.reject(new DeviceDisconnectedError('connection_closed'));
+    this.pending?.reject(new DeviceDisconnectedError('connection_closed', expiredDeadlineMs));
     this.clearBuffer();
   }
 
@@ -142,7 +146,8 @@ export class DeviceChannel {
     this.sequence++;
     return new Promise((resolve, reject) => {
       const abort = () => this.close();
-      const timer = setTimeout(abort, ms);
+      const expire = () => this.close('local', c.deadlineMs);
+      const timer = setTimeout(expire, ms);
       const finish = () => {
         clearTimeout(timer);
         c.signal.removeEventListener('abort', abort);
@@ -151,7 +156,8 @@ export class DeviceChannel {
       this.pending = {
         reject(error) { finish(); reject(error); },
         accept: ([version, id, operation, status, ...fields]) => {
-          if (c.signal.aborted || Date.now() >= c.deadlineMs) return abort();
+          if (c.signal.aborted) return abort();
+          if (Date.now() >= c.deadlineMs) return expire();
           if (version !== deviceProtocol || id !== seq || operation !== op) return this.close();
           if (status === 'error' && fields.length === 1 && isFailureCode(fields[0])) {
             finish(); reject(new DeviceReplyError(fields[0])); return;

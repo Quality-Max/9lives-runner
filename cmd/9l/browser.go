@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Quality-Max/9lives-runner/internal/assessment"
 	"github.com/Quality-Max/9lives-runner/internal/browsercheck"
 	"github.com/Quality-Max/9lives-runner/internal/report/scanresult"
 	"github.com/Quality-Max/9lives-runner/internal/repro"
@@ -675,6 +676,61 @@ func writeReport(response browsercheck.Response, asJSON bool, outPath string, ou
 	return nil
 }
 
+// reproDirectory is where a reproduction without an output_path belongs: the
+// project's Playwright testDir, so run_test finds it. The helper reads the
+// config as text and never executes it. When that does not tell the
+// directory, it is empty and the note says why.
+func reproDirectory(ctx context.Context, root string, timeout time.Duration) (string, string) {
+	response, err := browsercheck.Run(ctx, browsercheck.Request{Tool: "test_dir", Args: map[string]any{}}, browsercheck.Options{Root: root, Timeout: timeout})
+	var found struct {
+		Directory string `json:"directory"`
+		Inherited bool   `json:"inherited"`
+		Filtered  bool   `json:"filtered"`
+		Reason    string `json:"reason"`
+	}
+	if err != nil || json.Unmarshal(response.Result, &found) != nil || found.Directory == "" {
+		reason := found.Reason
+		if reason == "" {
+			reason = "the Playwright config could not be read"
+		}
+		return "", "Written below " + repro.DefaultDir + " because " + bounded(reason) + ". Move it inside the Playwright testDir, or pass output_path there, before run_test."
+	}
+	note := "Written into the testDir read from the Playwright config as text; the config was not executed."
+	if found.Inherited {
+		note = "Written into tests; the project uses Playwright's default testDir, which includes it unless .gitignore excludes it."
+	}
+	if found.Filtered {
+		note += " The config also sets testMatch or testIgnore, which may still exclude it from run_test."
+	}
+	return found.Directory, note
+}
+
+// reproAssessment is what assess_test finds in a generated spec, so a weak
+// one shows without another call. An assessment that cannot run is said so
+// and does not undo the generation.
+func (s *mcpServer) reproAssessment(ctx context.Context, path string) map[string]any {
+	result, err := s.assessTest(ctx, path, "", nil)
+	if err != nil {
+		return map[string]any{"error": bounded(err.Error())}
+	}
+	fields, _ := result.(map[string]any)
+	raw, _ := fields["report"].(json.RawMessage)
+	var report assessment.Report
+	if fields["error"] != nil || json.Unmarshal(raw, &report) != nil || len(report.Tests) != 1 {
+		return map[string]any{"error": "the generated spec could not be assessed; run assess_test on it"}
+	}
+	// Syntax the analyzer does not follow is counted apart from what it found.
+	findings, limits := []assessment.Finding{}, 0
+	for _, finding := range report.Tests[0].Findings {
+		if finding.Classification == "unsupported" {
+			limits++
+		} else {
+			findings = append(findings, finding)
+		}
+	}
+	return map[string]any{"policy": report.Policy, "completeness": report.Completeness, "assertions": report.Tests[0].Assertions.Count, "findings": findings, "analysisLimits": limits}
+}
+
 // browserTool runs scan_url, inspect_page, inspect_screen or generate_playwright_repro.
 // Files they read or write stay inside the working directory, even with
 // NINELIVES_MCP_UNRESTRICTED=1, because the helper confines them there too.
@@ -696,7 +752,12 @@ func (s *mcpServer) browserTool(ctx context.Context, name string, raw json.RawMe
 		if err := decodeArguments(name, raw, &args); err != nil {
 			return nil, err
 		}
-		result, err := repro.Generate(root, repro.Options{URL: args.URL, Goal: args.Goal, Finding: args.Finding, Name: args.TestName, Output: args.Output, Overwrite: args.Overwrite, SDK: args.SDK})
+		options := repro.Options{URL: args.URL, Goal: args.Goal, Finding: args.Finding, Name: args.TestName, Output: args.Output, Overwrite: args.Overwrite, SDK: args.SDK}
+		note := ""
+		if args.Output == "" {
+			options.Dir, note = reproDirectory(ctx, root, s.runTimeout)
+		}
+		result, err := repro.Generate(root, options)
 		var refused repro.Error
 		if errors.As(err, &refused) {
 			return nil, toolError{refused.Message}
@@ -704,7 +765,11 @@ func (s *mcpServer) browserTool(ctx context.Context, name string, raw json.RawMe
 		if err != nil {
 			return nil, toolError{"reproduction could not be written"}
 		}
-		return map[string]any{"version": MCPToolResultVersion, "filePath": result.FilePath, "code": result.Code, "assumptions": result.Assumptions}, nil
+		if note != "" {
+			result.Assumptions = append(result.Assumptions, note)
+		}
+		return map[string]any{"version": MCPToolResultVersion, "filePath": result.FilePath, "code": result.Code, "assumptions": result.Assumptions,
+			"assessment": s.reproAssessment(ctx, filepath.Join(root, filepath.FromSlash(result.FilePath)))}, nil
 	}
 	if name == "inspect_screen" {
 		var args screenArguments

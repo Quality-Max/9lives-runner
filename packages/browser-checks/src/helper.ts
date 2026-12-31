@@ -9,6 +9,7 @@ import { type FaultScenarioArgs, runFaultScenario } from './fault-scenario';
 import type { Severity } from './common';
 import { redactSensitiveText } from './redact';
 import { diagnose } from './doctor';
+import { projectTestDir } from './test-dir';
 import { androidChecks } from './android';
 import { inspectAndroid, renderAndroidInspectReport, type InspectAndroidArgs } from './inspect-android';
 import { inspectIos, renderIosInspectReport, type InspectIosArgs } from './inspect-ios';
@@ -17,7 +18,7 @@ export const HELPER_PROTOCOL_VERSION = 1;
 
 export type HelperRequest = {
   version: number;
-  tool: 'scan_url' | 'inspect_page' | 'inspect_android' | 'inspect_ios' | 'fault_scenario' | 'doctor';
+  tool: 'scan_url' | 'inspect_page' | 'inspect_android' | 'inspect_ios' | 'fault_scenario' | 'doctor' | 'test_dir';
   args: Record<string, unknown>;
   format?: 'json' | 'markdown' | 'issue';
   minSeverity?: Severity;
@@ -34,6 +35,7 @@ export async function handleRequest(request: HelperRequest): Promise<HelperRespo
       const android = request.args?.android === true ? await androidChecks({ paths: request.args.paths === true }) : undefined;
       return { version: HELPER_PROTOCOL_VERSION, result: diagnose(request.args, undefined, android) };
     }
+    if (request.tool === 'test_dir') return { version: HELPER_PROTOCOL_VERSION, result: projectTestDir() };
     if (request.tool === 'scan_url') {
       const result = (await scanUrl(request.args as ScanUrlArgs, process.env.NINELIVES_SCAN_SCREENSHOT)) as ScanResult;
       if (request.format === 'issue') return { version: HELPER_PROTOCOL_VERSION, result, text: renderIssues(result, { minSeverity: request.minSeverity }) };

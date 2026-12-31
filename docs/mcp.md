@@ -134,7 +134,7 @@ tools cannot open a saved report. [Compare reporting options](agent-results.md).
 | `scan_url` | `url`, optional `checks`, `max_links` (0–250, default 50), `baseline` (a previous result or a path to one), `weight_budget`, `viewport`, `screenshot`, `allow_private_network`, `storage_state_path` with `acknowledge_private_content: true`, `format` (`json`, `markdown`, `issue`), `min_severity`, `timeout` (seconds) | The [scan](cli.md) result: `score` with `scoring` (scale, severity weights, grade thresholds and grade), `findings` with stable `id`s, reproduction steps and fixes, `metrics`, `coverage` (`complete: false` means a requested check did not finish, so missing findings prove nothing), and with a baseline a `delta` of `new`, `fixed` and `unchanged`. `markdown` and `issue` return the rendered text instead of JSON |
 | `inspect_page` | `url`, optional `include_accessibility_tree`, `include_forms`, `viewport`, `allow_private_network`, `storage_state_path` with `acknowledge_private_content: true`, `format` (`json`, `markdown`), `timeout` | Title, headings, forms and `interactive` controls with ranked `recommendedLocator`, `stability` and the page testability verdict; optionally Chromium's accessibility tree |
 | `inspect_screen` | `platform` (`android` or `ios`); for Android optional `serial` (required when several devices are attached) and `package`; for iOS optional `udid` (required when several simulators are booted); optional `format` (`json`, `markdown`), `timeout` (seconds) | `controls` ranked by handle (`stable`, `repeated`, `copy`, `none`; Android copy controls carry their `controls` alias), `apps`, `testability` with the share of controls that have a unique test ID, and `warnings`. Android reads the active window with one `uiautomator dump`; iOS reads the booted Simulator's foreground app through a private Appium session that names no app, and needs `NINELIVES_IOS_TOOLS` and, to start in seconds, `NINELIVES_IOS_WDA_PRODUCTS`. See [page checks](scan.md#test-ids-on-an-android-screen) |
-| `generate_playwright_repro` | `url`, optional `goal`, `finding` (a `scan_url` finding), `test_name`, `output_path`, `overwrite`, `sdk` | `filePath` (relative), `code` and `assumptions`. Nothing is run |
+| `generate_playwright_repro` | `url` and `finding` (a `scan_url` finding), optional `test_name`, `goal` (a title), `output_path`, `overwrite`, `sdk` | `filePath` (relative), `code`, `assumptions` and `assessment`. Nothing is run; a finding without a template is refused |
 
 Each result is the JSON text content of the tool result, encoded on one
 line and with `<`, `>` and `&` written as themselves. A `run_test` result
@@ -180,15 +180,37 @@ but findings and inspected structure may reflect private account data, so
 `rule` beside its `id` ([reports](scan.md#reports-for-ci)). A `markdown` or `issue`
 `format` returns the report as text instead of the versioned JSON.
 
-`generate_playwright_repro` writes a deterministic spec for a finding, URL or
-goal and runs nothing. `output_path` is relative to the working directory and
-must name a `.spec` or `.test` file; by default a new file is written below
-`.9lives/repros`, which a Playwright `testDir` usually does not include, so
-pass a path inside it before `run_test`. An existing file is replaced only
-with `overwrite: true`, never through a symbolic link. `sdk: true` imports
-`test` and `expect` from `@9l/playwright`, which `confirm_finding` requires.
-Use `run_test` to execute a generated reproduction; there is no separate tool
-that runs inline code.
+`generate_playwright_repro` writes a spec for one `scan_url` finding and runs
+nothing. The spec loads the page and applies the scan's own rule to what the
+finding observed, so it fails while the page has the finding and passes once
+it does not. Pass the finding object unchanged; its `message`, `evidence`,
+`url` and `selector` choose and fill the template. The
+[table of templates](scan.md#reproduce-a-finding) lists what each one asserts
+and which findings are refused. A `goal` or a `url` alone is refused too,
+because a spec that only opens the page would pass without reproducing
+anything. A refusal writes no file.
+
+`output_path` is relative to the working directory and must name a `.spec` or
+`.test` file. Without it a new file goes into the project's Playwright
+`testDir`, where `run_test` finds it. The directory is read from
+`playwright.config.*` as text; the config is never executed. The config must
+export one object literal, directly, through `defineConfig` from
+`@playwright/test` or through a variable used for nothing else, and its
+`testDir` must be a plain string. Only the `testDir` of the config and of its
+`projects` entries counts. The directory stays unknown when the config
+computes, imports or merges these values, when projects set different
+directories, when a config, `package.json` or directory on the path is a
+symbolic link, when a file is over 256 KiB, or when the working directory does
+not declare `@playwright/test`. The file is then written below
+`.9lives/repros`, and `assumptions` says why.
+An existing file is replaced only with `overwrite: true`, never through a
+symbolic link. `sdk: true` imports `test` and `expect` from `@9l/playwright`,
+which `confirm_finding` requires.
+
+The result's `assessment` holds what `assess_test` finds in the new spec:
+`findings`, the number of `assertions`, and `analysisLimits`, the number of
+places the analyzer does not follow. Use `run_test` to execute a generated
+reproduction; there is no separate tool that runs inline code.
 
 ## The run_test result
 

@@ -72,7 +72,7 @@ RAW_PREFIX = "https://raw.githubusercontent.com/Quality-Max/9lives-runner/main/"
 # The subcommands `cmd/9l` dispatches; an example naming anything else is wrong.
 CLI_COMMANDS = {
     "plan", "run", "status", "result", "dashboard", "cancel", "heal", "heal-native", "mcp", "tier1", "assess",
-    "provenance", "prove", "confirm", "scan", "inspect", "doctor", "driver", "update", "star", "version", "help",
+    "provenance", "prove", "confirm", "scan", "inspect", "faults", "doctor", "driver", "update", "star", "version", "help",
     "meter",
 }
 

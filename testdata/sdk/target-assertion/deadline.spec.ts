@@ -169,6 +169,38 @@ test('a stalled read after a mismatch keeps the native assertion probe before cl
   } finally { await app.close(); }
 });
 
+// The Android isolation controls (#244) fail on purpose on a settled status
+// and then read the app's log from the live device. On a device whose reads
+// stall after the first, polling ends with the same reason but a failed
+// command and a closed driver; one comparison keeps both.
+for (const poll of [true, false]) {
+  test(`a known mismatch ${poll ? 'polled into a stalled read closes the device' : 'compared once leaves the device readable'}`, async () => {
+    let reads = 0, closed = 0, command: 'none' | 'failed' = 'none', lookupBefore: 'ok' | 'failed' = 'ok';
+    const driver: TargetDriver = {
+      kind: 'android', appId: 'assertion', version: '9l.target/7', capabilities: targetCapabilities,
+      open: async () => {}, reset: async () => {}, close: async () => { closed++; },
+      observeTestId: async (_id, context) => {
+        if (++reads > 1) {
+          try { await blocked(context); } catch (error) { command = lookupBefore = 'failed'; throw error; }
+        }
+        return [{tap: async () => {}, fill: async () => {}, visible: async () => true, state: async () => true, text: async () => 'Signed in'}];
+      },
+      probe: async () => ({server: 'alive', agent: 'alive', command, lookupBefore, control: 'present',
+        twin: 'unread', snapshot: 'ok', appTree: 'unread', appProcess: 'unread'}),
+    };
+    const app = new TargetApp(driver, driver, {deadlineMs: Date.now() + 3000});
+    try {
+      await expect(app.getByTestId('session.status').toHaveText('Signed out', 400, {poll})).rejects.toThrow('assertion_failed');
+      expect(reads).toBe(poll ? 2 : 1);
+      expect(closed).toBe(poll ? 1 : 0);
+      const layers = test.info().attachments.filter(a => a.name === '9l.target-layer').map(a => JSON.parse(a.body!.toString()));
+      expect(layers).toHaveLength(1);
+      expect(layers[0]).toMatchObject({operation: 'assert-text', reason: 'assertion_failed', control: 'present',
+        ...(poll ? {layer: 'unknown', command: 'failed', lookupBefore: 'failed'} : {layer: 'app', command: 'none', lookupBefore: 'ok'})});
+    } finally { await app.close(); }
+  });
+}
+
 // The assertion's own bound names itself; deadline is reserved for the attempt's.
 test('a deadline before any completed observation stays inconclusive', async () => {
   const app = appWithText(blocked);

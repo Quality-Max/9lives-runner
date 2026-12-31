@@ -164,6 +164,24 @@ for (const [mode, reason, phase, failureClass] of [
   assert(!JSON.stringify(receipt).includes('synthetic-open-detail'));
   assert(!fs.readFileSync(receipt.evidence.stdoutPath, 'utf8').includes('synthetic-open-detail'));
 }
+// A driver that rejects its own options never reached a device: the receipt
+// says so, instead of an unexplained fixture failure, for a plain run and for
+// a shared device. Neither the label nor the error text crosses the bridge.
+for (const extra of [[], ['--device-reuse', 'batch']]) {
+  const {code, summary, mutations} = invoke('configuration', {targets: ['android:finance'], extra});
+  assert.equal(code, 1, 'configuration: the test fails');
+  const [receipt] = summary.receipts;
+  assert.equal(receipt.validated, true, 'configuration: classified evidence validates');
+  assert.equal(receipt.targetAssertions ?? 0, 0);
+  assert.deepEqual(mutations, [], 'configuration: no driver operation ran');
+  const [failure] = receipt.failureSummary.tests;
+  assert.deepEqual([failure.class, failure.setup, failure.operation, failure.layer], ['setup', 'mismatch', undefined, undefined]);
+  assert.deepEqual(receipt.targetSetup, [{testId: failure.testId, classification: 'mismatch', reason: 'driver-configuration', stage: 'open'}]);
+  assert.equal(receipt.targetLayers, undefined, 'configuration: nothing was probed');
+  for (const text of [JSON.stringify(receipt), fs.readFileSync(receipt.evidence.stdoutPath, 'utf8')]) {
+    assert(!text.includes('synthetic-private-label') && !text.includes('invalid_button_labels'), 'configuration: closed tokens only');
+  }
+}
 // A driver's setup classification keeps the test failed, names the reason in
 // the receipt and classes the failure as setup, never as an application defect.
 const locked = invoke('locked', {extra: ['--failure-details']});

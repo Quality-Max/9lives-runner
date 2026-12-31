@@ -135,6 +135,8 @@ for (const mode of modes) {
   const openStop=facts.steps.map(test=>test.failed).find(failed=>failed?.step===1&&failed.operation==='open');
   assert(setupModes.includes(mode)||!openStop,`${mode}: open did not complete (${openStop?.reason ?? 'unknown'})`);
   if (isolation) {
+    // The closed tokens the checks below read, also when they refuse the run.
+    facts.layers=(receipt.targetLayers??[]).map(({layer,command,lookupBefore,control,snapshot})=>({layer,command,lookupBefore,control,snapshot}));
     assert.notEqual(r.status,0,'isolation: intentional assertion failure must fail the job');
     assert.equal(run.outcome,'failed');assert.equal(receipt.validated,true);
     assert.equal(receipt.executedTests,2,'isolation: both required tests must execute');

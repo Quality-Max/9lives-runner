@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Quality-Max/9lives-runner/internal/prove"
@@ -351,23 +352,33 @@ func TestProveReportsAnInterruptedBaselineAsSuch(t *testing.T) {
 }
 
 func TestProveMarksAnInterruptedFaultRunIncomplete(t *testing.T) {
-	project := proveProject(t)
-	worker := shopWorker()
-	runs := 0
-	proveExecutor = executorFunc(func(ctx context.Context, job runner.Job, attempt int) runner.ProcessOutput {
-		runs++
-		if runs == 3 {
-			worker.delay = 2 * time.Second
+	// Only the third execution should consume the shared deadline. A busy
+	// host can otherwise exhaust it while saving the first fault's receipt.
+	synctest.Test(t, func(t *testing.T) {
+		project := proveProject(t)
+		worker := shopWorker()
+		runs := 0
+		proveExecutor = executorFunc(func(ctx context.Context, job runner.Job, attempt int) runner.ProcessOutput {
+			runs++
+			if runs == 3 {
+				worker.delay = 2 * time.Second
+			}
+			return worker.Run(ctx, job, attempt)
+		})
+		t.Cleanup(func() { proveExecutor = nil })
+		var stdout, stderr bytes.Buffer
+		// OS signal delivery is external to the test clock.
+		args := []string{filepath.Join(project, "tests/shop.spec.ts"), "--format", "json", "--deadline", "1500ms", "--receipt-dir", t.TempDir()}
+		code := proveFaultsCommand(args, &stdout, &stderr, func() (context.Context, context.CancelFunc) {
+			return context.WithCancel(context.Background())
+		})
+		report := proveReport(t, stdout.String(), stderr.String())
+		if code != 1 || !report.Interrupted || report.Complete || report.IncompleteReason != prove.IncompleteInterrupted ||
+			runs != 3 || len(report.Faults) != 6 || report.Faults[0].Result != prove.Caught ||
+			report.Faults[1].Result != prove.Incomplete || report.Faults[1].DurationMS != 1500 || report.Summary.NotRun != 4 {
+			t.Fatalf("code=%d runs=%d interrupted=%t complete=%t reason=%s not run=%d", code, runs, report.Interrupted, report.Complete, report.IncompleteReason, report.Summary.NotRun)
 		}
-		return worker.Run(ctx, job, attempt)
 	})
-	t.Cleanup(func() { proveExecutor = nil })
-	var stdout, stderr bytes.Buffer
-	code := run([]string{"prove", filepath.Join(project, "tests/shop.spec.ts"), "--format", "json", "--deadline", "1500ms", "--receipt-dir", t.TempDir()}, &stdout, &stderr)
-	report := proveReport(t, stdout.String(), stderr.String())
-	if code != 1 || !report.Interrupted || report.Complete || report.IncompleteReason != prove.IncompleteInterrupted || report.Faults[0].Result != prove.Caught || report.Faults[1].Result != prove.Incomplete || report.Summary.NotRun != 4 {
-		t.Fatalf("code=%d report=%+v stderr=%s", code, report, stderr.String())
-	}
 }
 
 func TestProveRefusesWithoutAGreenInstrumentedBaseline(t *testing.T) {

@@ -100,6 +100,18 @@ SDK versions.
 
 ### Changed
 
+- MCP `generate_playwright_repro` asserts what the `scan_url` finding observed,
+  such as the missing header, the cookie flag or the exceeded budget. It has
+  templates for every scan category and refuses a finding none of them can
+  assert, and a `url` or `goal` without a finding, instead of writing a spec
+  that passes on the broken page. `finding` is now required. Without
+  `output_path` the spec goes into the project's Playwright `testDir`, read
+  from the config as text, and falls back to `.9lives/repros` when the text
+  does not tell the directory. A failed request is matched by URL and method,
+  and one that a finding does not tell apart from others is refused. Neither
+  the spec nor its failure output holds the queries a scan removes from console
+  text. The result adds the spec's `assessment`. See
+  [reproduce a finding](docs/scan.md#reproduce-a-finding) (#103).
 - `9l scan`, `9l inspect`, `scan_url` and `inspect_page` no longer report on a
   page that answers HTTP 401 or 403, on the first load or on the reload a scan
   reports on. Denied subresources and links are still findings. Such a page could score an A, and
@@ -132,6 +144,11 @@ SDK versions.
   (#477).
 - The Android agent source changed. Run `9l driver install android` after
   upgrading.
+- A native driver whose factory rejects its options, such as an invalid
+  button label, is recorded as setup `mismatch` with the new reason
+  `driver-configuration`. Before, the receipt showed only an `other` failure
+  in the `fixture` step. Update the CLI and `@9l/playwright` together. An
+  older CLI rejects the new reason and the run ends incomplete (#392).
 - The iOS agent source changed. Run `9l driver install ios` after upgrading.
 - `9l assess` tells the step of a bounded polling loop from a sleep. A
   `waitForTimeout` that leads to another iteration of a loop ended by a finite
@@ -152,6 +169,9 @@ SDK versions.
 
 ### Fixed
 
+- `generate_playwright_repro` no longer writes TypeScript annotations into a
+  `.js`, `.mjs` or `.cjs` file, and creates no directories outside the project
+  when `output_path` crosses a symbolic link (#103).
 - `9l assess` with `--baseline` or `--write-baseline` prints how many files
   failed per error code, such as `timeout: 2`, when an incomplete assessment
   stops it. It printed no cause before. Exit codes, budgets and retries are
@@ -182,6 +202,21 @@ SDK versions.
 - A native iOS restart whose agent is frozen or gone is reported as
   `restart_observer_unavailable`, not `restart_launch_failed` (#432).
 
+- A call that a native driver refuses without asking the device now stops as
+  `unsupported_operation`, `unsupported_state` or `invalid_value`. Examples
+  include tapping a substring label and passing a line break to `fill`.
+  Previously a layer probe of the healthy screen could blame the app.
+  Unsupported assertions now fail immediately. See
+  [which layer failed](docs/targets.md#which-layer-failed) (#392).
+- `toHaveState` reports `unsupported_state` when the native agent refuses to
+  read the state, such as the checked state of a control that has none.
+  Before, it was `operation_failed`, or `assertion_failed` if the control
+  appeared late. A custom driver's answer that is not a boolean is now
+  `invalid_property`; it could count as a failed comparison before (#392).
+- When an assertion, tap or fill shares its deadline with a native device
+  request, it now reports `deadline` or `operation_timeout` even if the request
+  timer fires a tick early. This used to look like a lost connection and give
+  `operation_failed`. The time limits are unchanged (#392).
 - Agent provenance starts Git once per capture instead of three times, so a
   heavily loaded machine is less likely to use up the capture's five seconds
   and report a valid checkout as unavailable (#232).
