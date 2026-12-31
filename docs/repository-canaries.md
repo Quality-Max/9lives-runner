@@ -33,15 +33,21 @@ of three results:
 - `PASS`: every target was checked and nothing reached the threshold.
 - `FAIL`: the listed advisories need an update or a decision.
 - `INCOMPLETE`: at least one target was not checked, usually because an
-  advisory source did not answer. This is not a clean result.
+  advisory source did not answer. Output that is malformed or contradicts
+  itself, and more than 40 targets, count the same way. This is not a clean
+  result.
+
+Names in the report show every unusual byte as `%XX`. Names longer than 120
+characters are cut and end in a digest.
 
 Python packages installed in workflows, Flutter fixtures and the Android and
 Xcode toolchains have no lockfile here and are not covered.
 
 **The upstream canary** has two jobs. One installs the published CLI and SDK
 with the newest Playwright in an empty project, then runs plain Playwright, two
-passing tests and one test that must fail. Its summary names the stage that
-stopped. The other runs this source against the same Playwright release. If
+passing tests and one test that must fail. The failure counts only if the
+receipt shows the planned test failing its order assertion, not a setup error
+or another test. The summary names the stage that stopped. The other runs this source against the same Playwright release. If
 only the first fails, users have the problem now and need a release. If
 `Playwright without 9l` fails, start with the upstream release notes. After a
 new version passes, add it to `playwright-compat` in
@@ -71,6 +77,14 @@ the required `test` jobs. They check that:
 - canaries read no secret, keep no checkout token and share no dependency
   cache, since a cache saved on `main` can reach a release build
 - jobs have time limits and do not hide failures
+- a Go test that needs a browser is named in a CI step that has one, and every
+  test name in such a step exists; `go test -run` ignores a missing name
+- `npm test` lists every `scripts/*.test.cjs` file
+
+Thirteen browser tests were already unselected when the last check was added.
+They are listed in
+[selection_test.go](../internal/workflowpolicy/selection_test.go) and can still
+skip in CI.
 
 To rename a required job, change the ruleset for `main` and these tests in the
 same step.

@@ -37,6 +37,7 @@ type step struct {
 	Timeout         any            `yaml:"timeout-minutes"`
 	ContinueOnError any            `yaml:"continue-on-error"`
 	With            map[string]any `yaml:"with"`
+	Env             map[string]any `yaml:"env"`
 }
 
 // Every permission beyond reading the contents. A new entry widens what a

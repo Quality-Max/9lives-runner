@@ -14,19 +14,28 @@ const path = require('node:path');
 
 const PACKAGES = ['@9l/playwright', '@playwright/test'];
 const STAGE_TIMEOUT = 180_000;
-const checkout = text => `<button onclick="document.querySelector('[role=status]').textContent='${text}'">Place order</button><p role="status">Cart: 1 item</p>`;
-const spec = (module, fixtures, text) => `import {test, expect} from '${module}';
-test('checkout confirms one order', async ({${fixtures}}) => {
-  await page.setContent(${JSON.stringify(checkout(text))});
-  ${fixtures.includes('n9l') ? "await n9l.step('place order', async () => { await page.getByRole('button', {name: 'Place order'}).click(); });" : "await page.getByRole('button', {name: 'Place order'}).click();"}
-  await expect(page.getByRole('status')).toHaveText('Order confirmed: 1 item', {timeout: 2000});
+const CONFIRMED = 'Order confirmed: 1 item';
+const LOST = 'Order missing';
+const spec = ({module, fixtures, title, result, step}) => `import {test, expect} from '${module}';
+test('${title}', async ({${fixtures}}) => {
+  await page.setContent(${JSON.stringify(`<button onclick="document.querySelector('[role=status]').textContent='${result}'">Place order</button><p role="status">Cart: 1 item</p>`)});
+  await expect(page.getByRole('status')).toHaveText('Cart: 1 item', {timeout: 2000});
+  ${step("await page.getByRole('button', {name: 'Place order'}).click();")}
+  await expect(page.getByRole('status')).toHaveText('${CONFIRMED}', {timeout: 2000});
 });
 `;
+const sdk = {module: '@9l/playwright', fixtures: 'page, n9l', step: click => `await n9l.step('place order', async () => { ${click} });`};
+const plain = {module: '@playwright/test', fixtures: 'page', step: click => click};
+// Each spec holds one test, and its title names it in the receipt. The seeded
+// failure first passes an assertion and then fails the one about the order.
 const SPECS = {
-  'checkout': {text: spec('@9l/playwright', 'page, n9l', 'Order confirmed: 1 item'), sdk: true, expected: 'passed'},
-  'business-failure': {text: spec('@9l/playwright', 'page, n9l', 'Order missing'), sdk: true, expected: 'failed'},
-  'ordinary': {text: spec('@playwright/test', 'page', 'Order confirmed: 1 item'), sdk: false, expected: 'passed'},
+  'checkout': {title: 'checkout confirms one order', adapter: 'playwright-sdk', expected: 'passed'},
+  'business-failure': {title: 'checkout loses the order', adapter: 'playwright-sdk', expected: 'failed'},
+  'ordinary': {title: 'ordinary checkout confirms one order', adapter: 'playwright', expected: 'passed'},
 };
+for (const item of Object.values(SPECS)) {
+  item.text = spec({...(item.adapter === 'playwright' ? plain : sdk), title: item.title, result: item.expected === 'passed' ? CONFIRMED : LOST});
+}
 
 function run(command, args, {cwd, env}) {
   return new Promise(resolve => {
@@ -35,15 +44,49 @@ function run(command, args, {cwd, env}) {
   });
 }
 
-function checkRun(stdout, expected) {
+// Accept a run only when its outcome, counts and one receipt all describe the
+// planned test. A failure must be the seeded one: a missing browser, a broken
+// hook or a thrown error also yields a validated failed receipt.
+function checkRun(stdout, {file, title, adapter, expected}) {
   const summary = JSON.parse(stdout);
+  const passed = expected === 'passed';
+  assert.equal(summary.version, 2);
+  assert.equal(summary.outcome, expected);
+  assert.equal(summary.complete, passed);
+  assert.deepEqual([summary.plannedJobs, summary.skippedInputs, summary.passed, summary.failed, summary.canceled, summary.timedOut, summary.errors],
+    [1, 0, passed ? 1 : 0, passed ? 0 : 1, 0, 0, 0]);
   assert.equal(summary.receipts.length, 1);
   const [receipt] = summary.receipts;
+  assert(summary.runId && receipt.runId === summary.runId);
+  assert.equal(fs.realpathSync(receipt.spec), fs.realpathSync(file));
+  assert.equal(receipt.adapter, adapter);
+  assert.equal(receipt.attempt, 1);
   assert.equal(receipt.status, expected);
+  assert.equal(receipt.exitCode, passed ? 0 : 1);
+  assert.equal(receipt.executed, true);
   assert.equal(receipt.validated, true);
-  assert.equal(receipt.executedTests, 1);
-  assert.equal(summary.complete, expected === 'passed');
-  if (expected === 'failed') assert(receipt.failureCount > 0);
+  assert.deepEqual([receipt.executedTests, receipt.skippedTests, receipt.failureCount], [1, 0, passed ? 0 : 1]);
+  assert.equal(receipt.tests.length, 1);
+  const [test] = receipt.tests;
+  assert.equal(test.title, title);
+  assert.equal(test.status, expected);
+  // The engine counts passed assertion steps, which only the SDK reports.
+  if (adapter === 'playwright-sdk') assert.equal(receipt.reportedAssertions, passed ? 2 : 1);
+  if (passed) {
+    assert.equal(test.class, undefined);
+    assert.equal(receipt.failures, undefined);
+    assert.equal(receipt.failureSummary, undefined);
+    return;
+  }
+  assert.equal(test.class, 'assertion');
+  assert.equal(receipt.failureSummary.stop, 'test_failed');
+  assert.equal(receipt.failureSummary.failedTests, 1);
+  assert.deepEqual(receipt.failureSummary.tests, [{testId: test.testId, class: 'assertion', status: 'failed', step: 'assertion', failedSteps: 1, attempts: 1}]);
+  assert.match(test.testId, /^[a-f0-9]{64}$/);
+  assert.equal(receipt.failures.length, 1);
+  const [failure] = receipt.failures;
+  assert.deepEqual([failure.title, failure.class, failure.status, failure.expectedStatus], [title, 'assertion', 'failed', 'passed']);
+  assert(failure.message.includes(CONFIRMED) && failure.message.includes(LOST), 'the failed assertion compares the seeded values');
 }
 
 // Returns {ok, stage, versions}; stage names where a failed canary stopped.
@@ -78,9 +121,10 @@ async function canary({work, withDeps = false, call = run}) {
     await step('Chromium install', process.execPath, [playwright, 'install', ...(withDeps ? ['--with-deps'] : []), 'chromium']);
     // Plain Playwright first, so an upstream failure is told apart from ours.
     await step('Playwright without 9l', process.execPath, [playwright, 'test', 'tests/ordinary.spec.ts', '--reporter=line']);
-    for (const [name, {sdk, expected}] of Object.entries(SPECS)) {
-      checkRun(await step(`9l run ${name}`, cli, ['run', `tests/${name}.spec.ts`, ...(sdk ? ['--sdk'] : []), '--format', 'json', '--timeout', '60s', '--attempts', '1',
-        '--receipt-dir', path.join(work, `receipts-${name}`)], expected === 'passed' ? 0 : 1), expected);
+    for (const [name, item] of Object.entries(SPECS)) {
+      const stdout = await step(`9l run ${name}`, cli, ['run', `tests/${name}.spec.ts`, ...(item.adapter === 'playwright-sdk' ? ['--sdk', '--failure-details'] : []),
+        '--format', 'json', '--timeout', '60s', '--attempts', '1', '--receipt-dir', path.join(work, `receipts-${name}`)], item.expected === 'passed' ? 0 : 1);
+      checkRun(stdout, {...item, file: path.join(consumer, `tests/${name}.spec.ts`)});
     }
     return {ok: true, stage: null, versions};
   } catch {
