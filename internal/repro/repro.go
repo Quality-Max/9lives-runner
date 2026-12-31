@@ -17,6 +17,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/Quality-Max/9lives-runner/internal/realpath"
 )
 
 // DefaultDir is where a reproduction is written when no path is given.
@@ -84,27 +86,39 @@ func Generate(root string, options Options) (Result, error) {
 }
 
 func write(root, requested, content string, overwrite bool) (string, error) {
-	if filepath.IsAbs(requested) || filepath.VolumeName(requested) != "" {
+	if filepath.IsAbs(requested) || filepath.VolumeName(requested) != "" || (requested != "" && os.IsPathSeparator(requested[0])) {
 		return "", Error{"output_path must be relative to the project root"}
 	}
 	if !specName.MatchString(requested) {
 		return "", Error{"output_path must name a .spec or .test file, such as tests/repro.spec.ts"}
 	}
-	root, err := filepath.EvalSymlinks(root)
+	root, err := realpath.Resolve(root)
 	if err != nil {
 		return "", Error{"project root cannot be resolved"}
 	}
 	candidate := filepath.Join(root, filepath.FromSlash(requested))
-	if !within(root, candidate) {
+	if candidate == root || !realpath.Within(root, candidate) {
 		return "", Error{"output_path escapes the project root"}
+	}
+	// Check the part of the path that exists before creating the rest, so a
+	// link in it cannot place new directories outside the root.
+	existing := filepath.Dir(candidate)
+	for existing != root {
+		if _, err := os.Lstat(existing); err == nil {
+			break
+		}
+		existing = filepath.Dir(existing)
+	}
+	if resolved, err := realpath.Resolve(existing); err != nil || !realpath.Within(root, resolved) {
+		return "", Error{"output_path resolves outside the project root"}
 	}
 	if err := os.MkdirAll(filepath.Dir(candidate), 0o755); err != nil {
 		return "", Error{"output directory cannot be created"}
 	}
 	// Create the file through its resolved parent, so a symbolic link in the
 	// path cannot redirect the write after the check.
-	parent, err := filepath.EvalSymlinks(filepath.Dir(candidate))
-	if err != nil || !within(root, filepath.Join(parent, "x")) {
+	parent, err := realpath.Resolve(filepath.Dir(candidate))
+	if err != nil || !realpath.Within(root, parent) {
 		return "", Error{"output_path resolves outside the project root"}
 	}
 	target := filepath.Join(parent, filepath.Base(candidate))
@@ -155,11 +169,6 @@ func replace(target, content string) error {
 	}
 	os.Remove(temporary.Name())
 	return errors.New("replace failed")
-}
-
-func within(root, candidate string) bool {
-	relative, err := filepath.Rel(root, candidate)
-	return err == nil && relative != "." && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) && !filepath.IsAbs(relative)
 }
 
 func build(target, title, goal string, finding map[string]any, sdk bool) string {

@@ -688,6 +688,21 @@ working directory. Both exit 0 with a result, 1 for new findings under
 such as a refused or unreachable target, a missing browser or `--timeout`
 (default 300 s, or `NINELIVES_RUN_TIMEOUT`).
 
+On Windows, `--storage-state` and `--baseline` also refuse drive-relative
+(`C:x`), rooted (`\x`), device and network paths, and a directory junction
+that leads out of the working directory.
+
+A platform is qualified for page checks when the checks, their cancellation
+and timeout, and the removal of their processes and temporary files have
+passed there in real Chromium:
+
+| Platform | Page checks |
+| --- | --- |
+| Linux amd64 | Qualified for the checks in CI; the cleanup test is new and has not run there yet |
+| macOS arm64 | Qualified on one Mac; the `macos-15` CI job has not run them yet |
+| Windows amd64 and arm64 | Not qualified: CI is set up to run the checks, but no run has passed yet |
+| Linux arm64, macOS amd64 | Not qualified: the checks do not run there |
+
 ```bash
 9l scan https://example.com --format markdown
 9l scan http://localhost:3000/ --allow-private-network --format json --out scan.json

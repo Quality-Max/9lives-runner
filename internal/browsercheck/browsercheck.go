@@ -119,6 +119,13 @@ func Run(parent context.Context, request Request, options Options) (Response, er
 		}
 	}
 	command.Env = append(command.Env, "NINELIVES_HELPER_SCRATCH="+scratch)
+	// Playwright keeps the browser profile in the temporary directory and
+	// removes it on exit. Stopping a Windows job, or killing any process,
+	// skips that, so keep the profile in the scratch removed below. The device
+	// inspections keep the user's directory: adb's server outlives them.
+	if request.Tool == "scan_url" || request.Tool == "inspect_page" {
+		command.Env = append(command.Env, "TMPDIR="+scratch, "TEMP="+scratch, "TMP="+scratch)
+	}
 	var capture *reclaim.Scratch
 	if request.Screenshot && request.Tool == "scan_url" {
 		capture, err = reclaim.New(parent, reclaim.Screenshot)

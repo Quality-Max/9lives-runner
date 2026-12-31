@@ -72,6 +72,14 @@ SDK versions.
 
 ### Fixed
 
+- On Windows, a directory junction inside the project could lead
+  `generate_playwright_repro` to write outside it. `output_path`,
+  `storage_state_path` and `baseline` now follow junctions before the check and
+  refuse drive-relative, rooted and network paths without contacting a server.
+  On every platform, a refused `output_path` no longer creates directories
+  behind a link (#105).
+- A stopped `9l scan` or `9l inspect` page check no longer leaves its browser
+  profile in the temporary directory when the helper is killed (#105).
 - `9l assess` with `--baseline` or `--write-baseline` prints how many files
   failed per error code, such as `timeout: 2`, when an incomplete assessment
   stops it. It printed no cause before. Exit codes, budgets and retries are

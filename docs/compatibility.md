@@ -10,6 +10,7 @@ uses a qualified Playwright version, you can keep it.
 | `@playwright/test` | 1.61.1, 1.62.0, 1.62.1, 1.63.0, 1.64.0, 1.64.1, 1.65.0, 1.65.1, 1.65.2, 1.66.0 with the 0.12.1 release | The SDK peer range is `>=1.61.1 <2` |
 | `9l assess` matchers | Playwright 1.61.1 through 1.66.0 | The async matchers are identical across that range. A matcher outside it is reported as an `unknown-matcher` limit, not guessed |
 | Browser | Chromium | Other engines are unqualified |
+| `9l scan` and `9l inspect` | Linux amd64 and macOS arm64 | See the [platform list](cli.md) for what ran on each |
 | Node | 24 | 22 minimum |
 | CLI | 0.12.1 on macOS, Linux and Windows, amd64 and arm64 | Provider CLI shell integrations on Windows are unqualified |
 | SDK | `@9l/playwright` 0.12.1, released with the CLI | Installing the SDK does not install the CLI or browsers |

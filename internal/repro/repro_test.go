@@ -82,6 +82,7 @@ func TestGenerateRefusesUnsafeTargets(t *testing.T) {
 	if symlinks {
 		cases = append(cases,
 			struct{ url, output, want string }{"https://example.com/", "linked/x.spec.ts", "resolves outside the project root"},
+			struct{ url, output, want string }{"https://example.com/", "linked/new/x.spec.ts", "resolves outside the project root"},
 			struct{ url, output, want string }{"https://example.com/", "dangling.spec.ts", "symbolic link"})
 	}
 	for _, tc := range cases {
