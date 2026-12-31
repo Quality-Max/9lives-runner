@@ -74,7 +74,7 @@ require('node:child_process').spawnSync = (command, args) => {
   fs.appendFileSync(${JSON.stringify(path.join(copy, 'calls.jsonl'))}, JSON.stringify({command, args}) + '\\n');
   if (command === 'git') return {status: 0};
   if (command === 'npm' && args[2] === 'dist-tags') return {status: 0, stdout: '{}'};
-  if (command === 'npm' && args[0] === 'view') return {status: 1, stdout: ''};
+  if (command === 'npm' && args[2] === 'versions') return {status: 0, stdout: '["0.0.1"]'};
   if (command === 'npm' && args[0] === 'publish') return {status: 0};
   throw new Error('unexpected subprocess');
 };\n`);
@@ -151,6 +151,41 @@ for (const [version, tags, allowed] of [
       if (!allowed && tags[Object.keys(tags)[0]] !== 'invalid') assert.match(result.stderr, /publication would roll back npm channel/);
       const calls = fs.readFileSync(path.join(copy, 'calls.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
       assert.equal(calls.some(c => c.args[0] === 'publish'), allowed);
+    });
+  });
+}
+
+// Only the version lookup differs; the channel read and publish would succeed.
+for (const [label, lookup, reason] of [
+  ['an unreachable registry', {status: 1, stdout: ''}, /cannot read npm versions/],
+  ['a malformed version list', {status: 0, stdout: '{}'}, /invalid npm versions/],
+]) {
+  test(`${label} stops publication before the channel read`, () => {
+    releaseFixture('0.5.5', ({copy, write, execute}) => {
+      const preload = fs.readFileSync(path.join(copy, 'subprocess.cjs'), 'utf8');
+      const healthy = `{status: 0, stdout: '["0.0.1"]'}`;
+      assert.equal(preload.split(healthy).length, 2);
+      write('subprocess.cjs', preload.replace(healthy, JSON.stringify(lookup)));
+      const result = execute('publish-sdk.cjs');
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, reason);
+      const calls = fs.readFileSync(path.join(copy, 'calls.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+      assert.deepEqual(calls.map(({args}) => args), [['view', '@9l/playwright', 'versions', '--json']]);
+    });
+  });
+}
+
+for (const [label, integrity, status] of [['identical', undefined, 0], ['different', 'sha512-other', 1]]) {
+  test(`a version already on npm with ${label} contents is never published again`, () => {
+    releaseFixture('0.5.5', ({copy, write, execute}) => {
+      const held = integrity ?? `sha512-${crypto.createHash('sha512').update('qualified test artifact').digest('base64')}`;
+      const preload = fs.readFileSync(path.join(copy, 'subprocess.cjs'), 'utf8');
+      write('subprocess.cjs', preload.replace('["0.0.1"]', '["0.0.1", "0.5.5"]')
+        .replace("  throw new Error('unexpected", `  if (args[2] === 'dist.integrity') return {status: 0, stdout: ${JSON.stringify(held)}};\n  throw new Error('unexpected`));
+      const result = execute('publish-sdk.cjs');
+      assert.equal(result.status, status, result.stderr);
+      const calls = fs.readFileSync(path.join(copy, 'calls.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+      assert.deepEqual(calls.map(({args}) => args[2]), ['versions', 'dist.integrity']);
     });
   });
 }
