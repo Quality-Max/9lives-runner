@@ -16,6 +16,38 @@ import (
 	"github.com/Quality-Max/9lives-runner/internal/report/scanresult"
 )
 
+func TestBaselineReadStaysInsideRootAtOpen(t *testing.T) {
+	t.Chdir(t.TempDir())
+	root, err := workingRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	dir := filepath.Join(root, "reports")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(dir, "scan.json"), "inside")
+	write(t, filepath.Join(outside, "scan.json"), "outside")
+	relative, err := workspaceFile(root, "reports/scan.json", "baseline")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data, err := readBaselineFile(root, relative); err != nil || string(data) != "inside" {
+		t.Fatal("could not read the selected project file")
+	}
+	// The directory can be replaced after workspaceFile resolves it.
+	if err := os.Rename(dir, dir+"-old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, dir); err != nil {
+		t.Skip("cannot create a directory link on this host")
+	}
+	if data, err := readBaselineFile(root, relative); err == nil || len(data) != 0 {
+		t.Fatal("baseline read followed a replaced directory out of the project")
+	}
+}
+
 func runBaseline(t *testing.T, args ...string) (int, string, string) {
 	t.Helper()
 	var out, errOut bytes.Buffer

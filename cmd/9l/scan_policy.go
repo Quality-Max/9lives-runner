@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -322,8 +323,10 @@ func uniqueStrings(values []string) []string {
 	return unique
 }
 
-func readBaselineFile(path string) ([]byte, error) {
-	file, err := os.Open(path)
+// readBaselineFile reads a file workspaceFile accepted. The path is followed
+// again inside root, so a directory replaced since then cannot lead outside.
+func readBaselineFile(root, relative string) ([]byte, error) {
+	file, err := os.OpenInRoot(root, filepath.FromSlash(relative))
 	if err != nil {
 		return nil, toolError{"baseline could not be read"}
 	}

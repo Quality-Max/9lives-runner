@@ -215,7 +215,7 @@ func (a scanArguments) request(root string) (browsercheck.Request, *scanComparis
 			if err != nil {
 				return browsercheck.Request{}, nil, err
 			}
-			if baseline, err = readBaselineFile(filepath.Join(root, filepath.FromSlash(relative))); err != nil {
+			if baseline, err = readBaselineFile(root, relative); err != nil {
 				return browsercheck.Request{}, nil, err
 			}
 		case '{':

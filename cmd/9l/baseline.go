@@ -5,7 +5,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -120,7 +119,7 @@ func readReviewed(root, path string, verified bool) (reviewedScan, error) {
 	if err != nil {
 		return none, err
 	}
-	data, err := readBaselineFile(filepath.Join(root, filepath.FromSlash(relative)))
+	data, err := readBaselineFile(root, relative)
 	if err != nil {
 		return none, errors.New("the scan result could not be read or is larger than 10 MB")
 	}
