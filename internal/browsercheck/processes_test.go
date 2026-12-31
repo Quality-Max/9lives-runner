@@ -3,6 +3,8 @@
 package browsercheck
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,14 +26,92 @@ type processRow struct {
 	name string
 }
 
-// ownedProcess is one process of a running check. alive reports whether that
-// same process, not a later one that reused its ID, still runs.
+// ownedProcess is one process of a running check. exited reports whether that
+// same process, not a later one that reused its ID, has ended. Where the
+// system can signal that, it blocks until the signal or for at most wait.
 type ownedProcess struct {
 	pid  int
 	name string
 	// direct is a child of this test; marked names the marker in its arguments.
 	direct, marked bool
-	alive          func() bool
+	exited         func(wait time.Duration) (bool, error)
+}
+
+func (p ownedProcess) alive(t *testing.T) bool {
+	t.Helper()
+	exited, err := p.exited(0)
+	if err != nil {
+		t.Fatalf("observe %v: %v", p, err)
+	}
+	return !exited
+}
+
+// survivors returns the processes that have not ended by deadline, which they
+// all share: once it passes, the rest are asked without waiting. A process
+// whose state cannot be read is an error, never an exit.
+func survivors(processes []ownedProcess, deadline time.Time, now func() time.Time) ([]ownedProcess, error) {
+	var left []ownedProcess
+	var failed error
+	for _, process := range processes {
+		exited, err := process.exited(max(0, deadline.Sub(now())))
+		if err != nil {
+			failed = errors.Join(failed, fmt.Errorf("observe %v: %w", process, err))
+		} else if !exited {
+			left = append(left, process)
+		}
+	}
+	return left, failed
+}
+
+func TestSurvivorsShareOneDeadline(t *testing.T) {
+	const bound = 2 * time.Second
+	broken := errors.New("wait failed")
+	start := time.Unix(1000, 0)
+	for _, tc := range []struct {
+		name string
+		// exits holds when each process ends after start; negative is never.
+		exits   []time.Duration
+		fail    int // The process whose wait fails, or -1.
+		want    []int
+		elapsed time.Duration
+	}{
+		{"all ended", []time.Duration{0, 0}, -1, nil, 0},
+		{"delayed within the bound", []time.Duration{300 * time.Millisecond, 100 * time.Millisecond, bound}, -1, nil, bound},
+		{"one never ends", []time.Duration{0, -1, 0}, -1, []int{1}, bound},
+		{"several never end", []time.Duration{-1, -1, -1}, -1, []int{0, 1, 2}, bound},
+		{"ended while another used up the bound", []time.Duration{-1, bound / 2}, -1, []int{0}, bound},
+		{"too late", []time.Duration{bound + time.Millisecond}, -1, []int{0}, bound},
+		{"a failed wait", []time.Duration{0, 0, -1}, 1, []int{2}, bound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			clock := start
+			var processes []ownedProcess
+			for i, exit := range tc.exits {
+				processes = append(processes, ownedProcess{pid: i, exited: func(wait time.Duration) (bool, error) {
+					if i == tc.fail {
+						return false, broken
+					}
+					end := start.Add(exit)
+					if exit < 0 || end.After(clock.Add(wait)) {
+						clock = clock.Add(wait)
+						return false, nil
+					}
+					if end.After(clock) {
+						clock = end
+					}
+					return true, nil
+				}})
+			}
+			left, err := survivors(processes, start.Add(bound), func() time.Time { return clock })
+			var got []int
+			for _, process := range left {
+				got = append(got, process.pid)
+			}
+			if !slices.Equal(got, tc.want) || errors.Is(err, broken) != (tc.fail >= 0) || clock.Sub(start) != tc.elapsed {
+				t.Fatalf("left %v after %v, %v; want %v after %v", got, clock.Sub(start), err, tc.want, tc.elapsed)
+			}
+		})
+	}
 }
 
 func (p ownedProcess) String() string {
@@ -218,7 +298,7 @@ func TestOwnedProcessesFollowAChildUntilItExits(t *testing.T) {
 	}
 	owned := ownedProcesses(t, marker)
 	index := slices.IndexFunc(owned, func(p ownedProcess) bool { return p.pid == pid })
-	if index < 0 || !owned[index].direct || owned[index].name == "" || !owned[index].alive() {
+	if index < 0 || !owned[index].direct || owned[index].name == "" || !owned[index].alive(t) {
 		t.Fatalf("a running child was not observed among %v", owned)
 	}
 	if err := os.Remove(filepath.Join(marker, "ready")); err != nil {
@@ -227,7 +307,7 @@ func TestOwnedProcessesFollowAChildUntilItExits(t *testing.T) {
 	if err := child.Wait(); err != nil {
 		t.Fatal(err)
 	}
-	if owned[index].alive() {
+	if owned[index].alive(t) {
 		t.Fatal("an exited child is reported alive")
 	}
 	if left := ownedProcesses(t, marker); slices.ContainsFunc(left, func(p ownedProcess) bool { return p.pid == pid }) {

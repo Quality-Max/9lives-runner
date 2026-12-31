@@ -97,8 +97,8 @@ func TestBrowserCheckLeavesNoProcessOrTemporaryFile(t *testing.T) {
 			// after it would prove nothing.
 			var helper, browser, marked bool
 			for _, process := range owned {
-				helper = helper || (process.direct && !process.chromium() && process.alive())
-				browser = browser || (!process.direct && process.chromium() && process.alive())
+				helper = helper || (process.direct && !process.chromium() && process.alive(t))
+				browser = browser || (!process.direct && process.chromium() && process.alive(t))
 				marked = marked || (process.marked && process.chromium())
 			}
 			if !helper || !browser || marked != marksProcesses {
@@ -118,12 +118,22 @@ func TestBrowserCheckLeavesNoProcessOrTemporaryFile(t *testing.T) {
 			case <-time.After(time.Minute):
 				t.Fatal("the check did not stop")
 			}
-			for _, process := range owned {
-				if process.alive() {
-					t.Errorf("%v outlived the check", process)
+			// Both lists share one interval for exits that are not signaled yet.
+			deadline := time.Now().Add(exitSignalBound)
+			left, err := survivors(owned, deadline, time.Now)
+			if err != nil {
+				t.Error(err)
+			}
+			for _, process := range left {
+				t.Errorf("%v outlived the check", process)
+			}
+			listed := ownedProcesses(t, temp)
+			if exitSignalBound > 0 {
+				if listed, err = survivors(listed, deadline, time.Now); err != nil {
+					t.Error(err)
 				}
 			}
-			for _, process := range ownedProcesses(t, temp) {
+			for _, process := range listed {
 				t.Errorf("%v still runs after the check", process)
 			}
 			for _, name := range remaining(t, temp) {

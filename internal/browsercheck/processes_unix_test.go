@@ -12,10 +12,15 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // marksProcesses reports that ownedProcesses also finds processes by marker.
 const marksProcesses = true
+
+// exitSignalBound is zero: a process leaves the process table, or becomes a
+// zombie, before its owner can see it stopped, so none may still be listed.
+const exitSignalBound = 0
 
 // markedPIDs returns the processes that name marker in their arguments.
 // pgrep compares the arguments itself and prints only matching IDs.
@@ -57,7 +62,9 @@ func ownedProcesses(t *testing.T, marker string) []ownedProcess {
 	for _, row := range descendants(rows, os.Getpid(), marked, false) {
 		processes = append(processes, ownedProcess{
 			pid: row.pid, name: row.name, direct: row.parent == os.Getpid(), marked: slices.Contains(marked, row.pid),
-			alive: func() bool { return slices.ContainsFunc(processTable(t), row.same) },
+			exited: func(time.Duration) (bool, error) {
+				return !slices.ContainsFunc(processTable(t), row.same), nil
+			},
 		})
 	}
 	return processes
@@ -82,7 +89,7 @@ func TestOwnedProcessesFindAnOrphanByItsMarker(t *testing.T) {
 	}
 	owned := ownedProcesses(t, marker)
 	index := slices.IndexFunc(owned, func(p ownedProcess) bool { return p.pid == pid })
-	if index < 0 || owned[index].direct || !owned[index].marked || !owned[index].alive() {
+	if index < 0 || owned[index].direct || !owned[index].marked || !owned[index].alive(t) {
 		t.Fatalf("a running orphan was not observed among %v", owned)
 	}
 	if find(marker+"-other") >= 0 {
@@ -91,7 +98,7 @@ func TestOwnedProcessesFindAnOrphanByItsMarker(t *testing.T) {
 	if err := os.Remove(filepath.Join(marker, "ready")); err != nil {
 		t.Fatal(err)
 	}
-	waitUntil(t, "the orphan to exit", func() bool { return !owned[index].alive() })
+	waitUntil(t, "the orphan to exit", func() bool { return !owned[index].alive(t) })
 	if find(marker) >= 0 {
 		t.Fatal("an exited orphan is still listed")
 	}

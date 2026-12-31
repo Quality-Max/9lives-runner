@@ -2,9 +2,11 @@ package browsercheck
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"runtime"
 	"testing"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -13,6 +15,51 @@ import (
 // Windows runs a check in a job object, which no process can leave, so the
 // tree is enough and nothing searches for the marker.
 const marksProcesses = false
+
+// exitSignalBound is how long, in total, the processes of a stopped check may
+// take to signal their handles. Terminating a job lowers its count of active
+// processes before each process has finished exiting, and the runner returns
+// at zero, so a handle can still be unsignaled then. The bound equals the time
+// the runner gives a job to reach zero. A process that would quit by itself
+// within it is not told apart; TestWindowsOwnedProcessTree in internal/runner
+// covers that with processes that never do.
+const exitSignalBound = 2 * time.Second
+
+// waitExited blocks until handle is signaled, for at most wait.
+func waitExited(handle windows.Handle, wait time.Duration) (bool, error) {
+	// Round up, so a short remainder still waits.
+	state, err := windows.WaitForSingleObject(handle, uint32((wait+time.Millisecond-1)/time.Millisecond))
+	switch {
+	case err != nil:
+		return false, err
+	case state == windows.WAIT_OBJECT_0:
+		return true, nil
+	case state == uint32(windows.WAIT_TIMEOUT):
+		return false, nil
+	}
+	return false, fmt.Errorf("unexpected wait result %#x", state)
+}
+
+func TestWaitExitedReadsTheHandle(t *testing.T) {
+	event, err := windows.CreateEvent(nil, 1, 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.CloseHandle(event)
+	for _, wait := range []time.Duration{0, time.Microsecond, 20 * time.Millisecond} {
+		if exited, err := waitExited(event, wait); exited || err != nil {
+			t.Fatalf("unsignaled after %v: %v, %v", wait, exited, err)
+		}
+	}
+	signal := time.AfterFunc(100*time.Millisecond, func() { _ = windows.SetEvent(event) })
+	defer signal.Stop()
+	if exited, err := waitExited(event, 30*time.Second); !exited || err != nil {
+		t.Fatalf("signaled during the wait: %v, %v", exited, err)
+	}
+	if exited, err := waitExited(0, 0); exited || err == nil {
+		t.Fatalf("an invalid handle: %v, %v", exited, err)
+	}
+}
 
 // processTable lists running processes with their creation times. One system
 // call returns both, without a handle to any process, so an unrelated process
@@ -53,7 +100,7 @@ func processTable(t *testing.T) []processRow {
 
 // ownedProcesses returns this test's running descendants. Each keeps a handle
 // open for the rest of the test, so its ID cannot be reused by another
-// process before alive is asked.
+// process before exited is asked.
 func ownedProcesses(t *testing.T, _ string) []ownedProcess {
 	t.Helper()
 	var processes []ownedProcess
@@ -74,11 +121,8 @@ func ownedProcesses(t *testing.T, _ string) []ownedProcess {
 		if int64(created.HighDateTime)<<32|int64(created.LowDateTime) != row.started {
 			continue // It exited, and another process took its ID.
 		}
-		process.alive = func() bool {
-			state, err := windows.WaitForSingleObject(handle, 0)
-			return err != nil || state != windows.WAIT_OBJECT_0
-		}
-		if process.alive() {
+		process.exited = func(wait time.Duration) (bool, error) { return waitExited(handle, wait) }
+		if process.alive(t) {
 			processes = append(processes, process)
 		}
 	}
