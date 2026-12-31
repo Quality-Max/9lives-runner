@@ -752,6 +752,15 @@ recipe needs review, 2 for invalid arguments, an exceeded budget or a refused
 output path, and 3 when no recipe could be drafted. Exit 0 with a draft does
 not mean the draft is complete.
 
+## Local application environments
+
+`9l env approve`, `prepare`, `start`, `status`, `stop`, `reconcile` and
+`discard` are experimental. They run an approved recipe in local Docker,
+without an account. See
+[run it locally](app-environments.md#run-it-locally) for the steps, limits and
+exit codes. `approve`, `prepare` and `start` take `--recipe FILE`, relative to
+the checkout's root, and `--directory DIR` when it is not the current one.
+
 ## Project settings
 
 A project can commit the options every person and agent would otherwise

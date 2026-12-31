@@ -3,8 +3,9 @@
 This page defines how to describe, approve and track an application under
 test, independently of who runs it. It is a contract with a validating
 library. The experimental [`9l env inspect`](#inspect-a-checkout) drafts or
-checks a recipe. **Nothing in 9lives builds or starts an application from a
-recipe.** The local lifecycle and provider adapters are separate, planned work.
+checks a recipe, and the experimental [local lifecycle](#run-it-locally) builds
+and starts an approved one with Docker on macOS and Linux. Adapters for hosted
+providers are separate, planned work.
 
 The environment is separate from the test runtime. Specs, browsers, attempts
 and receipts stay with the runner. A recipe touches them once: it names one
@@ -265,6 +266,91 @@ ready.
   recipe again: the exact services, steps and endpoints, the smoke, and the
   deadlines its limits give. A well-formed record that names fewer is not
   usable. It can still be stopped and cleaned up.
+
+## Run it locally
+
+```bash
+9l env approve --recipe app-environment.json                  # prints what would run, and a digest
+9l env approve --recipe app-environment.json --inputs DIGEST  # approves exactly that
+9l env prepare --recipe app-environment.json                  # builds the images
+9l env start   --recipe app-environment.json                  # prints the ID and the endpoints
+9l env status ID                                              # exits 0 while a test may use it
+9l env stop ID                                                # deletes it
+9l env reconcile                                              # after a crash or an expiry
+9l env discard PREPARATION                                    # deletes the built images
+```
+
+This needs Docker Engine 28 or later behind a local Unix socket, `buildx`,
+and a daemon that can limit memory, swap, CPU and processes. It is
+qualified on one Mac with Docker Desktop. Windows is not supported.
+
+**Approval.** The first `approve` prints the services, commands, literal
+values, secret names, limits and uncommitted inputs, and exits 3. The second
+one succeeds only if a new capture still has that digest. Approvals last 7
+days unless `--valid-for` says otherwise. `prepare` and `start` capture again
+and refuse any difference by name. Test output that Git does not ignore, such
+as `test-results/` in a build context of `.`, is a difference too.
+
+**Tests borrow the environment.** Give a run the endpoint and leave the
+environment alone:
+
+```bash
+BASE_URL=http://127.0.0.1:PORT 9l run tests/checkout.spec.ts --pass-env BASE_URL
+```
+
+Each `start` is a new, independent environment. `start --restart ID` begins
+the next generation of a stopped one with fresh state.
+
+### What the local provider does
+
+| Rule of the contract | Local implementation |
+| --- | --- |
+| Egress | Denied. A recipe with a nonempty `egress.build` or `egress.runtime` is refused, because an allowlist cannot be enforced here. Build steps have no network: use a base image that has the dependencies, or commit them |
+| Network | One internal network per environment without a gateway to the host. Services reach each other by service name |
+| Endpoints | One small forwarder per endpoint publishes a random port on `127.0.0.1`. An HTTP health check of another port gets one too. They close when the lifetime ends |
+| Storage | The root file system is read-only. Volumes, `/tmp` and `/run` are in memory with fixed sizes that add up to `diskMiB`. `/run` gets an eighth, at most 16 MiB. `/tmp` gets an eighth, at most 64 MiB, or the rest when there is no volume. Volumes share what is left equally |
+| Memory | The container's limit is `memoryMiB` plus `diskMiB`, without swap: stored data counts as memory, so unused storage can serve as memory. The sum over all services must fit the daemon |
+| Volumes | A step also gets the volumes of its service. An image that declares a volume the recipe does not list is refused |
+| Commands | `start` replaces the image's `CMD` and keeps its entry point. A step's `args` are the whole process, without the entry point |
+| Builds | The builder gets a checked archive of the captured files, never the directory. BuildKit cache mounts are private to one preparation. Only `buildSeconds` limits a build |
+| Secrets | Read from the operator's environment at `start`, one printable line each, and given to their consumers only. They pass to Docker through standard input and are not stored by 9lives. Anyone who can use the Docker daemon can read them from a container |
+| Registries | Pinned images are pulled without credentials, during `prepare`. Pull a private one yourself first. Pulled images are shared with you and never deleted |
+
+A step or build that fails is not tried again. `start` that fails, is
+interrupted or passes `startSeconds` deletes what it created before it
+returns. `--show-output` prints the redacted end of the failed output; without
+it nothing is read or kept. The smoke runs like `9l run`, on your machine with
+your account. Its run result is kept without test messages or attachments.
+
+### Ownership and recovery
+
+Everything created carries the owner's label, and only labelled objects are
+deleted. 9lives never prunes, and never deletes an ID just because a record
+names it. The build cache stays: Docker does not say whose it is.
+
+Approvals and records are private files in the user's configuration directory
+(`9lives/environments`; `NINELIVES_ENV_STATE` selects another). It must be
+outside the checkout. `9l env status` lists what is there. Records of stopped
+environments go a week later, with the next `reconcile`.
+
+`stop` waits for another process that is still starting the environment. If a
+process was killed, `reconcile` marks its environment `failed` with
+`interrupted` and deletes it. It also cleans up expired environments, those
+whose services died, unfinished builds, and anything Docker created late. It
+leaves usable environments alone. **Nothing cleans up by itself**: after the
+lifetime the endpoints are closed, but services keep running until `stop` or
+`reconcile`.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | The requested state was reached; for `status ID`, usable now |
+| 1 | A build failed, or `start` failed and nothing is left |
+| 2 | Refused: arguments, approval, recipe, secrets or an unsuitable daemon |
+| 3 | No result: only reviewed, not usable, `cleanup_unknown`, stopped build, Docker unavailable or in use by another process |
+
+`start`, `stop`, `status` and `reconcile` print lifecycle records with
+`--format json`, `prepare` prints a preparation and `approve --inputs` an
+approval. A list is one record per line.
 
 ## Compose subset
 

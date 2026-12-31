@@ -276,15 +276,23 @@ reports and download the kept attachments while the dashboard runs.
 ## Application environment contract
 
 The [application-environment contract](app-environments.md) is a library, its
-schemas and a test kit. One experimental command, `9l env inspect`, uses it to
-draft or check a recipe. There is no MCP tool, outbound connection or
-credential source. The command starts no process; the library's only processes
-are the local Git listings of a capture, which receive `PATH` and no other
-caller variable. The only stored file is a draft the operator names with
-`--write`. A
-recipe holds references to environment variables; nothing resolves them yet.
-The controls below bind whoever implements a provider. Update this section
-when one is added.
+schemas and a test kit. `9l env inspect` drafts or checks a recipe and starts
+no process. The other experimental `9l env` commands are the
+[local provider](app-environments.md#run-it-locally), the only one so far.
+There is no MCP tool: an agent can use them only through a shell its operator
+gave it. The local provider adds:
+
+- **Processes.** Git listings, the Docker CLI and the approved smoke. The
+  Docker CLI gets `PATH`, a private configuration directory and a local Unix
+  socket. It does not get registry credentials, proxies or other variables.
+- **Persistence.** Approvals, preparations, lifecycle records, recipes and
+  smoke results without worker diagnostics, as mode 0600 files in a private
+  directory outside the checkout. Secret values are not stored there.
+- **Destinations.** Registries of the pinned images, contacted by the daemon
+  during `prepare`. This includes Docker's official BusyBox image, pinned in
+  the source, which `start` fetches again if it was deleted.
+- **Credential source.** The environment variables a recipe's secrets name,
+  read at `start`.
 
 Recipes, Compose files, Dockerfiles and stored records are untrusted input.
 An approved recipe is executable input: its build, services and smoke spec
@@ -303,6 +311,10 @@ run repository code.
 | An inspection reads or reveals a credential | Conventional `.env`, key and session files are never opened, `env_file` is not followed, and links are refused. Only named kinds of files are opened: neither a Compose file, a recipe nor an option can add another. Environment values, build arguments and command arguments are not repeated, apart from a short list of conventional ones, on either side of a comparison. [Inspection tests](../internal/appenv/inspect_test.go) | Names of services, packages, images, stages, paths and variables are repeated, so a secret inside a name that has no credential shape is reported and can be saved with `--write`. Reported SHA-256 digests let someone confirm a guess of a whole file. |
 | An inspection exhausts the host or writes outside the checkout | Time, entries, depth, files and bytes are bounded, and an exceeded bound gives no report. `--write` creates one new recipe-named file with mode 0600 below an opened root. It refuses existing files, links, `.git`, hidden and credential paths. [Inspection tests](../internal/appenv/inspect_test.go) | Bounds are per run. The mode does not protect the file on Windows or once it is committed, and a build context can include it. |
 | A comparison reports agreement about something it did not see | An open point stays open unless its code is on a closed list of questions a valid recipe answers. Refused members, unreadable or empty sources and unread Compose files are never settled. [Comparison tests](../internal/appenv/inspect_test.go) | `consistent` covers what the source states. It does not cover extra settings of the recipe or whether the application works. |
+| A local environment attaches to, or deletes, somebody else's Docker objects | Names contain a random ID, networks and volumes are new, and there are no host mounts, so no container has the Docker socket. Deletion selects by the owner's label only; a record cannot add a target, and nothing is pruned. [Lifecycle tests](../internal/localenv/localenv_test.go), [failure tests](../internal/localenv/failure_test.go), [Docker tests](../internal/localenv/docker_test.go) | Anyone who can use the daemon can copy the label or change the objects. |
+| A workload reaches the internet, the host or another environment | Services share one internal network in isolated gateway mode, and builds have none. Recipes with an egress list are refused. Published ports are on `127.0.0.1`. [Docker tests](../internal/localenv/docker_test.go) | Every local process and user can reach a loopback endpoint while it is open. The kernel and the daemon are shared. |
+| A killed or canceled start leaves resources behind, or cleanup is overstated | Resources are recorded before use, creates run to completion, and a process lease separates a live start from a dead one. `stopped` needs an empty listing and no unanswered create. `reconcile` finds late objects by label. [Failure tests](../internal/localenv/failure_test.go) | Nothing reconciles by itself. After the lifetime only the endpoints close; services run until `stop` or `reconcile`. |
+| A secret leaks through the local provider | Values go to declared consumers through standard input, not arguments or files. Output is read only with `--show-output`, then bounded and redacted by exact value and shape. [Confinement and diagnostics tests](../internal/localenv/localenv_test.go) | `docker inspect` shows a container's environment to every user of the daemon until it is deleted. An encoded secret in output is not recognized. The smoke runs as the operator and can read what they can. |
 | A hostile repository escapes local Docker | Out of scope. Local Docker orchestration is not a security sandbox. | Run untrusted repositories in a disposable virtual machine or hosted isolation, away from credentials. |
 
 ## SDK origin policy and environment confirmation
