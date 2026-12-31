@@ -1,6 +1,7 @@
 {
   "name": "@9l/cli",
   "version": "0.12.1",
+  "mcpName": "io.github.Quality-Max/9lives",
   "description": "Launch the matching checksum-verified 9lives Go runner",
   "license": "Apache-2.0",
   "homepage": "https://github.com/Quality-Max/9lives-runner/blob/main/packages/cli/README.md",

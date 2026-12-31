@@ -692,8 +692,11 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 			}
 			// A runner that exits before writing its report, such as Playwright
 			// with an unknown --project or a broken config, says why on stderr.
-			if !omitStartupErrors && validationErr != nil && len(output.Stdout) == 0 && receipt.ExitCode != 0 {
-				if reason := runnerErrorLine(output.Stderr); reason != "" {
+			if validationErr != nil && len(output.Stdout) == 0 && receipt.ExitCode != 0 {
+				// Fixed text, so it is kept where worker output is omitted.
+				if reason := missingRuntime(receipt.ExitCode, output.Stderr); reason != "" {
+					validationErr = errors.New(reason)
+				} else if reason := runnerErrorLine(output.Stderr); reason != "" && !omitStartupErrors {
 					validationErr = fmt.Errorf("%w; the test runner reported: %s", validationErr, reason)
 				}
 			}
@@ -906,6 +909,29 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 }
 
 var runnerEscape = regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]`)
+
+var unsupportedNode = regexp.MustCompile(`(?m)^You are running Node\.js (\d{1,3}\.\d{1,3}\.\d{1,3})\.\s*$`)
+
+// The start of env's own complaint about node, which GNU, BSD and BusyBox word
+// and quote differently and GNU translates.
+var nodeNotFound = regexp.MustCompile(`^(?:/usr/bin/)?env: [^\n]{0,40}\bnode\b`)
+
+const nodeRepair = "Install Node 24 LTS, then restart your terminal and MCP host."
+
+// missingRuntime names the repair when the runner ended before it could write
+// evidence because Node is absent or too old, or is "". It reads the message
+// of env(1), which starts Playwright's own launcher, or of Playwright's check
+// of the Node version; anything else a runner prints keeps its own report.
+func missingRuntime(exitCode int, stderr []byte) string {
+	text := runnerEscape.ReplaceAllString(string(stderr), "")
+	if match := unsupportedNode.FindStringSubmatch(text); match != nil && strings.Contains(text, "Playwright requires Node.js") {
+		return "Node " + match[1] + " is too old for the installed Playwright. " + nodeRepair
+	}
+	if exitCode == 127 && nodeNotFound.MatchString(text) {
+		return "Node is missing from PATH. " + nodeRepair
+	}
+	return ""
+}
 
 // runnerErrorLine is the first `Error:` line a test runner printed, redacted
 // and at most 300 bytes, or "".

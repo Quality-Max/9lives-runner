@@ -31,7 +31,13 @@ type reproCase struct {
 	broken, fixed  string
 	// headers are set as "Name: value"; a cookie is a Set-Cookie header.
 	brokenHeaders, fixedHeaders []string
+	// method picks one of several findings with the same message.
+	method string
 }
+
+// hiddenValue stands for a secret in a URL query. The scan withholds it, so
+// neither a generated spec nor any run output may contain it.
+const hiddenValue = "synthetic-withheld-value"
 
 const reproPage = `<!doctype html><html lang="en"><head><title>Reproduction fixture</title></head><body><h1>Shop</h1>%s</body></html>`
 
@@ -79,6 +85,15 @@ func serveRepro(cases []reproCase, broken *atomic.Bool) http.Handler {
 			if broken.Load() && r.URL.RawQuery != "" {
 				http.NotFound(w, r)
 			}
+		case r.URL.Path == "/submit":
+			// POST is the defect. Once it is fixed, GET fails instead.
+			if (r.Method == http.MethodPost) == broken.Load() {
+				http.NotFound(w, r)
+			}
+		case r.URL.Path == "/drop-post":
+			if (r.Method == http.MethodPost) == broken.Load() {
+				panic(http.ErrAbortHandler)
+			}
 		case r.URL.Path == "/drop":
 			if broken.Load() {
 				panic(http.ErrAbortHandler)
@@ -108,6 +123,18 @@ var scannedRepros = []reproCase{
 	{name: "page error", check: "console", message: "error: cart", broken: `<script>throw new Error('cart is undefined')</script>`, fixed: ``},
 	{name: "missing resource", check: "console", message: "error: Failed to load resource",
 		broken: `<script src="/state?v=1"></script>`, fixed: `<script src="/state?v=1"></script><script src="/other.js"></script>`},
+	{name: "missing resource by method", check: "console", message: "error: Failed to load resource", method: "POST",
+		broken: `<script>fetch('/submit', {method: 'POST'}); fetch('/submit')</script>`, fixed: `<script>fetch('/submit', {method: 'POST'}); fetch('/submit')</script>`},
+	{name: "failed request by method", check: "console", message: "Request failed: ", method: "POST",
+		broken: `<script>for (const method of ['POST', 'GET']) fetch('/drop-post', {method}).catch(() => {})</script>`, fixed: `<script>for (const method of ['POST', 'GET']) fetch('/drop-post', {method}).catch(() => {})</script>`},
+	{name: "console error with a URL", check: "console", message: "error: Sync failed",
+		broken: `<script>console.error('Sync failed for https://user:' + '` + hiddenValue + `@api.example.test/v1/items?token=` + hiddenValue + `#x after 12 ms')</script>`,
+		fixed:  `<script>console.error('Sync failed for https://api.example.test/v1/users?token=` + hiddenValue + ` after 12 ms')</script>`},
+	{name: "console error with a quoted URL", check: "console", message: "error: Sync failed",
+		broken: `<script>console.error('Sync failed for "https://api.example.test/v1/items?token=` + hiddenValue + `", giving up')</script>`, fixed: ``},
+	{name: "thrown error with a URL", check: "console", message: "error: Cannot load",
+		broken: `<script>throw new Error('Cannot load https://api.example.test/v1/items?token=` + hiddenValue + `')</script>`,
+		fixed:  `<script>throw new Error('Cannot parse https://api.example.test/v1/items?token=` + hiddenValue + `')</script>`},
 	{name: "failed request", check: "console", message: "Request failed: ", broken: `<script>fetch('/drop').catch(() => {})</script>`, fixed: `<script>fetch('/drop').catch(() => {})</script>`},
 	{name: "telemetry", check: "console", message: "Sentry", broken: `<script>fetch('/api/1/envelope/?sentry_key=stub')</script>`, fixed: `<script>fetch('/api/1/envelope/?sentry_key=stub')</script>`},
 	{name: "links", check: "links", message: "Link returned HTTP 404.", broken: `<a href="/state?id=7">Help</a>`, fixed: `<a href="/state?id=7">Help</a>`},
@@ -183,11 +210,13 @@ process.stdout.write(JSON.stringify(` + expression + `));`
 	return findings
 }
 
-func selectFinding(t *testing.T, findings any, message string) map[string]any {
+func selectFinding(t *testing.T, findings any, message string, method ...string) map[string]any {
 	t.Helper()
 	list, _ := findings.([]any)
 	for _, item := range list {
-		if finding, _ := item.(map[string]any); strings.HasPrefix(finding["message"].(string), message) {
+		finding, _ := item.(map[string]any)
+		evidence, _ := finding["evidence"].(map[string]any)
+		if strings.HasPrefix(finding["message"].(string), message) && (len(method) == 0 || method[0] == "" || evidence["method"] == method[0]) {
 			return finding
 		}
 	}
@@ -222,6 +251,9 @@ func reproduce(t *testing.T, h *mcpHarness, broken *atomic.Bool, page string, fi
 	if isError {
 		t.Fatalf("generate: %v", generated)
 	}
+	if text, _ := json.Marshal([]any{finding, generated}); bytes.Contains(text, []byte(hiddenValue)) {
+		t.Fatal("the finding or its reproduction holds text the scan withheld")
+	}
 	spec := generated["filePath"].(string)
 	if !strings.HasPrefix(spec, "e2e/specs/repro-") {
 		t.Fatalf("the default path is outside the testDir: %s", spec)
@@ -236,6 +268,9 @@ func reproduce(t *testing.T, h *mcpHarness, broken *atomic.Bool, page string, fi
 	}{{true, "failed"}, {false, "passed"}} {
 		broken.Store(state.broken)
 		result, _ := h.toolCall(t, nextReproID(), "run_test", map[string]any{"spec": spec, "run_timeout": 60})
+		if text, _ := json.Marshal(result); bytes.Contains(text, []byte(hiddenValue)) {
+			t.Fatalf("broken=%v: the run result holds text the scan withheld", state.broken)
+		}
 		if result["status"] != state.status || result["executedTests"] != float64(1) {
 			t.Fatalf("broken=%v: %v\n%s", state.broken, result, generated["code"])
 		}
@@ -272,10 +307,75 @@ func TestGeneratedReprosFailOnTheScannedPageAndPassOnceItIsFixed(t *testing.T) {
 			if isError {
 				t.Fatalf("scan: %v", scanned)
 			}
-			reproduce(t, h, broken, page, selectFinding(t, scanned["findings"], c.message), c.name == "image alt")
+			reproduce(t, h, broken, page, selectFinding(t, scanned["findings"], c.message, c.method), c.name == "image alt")
 		})
 	}
 	typecheckRepros(t, root)
+	assertNothingHolds(t, root, hiddenValue)
+}
+
+// assertNothingHolds searches everything the calls left in the project.
+func assertNothingHolds(t *testing.T, root, value string) {
+	t.Helper()
+	files := 0
+	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.Name() == "node_modules" {
+			if entry.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !entry.Type().IsRegular() {
+			return nil
+		}
+		files++
+		data, err := os.ReadFile(path)
+		if bytes.Contains(data, []byte(value)) {
+			t.Errorf("%s holds text the scan withheld", path)
+		}
+		return err
+	})
+	if err != nil || files < 3 {
+		t.Fatalf("searched %d files: %v", files, err)
+	}
+}
+
+// Findings whose request a spec could not tell from another one.
+func TestScannedFailuresThatNameNoSingleRequestAreRefused(t *testing.T) {
+	root := reproProject(t, reproConfig)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		switch r.URL.Path {
+		case "/siblings":
+			_, _ = fmt.Fprintf(w, reproPage, `<script>fetch('/gone?a=1'); fetch('/gone?a=2')</script>`)
+		case "/many":
+			_, _ = fmt.Fprintf(w, reproPage, `<script>for (let i = 0; i < 25; i++) fetch('/gone/' + i)</script>`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+	h := startMCP(t, root)
+	for _, tc := range []struct{ path, message, want string }{
+		{"/siblings", "error: Failed to load resource", "cannot tell them apart"},
+		{"/many", "More requests failed", "without naming them"},
+	} {
+		page := server.URL + tc.path
+		scanned, isError := h.toolCall(t, nextReproID(), "scan_url", map[string]any{"url": page, "allow_private_network": true, "checks": []string{"console"}})
+		if isError {
+			t.Fatalf("scan: %v", scanned)
+		}
+		refused, isError := h.toolCall(t, nextReproID(), "generate_playwright_repro", map[string]any{"url": page, "finding": selectFinding(t, scanned["findings"], tc.message)})
+		if text, _ := refused["error"].(string); !isError || !strings.Contains(text, tc.want) || !strings.Contains(text, "nothing was written") {
+			t.Fatalf("%s: %v", tc.path, refused)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(root, "e2e")); !os.IsNotExist(err) {
+		t.Fatalf("a refused finding left files: %v", err)
+	}
 }
 
 func TestGeneratedReprosOfAnHTTPSPageFailBrokenAndPassFixed(t *testing.T) {
@@ -444,7 +544,8 @@ func TestReproTestDirCannotLeadOutsideTheProject(t *testing.T) {
 	}
 	h := startMCP(t, root)
 	payload, isError := h.toolCall(t, 1, "generate_playwright_repro", map[string]any{"url": "https://example.com/", "finding": map[string]any{"category": "seo", "message": "Page title is missing or very short."}})
-	if !isError || !strings.Contains(payload["error"].(string), "outside the project root") {
+	notes, _ := json.Marshal(payload["assumptions"])
+	if isError || !strings.HasPrefix(payload["filePath"].(string), ".9lives/repros/") || !bytes.Contains(notes, []byte("symbolic link")) {
 		t.Fatalf("payload %v", payload)
 	}
 	if entries, _ := os.ReadDir(outside); len(entries) != 0 {

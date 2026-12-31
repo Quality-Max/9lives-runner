@@ -3,6 +3,7 @@ import http, { type IncomingMessage } from 'node:http';
 import https from 'node:https';
 import net, { type LookupFunction } from 'node:net';
 import { type Duplex, Readable } from 'node:stream';
+import { redactTelemetryPath } from './checks/telemetry';
 
 export type NetworkPolicyOptions = {
   allowPrivateNetwork?: boolean;
@@ -11,7 +12,7 @@ export type NetworkPolicyOptions = {
   lookup?: (hostname: string, options: { all: true; verbatim: true }) => Promise<Array<{ address: string; family: number }>>;
 };
 
-const SAFE_REJECTION = 'The requested network destination is not permitted by the local safety policy.';
+export const SAFE_REJECTION = 'The requested network destination is not permitted by the local safety policy.';
 
 /** Validate a network target immediately before a browser or fetch request. */
 export async function assertSafeNetworkUrl(input: string | URL, options: NetworkPolicyOptions = {}): Promise<URL> {
@@ -136,7 +137,7 @@ export function safeUrlForDisplay(input: string | URL): string {
     url.password = '';
     url.search = '';
     url.hash = '';
-    return url.toString();
+    return redactTelemetryPath(url.toString());
   } catch {
     return 'unavailable URL';
   }

@@ -620,11 +620,12 @@ func writeReport(response browsercheck.Response, asJSON bool, outPath string, ou
 func reproDirectory(ctx context.Context, root string, timeout time.Duration) (string, string) {
 	response, err := browsercheck.Run(ctx, browsercheck.Request{Tool: "test_dir", Args: map[string]any{}}, browsercheck.Options{Root: root, Timeout: timeout})
 	var found struct {
-		TestDir  string `json:"testDir"`
-		Reason   string `json:"reason"`
-		Filtered bool   `json:"filtered"`
+		Directory string `json:"directory"`
+		Inherited bool   `json:"inherited"`
+		Filtered  bool   `json:"filtered"`
+		Reason    string `json:"reason"`
 	}
-	if err != nil || json.Unmarshal(response.Result, &found) != nil || found.TestDir == "" {
+	if err != nil || json.Unmarshal(response.Result, &found) != nil || found.Directory == "" {
 		reason := found.Reason
 		if reason == "" {
 			reason = "the Playwright config could not be read"
@@ -632,13 +633,13 @@ func reproDirectory(ctx context.Context, root string, timeout time.Duration) (st
 		return "", "Written below " + repro.DefaultDir + " because " + bounded(reason) + ". Move it inside the Playwright testDir, or pass output_path there, before run_test."
 	}
 	note := "Written into the testDir read from the Playwright config as text; the config was not executed."
-	if found.TestDir == "." {
-		found.TestDir, note = "tests", "Written into tests; the project uses Playwright's default testDir, which includes it."
+	if found.Inherited {
+		note = "Written into tests; the project uses Playwright's default testDir, which includes it unless .gitignore excludes it."
 	}
 	if found.Filtered {
 		note += " The config also sets testMatch or testIgnore, which may still exclude it from run_test."
 	}
-	return found.TestDir, note
+	return found.Directory, note
 }
 
 // reproAssessment is what assess_test finds in a generated spec, so a weak

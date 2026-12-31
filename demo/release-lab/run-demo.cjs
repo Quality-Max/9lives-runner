@@ -105,7 +105,13 @@ async function mcpChapter(url) {
     await request('initialize', {protocolVersion: '2025-06-18', capabilities: {}, clientInfo: {name: '9l-release-lab', version: '1'}});
     child.stdin.write(JSON.stringify({jsonrpc: '2.0', method: 'notifications/initialized'}) + '\n');
     const tools = await request('tools/list', {});
-    assert.equal(tools.tools.length, 8);
+    // Check discovery by name. An unrelated tool cannot stand in for a
+    // missing one, and adding a tool does not invalidate this demonstration.
+    const names = tools.tools.map(tool => tool.name);
+    assert.equal(new Set(names).size, names.length, 'duplicate MCP tool');
+    for (const name of ['scan_url', 'generate_playwright_repro', 'run_test']) {
+      assert(names.includes(name), `MCP did not advertise ${name}`);
+    }
     const generated = await call('generate_playwright_repro', {url, finding: {category: 'links', url: url + 'help', message: 'Support must be reachable'}, test_name: 'support link returns a successful response', output_path: 'tests/support-repro.spec.ts'});
     // Review the deterministic template before execution. Do not call generation a pass.
     assert(generated.code.includes('expect(answer.status(), "Support must be reachable").toBeLessThan(400)'));
@@ -119,11 +125,19 @@ async function mcpChapter(url) {
     const fixed = await call('run_test', {spec: 'tests/support-repro.spec.ts', run_timeout: 30});
     assert.equal(fixed.status, 'passed');
     assert.equal(fixed.executedTests, 1);
+    // run_test identifies the saved result by runId. Read it through the
+    // CLI and tie each outcome to the generated spec and its own receipt.
+    assert.notEqual(broken.runId, fixed.runId);
     for (const result of [broken, fixed]) {
-      const receipt = JSON.parse(fs.readFileSync(result.receipt, 'utf8'));
-      assert.equal(receipt.validated, true);
+      assert.equal(typeof result.runId, 'string');
+      assert(result.runId.length > 0);
+      const report = await cli(['result', result.runId, '--receipt-dir', receipts]);
+      const receipt = checkRun(report, result.status, result.status);
+      assert.equal(receipt.runId, result.runId);
+      assert.equal(path.resolve(project, receipt.spec), path.join(project, 'tests/support-repro.spec.ts'));
+      assert.equal(receipt.failureCount, result.failureCount ?? 0);
     }
-    return {tools: tools.tools.map(tool => tool.name), generated, broken, fixed};
+    return {tools: names, generated, broken, fixed};
   } finally {
     child.stdin.end();
     await stopped;
@@ -281,7 +295,7 @@ async function main() {
   stage = 'MCP generated reproduction';
   const mcp = await mcpChapter(app.url);
   chapter('native MCP', 'Turn a scan finding into an executed repro', 'The real stdio MCP server generates a support-link assertion. We review its template, run it on the broken link, repair the local fixture, and rerun.',
-    'Eight tools discovered; generated repro failed, then passed after repair.', 'MCP: tools/list → generate_playwright_repro → run_test\nRepair local support route → run_test', [save('mcp.json', mcp), 'project/tests/support-repro.spec.ts']);
+    `Discovered ${mcp.tools.length} tools. The generated repro failed, then passed after repair.`, 'MCP: tools/list → generate_playwright_repro → run_test\nRepair local support route → run_test', [save('mcp.json', mcp), 'project/tests/support-repro.spec.ts']);
   stage = 'report export';
   summary.status = 'passed';
   summary.finishedAt = new Date().toISOString();

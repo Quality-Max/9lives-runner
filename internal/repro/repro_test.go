@@ -6,13 +6,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
 
 func TestGenerateWritesTheFindingTemplateBelowTheDefaultDirectory(t *testing.T) {
 	root := t.TempDir()
-	result, err := Generate(root, Options{URL: "https://example.com/", Finding: map[string]any{"category": "console", "message": "error: </script> \"quoted\"\u2028next"}})
+	result, err := Generate(root, Options{URL: "https://example.com/", Finding: map[string]any{"id": "0123456789ab", "category": "console", "message": "error: </script> \"quoted\"\u2028next"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,18 +50,22 @@ func TestGenerateTemplates(t *testing.T) {
 		options Options
 		want    []string
 	}{
-		{"a URL the caller names is requested itself", Options{Finding: finding("links", "Support must be reachable", "url", "https://example.com/gone?id=1")},
-			[]string{`await page.request.get("https://example.com/gone?id=1")`, "expect(answer.status()"}},
-		{"a scanned link is looked up on the page", Options{Finding: finding("links", "Link returned HTTP 404.", "url", "https://example.com/gone")},
-			[]string{`withoutQuery(href) === "https://example.com/gone"`, "expect(broken"}},
+		{"a URL the caller names is requested itself", Options{Finding: finding("links", "Support must be reachable", "url", "https://example.com/gone")},
+			[]string{`await page.request.get("https://example.com/gone")`, "expect(answer.status()"}},
+		{"a scanned link is looked up on the page", Options{Finding: finding("links", "Link returned HTTP 404.", "url", "https://example.com/gone", "id", scanned)},
+			[]string{`displayed(href) === displayed("https://example.com/gone")`, "expect(broken"}},
 		{"accessibility asserts the selector", Options{Finding: finding("accessibility", "Image is missing alt text.", "selector", `[data-testid="hero"]`)},
 			[]string{`"[data-testid=\"hero\"], [data-test=\"hero\"]"`, "expect(offenders"}},
 		{"a message without the scan's prefix fails on any error", Options{Finding: finding("console", "checkout breaks\n*/")},
-			[]string{`expect(messages, "checkout breaks\n*/").toEqual([]);`, "// Finding: checkout breaks * /"}},
-		{"volatile console text is generalized", Options{Finding: finding("console", "warning: took 12ms for id 0f3a-99bc-11 token=[REDACTED] (x)")},
+			[]string{"    count += 1;\n", `expect(count, "console errors matching the finding").toBe(0);`, "// Finding: checkout breaks * /"}},
+		{"volatile console text is generalized", Options{Finding: finding("console", "warning: took 12ms for id 0f3a-99bc-11 token=[REDACTED] (x)", "id", scanned)},
 			[]string{`"^took [0-9]+ms for id [0-9a-fA-F-]+ token=\\S+ \\(x\\)$"`}},
-		{"a failed resource is matched by its location", Options{Finding: finding("console", "error: Failed to load resource: 404", "evidence", map[string]any{"url": "https://example.com/a.js?v=[REDACTED]"})},
-			[]string{`if (msg.type() === "error") messages.push`}},
+		{"a failed resource is matched by its location", Options{Finding: finding("console", "error: Failed to load resource: 404", "id", scanned, "evidence", map[string]any{"url": "https://example.com/a.js"})},
+			[]string{`displayed(msg.location().url) === displayed("https://example.com/a.js")`}},
+		{"a served error is its request", Options{Finding: finding("console", "error: Failed to load resource: the server responded with a status of 404 (Not Found)", "id", scanned, "url", "https://example.com/a.js", "evidence", map[string]any{"method": "POST"})},
+			[]string{`displayed("https://example.com/a.js")`, `request.method() === "POST"`, "answer.status() >= 400"}},
+		{"telemetry covers every method of its endpoint", Options{Finding: finding("telemetry", "Sentry telemetry requests fail on this page.", "id", scanned, "url", "https://example.com/e", "evidence", map[string]any{"method": "POST"})},
+			[]string{"=> displayed(request.url()) === target;"}},
 		{"an exact byte budget comes from the evidence", Options{Finding: finding("weight", "Page transfers 3.1 MB, over the 1.2 MB budget.", "evidence", map[string]any{"budgetBytes": float64(1_234_567)})},
 			[]string{"toBeLessThanOrEqual(1234567)"}},
 		{"a default asset budget is exact", Options{Finding: finding("weight", "2 images exceed 500 kB.")}, []string{"toBeLessThanOrEqual(500000)"}},
@@ -83,13 +88,74 @@ func TestGenerateTemplates(t *testing.T) {
 	}
 }
 
+const scanned = "0123456789ab"
+
+// Text a caller passes can hold what the scan would have withheld.
+func TestGenerateDoesNotCopyURLSecrets(t *testing.T) {
+	root := t.TempDir()
+	const text = `Sync of https://user:hidden@example.com/a?token=hidden#hidden and "wss://example.com/s?key=hidden more hidden" failed`
+	for _, finding := range []map[string]any{
+		{"id": scanned, "category": "console", "message": "error: " + text},
+		{"category": "console", "message": text},
+		{"category": "links", "message": text, "url": "https://example.com/l"},
+		{"category": "network", "message": text, "url": "https://user:hidden@example.com/a?token=hidden#hidden"},
+	} {
+		result, err := Generate(root, Options{URL: "https://example.com/", Finding: finding})
+		if err != nil {
+			if strings.Contains(err.Error(), "hidden") {
+				t.Fatal("the refusal repeats the URL")
+			}
+			if finding["category"] == "network" {
+				continue
+			}
+			t.Fatal(err)
+		}
+		if strings.Contains(fmt.Sprint(result), "hidden") {
+			t.Fatalf("copied into the result:\n%s", result.Code)
+		}
+	}
+}
+
+// The scan strips URLs from a console text; the page still logs them whole.
+func TestMessagePattern(t *testing.T) {
+	for _, tc := range []struct {
+		reported         string
+		matches, differs []string
+	}{
+		{"Sync of https://example.com/a/1 failed after 12 ms",
+			[]string{"Sync of https://example.com/a/1 failed after 7 ms", "Sync of https://u:p@example.com/a/1?t=x#y failed after 12 ms"},
+			[]string{"Sync of https://example.com/a/2 failed after 12 ms", "Sync of https://example.com/a/1/b failed after 12 ms", "Sync of https://other.test/@example.com/a/1 failed after 12 ms", "Sync of https://example.com/a/1 passed after 12 ms"}},
+		{`GET "https://example.com/a", retry`, []string{`GET "https://example.com/a?q=two words", retry`}, []string{`GET "https://example.com/b?q=1", retry`, `GET "https://example.com/a" stop`}},
+		{"token [REDACTED] expired", []string{"token abc expired"}, []string{"token abc valid"}},
+		{"12", []string{"12"}, []string{"13"}},
+	} {
+		pattern := regexp.MustCompile(messagePattern(tc.reported))
+		for _, text := range append(tc.matches, tc.reported) {
+			if !pattern.MatchString(text) {
+				t.Errorf("%s does not match %q", pattern, text)
+			}
+		}
+		for _, text := range tc.differs {
+			if pattern.MatchString(text) {
+				t.Errorf("%s matches %q", pattern, text)
+			}
+		}
+	}
+	if pattern := messagePattern("[REDACTED] 12"); pattern != "" {
+		t.Errorf("redacted text alone gives %q", pattern)
+	}
+}
+
 // Every message a template accepts, for checks that apply to all of them.
 var supported = []map[string]any{
 	{"category": "console", "message": "error: %d ‹x› `${y}`"},
 	{"category": "console", "message": "warning: w"},
+	{"id": scanned, "category": "console", "message": "error: %d ‹x› `${y}` https://example.com/%20?"},
+	{"id": scanned, "category": "console", "message": "error: Failed to load resource: x", "evidence": map[string]any{"url": "https://example.com/a%20b"}},
+	{"id": scanned, "category": "console", "message": "error: Failed to load resource: x", "url": "https://example.com/a%20b", "evidence": map[string]any{"method": "PUT"}},
 	{"category": "network", "message": "Request failed: net::ERR_FAILED", "url": "https://example.com/a%20b"},
 	{"category": "telemetry", "message": "Sentry telemetry requests fail on this page.", "url": "https://example.com/e"},
-	{"category": "links", "message": "Link returned HTTP 500.", "url": "https://example.com/l"},
+	{"category": "links", "message": "Link returned HTTP 500.", "url": "https://example.com/l", "id": scanned},
 	{"category": "links", "message": "Help answers", "url": "https://example.com/l"},
 	{"category": "accessibility", "message": "Image is missing alt text.", "selector": "img"},
 	{"category": "accessibility", "message": "Form control has no accessible label.", "selector": "input"},
@@ -153,6 +219,13 @@ func TestGenerateRefusesAFindingItCannotAssert(t *testing.T) {
 		{"https://example.com/", map[string]any{"message": "Slow"}, "a page or a goal alone"},
 		{"https://example.com/", map[string]any{"category": "layout", "message": "Overlap"}, `category "layout"`},
 		{"https://example.com/", map[string]any{"category": "network", "message": "Request failed: x"}, "url of the failing request"},
+		{"https://example.com/", map[string]any{"category": "network", "message": "Request failed: x", "url": "https://example.com/[REDACTED]/a"}, "without redacted parts"},
+		{"https://example.com/", map[string]any{"category": "network", "message": "Request failed: x", "url": "https://example.com/a", "evidence": map[string]any{"method": "a b"}}, "method is not readable"},
+		{"https://example.com/", map[string]any{"category": "network", "message": "More requests failed on this page than are listed individually."}, "without naming them"},
+		{"https://example.com/", map[string]any{"category": "console", "message": "error: Failed to load resource: 404", "url": "https://example.com/a", "repro": "This is request 1 of 2 different ones shown with this URL."}, "cannot tell them apart"},
+		{"https://example.com/", map[string]any{"category": "console", "message": "error: Failed to load resource: 404"}, "does not name the resource"},
+		{"https://example.com/", map[string]any{"id": scanned, "category": "console", "message": "error: [REDACTED]"}, "text is redacted"},
+		{"https://example.com/", map[string]any{"category": "links", "message": "Help answers", "url": "https://example.com/a?token=x"}, "url has a query"},
 		{"https://example.com/", map[string]any{"category": "network", "message": "Request aborted by the page itself: a prefetch or RSC fetch superseded by navigation.", "url": "https://example.com/x"}, "expected behavior"},
 		{"https://example.com/", map[string]any{"category": "links", "message": "Link returned HTTP 404."}, "url of the link"},
 		{"https://example.com/", map[string]any{"category": "links", "message": "Link not requested with the session because it looks like it signs out or changes data.", "url": "https://example.com/logout"}, "did not request"},
@@ -188,6 +261,7 @@ func TestGenerateRefusesUnsafeTargets(t *testing.T) {
 		t.Fatal(err)
 	}
 	symlinks := os.Symlink(outside, filepath.Join(root, "linked")) == nil &&
+		os.Symlink(filepath.Join(outside, "missing"), filepath.Join(root, "nowhere")) == nil &&
 		os.Symlink(filepath.Join(outside, "target.spec.ts"), filepath.Join(root, "dangling.spec.ts")) == nil
 	cases := []struct{ url, output, want string }{
 		{"file:///etc/passwd", "", "http or https"},
@@ -201,6 +275,7 @@ func TestGenerateRefusesUnsafeTargets(t *testing.T) {
 		cases = append(cases,
 			struct{ url, output, want string }{"https://example.com/", "linked/x.spec.ts", "resolves outside the project root"},
 			struct{ url, output, want string }{"https://example.com/", "linked/new/x.spec.ts", "resolves outside the project root"},
+			struct{ url, output, want string }{"https://example.com/", "nowhere/new/x.spec.ts", "resolves outside the project root"},
 			struct{ url, output, want string }{"https://example.com/", "dangling.spec.ts", "symbolic link"})
 	}
 	for _, tc := range cases {

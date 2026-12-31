@@ -15,6 +15,9 @@ Other hosts use the same command and arguments, for example
 Python `9lives` package is also installed, its `9l` command may come first on
 PATH; use the Go binary's absolute path in the host configuration.
 
+Replacing the earlier `@qualitymax/qmax-mcp` server? Tool arguments and the
+default execution approval differ. See [Move from qmax-mcp](migrate-from-qmax-mcp.md).
+
 ## Use an exact npm launcher version
 
 These examples use the proposed `@9l/cli@0.12.1` package. They require a
@@ -189,10 +192,16 @@ anything. A refusal writes no file.
 `output_path` is relative to the working directory and must name a `.spec` or
 `.test` file. Without it a new file goes into the project's Playwright
 `testDir`, where `run_test` finds it. The directory is read from
-`playwright.config.*` as text; the config is never executed. A config that
-computes, imports or merges the values that set `testDir`, or a working
-directory without its own `@playwright/test`, leaves the directory unknown:
-the file is then written below `.9lives/repros`, and `assumptions` says why.
+`playwright.config.*` as text; the config is never executed. The config must
+export one object literal, directly, through `defineConfig` from
+`@playwright/test` or through a variable used for nothing else, and its
+`testDir` must be a plain string. Only the `testDir` of the config and of its
+`projects` entries counts. The directory stays unknown when the config
+computes, imports or merges these values, when projects set different
+directories, when a config, `package.json` or directory on the path is a
+symbolic link, when a file is over 256 KiB, or when the working directory does
+not declare `@playwright/test`. The file is then written below
+`.9lives/repros`, and `assumptions` says why.
 An existing file is replaced only with `overwrite: true`, never through a
 symbolic link. `sdk: true` imports `test` and `expect` from `@9l/playwright`,
 which `confirm_finding` requires.

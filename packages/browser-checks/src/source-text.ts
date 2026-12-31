@@ -213,7 +213,7 @@ function enclosingCall(code: string, start: number, limit = 4096): number | unde
 }
 
 // The nearest bracket that is still open at `start`, at any distance.
-function enclosing(code: string, start: number): number | undefined {
+export function enclosing(code: string, start: number): number | undefined {
   let depth = 0;
   for (let j = start - 1; j >= 0; j--) {
     if (closes.has(code[j])) depth++;
@@ -757,7 +757,7 @@ export function registersTests(code: string, local: string, registrars: Set<stri
 }
 
 // Top-level comma-separated parts of a bracket's contents.
-export function topLevel(text: string): string[] {
+function topLevel(text: string): string[] {
   const parts: string[] = [];
   let depth = 0;
   let from = 0;

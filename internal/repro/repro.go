@@ -65,7 +65,8 @@ func Generate(root string, options Options) (Result, error) {
 	if parsed.User != nil {
 		return Result{}, Error{"URLs containing credentials are not permitted"}
 	}
-	title := sanitizeName(firstNonEmpty(options.Name, options.Goal, findingString(options.Finding, "message"), "9lives repro"))
+	message := withoutURLSecrets(findingString(options.Finding, "message"))
+	title := sanitizeName(firstNonEmpty(options.Name, options.Goal, message, "9lives repro"))
 	output := options.Output
 	if output == "" {
 		output = path.Join(firstNonEmpty(options.Dir, DefaultDir), "repro-"+time.Now().UTC().Format("20060102-150405")+"-"+randomSuffix()+".spec.ts")
@@ -75,7 +76,7 @@ func Generate(root string, options Options) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	code := build(options.URL, title, findingString(options.Finding, "message"), selected, options.SDK)
+	code := build(options.URL, title, message, selected, options.SDK)
 	written, err := write(root, output, code, options.Overwrite)
 	if err != nil {
 		return Result{}, err

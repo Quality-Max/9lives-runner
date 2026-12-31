@@ -20,6 +20,17 @@ SDK versions.
   summarizes them by phase and boot mode. See
   [measuring native startup](docs/native-startup.md) (#430). Startup behavior,
   receipts and defaults are unchanged.
+- A proposed MCP Registry entry, `server.json`, with offline checks that it
+  matches the `@9l/cli` launcher, satisfies the registry's schema and starts a
+  server that answers `initialize` and `tools/list`. Neither the entry nor the
+  launcher is published. See
+  [MCP Registry entry](docs/releases.md#mcp-registry-entry) (#114).
+- A manual, opt-in [adoption scorecard](docs/adoption-scorecard.md) for
+  maintainers defines cohort denominators and consent, proposes draft retention
+  limits for approval, and counts useful scans apart from useful runs.
+  `scripts/adoption-scorecard.cjs` prints aggregate counts from a local file.
+  It ships with invented demonstration data only. 9lives collects and sends
+  nothing for it (#96).
 - Native iOS drivers expose `agentTimings()` for the start of `xcodebuild`,
   runner installation and launch observations, connection and identification.
   The iOS smoke prints these milestones to show how far startup progressed
@@ -42,6 +53,17 @@ SDK versions.
   the whole group, and `9l plan` prints that bound. The default stays one
   invocation per spec. See the [CLI reference](docs/cli.md) (#384).
 
+- A [guide for moving from qmax-mcp](docs/migrate-from-qmax-mcp.md) maps the
+  standalone server's configuration, tool arguments, commands and exit codes
+  to `9l`. It covers the different default for execution approval. Tests check
+  it against the tools and a scan recorded from qmax-mcp 0.9.2 (#100).
+
+- Contract only: a versioned recipe for preparing an application under test,
+  with approval, preparation and lifecycle records, published schemas and a
+  data-only compatibility kit. No `9l` command uses it yet, and nothing
+  builds or starts an application. See
+  [application environments](docs/app-environments.md) (#153).
+
 ### Changed
 
 - MCP `generate_playwright_repro` asserts what the `scan_url` finding observed,
@@ -51,9 +73,16 @@ SDK versions.
   that passes on the broken page. `finding` is now required. Without
   `output_path` the spec goes into the project's Playwright `testDir`, read
   from the config as text, and falls back to `.9lives/repros` when the text
-  does not tell the directory. The result adds the spec's `assessment`. See
+  does not tell the directory. A failed request is matched by URL and method,
+  and one that a finding does not tell apart from others is refused. Neither
+  the spec nor its failure output holds the queries a scan removes from console
+  text. The result adds the spec's `assessment`. See
   [reproduce a finding](docs/scan.md#reproduce-a-finding) (#103).
-
+- `9l scan`, `9l inspect`, `scan_url` and `inspect_page` no longer report on a
+  page that answers HTTP 401 or 403, on the first load or on the reload a scan
+  reports on. Denied subresources and links are still findings. Such a page could score an A, and
+  `--fail-on-new` could pass on it after a session expired. They now end
+  without a result (exit 3) and say how to save and pass a session (#94).
 - The `@9l/cli` launcher source and its MCP client examples now pin 0.12.1
   instead of 0.8.3. The package also carries its license, notice and README,
   and the metadata a public npm package needs. It is still not published to
@@ -79,6 +108,12 @@ SDK versions.
   [polling loops](docs/test-assessment.md#polling-loops). Policy is
   `assessment-source-v24` and the analyzer helper version is 21. Save a new
   assessment baseline after upgrading (#382).
+- `9l scan` and `scan_url` list every distinct failed request. Resources that
+  answered with an HTTP error used to share one console finding without a
+  URL, and requests that differ only in the query string shared another. Such
+  pages can score lower. Old baselines report these findings, console messages
+  with a URL query and telemetry findings with a credential as new once:
+  save a new scan baseline after upgrading (#88).
 
 ### Fixed
 
@@ -89,6 +124,25 @@ SDK versions.
   failed per error code, such as `timeout: 2`, when an incomplete assessment
   stops it. It printed no cause before. Exit codes, budgets and retries are
   unchanged (#232).
+- `9l scan` and `scan_url` report one failed request as one finding, one score
+  penalty and one exported issue. The failed-request event, the console
+  entries and a CORS or content security policy message about it are joined
+  and kept in `evidence.observations`. Absolute URLs in console messages and
+  page errors lose their query, fragment and userinfo, and a real telemetry
+  key is no longer shown, also when it is part of the path. Failures left over
+  from the first of the two loads a scan makes are no longer counted. See
+  [failed requests](docs/scan.md#failed-requests) (#88).
+- First-run errors name their next step, with the same text in the CLI and
+  MCP. A missing or too old Node is named by `scan`, `inspect` and `run`, which
+  reported a JSON parse error before. An installed browser that does not start
+  is explained without Playwright's launch log. Timeouts, TLS failures, refused
+  redirects and unknown hosts each say what to check. See
+  [first-run diagnostics](docs/setup-diagnostics.md#get-a-useful-result-without-an-account)
+  (#94).
+- `9l doctor` gives its full report on a Node too old for the installed
+  Playwright instead of stopping without one. An unqualified or mismatched
+  Playwright gets a step that can repair it, and a report that is not ready
+  ends by saying to apply the steps and run doctor again (#94).
 - Native iOS `browserState()` no longer keeps answering `other` after the app
   was relaunched outside the agent, or `app` after it was terminated there.
   The agent never let XCTest deliver the change while it waited for requests

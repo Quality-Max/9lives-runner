@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "kind": "pilot",
+  "withdrawn": 0,
+  "projects": [
+    {
+      "alias": "P01",
+      "consent": false,
+      "day": 0,
+      "setup": {
+        "result": "pending",
+        "minutes": null,
+        "reason": null
+      },
+      "firstScan": {
+        "result": "not-reached",
+        "profile": null,
+        "minutes": null
+      },
+      "firstRun": {
+        "result": "not-reached",
+        "profile": null,
+        "minutes": null
+      },
+      "ci": "not-attempted",
+      "week1": "not-due",
+      "week4": "not-due",
+      "findings": {
+        "actionable": 0,
+        "false": 0,
+        "noisy": 0,
+        "unreviewed": 0
+      },
+      "gate": {
+        "state": "never-enabled",
+        "reason": null
+      },
+      "dropout": null
+    }
+  ]
+}

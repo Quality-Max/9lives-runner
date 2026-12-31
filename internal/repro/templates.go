@@ -43,14 +43,16 @@ func code(typescript bool, source string, values ...any) string {
 
 const redacted = "[REDACTED]"
 
-const withoutQuery = `  const withoutQuery = (url‹: string›) => url.split(/[?#]/)[0];
+// displayedURL reduces a URL the way the scan displays it, so neither a spec
+// nor its failure output holds credentials or a query.
+const displayedURL = `  const displayed = (raw‹: string›) => (URL.canParse(raw) ? new URL(raw).origin + new URL(raw).pathname : '');
 `
 
 func templateFor(page *url.URL, finding map[string]any, typescript bool) (template, error) {
-	message := findingString(finding, "message")
+	message := withoutURLSecrets(findingString(finding, "message"))
 	switch category := findingString(finding, "category"); category {
 	case "console":
-		return consoleTemplate(finding, message, typescript), nil
+		return consoleTemplate(finding, message, typescript)
 	case "network", "telemetry":
 		return requestTemplate(finding, message, typescript)
 	case "links":
@@ -82,91 +84,7 @@ func unsupported(category, reason string) error {
 	return Error{fmt.Sprintf("no reproduction template for this %s finding: %s; nothing was written", category, reason)}
 }
 
-func consoleTemplate(finding map[string]any, message string, typescript bool) template {
-	kind, text, scanned := "error", "", false
-	for _, prefix := range []string{"error", "warning"} {
-		if rest, ok := strings.CutPrefix(message, prefix+": "); ok {
-			kind, text, scanned = prefix, rest, true
-		}
-	}
-	condition := "msg.type() === " + quote(kind)
-	// Failed resources share one text; only the location tells them apart.
-	if location := findingURL(findingString(nested(finding, "evidence"), "url")); scanned && strings.HasPrefix(text, "Failed to load resource") && location != "" {
-		condition += " && msg.location().url.split(/[?#]/)[0] === " + quote(location)
-	}
-	result := template{before: code(typescript, `  const messages‹: string[]› = [];
-  page.on('console', (msg) => {
-    if (%s) messages.push(msg.text());
-  });
-`, condition)}
-	if kind == "error" {
-		result.before += "  page.on('pageerror', (error) => messages.push(error.message));\n"
-	}
-	if !scanned {
-		result.after = code(typescript, "  expect(messages, %s).toEqual([]);\n", quote(firstNonEmpty(message, "the page logs no errors")))
-		result.assumptions = []string{"The message does not start with error: or warning: as a scan_url finding does, so any console or page error fails the spec."}
-		return result
-	}
-	result.after = code(typescript, `  const reported = new RegExp(%s);
-  expect(messages.filter((text) => reported.test(text)), 'the reported console message').toEqual([]);
-`, quote(messagePattern(text)))
-	result.assumptions = []string{"Matches the reported console text with its numbers and long hexadecimal IDs generalized; widen the pattern if other parts of the text change between loads."}
-	return result
-}
-
-var volatileText = regexp.MustCompile(`\[REDACTED\]|[0-9a-fA-F-]{8,}|[0-9]+`)
-
-// messagePattern matches a console text across loads: digits, long
-// hexadecimal IDs and redacted values may differ, everything else may not.
-func messagePattern(text string) string {
-	var pattern strings.Builder
-	pattern.WriteString("^")
-	last := 0
-	for _, span := range volatileText.FindAllStringIndex(text, -1) {
-		pattern.WriteString(regexp.QuoteMeta(text[last:span[0]]))
-		switch token := text[span[0]:span[1]]; {
-		case token == redacted:
-			pattern.WriteString(`\S+`)
-		case !strings.ContainsAny(token, "0123456789"):
-			pattern.WriteString(regexp.QuoteMeta(token))
-		case len(token) >= 8:
-			pattern.WriteString(`[0-9a-fA-F-]+`)
-		default:
-			pattern.WriteString(`[0-9]+`)
-		}
-		last = span[1]
-	}
-	pattern.WriteString(regexp.QuoteMeta(text[last:]))
-	// The scan keeps the first 1000 characters of a message, and redaction
-	// can shorten those.
-	if len(text) < 900 {
-		pattern.WriteString("$")
-	}
-	return pattern.String()
-}
-
-func requestTemplate(finding map[string]any, message string, typescript bool) (template, error) {
-	if strings.HasPrefix(message, "Request aborted by the page itself") {
-		return template{}, unsupported("network", "a superseded prefetch is expected behavior, not a defect")
-	}
-	target := findingURL(findingString(finding, "url"))
-	if target == "" {
-		return template{}, unsupported("network", "it needs the absolute http or https url of the failing request")
-	}
-	return template{
-		before: code(typescript, withoutQuery+`  const failures‹: string[]› = [];
-  page.on('requestfailed', (request) => {
-    if (withoutQuery(request.url()) === %[1]s) failures.push(request.failure()?.errorText ?? 'request failed');
-  });
-  page.on('response', (answer) => {
-    if (withoutQuery(answer.url()) === %[1]s && answer.status() >= 400) failures.push('HTTP ' + answer.status());
-  });
-`, quote(target)),
-		after: code(typescript, "  expect(failures, %s).toEqual([]);\n", quote("failed requests to "+target)),
-	}, nil
-}
-
-var scannedLink = regexp.MustCompile(`^Link returned HTTP [0-9]+\.$`)
+var scannedLink = regexp.MustCompile(`^Link (?:returned HTTP [0-9]+|check failed: Network request failed)\.$`)
 
 func linkTemplate(finding map[string]any, message string, typescript bool) (template, error) {
 	target := findingURL(findingString(finding, "url"))
@@ -177,19 +95,22 @@ func linkTemplate(finding map[string]any, message string, typescript bool) (temp
 		return template{}, unsupported("links", "the scan's network policy or limits stopped the check, so nothing was observed to be broken")
 	case target == "":
 		return template{}, unsupported("links", "it needs the absolute http or https url of the link")
-	case !scannedLink.MatchString(message) && !strings.HasPrefix(message, "Link check failed:"):
+	case !fromScan(finding) || !scannedLink.MatchString(message):
+		if strings.Contains(findingString(finding, "url"), "?") {
+			return template{}, unsupported("links", "its url has a query, which would be copied into the spec; name the url without it, or pass the scan's own finding")
+		}
 		// Not the scan's wording: the caller names a URL that must answer,
 		// whether or not the page links to it.
 		return template{after: code(typescript, `  const answer = await page.request.get(%s);
   expect(answer.status(), %s).toBeLessThan(400);
-`, quote(findingString(finding, "url")), quote(message))}, nil
+`, quote(target), quote(message))}, nil
 	}
 	// The scan reports a link without its query, so the page's own links
 	// supply the full URL. HEAD first, as the scan requests it.
 	return template{
-		after: code(typescript, withoutQuery+`  const links = await page.locator('a[href]').evaluateAll((anchors) => anchors.map((anchor) => (anchor‹ as HTMLAnchorElement›).href));
+		after: code(typescript, displayedURL+`  const links = await page.locator('a[href]').evaluateAll((anchors) => anchors.map((anchor) => (anchor‹ as HTMLAnchorElement›).href));
   const broken‹: string[]› = [];
-  for (const link of new Set(links.filter((href) => withoutQuery(href) === %s))) {
+  for (const link of new Set(links.filter((href) => displayed(href) === displayed(%s)))) {
     const answer = await page.request.head(link, { timeout: 10_000 })
       .catch(() => page.request.get(link, { timeout: 10_000 }))
       .catch(() => null);
@@ -347,8 +268,8 @@ func mixedContentTemplate(page *url.URL, message string, typescript bool) (templ
 		return template{}, unsupported("mixed_content", "mixed content exists only on an https url")
 	}
 	if match[1] == "form" {
-		return template{after: code(typescript, withoutQuery+`  const actions = await page.evaluate(() => Array.from(document.forms).map((form) => String(form.action)));
-  expect(actions.filter((action) => action.startsWith('http:')).map(withoutQuery), 'form actions over HTTP').toEqual([]);
+		return template{after: code(typescript, displayedURL+`  const actions = await page.evaluate(() => Array.from(document.forms).map((form) => String(form.action)));
+  expect(actions.filter((action) => action.startsWith('http:')).map(displayed), 'form actions over HTTP').toEqual([]);
 `)}, nil
 	}
 	types, markup := `['script', 'stylesheet', 'xhr', 'fetch', 'eventsource', 'manifest']`, `script[src], iframe[src], link[rel~="stylesheet"][href]`
@@ -358,14 +279,14 @@ func mixedContentTemplate(page *url.URL, message string, typescript bool) (templ
 	// Chromium blocks or upgrades insecure subresources, so the markup is
 	// read as well as the requests.
 	return template{
-		before: code(typescript, withoutQuery+`  const insecure = new Set‹<string>›();
+		before: code(typescript, displayedURL+`  const insecure = new Set‹<string>›();
   page.on('request', (request) => {
-    if (request.url().startsWith('http:') && %s.includes(request.resourceType())) insecure.add(withoutQuery(request.url()));
+    if (request.url().startsWith('http:') && %s.includes(request.resourceType())) insecure.add(displayed(request.url()));
   });
 `, types),
 		after: code(typescript, `  const declared = await page.evaluate((selector) => Array.from(document.querySelectorAll(selector))
     .map((el) => String((el‹ as HTMLScriptElement›).src || (el‹ as HTMLLinkElement›).href || '')), %s);
-  for (const url of declared) if (url.startsWith('http:')) insecure.add(withoutQuery(url));
+  for (const url of declared) if (url.startsWith('http:')) insecure.add(displayed(url));
   expect(Array.from(insecure), 'subresources over HTTP').toEqual([]);
 `, quote(markup)),
 	}, nil
