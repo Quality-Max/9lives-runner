@@ -59,7 +59,12 @@ jobs:
           node-version: '24'
       - name: Install offline contract validator
         run: python -m pip install 'pydantic==2.11.7' 'jsonschema==4.26.0'
+      # On Intel macOS, concurrent packages and parallel subtests compete
+      # for process slots and CPU during Git capture and live output drains.
+      # Keep the same suite, race detector and timeouts on every runner.
       - run: go test -race ./...
+        env:
+          GOFLAGS: ${{ matrix.runner == 'macos-15-intel' && '-p=2 -parallel=2' || '' }}
       - name: Native Tier 1 pinned Python differential
         run: go test ./internal/healing ./internal/contracttest -run 'TestPinnedPython(Differential|ClassifierAndStrategyCorpus|OracleIdentityAndCaches)' -count=1
       - run: go vet ./...

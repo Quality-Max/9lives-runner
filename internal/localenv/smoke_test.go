@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -325,32 +326,70 @@ func TestRetainedSmokeHasNoTitles(t *testing.T) {
 	}
 }
 
+// The live view intentionally abandons queued lines two seconds after exit.
+// Keep the stub alive until both long lines have made it through the real
+// writer. The final unterminated lines still have to flush on exit.
+type smokeDisplay struct {
+	mu    sync.Mutex
+	buf   bytes.Buffer
+	ready string
+}
+
+func (d *smokeDisplay) Write(p []byte) (int, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	n, err := d.buf.Write(p)
+	if err == nil && d.ready != "" &&
+		bytes.Contains(d.buf.Bytes(), []byte("[job-001 stdout] delivered\n")) &&
+		bytes.Contains(d.buf.Bytes(), []byte("[job-001 stderr] delivered\n")) {
+		err = os.WriteFile(d.ready, nil, 0o600)
+		d.ready = ""
+	}
+	return n, err
+}
+
+func (d *smokeDisplay) String() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.buf.String()
+}
+
 func TestShownSmokeOutputHasNoSecret(t *testing.T) {
-	t.Parallel()
 	for name, size := range map[string]int{"short": 40, "longer than one written line": 20 << 10, "the largest": maxSecretBytes} {
 		t.Run(name, func(t *testing.T) {
-			t.Parallel()
 			secret := strings.Repeat("canary-", size/7+1)[:size]
 			engine, _, source := prepared(t)
 			stubbed(t, engine, source)
 			engine.lookup = func(string) (string, bool) { return secret, true }
-			var shown bytes.Buffer
+			ready := filepath.Join(t.TempDir(), "delivered")
+			shown := smokeDisplay{ready: ready}
 			engine.options.Output = &shown
 			printed := filepath.Join(t.TempDir(), "printed")
 			// The value starts just below the runner's 16 KiB line bound.
-			text := "ordinary line\n" + strings.Repeat("x", 16<<10-10) + secret + " after\nlast " + secret
+			text := "ordinary line\n" + strings.Repeat("x", 16<<10-10) + secret + " after\ndelivered\nlast " + secret
 			if err := os.WriteFile(printed, []byte(text), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			stub(t, source, "cat '"+printed+"'\ncat '"+printed+"' >&2\ncat <<'REPORT' > \"$PLAYWRIGHT_JSON_OUTPUT_FILE\"\n"+smokeReport+"\nREPORT\n")
+			// The smoke's own deadline also bounds the handshake.
+			stub(t, source, "cat '"+printed+"'\ncat '"+printed+"' >&2\n"+
+				"until test -f '"+ready+"'; do sleep 0.05; done\n"+
+				"cat <<'REPORT' > \"$PLAYWRIGHT_JSON_OUTPUT_FILE\"\n"+smokeReport+"\nREPORT\n")
 			started(t, engine, source)
 			got := shown.String()
 			if strings.Contains(got, "canary") {
 				t.Error("a part of the secret was shown")
 			}
 			for _, stream := range []string{"stdout", "stderr"} {
-				if prefix := "[job-001 " + stream + "] "; !strings.Contains(got, prefix+"ordinary line\n") || !strings.Contains(got, prefix+"last [REDACTED]\n") {
-					t.Errorf("%s: ordinary output is missing", stream)
+				prefix := "[job-001 " + stream + "] "
+				var output strings.Builder
+				for line := range strings.SplitSeq(got, "\n") {
+					if body, ok := strings.CutPrefix(line, prefix); ok {
+						output.WriteString(body)
+					}
+				}
+				want := "ordinary line" + strings.Repeat("x", 16<<10-10) + "[REDACTED] afterdeliveredlast [REDACTED]"
+				if output.String() != want {
+					t.Errorf("%s: missing or incorrect redacted output (%d bytes)", stream, output.Len())
 				}
 			}
 		})
