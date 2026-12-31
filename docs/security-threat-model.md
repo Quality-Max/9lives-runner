@@ -372,6 +372,27 @@ commit SHA. The build sends no credentials, rejects redirects and fails when
 a source is unavailable. It trusts GitHub for those bytes. The renderer
 disables raw HTML. Reader searches stay in the browser.
 
+## Picture hunt leaderboard
+
+The website hunt keeps a public top ten in private Vercel Blob storage. The
+stored rows hold a random player id, the chosen nickname, the time, the score
+and the finish time; only nicknames and scores are returned. Storage also holds
+the signing key and one finish time per completed round.
+
+The server signs each checkpoint and round, checks every find against
+the round it issued, and measures the time itself. A finish without its finds,
+an altered checkpoint or a find from another round is refused. The first
+accepted finish time of a round is kept, so a retry returns the same result.
+Conditional writes merge concurrent winners, and other storage errors are
+reported. [Game tests](../website/app/api/hunt-board/game.test.ts),
+[Storage tests](../website/app/api/hunt-board/store.test.ts)
+
+The scores do not prove that a person played. The browser must know where the
+targets are, so a script that follows the same requests can earn a high score
+and displace players. Wrong-spot penalties are applied in the browser only.
+Nicknames are not verified, and round records have no automatic expiry. Do not
+use the ranking for prizes or as evidence.
+
 ## Ticket shop example
 
 The example serves a fixed page and synthetic orders on an ephemeral IPv4
