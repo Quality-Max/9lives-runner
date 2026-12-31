@@ -1,0 +1,991 @@
+{
+  "$defs": {
+    "Ambiguity": {
+      "properties": {
+        "candidates": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/Candidate"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "code": {
+          "type": "string"
+        },
+        "field": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "more": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "field",
+        "code",
+        "message",
+        "candidates",
+        "more"
+      ],
+      "type": "object"
+    },
+    "Build": {
+      "properties": {
+        "args": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/BuildArg"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "context": {
+          "type": "string"
+        },
+        "dockerfile": {
+          "type": "string"
+        },
+        "lockfiles": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "context",
+        "dockerfile",
+        "args",
+        "lockfiles"
+      ],
+      "type": "object"
+    },
+    "BuildArg": {
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "value"
+      ],
+      "type": "object"
+    },
+    "Candidate": {
+      "properties": {
+        "evidence": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/Evidence"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "value",
+        "evidence"
+      ],
+      "type": "object"
+    },
+    "Change": {
+      "properties": {
+        "field": {
+          "type": "string"
+        },
+        "from": {
+          "type": "string"
+        },
+        "op": {
+          "enum": [
+            "add",
+            "replace"
+          ],
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "field",
+        "to"
+      ],
+      "type": "object"
+    },
+    "Command": {
+      "properties": {
+        "args": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "workdir": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "args"
+      ],
+      "type": "object"
+    },
+    "Egress": {
+      "properties": {
+        "build": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "runtime": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "build",
+        "runtime"
+      ],
+      "type": "object"
+    },
+    "Endpoint": {
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "port": {
+          "type": "string"
+        },
+        "service": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "service",
+        "port"
+      ],
+      "type": "object"
+    },
+    "EnvVar": {
+      "properties": {
+        "endpoint": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "secret": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "Evidence": {
+      "properties": {
+        "line": {
+          "type": "integer"
+        },
+        "member": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "Fixture": {
+      "properties": {
+        "files": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "revision": {
+          "type": "string"
+        },
+        "synthetic": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "name",
+        "revision",
+        "files",
+        "synthetic"
+      ],
+      "type": "object"
+    },
+    "HTTPHealth": {
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "port": {
+          "type": "string"
+        },
+        "status": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "port",
+        "path",
+        "status"
+      ],
+      "type": "object"
+    },
+    "Health": {
+      "properties": {
+        "command": {
+          "$ref": "#/$defs/Command"
+        },
+        "http": {
+          "$ref": "#/$defs/HTTPHealth"
+        },
+        "intervalSeconds": {
+          "type": "integer"
+        },
+        "timeoutSeconds": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "intervalSeconds",
+        "timeoutSeconds"
+      ],
+      "type": "object"
+    },
+    "InspectedFile": {
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "sha256"
+      ],
+      "type": "object"
+    },
+    "Limits": {
+      "properties": {
+        "buildSeconds": {
+          "type": "integer"
+        },
+        "diagnosticBytes": {
+          "type": "integer"
+        },
+        "lifetimeSeconds": {
+          "type": "integer"
+        },
+        "startSeconds": {
+          "type": "integer"
+        },
+        "stopSeconds": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "buildSeconds",
+        "startSeconds",
+        "stopSeconds",
+        "lifetimeSeconds",
+        "diagnosticBytes"
+      ],
+      "type": "object"
+    },
+    "Port": {
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "port": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "port"
+      ],
+      "type": "object"
+    },
+    "Recipe": {
+      "properties": {
+        "egress": {
+          "$ref": "#/$defs/Egress"
+        },
+        "endpoints": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/Endpoint"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fixtures": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/Fixture"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "limits": {
+          "$ref": "#/$defs/Limits"
+        },
+        "name": {
+          "type": "string"
+        },
+        "platforms": {
+          "anyOf": [
+            {
+              "items": {
+                "enum": [
+                  "linux/amd64",
+                  "linux/arm64"
+                ],
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "secrets": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/Secret"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "services": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/Service"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "smoke": {
+          "$ref": "#/$defs/Smoke"
+        },
+        "steps": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/Step"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "version": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "version",
+        "name",
+        "platforms",
+        "services",
+        "steps",
+        "fixtures",
+        "secrets",
+        "endpoints",
+        "smoke",
+        "egress",
+        "limits"
+      ],
+      "type": "object"
+    },
+    "Requirement": {
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "evidence": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/Evidence"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "field": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "field",
+        "code",
+        "message",
+        "evidence"
+      ],
+      "type": "object"
+    },
+    "Resources": {
+      "properties": {
+        "cpuMillis": {
+          "type": "integer"
+        },
+        "diskMiB": {
+          "type": "integer"
+        },
+        "memoryMiB": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "cpuMillis",
+        "memoryMiB",
+        "diskMiB"
+      ],
+      "type": "object"
+    },
+    "Secret": {
+      "properties": {
+        "consumers": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "purpose": {
+          "type": "string"
+        },
+        "reference": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "purpose",
+        "reference",
+        "consumers"
+      ],
+      "type": "object"
+    },
+    "Service": {
+      "properties": {
+        "build": {
+          "$ref": "#/$defs/Build"
+        },
+        "dependsOn": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "environment": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/EnvVar"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "health": {
+          "$ref": "#/$defs/Health"
+        },
+        "image": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "ports": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/Port"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "resources": {
+          "$ref": "#/$defs/Resources"
+        },
+        "start": {
+          "$ref": "#/$defs/Command"
+        },
+        "volumes": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/Volume"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "environment",
+        "ports",
+        "dependsOn",
+        "health",
+        "volumes",
+        "resources"
+      ],
+      "type": "object"
+    },
+    "Signal": {
+      "properties": {
+        "confidence": {
+          "enum": [
+            "high",
+            "medium",
+            "low",
+            "default"
+          ],
+          "type": "string"
+        },
+        "evidence": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/Evidence"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "field": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "field",
+        "confidence",
+        "evidence"
+      ],
+      "type": "object"
+    },
+    "SkippedPath": {
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "Smoke": {
+      "properties": {
+        "config": {
+          "type": "string"
+        },
+        "endpoint": {
+          "type": "string"
+        },
+        "environment": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/EnvVar"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "spec": {
+          "type": "string"
+        },
+        "timeoutSeconds": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "endpoint",
+        "spec",
+        "config",
+        "environment",
+        "timeoutSeconds"
+      ],
+      "type": "object"
+    },
+    "Step": {
+      "properties": {
+        "command": {
+          "$ref": "#/$defs/Command"
+        },
+        "dependsOn": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "environment": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/EnvVar"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fixtures": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "kind": {
+          "enum": [
+            "migrate",
+            "seed"
+          ],
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "service": {
+          "type": "string"
+        },
+        "timeoutSeconds": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "service",
+        "command",
+        "environment",
+        "dependsOn",
+        "fixtures",
+        "timeoutSeconds"
+      ],
+      "type": "object"
+    },
+    "Volume": {
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "path"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://github.com/Quality-Max/9lives-runner/blob/main/docs/contracts/env-inspect.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "What a checkout says about preparing its application, and what a person must still decide. The draft is not a valid recipe and nothing in it is an approval.",
+  "properties": {
+    "ambiguities": {
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "#/$defs/Ambiguity"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "changes": {
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "#/$defs/Change"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "draft": {
+      "$ref": "#/$defs/Recipe"
+    },
+    "files": {
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "#/$defs/InspectedFile"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "limits": {
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "recipe": {
+      "type": "string"
+    },
+    "requirements": {
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "#/$defs/Requirement"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "signals": {
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "#/$defs/Signal"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "skipped": {
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "#/$defs/SkippedPath"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "skippedMore": {
+      "type": "integer"
+    },
+    "source": {
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "needs_review",
+        "blocked",
+        "consistent"
+      ],
+      "type": "string"
+    },
+    "version": {
+      "const": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "status",
+    "signals",
+    "changes",
+    "ambiguities",
+    "requirements",
+    "files",
+    "skipped",
+    "skippedMore",
+    "limits"
+  ],
+  "title": "9l env inspect --format json",
+  "type": "object"
+}

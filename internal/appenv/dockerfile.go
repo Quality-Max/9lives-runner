@@ -47,10 +47,20 @@ func dockerImages(raw []byte, target, at string) ([]string, error) {
 		}
 		return nil
 	}
+	if err := readDockerfile(raw, target, at, external, nil); err != nil {
+		return nil, err
+	}
+	return images, nil
+}
+
+// readDockerfile walks the instructions of the supported subset. external
+// receives every image that is not a stage and decides whether to go on;
+// observe, when set, receives each accepted instruction and its location.
+func readDockerfile(raw []byte, target, at string, external func(reference, at string) error, observe func(statement, at string)) error {
 	stages, count := map[string]bool{}, 0
 	text := strings.ReplaceAll(strings.TrimPrefix(string(raw), "\ufeff"), "\r\n", "\n")
 	if strings.ContainsAny(text, "\r\x00\v\f") {
-		return nil, reject("dockerfile-unsupported", at)
+		return reject("dockerfile-unsupported", at)
 	}
 	statement, first := "", 0 // the pending instruction and its first line
 	started := false
@@ -60,7 +70,14 @@ func dockerImages(raw []byte, target, at string) ([]string, error) {
 		if pending == "" {
 			return nil
 		}
-		return dockerStatement(pending, at+":"+strconv.Itoa(first), stages, &count, external)
+		where := at + ":" + strconv.Itoa(first)
+		if err := dockerStatement(pending, where, stages, &count, external); err != nil {
+			return err
+		}
+		if observe != nil {
+			observe(pending, where)
+		}
+		return nil
 	}
 	continued := false
 	for index, line := range strings.Split(text, "\n") {
@@ -70,10 +87,10 @@ func dockerImages(raw []byte, target, at string) ([]string, error) {
 		if strings.HasPrefix(trimmed, "#") {
 			if match := dockerDirective.FindStringSubmatch(trimmed); match != nil && !started {
 				if strings.EqualFold(match[1], "escape") {
-					return nil, reject("dockerfile-unsupported", where)
+					return reject("dockerfile-unsupported", where)
 				}
 				if err := external(match[2], where); err != nil {
-					return nil, err
+					return err
 				}
 			}
 			continue // also inside a continued instruction
@@ -84,7 +101,7 @@ func dockerImages(raw []byte, target, at string) ([]string, error) {
 		// Whether an escaped backslash continues a line has varied between
 		// builders, and a wrong guess would hide the next line.
 		if strings.HasSuffix(line, `\\`) {
-			return nil, reject("dockerfile-unsupported", where)
+			return reject("dockerfile-unsupported", where)
 		}
 		started = true
 		if !continued {
@@ -95,19 +112,19 @@ func dockerImages(raw []byte, target, at string) ([]string, error) {
 			continue
 		}
 		if err := flush(); err != nil {
-			return nil, err
+			return err
 		}
 	}
 	if err := flush(); err != nil {
-		return nil, err
+		return err
 	}
 	if count == 0 {
-		return nil, reject("dockerfile-unsupported", at)
+		return reject("dockerfile-unsupported", at)
 	}
 	if target != "" && !stages[strings.ToLower(target)] {
-		return nil, reject("unknown-reference", at)
+		return reject("unknown-reference", at)
 	}
-	return images, nil
+	return nil
 }
 
 func dockerStatement(statement, at string, stages map[string]bool, count *int, external func(string, string) error) error {

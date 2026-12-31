@@ -65,6 +65,18 @@ try {
   assert.equal(goal.goalProviderEgress, undefined);
   emit('assess', ['assess', 'testdata/sdk/tests/checkout.spec.ts']);
   emit('assess-suite', ['assess', 'testdata/sdk/tests/checkout.spec.ts', 'testdata/sdk/tests/defect.spec.ts']);
+  // A blocked inspection, then a draft from one Compose file and Dockerfile.
+  const app = path.join(work, 'app');
+  fs.mkdirSync(app);
+  emit('env-inspect', ['env', 'inspect', app], 3);
+  fs.writeFileSync(path.join(app, 'compose.yaml'), 'services:\n  app:\n    build: .\n    ports: ["3000"]\n    environment: {MODE: test}\n');
+  fs.writeFileSync(path.join(app, 'Dockerfile'), 'FROM scratch\n');
+  const inspection = emit('env-inspect', ['env', 'inspect', app]);
+  for (const mutate of [doc => { doc.status = 'approved'; }, doc => { delete doc.requirements; }, doc => { doc.signals[0].confidence = 'certain'; }]) {
+    const document = structuredClone(inspection);
+    mutate(document);
+    samples.push({schema: 'env-inspect', document, valid: false});
+  }
   // A receipt that did not pass always carries its metadata-only failure summary.
   assert.equal(passed.receipts[0].failureSummary, undefined);
   assert.equal(typeof failed.receipts[0].failureSummary?.stop, 'string');

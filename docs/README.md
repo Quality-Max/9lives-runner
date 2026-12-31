@@ -44,7 +44,7 @@ platform to distinguish an assertion failure from a missing report.
 | [Token meter](meter.md) | You want to estimate what a task costs an agent in tokens through `9l`, its MCP server or another tool (experimental) |
 | [CLI reference](cli.md) | You need plans, budgets, receipts or cancellation |
 | [CLI contract](contracts.md) | You are integrating `9l` into another tool through its JSON output and exit codes |
-| [Application environments](app-environments.md) | You are implementing or reviewing the portable recipe and lifecycle contract. No `9l` command uses it yet |
+| [Application environments](app-environments.md) | You want to draft or check an application recipe with `9l env inspect` (experimental), or implement the recipe and lifecycle contract |
 | [Agent setup](agent-setup.md) | You want the optional QA skill workflow |
 | [Agent prompts](agent-prompts.md) | You want copy-paste prompts that make an agent write, fix, review or confirm tests with evidence |
 | [MCP server](mcp.md) | You want an agent to run, heal, assess and confirm specs through MCP tools |
@@ -80,7 +80,7 @@ with a maintainer status note. They describe the release the reviewer used.
 - **iOS Simulator (experimental)** has an [Appium driver](ios-driver.md) qualified on one Mac. The separate [XCTest agent](device-protocol.md#native-driver-ci) runs the UIKit fixture locally and in CI.
 - **Independent postcondition checks (experimental):** `9l run <spec> --verify <checks.json>` has the engine probe HTTP postconditions declared outside the spec after the test process has stopped; a contradicted check fails a test that reported itself passed. It covers only state reachable by HTTP `GET` or `HEAD`; see the [verify guide](verify.md).
 - **Token meter (experimental):** `9l meter` estimates the tokens an agent writes and reads through `9l`, its MCP server or any other command or stdio MCP server, and keeps counts only in a local ledger. The [guide](meter.md) records [one measured study](meter.md#one-measured-study) with Maestro and Appium. The numbers are estimates from one run each, not a provider's billed usage.
-- **Contract only:** a versioned [application-environment recipe and lifecycle](app-environments.md) with schemas and a compatibility kit. Nothing in 9lives builds or starts an application from it yet.
+- **Contract only:** a versioned [application-environment recipe and lifecycle](app-environments.md) with schemas and a compatibility kit. The experimental `9l env inspect` drafts or checks a recipe without executing anything. Nothing in 9lives builds or starts an application from it yet.
 - **Planned:** broader independent behavioral verification, verified replay, real iPhones and wider mobile qualification.
 
 ## Capabilities and their boundaries

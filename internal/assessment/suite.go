@@ -44,6 +44,15 @@ func suiteWorkers() int { return max(1, min(4, runtime.NumCPU()/2)) }
 // Playwright's default testMatch: **/*.@(spec|test).?(c|m)[jt]s?(x).
 var specName = regexp.MustCompile(`\.(spec|test)\.[cm]?[jt]sx?$`)
 
+// IsSpecName reports whether a file is named like a Playwright spec.
+func IsSpecName(name string) bool { return specName.MatchString(name) }
+
+// SkipDirectory reports whether discovery stays out of a directory below its
+// root: installed packages and hidden directories.
+func SkipDirectory(name string) bool {
+	return name == "node_modules" || strings.HasPrefix(name, ".")
+}
+
 // IsPattern reports whether an assess input is a glob rather than a path.
 func IsPattern(input string) bool { return strings.ContainsAny(input, "*?[") }
 
@@ -85,7 +94,7 @@ func DiscoverSpecs(inputs []string) ([]string, error) {
 			continue
 		}
 		if err := walk(input, func(file string) error {
-			if specName.MatchString(file) {
+			if IsSpecName(file) {
 				return add(file)
 			}
 			return nil
@@ -140,7 +149,7 @@ func walk(root string, visit func(string) error) error {
 			return errors.New("assessment input directory cannot be read")
 		}
 		if entry.IsDir() {
-			if file != root && (entry.Name() == "node_modules" || strings.HasPrefix(entry.Name(), ".")) {
+			if file != root && SkipDirectory(entry.Name()) {
 				return filepath.SkipDir
 			}
 			return nil
