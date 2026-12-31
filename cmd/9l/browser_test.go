@@ -59,6 +59,8 @@ func TestMCPBrowserToolArgumentsAreRefusedBeforeABrowserStarts(t *testing.T) {
 		{"scan_url", map[string]any{"url": page, "weight_budget": map[string]any{"total_bytes": 0}}, "weight_budget"},
 		{"scan_url", map[string]any{"url": page, "baseline": outside}, "baseline is outside the working directory"},
 		{"scan_url", map[string]any{"url": page, "baseline": []any{}}, "previous scan result"},
+		{"scan_url", map[string]any{"url": page, "baseline": map[string]any{"tests": []any{}}}, "findings array"},
+		{"scan_url", map[string]any{"url": page, "baseline": map[string]any{"verdict": "INCOMPLETE", "findings": []any{}}}, "incomplete scan"},
 		{"scan_url", map[string]any{"url": page, "storageStatePath": "state.json"}, "invalid arguments for scan_url"},
 		{"scan_url", map[string]any{"url": page, "timeout": 0}, "timeout must be at least 1 second"},
 		{"inspect_page", map[string]any{"url": page, "storage_state_path": "state.json"}, "requires acknowledge_private_content"},
@@ -75,7 +77,8 @@ func TestMCPBrowserToolArgumentsAreRefusedBeforeABrowserStarts(t *testing.T) {
 		{"inspect_screen", map[string]any{"platform": "android", "format": "issue"}, "format must be json or markdown"},
 		{"inspect_screen", map[string]any{"platform": "android", "timeout": 0}, "timeout must be at least 1 second"},
 		{"inspect_screen", map[string]any{"platform": "android", "url": page}, "invalid arguments for inspect_screen"},
-		{"generate_playwright_repro", map[string]any{"url": page, "output_path": "../x.spec.ts"}, "escapes the project root"},
+		{"generate_playwright_repro", map[string]any{"url": page, "output_path": "../x.spec.ts", "finding": map[string]any{"category": "console", "message": "boom"}}, "escapes the project root"},
+		{"generate_playwright_repro", map[string]any{"url": page, "goal": "buy a book"}, "a page or a goal alone"},
 	} {
 		payload, isError := h.toolCall(t, i+1, call.name, call.args)
 		if !isError || !strings.Contains(payload["error"].(string), call.want) {
@@ -143,8 +146,9 @@ func TestBrowserToolPathsStayInsideTheWorkingDirectory(t *testing.T) {
 		refuse("scan_url", map[string]any{"baseline": path}, "baseline "+want)
 		refuse("inspect_page", map[string]any{"storage_state_path": path, "acknowledge_private_content": true}, "storage_state_path "+want)
 	}
+	finding := map[string]any{"category": "console", "message": "boom"}
 	for path, want := range outputs {
-		refuse("generate_playwright_repro", map[string]any{"output_path": path}, want)
+		refuse("generate_playwright_repro", map[string]any{"output_path": path, "finding": finding}, want)
 	}
 	if entries, err := os.ReadDir(outside); err != nil || len(entries) != 1 {
 		t.Errorf("a refused output_path changed the outside directory: %d entries, %v", len(entries), err)
@@ -160,7 +164,7 @@ func TestBrowserToolPathsStayInsideTheWorkingDirectory(t *testing.T) {
 			t.Errorf("%s inside the working directory: %q, %v", path, relative, err)
 		}
 	}
-	payload, isError := h.toolCall(t, id+1, "generate_playwright_repro", map[string]any{"url": "https://example.com/", "output_path": "in/new/x.spec.ts"})
+	payload, isError := h.toolCall(t, id+1, "generate_playwright_repro", map[string]any{"url": "https://example.com/", "output_path": "in/new/x.spec.ts", "finding": finding})
 	if isError || payload["filePath"] != "real/new/x.spec.ts" {
 		t.Errorf("output through a link inside the working directory: %v", payload)
 	}
@@ -179,7 +183,7 @@ func TestMCPGenerateReproWritesInsideTheWorkingDirectory(t *testing.T) {
 	if err != nil || !strings.Contains(string(written), "from '@9l/playwright'") || string(written) != payload["code"] {
 		t.Fatalf("written %q, %v", written, err)
 	}
-	if payload, isError = h.toolCall(t, 2, "generate_playwright_repro", map[string]any{"url": "https://example.com/", "output_path": "tests/boom.spec.ts"}); !isError || !strings.Contains(payload["error"].(string), "overwrite") {
+	if payload, isError = h.toolCall(t, 2, "generate_playwright_repro", map[string]any{"url": "https://example.com/", "finding": map[string]any{"category": "console", "message": "boom"}, "output_path": "tests/boom.spec.ts"}); !isError || !strings.Contains(payload["error"].(string), "overwrite") {
 		t.Fatalf("second write: %v", payload)
 	}
 }
@@ -279,6 +283,9 @@ func TestBrowserToolsScanAndInspectALocalPage(t *testing.T) {
 	payload, isError = h.toolCall(t, 2, "scan_url", map[string]any{"url": page, "allow_private_network": true, "checks": []string{"console", "accessibility"}})
 	if isError || payload["version"] != float64(MCPToolResultVersion) {
 		t.Fatalf("scan: %v", payload)
+	}
+	if coverage, _ := payload["coverage"].(map[string]any); coverage["complete"] != true || len(coverage["checks"].([]any)) != 2 {
+		t.Fatalf("scan coverage %v", payload["coverage"])
 	}
 	findings, _ := json.Marshal(payload["findings"])
 	if !strings.Contains(string(findings), "checkout calculation failed") || !strings.Contains(string(findings), `"category":"accessibility"`) {

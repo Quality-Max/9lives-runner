@@ -625,12 +625,17 @@
   finding seen more than once carries `occurrences`; the page's own aborted
   prefetch and RSC requests are one `info` finding per page listing up to five
   distinct `urls`, with `omittedUrls` counting the rest, rather than one
-  finding per URL. Other failed requests stay one finding per URL. `--checks`
+  finding per URL. Other failed requests are grouped by request identity. A summary
+  beyond 20 distinct failures marks the console check incomplete. `--checks`
   selects checks by exact name (an unknown name is refused), `--format`
   is `markdown` (default), `json` or `issue` (one tracker-ready block per
   finding, filtered by `--min-severity`), and `--out` writes the report to a
   file. `--baseline <previous.json>` adds the new, fixed and unchanged
   findings, and `--fail-on-new` exits 1 when there is a new one.
+  `--fail-on <severity>` exits 1 when any finding, accepted in the baseline
+  or not, is at or above that severity. The two policies are independent.
+  Each report states `PASS`, `FAIL` or `INCOMPLETE` and what each check
+  covered; see [gate a pipeline](scan.md#gate-a-pipeline).
   `--weight-budget total_bytes=500000,request_count=40` scans against your
   own page-weight budget (also `render_blocking`, `image_bytes`,
   `script_bytes`).
@@ -683,10 +688,13 @@ only the variables it needs to find Node and the browser; credentials and
 loopback addresses are refused, including through DNS, redirects and page
 subrequests; `--allow-private-network` permits a loopback target such as a
 local dev server, and only its origin. A `--baseline` file must be inside the
-working directory. Both exit 0 with a result, 1 for new findings under
-`--fail-on-new`, 2 for invalid arguments and 3 when no result was produced,
-such as a refused or unreachable target, a missing browser or `--timeout`
-(default 300 s, or `NINELIVES_RUN_TIMEOUT`).
+working directory. `inspect` exits 0 with a result. `scan` exits 0 when every
+requested check completed and no policy was violated, and 1 for a finding
+that `--fail-on` or `--fail-on-new` refuses. Both exit 2 for invalid
+arguments and 3 when no result was produced, such as a refused or unreachable
+target, a missing browser or `--timeout` (default 300 s, or
+`NINELIVES_RUN_TIMEOUT`). `scan` also exits 3 when a requested check did not
+finish or the target answered with an HTTP error.
 
 On Windows, `--storage-state` and `--baseline` also refuse drive-relative
 (`C:x`), rooted (`\x`), device and network paths, and a directory junction
@@ -698,14 +706,16 @@ passed there in real Chromium:
 
 | Platform | Page checks |
 | --- | --- |
-| Linux amd64 | Qualified for the checks in CI; the cleanup test is new and has not run there yet |
-| macOS arm64 | Qualified on one Mac; the `macos-15` CI job has not run them yet |
-| Windows amd64 and arm64 | Not qualified: CI is set up to run the checks, but no run has passed yet |
-| Linux arm64, macOS amd64 | Not qualified: the checks do not run there |
+| Linux amd64 | Qualified in the `sdk` job |
+| macOS arm64 | Qualified locally and in the `macos-15` job |
+| Windows amd64 | Qualified in the `windows-2022` job |
+| Windows arm64 | Qualified in the `windows-11-arm` job |
+| Linux arm64, macOS amd64 | Unqualified. The checks do not run there |
 
 ```bash
 9l scan https://example.com --format markdown
 9l scan http://localhost:3000/ --allow-private-network --format json --out scan.json
+9l scan http://localhost:3000/ --allow-private-network --fail-on high
 9l scan http://localhost:3000/ --allow-private-network --baseline scan.json --fail-on-new
 9l inspect http://localhost:3000/login --allow-private-network
 9l inspect http://localhost:3000/account --allow-private-network \
@@ -736,6 +746,27 @@ host that stays awake.
 The runner classifies handled interruptions and persists terminal receipts.
 When a run is killed, startup cleanup or `9l gc` can mark it interrupted and
 reclaim its private scratch.
+
+## Application environment inspection
+
+`9l env inspect [DIR]` is experimental. It reads a checkout and drafts an
+[application-environment recipe](app-environments.md#inspect-a-checkout)
+without executing anything. `DIR` is the checkout's root and defaults to the
+current directory; the other paths are relative to it.
+
+- `--source FILE` chooses the Compose file or Dockerfile when several exist.
+- `--recipe FILE` checks and compares an existing recipe instead of drafting.
+- `--write FILE` also saves the draft as a new file only its owner can read. It
+  never replaces a file or creates a directory.
+- Recipe files need a name such as `recipe.json`, `shop-recipe.json` or
+  `app-environment.json`.
+- `--format text|json`: the JSON follows
+  [env-inspect.schema.json](contracts/env-inspect.schema.json).
+
+It exits 0 with a draft or a recipe that agrees with the checkout, 1 when the
+recipe needs review, 2 for invalid arguments, an exceeded budget or a refused
+output path, and 3 when no recipe could be drafted. Exit 0 with a draft does
+not mean the draft is complete.
 
 ## Project settings
 

@@ -6,6 +6,8 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.scan = scan;
 exports.importBindings = importBindings;
+exports.matching = matching;
+exports.enclosing = enclosing;
 exports.mergesValues = mergesValues;
 exports.calls = calls;
 exports.readsTest = readsTest;

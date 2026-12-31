@@ -9,7 +9,9 @@ exports.handleRequest = handleRequest;
 const inspect_page_1 = require("./inspect-page");
 const report_1 = require("./report");
 const scan_url_1 = require("./scan-url");
+const redact_1 = require("./redact");
 const doctor_1 = require("./doctor");
+const test_dir_1 = require("./test-dir");
 const android_1 = require("./android");
 const inspect_android_1 = require("./inspect-android");
 const inspect_ios_1 = require("./inspect-ios");
@@ -23,6 +25,8 @@ async function handleRequest(request) {
             const android = request.args?.android === true ? await (0, android_1.androidChecks)({ paths: request.args.paths === true }) : undefined;
             return { version: exports.HELPER_PROTOCOL_VERSION, result: (0, doctor_1.diagnose)(request.args, undefined, android) };
         }
+        if (request.tool === 'test_dir')
+            return { version: exports.HELPER_PROTOCOL_VERSION, result: (0, test_dir_1.projectTestDir)() };
         if (request.tool === 'scan_url') {
             const result = (await (0, scan_url_1.scanUrl)(request.args, process.env.NINELIVES_SCAN_SCREENSHOT));
             if (request.format === 'issue')
@@ -52,7 +56,7 @@ async function handleRequest(request) {
         return { version: exports.HELPER_PROTOCOL_VERSION, error: 'unknown browser check' };
     }
     catch (error) {
-        return { version: exports.HELPER_PROTOCOL_VERSION, error: error instanceof Error ? error.message : String(error) };
+        return { version: exports.HELPER_PROTOCOL_VERSION, error: (0, redact_1.redactSensitiveText)(error instanceof Error ? error.message : String(error)) };
     }
 }
 async function readStdin(limit) {

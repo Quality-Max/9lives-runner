@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Quality-Max/9lives-runner/internal/assessment"
 	"github.com/Quality-Max/9lives-runner/internal/browsercheck"
 	"github.com/Quality-Max/9lives-runner/internal/realpath"
 	"github.com/Quality-Max/9lives-runner/internal/repro"
@@ -166,8 +167,14 @@ func (a scanArguments) request(root string) (browsercheck.Request, error) {
 			if err != nil {
 				return browsercheck.Request{}, err
 			}
+			if err := checkBaselineFile(filepath.Join(root, filepath.FromSlash(relative))); err != nil {
+				return browsercheck.Request{}, err
+			}
 			args["baseline"] = relative
 		case '{':
+			if err := checkBaseline(baseline); err != nil {
+				return browsercheck.Request{}, err
+			}
 			args["baseline"] = json.RawMessage(baseline)
 		default:
 			return browsercheck.Request{}, toolError{"baseline must be a previous scan result or a path to one"}
@@ -327,8 +334,9 @@ func scanCommand(args []string, out, errOut io.Writer) int {
 	outPath := fs.String("out", "", "write the report to this file instead of stdout")
 	baseline := fs.String("baseline", "", "previous --format json result to report new and fixed findings against")
 	failOnNew := fs.Bool("fail-on-new", false, "exit 1 when the scan finds anything absent from --baseline")
+	failOn := fs.String("fail-on", "", "exit 1 when any finding is at or above this severity: "+strings.Join(severities, ", "))
 	budget := fs.String("weight-budget", "", "page-weight budget as NAME=VALUE pairs: total_bytes, request_count, render_blocking, image_bytes, script_bytes")
-	valued := map[string]bool{"--checks": true, "--max-links": true, "--format": true, "--min-severity": true, "--out": true, "--baseline": true, "--weight-budget": true}
+	valued := map[string]bool{"--checks": true, "--max-links": true, "--format": true, "--min-severity": true, "--out": true, "--baseline": true, "--fail-on": true, "--weight-budget": true}
 	page := addPageFlags(fs, valued)
 	timeout := page.timeout
 	if fs.Parse(flagsFirst(args, valued)) != nil {
@@ -340,6 +348,14 @@ func scanCommand(args []string, out, errOut io.Writer) int {
 	}
 	if *failOnNew && *baseline == "" {
 		fmt.Fprintln(errOut, "9l: --fail-on-new needs --baseline to compare against")
+		return exitUsage
+	}
+	policy := scanPolicy{FailOn: *failOn, FailOnNew: *failOnNew}
+	// An explicitly empty value, such as an unset CI variable, must not turn the gate off.
+	failOnSet := false
+	fs.Visit(func(f *flag.Flag) { failOnSet = failOnSet || f.Name == "fail-on" })
+	if failOnSet && !slices.Contains(severities, *failOn) {
+		fmt.Fprintln(errOut, "9l: --fail-on must be one of "+strings.Join(severities, ", "))
 		return exitUsage
 	}
 	root, err := workingRoot()
@@ -375,29 +391,31 @@ func scanCommand(args []string, out, errOut io.Writer) int {
 		fmt.Fprintln(errOut, "9l:", err)
 		return exitUsage
 	}
-	response, code := runBrowserCheck(request, root, *timeout, errOut)
-	if code != 0 {
-		return code
+	required := scan.Checks
+	if len(required) == 0 {
+		required = browsercheck.Checks
 	}
-	if writeReport(response, *format == "json", *outPath, out, errOut) != nil {
+	response, err := browserCheck(request, root, *timeout, errOut)
+	var decision scanDecision
+	if err != nil {
+		decision = scanWithoutResult(policy, required, err)
+	} else {
+		decision = decideScan(policy, required, *maxLinks == 0, response.Result)
+	}
+	if decision.usable {
+		response = decision.annotate(response, *format)
+	} else {
+		response = decision.emptyReport(fs.Arg(0), *format)
+	}
+	if !decision.complete && *outPath != "" && *baseline != "" && sameFile(*outPath, *baseline) {
+		fmt.Fprintln(errOut, "9l: --out names the baseline, which an incomplete scan does not replace")
+	} else if writeReport(response, *format == "json", *outPath, out, errOut) != nil {
 		return exitIncomplete
 	}
-	if *failOnNew {
-		var result struct {
-			Delta *struct {
-				New []json.RawMessage `json:"new"`
-			} `json:"delta"`
-		}
-		if json.Unmarshal(response.Result, &result) != nil || result.Delta == nil {
-			fmt.Fprintln(errOut, "9l: the scan result has no baseline comparison")
-			return exitIncomplete
-		}
-		if fresh := len(result.Delta.New); fresh > 0 {
-			fmt.Fprintf(errOut, "9l: %d new finding(s) since baseline\n", fresh)
-			return exitFailed
-		}
+	if decision.Verdict != scanPass || *outPath != "" {
+		fmt.Fprintln(errOut, "9l: scan", decision.summary())
 	}
-	return exitPassed
+	return decision.exitCode()
 }
 
 func inspectCommand(args []string, out, errOut io.Writer) int {
@@ -578,15 +596,23 @@ func runScreenCheck(ctx context.Context, a screenArguments, root string, timeout
 }
 
 func runBrowserCheck(request browsercheck.Request, root string, timeout time.Duration, errOut io.Writer) (browsercheck.Response, int) {
+	response, err := browserCheck(request, root, timeout, errOut)
+	if err != nil {
+		return response, exitIncomplete
+	}
+	return response, 0
+}
+
+// browserCheck runs one helper check and prints why it gave no result.
+func browserCheck(request browsercheck.Request, root string, timeout time.Duration, errOut io.Writer) (browsercheck.Response, error) {
 	sweepOnStart()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	response, err := browsercheck.Run(ctx, request, browsercheck.Options{Root: root, Timeout: timeout})
 	if err != nil {
 		fmt.Fprintln(errOut, "9l:", browserFailure(err))
-		return response, exitIncomplete
 	}
-	return response, 0
+	return response, err
 }
 
 func writeReport(response browsercheck.Response, asJSON bool, outPath string, out, errOut io.Writer) error {
@@ -614,6 +640,61 @@ func writeReport(response browsercheck.Response, asJSON bool, outPath string, ou
 	return nil
 }
 
+// reproDirectory is where a reproduction without an output_path belongs: the
+// project's Playwright testDir, so run_test finds it. The helper reads the
+// config as text and never executes it. When that does not tell the
+// directory, it is empty and the note says why.
+func reproDirectory(ctx context.Context, root string, timeout time.Duration) (string, string) {
+	response, err := browsercheck.Run(ctx, browsercheck.Request{Tool: "test_dir", Args: map[string]any{}}, browsercheck.Options{Root: root, Timeout: timeout})
+	var found struct {
+		Directory string `json:"directory"`
+		Inherited bool   `json:"inherited"`
+		Filtered  bool   `json:"filtered"`
+		Reason    string `json:"reason"`
+	}
+	if err != nil || json.Unmarshal(response.Result, &found) != nil || found.Directory == "" {
+		reason := found.Reason
+		if reason == "" {
+			reason = "the Playwright config could not be read"
+		}
+		return "", "Written below " + repro.DefaultDir + " because " + bounded(reason) + ". Move it inside the Playwright testDir, or pass output_path there, before run_test."
+	}
+	note := "Written into the testDir read from the Playwright config as text; the config was not executed."
+	if found.Inherited {
+		note = "Written into tests; the project uses Playwright's default testDir, which includes it unless .gitignore excludes it."
+	}
+	if found.Filtered {
+		note += " The config also sets testMatch or testIgnore, which may still exclude it from run_test."
+	}
+	return found.Directory, note
+}
+
+// reproAssessment is what assess_test finds in a generated spec, so a weak
+// one shows without another call. An assessment that cannot run is said so
+// and does not undo the generation.
+func (s *mcpServer) reproAssessment(ctx context.Context, path string) map[string]any {
+	result, err := s.assessTest(ctx, path, "", nil)
+	if err != nil {
+		return map[string]any{"error": bounded(err.Error())}
+	}
+	fields, _ := result.(map[string]any)
+	raw, _ := fields["report"].(json.RawMessage)
+	var report assessment.Report
+	if fields["error"] != nil || json.Unmarshal(raw, &report) != nil || len(report.Tests) != 1 {
+		return map[string]any{"error": "the generated spec could not be assessed; run assess_test on it"}
+	}
+	// Syntax the analyzer does not follow is counted apart from what it found.
+	findings, limits := []assessment.Finding{}, 0
+	for _, finding := range report.Tests[0].Findings {
+		if finding.Classification == "unsupported" {
+			limits++
+		} else {
+			findings = append(findings, finding)
+		}
+	}
+	return map[string]any{"policy": report.Policy, "completeness": report.Completeness, "assertions": report.Tests[0].Assertions.Count, "findings": findings, "analysisLimits": limits}
+}
+
 // browserTool runs scan_url, inspect_page, inspect_screen or generate_playwright_repro.
 // Files they read or write stay inside the working directory, even with
 // NINELIVES_MCP_UNRESTRICTED=1, because the helper confines them there too.
@@ -635,7 +716,12 @@ func (s *mcpServer) browserTool(ctx context.Context, name string, raw json.RawMe
 		if err := decodeArguments(name, raw, &args); err != nil {
 			return nil, err
 		}
-		result, err := repro.Generate(root, repro.Options{URL: args.URL, Goal: args.Goal, Finding: args.Finding, Name: args.TestName, Output: args.Output, Overwrite: args.Overwrite, SDK: args.SDK})
+		options := repro.Options{URL: args.URL, Goal: args.Goal, Finding: args.Finding, Name: args.TestName, Output: args.Output, Overwrite: args.Overwrite, SDK: args.SDK}
+		note := ""
+		if args.Output == "" {
+			options.Dir, note = reproDirectory(ctx, root, s.runTimeout)
+		}
+		result, err := repro.Generate(root, options)
 		var refused repro.Error
 		if errors.As(err, &refused) {
 			return nil, toolError{refused.Message}
@@ -643,7 +729,11 @@ func (s *mcpServer) browserTool(ctx context.Context, name string, raw json.RawMe
 		if err != nil {
 			return nil, toolError{"reproduction could not be written"}
 		}
-		return map[string]any{"version": MCPToolResultVersion, "filePath": result.FilePath, "code": result.Code, "assumptions": result.Assumptions}, nil
+		if note != "" {
+			result.Assumptions = append(result.Assumptions, note)
+		}
+		return map[string]any{"version": MCPToolResultVersion, "filePath": result.FilePath, "code": result.Code, "assumptions": result.Assumptions,
+			"assessment": s.reproAssessment(ctx, filepath.Join(root, filepath.FromSlash(result.FilePath)))}, nil
 	}
 	if name == "inspect_screen" {
 		var args screenArguments

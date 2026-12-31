@@ -1,6 +1,7 @@
-// Package repro writes a minimal Playwright reproduction for a scan finding,
-// URL or goal from deterministic templates. Generation makes no network
-// request and runs nothing; the caller decides whether to run the result.
+// Package repro writes a minimal Playwright reproduction for a scan finding
+// from deterministic templates, and refuses a finding none of them can
+// assert. Generation makes no network request and runs nothing; the caller
+// decides whether to run the result.
 package repro
 
 import (
@@ -13,6 +14,7 @@ import (
 	"io/fs"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -21,7 +23,8 @@ import (
 	"github.com/Quality-Max/9lives-runner/internal/realpath"
 )
 
-// DefaultDir is where a reproduction is written when no path is given.
+// DefaultDir is where a reproduction is written when neither a path nor the
+// project's test directory is given.
 const DefaultDir = ".9lives/repros"
 
 // Options describe one reproduction.
@@ -30,8 +33,10 @@ type Options struct {
 	Goal    string
 	Finding map[string]any
 	Name    string
-	// Output is relative to Root; empty means a new file under DefaultDir.
-	Output    string
+	// Output is relative to Root; empty means a new file under Dir.
+	Output string
+	// Dir is the default directory relative to Root; empty means DefaultDir.
+	Dir       string
 	Overwrite bool
 	// SDK imports test and expect from @9l/playwright, as confirm_finding requires.
 	SDK bool
@@ -62,23 +67,25 @@ func Generate(root string, options Options) (Result, error) {
 	if parsed.User != nil {
 		return Result{}, Error{"URLs containing credentials are not permitted"}
 	}
-	title := sanitizeName(firstNonEmpty(options.Name, options.Goal, findingString(options.Finding, "message"), "9lives repro"))
-	code := build(options.URL, title, options.Goal, options.Finding, options.SDK)
+	message := withoutURLSecrets(findingString(options.Finding, "message"))
+	title := sanitizeName(firstNonEmpty(options.Name, options.Goal, message, "9lives repro"))
 	output := options.Output
 	if output == "" {
-		output = DefaultDir + "/repro-" + time.Now().UTC().Format("20060102-150405") + "-" + randomSuffix() + ".spec.ts"
+		output = path.Join(firstNonEmpty(options.Dir, DefaultDir), "repro-"+time.Now().UTC().Format("20060102-150405")+"-"+randomSuffix()+".spec.ts")
 	}
+	typescript := strings.HasSuffix(output, "ts")
+	selected, err := templateFor(parsed, options.Finding, typescript)
+	if err != nil {
+		return Result{}, err
+	}
+	code := build(options.URL, title, message, selected, options.SDK)
 	written, err := write(root, output, code, options.Overwrite)
 	if err != nil {
 		return Result{}, err
 	}
-	assumptions := []string{
-		"Generated locally from deterministic templates; nothing was run.",
-		"Review selectors and assertions before committing; use inspect_page for a stronger role or test-id locator.",
-	}
-	if strings.HasPrefix(written, DefaultDir+"/") {
-		assumptions = append(assumptions, "Written below "+DefaultDir+"; move it inside the Playwright testDir, or pass output_path there, before run_test.")
-	}
+	assumptions := append([]string{
+		"Generated locally from deterministic templates; nothing was run. Run it and see it fail before fixing the finding.",
+	}, selected.assumptions...)
 	if !options.SDK {
 		assumptions = append(assumptions, "Imports @playwright/test; generate with sdk:true for a reproduction confirm_finding can run.")
 	}
@@ -196,50 +203,29 @@ func create(parent *os.Root, name, content string, mode fs.FileMode) error {
 	return nil
 }
 
-func build(target, title, goal string, finding map[string]any, sdk bool) string {
+func build(target, title, message string, selected template, sdk bool) string {
 	module := "@playwright/test"
 	if sdk {
 		module = "@9l/playwright"
 	}
-	header := "import { test, expect } from '" + module + "';\n\n"
-	category, message := findingString(finding, "category"), findingString(finding, "message")
-	switch category {
-	case "console", "network":
-		return header + fmt.Sprintf(`test(%s, async ({ page }) => {
-  const errors: string[] = [];
-  page.on('console', (msg) => {
-    if (msg.type() === 'error') errors.push(msg.text());
-  });
-  page.on('pageerror', (err) => errors.push(err.message));
-
-  await page.goto(%s, { waitUntil: 'domcontentloaded' });
-  await page.waitForLoadState('networkidle').catch(() => {});
-
-  expect(errors, %s).toEqual([]);
-});
-`, quote(title), quote(target), quote(firstNonEmpty(message, "No console/page errors expected")))
-	case "links":
-		return header + fmt.Sprintf(`test(%s, async ({ page, request }) => {
-  await page.goto(%s, { waitUntil: 'domcontentloaded' });
-  const response = await request.get(%s);
-  expect(response.status()).toBeLessThan(400);
-});
-`, quote(title), quote(target), quote(firstNonEmpty(findingString(finding, "url"), target)))
-	case "accessibility":
-		return header + fmt.Sprintf(`test(%s, async ({ page }) => {
-  await page.goto(%s, { waitUntil: 'domcontentloaded' });
-  const target = page.locator(%s).first();
-  await expect(target).toBeVisible();
-  // Finding: %s
-});
-`, quote(title), quote(target), quote(firstNonEmpty(findingString(finding, "selector"), "body")), comment(message))
+	var spec strings.Builder
+	fmt.Fprintf(&spec, "import { test, expect } from '%s';\n\n", module)
+	if selected.scanViewport {
+		spec.WriteString("test.use({ viewport: { width: 1366, height: 900 } });\n\n")
 	}
-	return header + fmt.Sprintf(`test(%s, async ({ page }) => {
-  await page.goto(%s, { waitUntil: 'domcontentloaded' });
-  await expect(page).toHaveTitle(/.+/);
-  // Goal: %s
-});
-`, quote(title), quote(target), comment(firstNonEmpty(goal, message, "Add assertions for the target workflow.")))
+	if message != "" {
+		fmt.Fprintf(&spec, "// Finding: %s\n", comment(message))
+	}
+	// The page must load, so an error page never counts as the fixed page.
+	// A page that keeps polling is judged on what it did in ten seconds.
+	fmt.Fprintf(&spec, `test(%s, async ({ page }) => {
+%s  const response = await page.goto(%s, { waitUntil: 'domcontentloaded' });
+  expect(response?.status(), 'the page must load').toBeLessThan(400);
+  await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => undefined);
+
+%s});
+`, quote(title), selected.before, quote(target), selected.after)
+	return spec.String()
 }
 
 // quote returns a JavaScript string literal; JSON string syntax is a subset.

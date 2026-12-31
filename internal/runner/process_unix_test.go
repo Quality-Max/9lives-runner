@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -160,12 +161,15 @@ while [ ! -s "$0.pid" ]; do sleep 0.01; done
 while [ ! -e "$0.release" ]; do sleep 0.01; done
 ` + after
 	writer := escape{exec.Command("/bin/sh", "-c", script, base), base}
-	t.Cleanup(func() {
-		if pid := writer.pid(); pid > 0 {
-			_ = syscall.Kill(pid, syscall.SIGKILL)
-		}
-	})
+	t.Cleanup(writer.kill)
 	return writer
+}
+
+// kill stops the escaped writer, if it has escaped.
+func (e escape) kill() {
+	if pid := e.pid(); pid > 0 {
+		_ = syscall.Kill(pid, syscall.SIGKILL)
+	}
 }
 
 // pid is the escaped writer's process, or zero before it has escaped.
@@ -178,18 +182,48 @@ func (e escape) pid() int {
 // release lets the leader finish.
 func (e escape) release(t *testing.T) {
 	t.Helper()
-	if err := os.WriteFile(e.base+".release", nil, 0o600); err != nil {
+	e.mark(t, "release")
+}
+
+// mark leaves a marker that the leader or the writer waits for.
+func (e escape) mark(t *testing.T, name string) {
+	t.Helper()
+	if err := os.WriteFile(e.base+"."+name, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
 
 // run starts the command and waits until its output contains text. The
 // context only bounds a fixture that never gets that far.
-func (e escape) run(t *testing.T, ctx context.Context, stdout *slowSink, text string) <-chan error {
+func (e escape) run(t *testing.T, ctx context.Context, stdout interface {
+	io.Writer
+	String() string
+}, text string) <-chan error {
 	t.Helper()
 	e.Stdout = stdout
-	result := make(chan error, 1)
-	go func() { result <- RunOwnedCommand(ctx, e.Cmd) }()
+	ctx, cancel := context.WithCancel(ctx)
+	result, ended := make(chan error, 1), make(chan struct{})
+	go func() {
+		defer close(ended)
+		result <- RunOwnedCommand(ctx, e.Cmd)
+	}()
+	// However the test ends, stop the leader and the writer and wait for the
+	// command. The test's own deferred cancel has already released a held sink.
+	t.Cleanup(func() {
+		cancel()
+		for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+			e.kill()
+			select {
+			case <-ended:
+				return
+			default:
+			}
+			if time.Now().After(deadline) {
+				t.Error("the command did not end with its test")
+				return
+			}
+		}
+	})
 	for !strings.Contains(stdout.String(), text) {
 		select {
 		case err := <-result:
@@ -200,48 +234,132 @@ func (e escape) run(t *testing.T, ctx context.Context, stdout *slowSink, text st
 	return result
 }
 
-// An escaped process that keeps writing faster than the sink consumes keeps
-// the pipe readable forever. The drain must still return within its bounds
-// and report incomplete output rather than wait for it or claim success. One
-// that wrote the same text and went quiet has lost nothing, and passes.
+// endlessChunk is how many bytes endlessWriter writes at a time. The smallest
+// pipe, one page on Linux, holds several.
+const endlessChunk = 512
+
+// endlessWriter is an escapedWriter body that, once .go exists, writes until
+// its pipe is closed. It adds one byte to .written after each chunk, and
+// leaves .cut when a write fails because nobody can read the pipe any more.
+// The alarm ends it if the test process dies first.
+const endlessWriter = `alarm 120; open(my $w, ">", "$ARGV[0].written") or die; $SIG{PIPE} = "IGNORE"; my $chunk = "y" x 512;
+select(undef, undef, undef, 0.01) until -e "$ARGV[0].go";
+while (1) {
+  my $n = syswrite(STDOUT, $chunk);
+  if (!defined $n) { if ($!{EPIPE}) { open(my $c, ">", "$ARGV[0].cut") or die; } last; }
+  syswrite($w, ".") if $n == length $chunk;
+}`
+
+// written is how many bytes an endlessWriter has certainly put in its pipe.
+func (e escape) written() int64 {
+	info, err := os.Stat(e.base + ".written")
+	if err != nil {
+		return 0
+	}
+	return info.Size() * endlessChunk
+}
+
+// wasCut reports whether an endlessWriter found its pipe closed.
+func (e escape) wasCut() bool {
+	_, err := os.Stat(e.base + ".cut")
+	return err == nil
+}
+
+// heldSink takes its first write and does not return from it until the
+// escaped writer finds the pipe closed, so the copy reads nothing more and
+// what the writer adds stays in the pipe. The end of ctx also releases it.
+type heldSink struct {
+	stalledSink
+	ctx    context.Context
+	writer escape
+}
+
+func (s *heldSink) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	n, err := s.data.Write(p)
+	s.mu.Unlock()
+	for !s.writer.wasCut() && s.ctx.Err() == nil {
+		time.Sleep(time.Millisecond)
+	}
+	return n, err
+}
+
+// finish returns the command's result, which must come within the drain's
+// bounds.
+func (e escape) finish(t *testing.T, result <-chan error) error {
+	t.Helper()
+	started := time.Now()
+	select {
+	case err := <-result:
+		if elapsed := time.Since(started); elapsed > 8*time.Second {
+			t.Fatalf("drain took %s", elapsed)
+		}
+		return err
+	case <-time.After(15 * time.Second):
+		t.Fatal("the drain kept waiting for an escaped writer")
+		return nil
+	}
+}
+
+// An escaped process that never stops writing keeps the pipe readable
+// forever. The drain must still return within its bounds and report
+// incomplete output rather than wait for it or claim success.
+//
+// One look at an empty pipe rightly ends the drain as complete, and a loaded
+// host that paused the writer for some tens of milliseconds produced one
+// (#232). So nothing here depends on the writer's speed or the pipe's size:
+// the sink holds the leader's line, and the leader exits only once the writer
+// has left bytes in the pipe that nothing will read. The copy is far below its
+// byte allowance, so the time bound has to close the pipe.
+// TestOwnedOutputStopsReadingAWriterThatNeverStops covers the byte bound.
 func TestOwnedCommandBoundsAnEscapedWriterThatNeverStops(t *testing.T) {
-	for _, test := range []struct {
-		name, body string
-		want       error
-	}{
-		{"never stops", `exec "yes"`, ErrOutputIncomplete},
-		{"goes quiet", `print "y\n"; sleep 600`, nil},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			shortenOutputDrain(t, 200*time.Millisecond)
-			limitOutputBacklog(t, 2*time.Second, 256<<10)
-			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-			defer cancel()
-			writer := escapedWriter(t, test.body, "echo leader")
-			stdout := &slowSink{delay: 20 * time.Millisecond}
-			// The leader exits only after the writer's output has arrived.
-			result := writer.run(t, ctx, stdout, "y\n")
-			released := time.Now()
-			writer.release(t)
-			select {
-			case err := <-result:
-				if test.want == nil && err != nil || !errors.Is(err, test.want) {
-					t.Fatalf("err=%v, want %v", err, test.want)
-				}
-				if elapsed := time.Since(released); elapsed > 8*time.Second {
-					t.Fatalf("drain took %s", elapsed)
-				}
-			case <-time.After(15 * time.Second):
-				t.Fatal("drain kept reading an escaped writer that never stops")
-			}
-			if !strings.Contains(stdout.String(), "leader\n") {
-				t.Fatalf("leader output lost: %d bytes", stdout.Len())
-			}
-			// `yes` ends once the drain closes the pipe; a quiet writer does not.
-			if test.want == nil && syscall.Kill(writer.pid(), 0) != nil {
-				t.Fatal("the writer was stopped, so it never held the pipe")
-			}
-		})
+	const window, limit = 200 * time.Millisecond, 500 * time.Millisecond
+	shortenOutputDrain(t, window)
+	limitOutputBacklog(t, limit, 256<<10)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	writer := escapedWriter(t, endlessWriter, `echo leader; while [ ! -s "$0.written" ]; do sleep 0.01; done`)
+	writer.release(t)
+	stdout := &heldSink{ctx: ctx, writer: writer}
+	result := writer.run(t, ctx, stdout, "leader\n")
+	started := time.Now()
+	writer.mark(t, "go")
+	if err := writer.finish(t, result); !errors.Is(err, ErrOutputIncomplete) {
+		t.Fatalf("err=%v, want ErrOutputIncomplete", err)
+	}
+	if elapsed := time.Since(started); elapsed < window+limit {
+		t.Fatalf("the pipe was cut after %s, before its time limit", elapsed)
+	}
+	// The error is true: the runner closed the pipe on a writer that was still
+	// writing, and nothing it had already written arrived.
+	if !writer.wasCut() || writer.written() == 0 {
+		t.Fatalf("nothing was truncated: cut=%v, %d bytes written", writer.wasCut(), writer.written())
+	}
+	if got := stdout.String(); got != "leader\n" {
+		t.Fatalf("stdout=%.80q, want only the leader's line", got)
+	}
+}
+
+// An escaped process that wrote and went quiet still holds the pipe, but has
+// lost nothing, so the command passes with all of its output.
+func TestOwnedCommandAcceptsAnEscapedWriterThatGoesQuiet(t *testing.T) {
+	shortenOutputDrain(t, 200*time.Millisecond)
+	limitOutputBacklog(t, 2*time.Second, 256<<10)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	writer := escapedWriter(t, `print "y\n"; sleep 600`, "echo leader")
+	stdout := &slowSink{delay: 20 * time.Millisecond}
+	// The leader exits only after the writer's output has arrived.
+	result := writer.run(t, ctx, stdout, "y\n")
+	writer.release(t)
+	if err := writer.finish(t, result); err != nil {
+		t.Fatal(err)
+	}
+	if got := stdout.String(); got != "y\nleader\n" {
+		t.Fatalf("stdout=%q", got)
+	}
+	if syscall.Kill(writer.pid(), 0) != nil {
+		t.Fatal("the writer was stopped, so it never held the pipe")
 	}
 }
 
