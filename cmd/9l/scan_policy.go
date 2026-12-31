@@ -106,12 +106,23 @@ func decideScan(policy scanPolicy, required []string, linksExcluded bool, raw js
 		}
 	}
 
+	// Accepted debt is not judged while its entry applies. An expired entry was
+	// not given to the comparison, so its finding is a new one again.
+	exempt := func(finding *scanFinding) bool {
+		debt := comparison.DebtOf(finding.Instance)
+		return debt != nil && debt.Exempts()
+	}
+	exempted := map[string]bool{}
 	var violations []string
 	violating := map[string]bool{}
 	if policy.FailOn != "" {
 		above, threshold := 0, slices.Index(severities, string(policy.FailOn))
 		for _, finding := range *evidence.Findings {
 			if slices.Index(severities, finding.Severity) <= threshold {
+				if exempt(finding) {
+					exempted[finding.key()] = true
+					continue
+				}
 				above++
 				violating[finding.key()] = true
 			}
@@ -122,19 +133,33 @@ func decideScan(policy scanPolicy, required []string, linksExcluded bool, raw js
 		}
 	}
 	if policy.FailOnNew && evidence.Delta != nil {
-		fresh := len(*evidence.Delta.New)
+		fresh, expired := len(*evidence.Delta.New), 0
 		for _, finding := range *evidence.Delta.New {
 			violating[finding.key()] = true
+			if comparison.DebtOf(finding.Instance) != nil {
+				expired++
+			}
+		}
+		for _, finding := range *evidence.Findings {
+			if exempt(finding) {
+				exempted[finding.key()] = true
+			}
 		}
 		d.Policy.NewFindings = &fresh
 		if fresh > 0 {
 			violations = append(violations, fmt.Sprintf("%d new finding(s) since baseline", fresh))
+			if expired > 0 {
+				violations = append(violations, fmt.Sprintf("%d of them accepted debt that has expired", expired))
+			}
 		}
 	}
 
 	for _, finding := range *evidence.Findings {
 		if violating[finding.key()] {
 			d.Policy.Violations = append(d.Policy.Violations, finding.Instance)
+		}
+		if exempted[finding.key()] {
+			d.Policy.Exempted = append(d.Policy.Exempted, finding.Instance)
 		}
 	}
 
@@ -199,11 +224,15 @@ func (d scanDecision) summary() string {
 		return string(d.Verdict) + ": " + strings.Join(d.Reasons, "; ")
 	}
 	var rules []string
+	other := ""
+	if len(d.Policy.Exempted) > 0 {
+		rules, other = append(rules, fmt.Sprintf("%d finding(s) exempt as accepted debt", len(d.Policy.Exempted))), "other "
+	}
 	if d.Policy.FailOn != "" {
-		rules = append(rules, "no finding at or above "+string(d.Policy.FailOn))
+		rules = append(rules, "no "+other+"finding at or above "+string(d.Policy.FailOn))
 	}
 	if d.Policy.FailOnNew {
-		rules = append(rules, "no new finding since baseline")
+		rules = append(rules, "no "+other+"new finding since baseline")
 	}
 	if len(rules) == 0 {
 		rules = append(rules, "without --fail-on or --fail-on-new, findings are not judged")
@@ -220,6 +249,7 @@ func (d scanDecision) annotate(text, format string, document scanresult.Document
 	if comparison := comparisonLine(document); comparison != "" {
 		line += "\n\n" + comparison
 	}
+	line += acceptedText(document.BaselineComparison())
 	if format == "issue" {
 		return d.commentLine() + text
 	}

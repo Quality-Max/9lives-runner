@@ -88,6 +88,11 @@ test('wording, count and severity belong to neither the rule nor the instance', 
   const report = renderReport({ url: 'https://a.example.test/', score: 80, checks: ['performance'], findingCount: 1, findings: [slower], delta: escalated });
   assert.match(report, /- Changed \(low → high\): Largest Contentful Paint is 9000ms .* Before: Largest Contentful Paint is 2600ms/);
   assert.doesNotMatch(diffFindings([slow], [slower]).verdict, /more severe/);
+  // An accepted baseline keeps no wording, so only another severity is a change.
+  const wordless = (before) => diffFindings([slower], [{ ...before, message: 'Rule title' }], () => true, undefined, false);
+  assert.equal(wordless(slower).changed, undefined);
+  assert.equal(wordless(slow).changed.length, 1);
+  assert.doesNotMatch(wordless(slow).changed[0].previousMessage, /Rule title/);
 });
 
 test('the measured page is recorded when it is not the requested one, without any value', () => {

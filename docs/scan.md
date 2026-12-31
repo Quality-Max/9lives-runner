@@ -73,7 +73,8 @@ findings are reported and not judged.
   not new. The report states it; add `--fail-on` to fail on it.
 - Together they are independent, and violating either one fails the scan.
   There is no "new and at least high" rule.
-- Scans have no suppressions. `--min-severity` only filters what
+- Only [accepted debt](#accept-a-baseline) exempts a finding from either
+  policy, for a stated reason and until a date. `--min-severity` only filters what
   `--format issue` prints and never changes the verdict.
 
 Every report states one verdict, and the exit code follows it:
@@ -227,6 +228,112 @@ measured the same page:
 
 Reasons never quote the page an address led to. A scan without a baseline keeps
 its verdict, so read `limitations` before you accept it as a baseline.
+
+## Accept a baseline
+
+`--baseline FILE` compares with a file you keep. `9l baseline` keeps what a
+project has accepted instead, one small file per page in
+`.9lives/memory/baselines/`. Nothing is accepted by a scan, an MCP tool or a
+passing pipeline: every change is a command that names a scan result.
+
+```sh
+# 1. Scan the page, with the application named, and review the result.
+9l scan https://pr-2.example.test/orders --map shop=https://pr-2.example.test --json scan.json
+
+# 2. Accept it.
+9l baseline create scan.json
+
+# 3. In CI, fail only on what is not accepted.
+9l scan https://pr-2.example.test/orders --map shop=https://pr-2.example.test --accepted-baseline --fail-on-new --json scan.json
+```
+
+The file is chosen by the application, route, session label and viewport of the
+scan. The [comparison rules](#compare-previews) then apply as for a file, so a
+difference in rules, mapped names, weight budget or the page an address led to
+is `INCOMPLETE`. Without an accepted baseline for the page the scan exits 2.
+
+After the page changed, `promote` replaces what is accepted:
+
+```sh
+9l baseline promote scan.json
+```
+
+| Result given to `create` or `promote` | Outcome |
+| --- | --- |
+| `INCOMPLETE`, or a check that did not finish | Refused |
+| `FAIL` | Refused. Fix or suppress the finding, or scan again without the policy |
+| No application, an unnamed query, an unlabelled session, or a `scan_url` result | Refused, because a later scan could not be matched, or it states no verdict |
+| `promote` with a finding that is new, more severe or expired debt | Refused and listed, unless `--accept-new` is given |
+| `promote` of a scan that ran fewer checks or examined fewer links | Refused |
+| `promote` of a scan that is not comparable | Refused. Remove the accepted baseline and create one |
+
+A refused command exits 2 and changes nothing.
+
+### Accept one finding for a while
+
+Accepted debt is one finding with a reason and a last day, at most 365 days
+ahead. Take the `instance` from the scan result, which may be a `FAIL`:
+
+```sh
+9l baseline suppress scan.json --finding 0123456789abcdef --reason 'Vendor fix is due in March' --until 2030-03-31
+```
+
+- While it applies, neither `--fail-on-new` nor `--fail-on` counts the finding.
+  It is still reported, in `policy.exempted` and
+  `comparison.baseline.debt`, in the Markdown and JUnit reports, and as a
+  SARIF suppression. **The score still counts it.**
+- After its last day, in UTC, the finding counts as new again and the reports
+  say that its entry expired. It is never accepted for good because time
+  passed, also not by `promote`.
+- An entry covers the severity that was accepted. When the finding becomes more
+  severe, `--fail-on` counts it, and the reports say so.
+- When the comparison is incomplete no entry is applied.
+
+### See and remove what is accepted
+
+```sh
+9l baseline list
+9l baseline show shop-0123456789abcdef
+9l baseline remove shop-0123456789abcdef --finding 0123456789abcdef
+9l baseline remove shop-0123456789abcdef
+```
+
+`remove --finding` makes one finding new again; without it the whole file is
+deleted. Agents can read the same files as [MCP resources](mcp.md#accepted-baselines).
+
+A [file](contracts/accepted-baseline.schema.json) holds what a comparison
+needs: the scan's context, the completed checks, and for each finding its
+instance, `id`, rule and severity; with `--measured-on` also the metrics. It
+holds no message, URL query, selector or
+time. Because wording is not kept, `delta.changed` lists only findings whose
+severity changed. The route, the labels and your reasons are stored, so keep
+private data out of them. Order is stable, so a commit shows only real changes.
+To share the files, commit them:
+
+```gitignore
+/.9lives/*
+!/.9lives/memory/
+```
+
+Someone who can change these files, or the scan result you name, can change
+what is accepted. Review such a commit like a change to a test.
+
+### Compare metrics
+
+LCP, FCP, TTFB, CLS, bytes and request count depend on the machine, its load and
+the browser. They are put side by side only when both scans carry the same
+`--measured-on` label, for a machine and browser you consider equal:
+
+```sh
+9l scan https://pr-2.example.test/orders --map shop=https://pr-2.example.test --accepted-baseline --measured-on ci-large
+```
+
+`comparison.baseline.metrics` then holds both values, also with `--baseline`.
+With different labels, 9l versions or network states it says why nothing was
+compared. Each value is from one cold load on one machine, and 9l does not
+measure how much it varies. So a difference can be noise, and **no policy
+judges it**. Only the fixed thresholds of the performance and weight checks
+give findings.
 
 ## Reports for CI
 

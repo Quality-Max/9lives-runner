@@ -44,6 +44,9 @@ type MeasurementSettings struct {
 	MaxLinks *int `json:"maxLinks,omitempty"`
 	// WeightBudget holds the values that replace the defaults.
 	WeightBudget map[string]int `json:"weightBudget,omitempty"`
+	// MeasuredOn is the caller's label for the machine and browser that
+	// measured. Only metrics with the same label are compared.
+	MeasuredOn string `json:"measuredOn,omitempty"`
 }
 
 // ComparisonStatus is whether the comparison with a baseline is complete.
@@ -72,6 +75,66 @@ type BaselineComparison struct {
 	// Reasons say why the comparison is incomplete.
 	Reasons []string `json:"reasons,omitempty"`
 	Limits  []string `json:"limits,omitempty"`
+	// Accepted says the baseline is one that was accepted in this project's
+	// memory, and not a result file. Only that one has accepted debt.
+	Accepted bool   `json:"accepted,omitempty"`
+	Debt     []Debt `json:"debt,omitempty"`
+	// Metrics is present when a scan says what measured it.
+	Metrics *MetricMovement `json:"metrics,omitempty"`
+}
+
+// DebtState is whether an accepted-debt entry still applies.
+type DebtState string
+
+const (
+	DebtActive DebtState = "active"
+	// DebtExceeded means the finding is more severe than what was accepted.
+	DebtExceeded DebtState = "exceeded"
+	DebtExpired  DebtState = "expired"
+)
+
+// Observation is whether this scan found the problem of a debt entry.
+type Observation string
+
+const (
+	Present Observation = "present"
+	Absent  Observation = "absent"
+	// Unknown means the scan cannot say, for example because the check did not fully run.
+	Unknown Observation = "unknown"
+)
+
+// Debt is a finding accepted for a reason and until a date. It is reported
+// apart from the findings of the baseline, and the score always counts it.
+type Debt struct {
+	Instance string `json:"instance"`
+	Rule     string `json:"rule"`
+	// Severity is the one that was accepted.
+	Severity Severity `json:"severity"`
+	Reason   string   `json:"reason"`
+	// Expires is the last day, in UTC, on which the entry applies.
+	Expires  string      `json:"expires"`
+	State    DebtState   `json:"state"`
+	Observed Observation `json:"observed"`
+}
+
+// Exempts reports whether the policies do not judge the entry's finding.
+func (d Debt) Exempts() bool { return d.State == DebtActive && d.Observed == Present }
+
+// MetricMovement puts measurements of two scans side by side. It never judges
+// them: each side is one cold load, and nothing says how much they vary.
+type MetricMovement struct {
+	Compared bool `json:"compared"`
+	// Reason says why nothing was compared.
+	Reason     string   `json:"reason,omitempty"`
+	MeasuredOn string   `json:"measuredOn,omitempty"`
+	Values     []Metric `json:"values,omitempty"`
+	Note       string   `json:"note"`
+}
+
+type Metric struct {
+	Name     string  `json:"name"`
+	Baseline float64 `json:"baseline"`
+	Current  float64 `json:"current"`
 }
 
 // MeasuredDocument is the page the findings describe when it is not the
@@ -130,6 +193,58 @@ func (d Document) BaselineComparison() *BaselineComparison {
 	return d.Comparison.Baseline
 }
 
+// Debt returns the accepted-debt entry of a finding, or nil.
+func (d Document) Debt(instance string) *Debt {
+	return d.BaselineComparison().DebtOf(instance)
+}
+
+// DebtOf returns the entry of a finding, or nil. b may be nil.
+func (b *BaselineComparison) DebtOf(instance string) *Debt {
+	if b != nil {
+		for index := range b.Debt {
+			if b.Debt[index].Instance == instance {
+				return &b.Debt[index]
+			}
+		}
+	}
+	return nil
+}
+
+// debtAgrees reports whether the debt entries fit the comparison and findings.
+func (d Document) debtAgrees(baseline *BaselineComparison) bool {
+	if len(baseline.Debt) > 0 && !baseline.Accepted {
+		return false
+	}
+	severity := map[string]Severity{}
+	for _, finding := range *d.Findings {
+		severity[finding.Instance] = finding.Severity
+	}
+	seen := map[string]bool{}
+	for _, entry := range baseline.Debt {
+		found, present := severity[entry.Instance]
+		worse := present && slices.Index(Severities, found) < slices.Index(Severities, entry.Severity)
+		if seen[entry.Instance] || !ValidInstance(entry.Instance) || entry.Rule == "" || !slices.Contains(Severities, entry.Severity) || entry.Reason == "" || entry.Expires == "" {
+			return false
+		}
+		seen[entry.Instance] = true
+		if baseline.MatchedBy != ByInstance {
+			// Nothing was matched, so no entry can be about a finding.
+			if entry.Observed != Unknown {
+				return false
+			}
+		} else if present != (entry.Observed == Present) {
+			return false
+		}
+		if entry.State != DebtExpired && (entry.State == DebtExceeded) != (worse && entry.Observed == Present) {
+			return false
+		}
+		if entry.Observed == Present && (d.Movement(entry.Instance) == New) != (entry.State == DebtExpired) {
+			return false
+		}
+	}
+	return true
+}
+
 // ComparisonGap reports whether a comparison was asked for and is incomplete.
 func (d Document) ComparisonGap() bool {
 	baseline := d.BaselineComparison()
@@ -157,7 +272,10 @@ func (d Document) comparisonAgrees() bool {
 		return false
 	}
 	if baseline == nil {
-		return d.Delta == nil
+		return d.Delta == nil && len(d.Policy.Exempted) == 0
+	}
+	if !d.debtAgrees(baseline) {
+		return false
 	}
 	complete := baseline.Status == Compared
 	if (!complete && baseline.Status != ComparisonIncomplete) || complete != (len(baseline.Reasons) == 0) ||

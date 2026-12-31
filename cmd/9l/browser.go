@@ -63,6 +63,11 @@ type scanArguments struct {
 	Environment map[string]string `json:"environment"`
 	Route       string            `json:"route"`
 	AuthContext string            `json:"auth_context"`
+	// AcceptedBaseline compares with what the project accepted for this page;
+	// see scan_accepted.go. MeasuredOn labels what measures the metrics, and is
+	// an option of the CLI only.
+	AcceptedBaseline bool   `json:"accepted_baseline"`
+	MeasuredOn       string `json:"-"`
 }
 
 type inspectArguments struct {
@@ -184,7 +189,22 @@ func (a scanArguments) request(root string) (browsercheck.Request, *scanComparis
 	if err != nil {
 		return browsercheck.Request{}, nil, err
 	}
-	if baseline := bytes.TrimSpace(a.Baseline); len(baseline) > 0 && !bytes.Equal(baseline, []byte("null")) {
+	if a.MaxLinks != nil && *a.MaxLinks == 0 {
+		checks = slices.DeleteFunc(slices.Clone(checks), func(check string) bool { return check == "links" })
+	}
+	baseline := bytes.TrimSpace(a.Baseline)
+	provided := len(baseline) > 0 && !bytes.Equal(baseline, []byte("null"))
+	switch {
+	case a.AcceptedBaseline && provided:
+		return browsercheck.Request{}, nil, toolError{"choose the accepted baseline or a baseline file, not both"}
+	case a.AcceptedBaseline:
+		if args["baseline"], err = comparison.againstAccepted(root, checks); err != nil {
+			return browsercheck.Request{}, nil, err
+		}
+		if args["baseline"] == nil {
+			delete(args, "baseline")
+		}
+	case provided:
 		switch baseline[0] {
 		case '"':
 			var path string
@@ -208,9 +228,6 @@ func (a scanArguments) request(root string) (browsercheck.Request, *scanComparis
 		var accepted baselineScan
 		if json.Unmarshal(baseline, &accepted) != nil {
 			return browsercheck.Request{}, nil, toolError{"baseline must be a previous scan result or a path to one"}
-		}
-		if a.MaxLinks != nil && *a.MaxLinks == 0 {
-			checks = slices.DeleteFunc(slices.Clone(checks), func(check string) bool { return check == "links" })
 		}
 		comparison.against(accepted, checks)
 		// The helper gets the findings that were just checked, not the file again.
@@ -373,7 +390,9 @@ func scanCommand(args []string, out, errOut io.Writer) int {
 	minSeverity := fs.String("min-severity", "", "with --format issue, export only findings at or above this severity")
 	outPath := fs.String("out", "", "write the report to this file instead of stdout")
 	baseline := fs.String("baseline", "", "previous --format json result to report new and fixed findings against")
-	failOnNew := fs.Bool("fail-on-new", false, "exit 1 when the scan finds anything absent from --baseline")
+	accepted := fs.Bool("accepted-baseline", false, "with --map, compare against what `9l baseline` accepted for this page")
+	measuredOn := fs.String("measured-on", "", "a label for the machine and browser that measure, such as ci-large; metrics are compared only between equal labels")
+	failOnNew := fs.Bool("fail-on-new", false, "exit 1 when the scan finds anything absent from --baseline or --accepted-baseline")
 	failOn := fs.String("fail-on", "", "exit 1 when any finding is at or above this severity: "+strings.Join(severities, ", "))
 	budget := fs.String("weight-budget", "", "page-weight budget as NAME=VALUE pairs: total_bytes, request_count, render_blocking, image_bytes, script_bytes")
 	environment := map[string]string{}
@@ -390,7 +409,7 @@ func scanCommand(args []string, out, errOut io.Writer) int {
 	jsonPath := fs.String("json", "", "also write the versioned JSON result to this file")
 	junitPath := fs.String("junit", "", "also write a JUnit XML report to this file")
 	sarifPath := fs.String("sarif", "", "also write a SARIF 2.1.0 log to this file")
-	valued := map[string]bool{"--map": true, "--route": true, "--auth-context": true, "--checks": true, "--max-links": true, "--format": true, "--min-severity": true, "--out": true, "--baseline": true, "--fail-on": true, "--weight-budget": true, "--json": true, "--junit": true, "--sarif": true}
+	valued := map[string]bool{"--measured-on": true, "--map": true, "--route": true, "--auth-context": true, "--checks": true, "--max-links": true, "--format": true, "--min-severity": true, "--out": true, "--baseline": true, "--fail-on": true, "--weight-budget": true, "--json": true, "--junit": true, "--sarif": true}
 	page := addPageFlags(fs, valued)
 	timeout := page.timeout
 	if fs.Parse(flagsFirst(args, valued)) != nil {
@@ -400,8 +419,8 @@ func scanCommand(args []string, out, errOut io.Writer) int {
 		fmt.Fprintln(errOut, "9l: scan takes one URL and a positive --timeout")
 		return exitUsage
 	}
-	if *failOnNew && *baseline == "" {
-		fmt.Fprintln(errOut, "9l: --fail-on-new needs --baseline to compare against")
+	if *failOnNew && *baseline == "" && !*accepted {
+		fmt.Fprintln(errOut, "9l: --fail-on-new needs --baseline or --accepted-baseline to compare against")
 		return exitUsage
 	}
 	policy := scanPolicy{FailOn: scanresult.Severity(*failOn), FailOnNew: *failOnNew}
@@ -428,7 +447,7 @@ func scanCommand(args []string, out, errOut io.Writer) int {
 		fmt.Fprintln(errOut, "9l:", err)
 		return exitUsage
 	}
-	scan := scanArguments{pageArguments: pageArgs, MaxLinks: maxLinks, Screenshot: *screenshot, Format: *format, MinSeverity: *minSeverity, Environment: environment, Route: *route, AuthContext: *authContext}
+	scan := scanArguments{pageArguments: pageArgs, MaxLinks: maxLinks, Screenshot: *screenshot, Format: *format, MinSeverity: *minSeverity, Environment: environment, Route: *route, AuthContext: *authContext, AcceptedBaseline: *accepted, MeasuredOn: *measuredOn}
 	if *budget != "" {
 		if scan.WeightBudget, err = parseWeightBudget(*budget); err != nil {
 			fmt.Fprintln(errOut, "9l:", err)

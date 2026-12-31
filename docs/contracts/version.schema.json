@@ -2,6 +2,9 @@
   "$defs": {
     "Contracts": {
       "properties": {
+        "acceptedBaseline": {
+          "type": "integer"
+        },
         "assess": {
           "type": "integer"
         },

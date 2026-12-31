@@ -446,8 +446,8 @@ async function loadBaseline(baseline) {
     if (!Array.isArray(findings)) {
         throw new Error('baseline must contain the JSON result of a previous scan, including its findings array.');
     }
-    const { coverage, unrecorded } = parsed;
-    return { findings: findings, document: coverage?.page?.document, unrecorded: unrecorded === true };
+    const { coverage, unrecorded, wordless } = parsed;
+    return { findings: findings, document: coverage?.page?.document, unrecorded: unrecorded === true, ...(wordless === true ? { wordless } : {}) };
 }
 async function enforceBrowserNetworkPolicy(context, options) {
     await context.route('**/*', async (route) => {
@@ -590,7 +590,9 @@ function withFingerprints(findings) {
  * Findings are matched by `instance`. A baseline saved before that existed is
  * matched by `id`, which lowercases paths and changes with a finding's wording.
  */
-function diffFindings(current, baseline, covered = () => true, gap = 'the check did not fully run') {
+function diffFindings(current, baseline, covered = () => true, gap = 'the check did not fully run', 
+/** False when the baseline keeps no wording: only another severity is then a change. */
+worded = true) {
     const byInstance = [...current, ...baseline].every((finding) => finding.instance);
     const keyOf = (finding) => (byInstance ? finding.instance : finding.id);
     const now = withFingerprints(current);
@@ -605,7 +607,7 @@ function diffFindings(current, baseline, covered = () => true, gap = 'the check 
     const wording = (finding) => finding.message.replace(/\b(?:https?|wss?):\/\/\S+/gi, '<url>');
     const changed = unchanged.flatMap((finding) => {
         const previous = before.get(keyOf(finding));
-        if (previous.severity === finding.severity && wording(previous) === wording(finding))
+        if (previous.severity === finding.severity && (!worded || wording(previous) === wording(finding)))
             return [];
         return [{
                 id: finding.id,
@@ -613,7 +615,7 @@ function diffFindings(current, baseline, covered = () => true, gap = 'the check 
                 severity: finding.severity,
                 message: finding.message,
                 previousSeverity: previous.severity,
-                previousMessage: previous.message,
+                previousMessage: worded ? previous.message : 'the accepted baseline keeps no wording',
             }];
     });
     const worse = changed.filter((change) => exports.SEVERITY_RANK[change.severity] < exports.SEVERITY_RANK[change.previousSeverity]).length;

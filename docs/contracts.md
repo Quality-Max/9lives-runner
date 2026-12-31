@@ -21,12 +21,12 @@ runner and its contract versions before decoding anything else:
   "cliVersion": "0.12.1",
   "contracts": {
     "driver": 1, "plan": 1, "runResult": 2, "runStatus": 2, "receipt": 2,
-    "progressEvent": 1, "assess": 3, "assessSuite": 1, "runRepeat": 1, "scanResult": 1, "envInspect": 1,
+    "progressEvent": 1, "assess": 3, "assessSuite": 1, "runRepeat": 1, "scanResult": 1, "acceptedBaseline": 1, "envInspect": 1,
     "executionReceipt": "execution-receipt/1.0", "engine": "9l.engine/1"
   },
   "commands": [
     "plan", "run", "status", "result", "cancel", "assess", "provenance", "prove",
-    "confirm", "tier1", "heal-native", "heal", "mcp", "scan", "inspect", "env",
+    "confirm", "tier1", "heal-native", "heal", "mcp", "scan", "baseline", "inspect", "env",
     "doctor", "driver", "version", "update", "star", "meter"
   ]
 }
@@ -335,6 +335,7 @@ independent validation in the SDK job:
 | `events.jsonl` line | [progress-event.schema.json](contracts/progress-event.schema.json) |
 | `9l run --repeat N --format json`, and `repeats/<batchId>.json` in the receipt directory | [run-repeat.schema.json](contracts/run-repeat.schema.json) |
 | `9l scan --format json` or `--json <file>` | [scan-result.schema.json](contracts/scan-result.schema.json) |
+| `.9lives/memory/baselines/<key>.json`, and `9l baseline show` | [accepted-baseline.schema.json](contracts/accepted-baseline.schema.json) |
 | `9l assess` on one spec | [assess.schema.json](contracts/assess.schema.json) |
 | `9l assess` on several specs, a directory or a pattern | [assess-suite.schema.json](contracts/assess-suite.schema.json) |
 | `9l env inspect --format json` (experimental) | [env-inspect.schema.json](contracts/env-inspect.schema.json) |
@@ -358,6 +359,9 @@ later release may add an optional member and keep the version. `evidence`,
 `PASS` has complete coverage, a complete comparison if a baseline was given and
 no violation, a `FAIL` names its violations, and `delta` is present exactly when
 `comparison.baseline.matchedBy` is not `none`.
+An [accepted baseline](scan.md#accept-a-baseline) is closed as well. 9l also
+refuses one whose key does not match its context, or whose debt has no valid
+reason or date, which the schema does not state.
 `--baseline` accepts version 1 and results written before the version existed,
 and refuses any other version with exit 2 rather than treating it as empty.
 The `scan_url` MCP tool returns the same observations without `tool`, `scope`,

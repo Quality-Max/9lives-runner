@@ -82,7 +82,16 @@ type result struct {
 	PartialFingerprints map[string]string `json:"partialFingerprints"`
 	BaselineState       string            `json:"baselineState,omitempty"`
 	OccurrenceCount     int               `json:"occurrenceCount,omitempty"`
-	Properties          resultFacts       `json:"properties"`
+	// Suppressions is present on every result or on none, as SARIF asks.
+	Suppressions *[]suppression `json:"suppressions,omitempty"`
+	Properties   resultFacts    `json:"properties"`
+}
+
+// suppression is accepted debt that still applies.
+type suppression struct {
+	Kind          string `json:"kind"`
+	Status        string `json:"status"`
+	Justification string `json:"justification"`
 }
 
 type resultFacts struct {
@@ -93,6 +102,8 @@ type resultFacts struct {
 	// What the baseline said about a finding that reads differently now.
 	PreviousSeverity scanresult.Severity `json:"previousSeverity,omitempty"`
 	PreviousMessage  string              `json:"previousMessage,omitempty"`
+	// AcceptedDebt is the state of the finding's accepted-debt entry.
+	AcceptedDebt scanresult.DebtState `json:"acceptedDebt,omitempty"`
 }
 
 type location struct {
@@ -160,6 +171,15 @@ func render(scan scanresult.Document, finding scanresult.Finding) result {
 	if finding.Selector != "" {
 		selector := plain.OneLine(finding.Selector, maxTextBytes)
 		output.Locations = []location{{[]logicalLocation{{Name: selector, FullyQualifiedName: plain.OneLine(where, maxTextBytes) + " " + selector, Kind: "element"}}}}
+	}
+	if baseline := scan.BaselineComparison(); baseline != nil && len(baseline.Debt) > 0 {
+		output.Suppressions = &[]suppression{}
+		if debt := scan.Debt(finding.Instance); debt != nil {
+			output.Properties.AcceptedDebt = debt.State
+			if debt.Exempts() {
+				*output.Suppressions = append(*output.Suppressions, suppression{"external", "accepted", plain.OneLine(debt.Reason, maxTextBytes) + " (until " + debt.Expires + ")"})
+			}
+		}
 	}
 	switch scan.Movement(finding.Instance) {
 	case scanresult.New:

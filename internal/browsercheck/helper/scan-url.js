@@ -613,7 +613,7 @@ async function scanUrl(args, screenshotFile) {
         const covered = (finding) => !baseline.unrecorded && !(unanswered && finding.category === 'links') && recorder.covers(checkForCategory(finding.category));
         // Findings of another document say nothing about this one.
         if ((0, identity_1.sameDocument)(measured, baseline.document) && !(baseline.unrecorded && measured)) {
-            delta = (0, common_1.diffFindings)(redacted, baseline.findings, covered, baseline.unrecorded ? 'the baseline does not record how the page was looked at' : undefined);
+            delta = (0, common_1.diffFindings)(redacted, baseline.findings, covered, baseline.unrecorded ? 'the baseline does not record how the page was looked at' : undefined, !baseline.wordless);
         }
     }
     const coverage = recorder.result();

@@ -1,0 +1,290 @@
+{
+  "$defs": {
+    "AuthContext": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "type": "object"
+    },
+    "Check": {
+      "additionalProperties": false,
+      "properties": {
+        "check": {
+          "type": "string"
+        },
+        "examined": {
+          "type": "integer"
+        },
+        "total": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "check"
+      ],
+      "type": "object"
+    },
+    "ComparisonContext": {
+      "additionalProperties": false,
+      "properties": {
+        "auth": {
+          "$ref": "#/$defs/AuthContext"
+        },
+        "mapped": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "page": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        },
+        "route": {
+          "type": "string"
+        },
+        "rules": {
+          "type": "integer"
+        },
+        "scanner": {
+          "type": "string"
+        },
+        "scheme": {
+          "type": "string"
+        },
+        "settings": {
+          "$ref": "#/$defs/MeasurementSettings"
+        },
+        "unnamed": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "version": {
+          "type": "integer"
+        },
+        "viewport": {
+          "$ref": "#/$defs/Viewport"
+        }
+      },
+      "required": [
+        "version",
+        "rules",
+        "scanner",
+        "scheme",
+        "auth",
+        "viewport",
+        "settings"
+      ],
+      "type": "object"
+    },
+    "Debt": {
+      "additionalProperties": false,
+      "properties": {
+        "expires": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "instance": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "rule": {
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "critical",
+            "high",
+            "medium",
+            "low",
+            "info"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "instance",
+        "id",
+        "rule",
+        "severity",
+        "reason",
+        "expires"
+      ],
+      "type": "object"
+    },
+    "Finding": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "instance": {
+          "type": "string"
+        },
+        "rule": {
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "critical",
+            "high",
+            "medium",
+            "low",
+            "info"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "instance",
+        "id",
+        "rule",
+        "severity"
+      ],
+      "type": "object"
+    },
+    "MeasuredDocument": {
+      "additionalProperties": false,
+      "properties": {
+        "moved": {
+          "type": "boolean"
+        },
+        "page": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        },
+        "route": {
+          "type": "string"
+        },
+        "scheme": {
+          "type": "string"
+        },
+        "unnamed": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "MeasurementSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "maxLinks": {
+          "type": "integer"
+        },
+        "measuredOn": {
+          "type": "string"
+        },
+        "weightBudget": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "type": "object"
+        }
+      },
+      "type": "object"
+    },
+    "Page": {
+      "additionalProperties": false,
+      "properties": {
+        "document": {
+          "$ref": "#/$defs/MeasuredDocument"
+        },
+        "networkIdle": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "networkIdle"
+      ],
+      "type": "object"
+    },
+    "Viewport": {
+      "additionalProperties": false,
+      "properties": {
+        "height": {
+          "type": "integer"
+        },
+        "width": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "width",
+        "height"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://github.com/Quality-Max/9lives-runner/blob/main/docs/contracts/accepted-baseline.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The scan findings a project accepted for one page, and its accepted debt. Written only by 9l baseline.",
+  "properties": {
+    "checks": {
+      "items": {
+        "$ref": "#/$defs/Check"
+      },
+      "type": "array"
+    },
+    "context": {
+      "$ref": "#/$defs/ComparisonContext"
+    },
+    "debt": {
+      "items": {
+        "$ref": "#/$defs/Debt"
+      },
+      "type": "array"
+    },
+    "findings": {
+      "items": {
+        "$ref": "#/$defs/Finding"
+      },
+      "type": "array"
+    },
+    "measurements": {
+      "additionalProperties": {
+        "type": "number"
+      },
+      "type": "object"
+    },
+    "page": {
+      "$ref": "#/$defs/Page"
+    },
+    "version": {
+      "const": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "context",
+    "page",
+    "checks",
+    "findings",
+    "debt"
+  ],
+  "title": ".9lives/memory/baselines/\u003ckey\u003e.json",
+  "type": "object"
+}

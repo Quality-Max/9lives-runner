@@ -510,9 +510,11 @@ export type Baseline = {
   coverage?: { page?: { document?: MeasuredDocument } };
   /** The baseline does not record how the page was looked at, so nothing can be called fixed. */
   unrecorded?: boolean;
+  /** The baseline keeps no wording, as an accepted one does. */
+  wordless?: boolean;
 };
 
-export async function loadBaseline(baseline: string | Baseline): Promise<{ findings: Finding[]; document?: MeasuredDocument; unrecorded: boolean }> {
+export async function loadBaseline(baseline: string | Baseline): Promise<{ findings: Finding[]; document?: MeasuredDocument; unrecorded: boolean; wordless?: true }> {
   let parsed: unknown = baseline;
   if (typeof baseline === 'string') {
     const resolved = await resolveWorkspaceFile(baseline, 'baseline', MAX_BASELINE_BYTES);
@@ -527,8 +529,8 @@ export async function loadBaseline(baseline: string | Baseline): Promise<{ findi
   if (!Array.isArray(findings)) {
     throw new Error('baseline must contain the JSON result of a previous scan, including its findings array.');
   }
-  const { coverage, unrecorded } = parsed as Baseline;
-  return { findings: findings as Finding[], document: coverage?.page?.document, unrecorded: unrecorded === true };
+  const { coverage, unrecorded, wordless } = parsed as Baseline;
+  return { findings: findings as Finding[], document: coverage?.page?.document, unrecorded: unrecorded === true, ...(wordless === true ? { wordless } : {}) };
 }
 
 export async function enforceBrowserNetworkPolicy(
@@ -715,7 +717,9 @@ export function diffFindings(
   current: Finding[],
   baseline: Finding[],
   covered: (finding: Finding) => boolean = () => true,
-  gap = 'the check did not fully run'
+  gap = 'the check did not fully run',
+  /** False when the baseline keeps no wording: only another severity is then a change. */
+  worded = true
 ): FindingDelta {
   const byInstance = [...current, ...baseline].every((finding) => finding.instance);
   const keyOf = (finding: Finding) => (byInstance ? finding.instance : finding.id) as string;
@@ -732,14 +736,14 @@ export function diffFindings(
   const wording = (finding: Finding) => finding.message.replace(/\b(?:https?|wss?):\/\/\S+/gi, '<url>');
   const changed = unchanged.flatMap((finding): FindingChange[] => {
     const previous = before.get(keyOf(finding)) as Finding;
-    if (previous.severity === finding.severity && wording(previous) === wording(finding)) return [];
+    if (previous.severity === finding.severity && (!worded || wording(previous) === wording(finding))) return [];
     return [{
       id: finding.id as string,
       ...(finding.instance ? { instance: finding.instance } : {}),
       severity: finding.severity,
       message: finding.message,
       previousSeverity: previous.severity,
-      previousMessage: previous.message,
+      previousMessage: worded ? previous.message : 'the accepted baseline keeps no wording',
     }];
   });
   const worse = changed.filter((change) => SEVERITY_RANK[change.severity] < SEVERITY_RANK[change.previousSeverity]).length;

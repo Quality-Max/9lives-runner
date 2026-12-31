@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/Quality-Max/9lives-runner/internal/acceptedbaseline"
 	"github.com/Quality-Max/9lives-runner/internal/adapters/playwrightsdk"
 	"github.com/Quality-Max/9lives-runner/internal/appenv"
 	"github.com/Quality-Max/9lives-runner/internal/assessment"
@@ -40,12 +41,13 @@ type Contracts struct {
 	AssessSuite      int    `json:"assessSuite"`
 	RunRepeat        int    `json:"runRepeat"`
 	ScanResult       int    `json:"scanResult,omitempty"`
+	AcceptedBaseline int    `json:"acceptedBaseline,omitempty"`
 	EnvInspect       int    `json:"envInspect,omitempty"`
 	ExecutionReceipt string `json:"executionReceipt"`
 	Engine           string `json:"engine"`
 }
 
-var commands = []string{"plan", "run", "status", "result", "cancel", "assess", "provenance", "prove", "confirm", "tier1", "heal-native", "heal", "mcp", "scan", "inspect", "env", "doctor", "driver", "version", "update", "star", "meter"}
+var commands = []string{"plan", "run", "status", "result", "cancel", "assess", "provenance", "prove", "confirm", "tier1", "heal-native", "heal", "mcp", "scan", "baseline", "inspect", "env", "doctor", "driver", "version", "update", "star", "meter"}
 
 func versionInfo() VersionInfo {
 	return VersionInfo{
@@ -56,6 +58,7 @@ func versionInfo() VersionInfo {
 			Receipt: runner.ReceiptVersion, ProgressEvent: runner.ProgressEventVersion,
 			Assess: assessment.ReportVersion, AssessSuite: assessment.SuiteVersion, RunRepeat: RepeatSummaryVersion,
 			ScanResult:       scanresult.Version,
+			AcceptedBaseline: acceptedbaseline.Version,
 			EnvInspect:       appenv.InspectionVersion,
 			ExecutionReceipt: runner.CanonicalReceiptSchema, Engine: playwrightsdk.Version,
 		},
