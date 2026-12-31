@@ -8,6 +8,12 @@ SDK versions.
 
 ### Added
 
+- Repository checks: CodeQL, a daily sweep of the committed lockfiles and Go
+  module for published vulnerabilities, and a daily canary that installs the
+  newest Playwright and Chromium with the published CLI and SDK and with this
+  source. Browser and demo jobs have explicit time limits. See
+  [repository canaries](docs/repository-canaries.md) (#90). The CLI and SDK
+  are unchanged.
 - `9l scan --json`, `--junit` and `--sarif <file>` write the JSON result, a
   JUnit XML report and a SARIF 2.1.0 log of one page load. The JSON result is
   now a versioned contract with a
