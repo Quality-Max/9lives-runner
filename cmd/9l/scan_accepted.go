@@ -302,7 +302,7 @@ func acceptedText(baseline *scanresult.BaselineComparison) string {
 				break
 			}
 			state := map[scanresult.DebtState]string{scanresult.DebtActive: "until " + debt.Expires, scanresult.DebtExceeded: "⚠️ now more severe, until " + debt.Expires, scanresult.DebtExpired: "⚠️ expired after " + debt.Expires}[debt.State]
-			observed := map[scanresult.Observation]string{scanresult.Present: "on the page", scanresult.Absent: "no longer on the page", scanresult.Unknown: "not checked"}[debt.Observed]
+			observed := map[scanresult.DebtObservation]string{scanresult.Present: "on the page", scanresult.Absent: "no longer on the page", scanresult.Unknown: "not checked"}[debt.Observed]
 			fmt.Fprintf(&out, "\n- %s, %s: %s `%s` (%s): %s", state, observed, debt.Severity, debt.Rule, debt.Instance, markdownText.Replace(debt.Reason))
 		}
 	}

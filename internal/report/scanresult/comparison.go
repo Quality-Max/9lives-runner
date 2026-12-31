@@ -93,14 +93,14 @@ const (
 	DebtExpired  DebtState = "expired"
 )
 
-// Observation is whether this scan found the problem of a debt entry.
-type Observation string
+// DebtObservation is whether this scan found the problem of a debt entry.
+type DebtObservation string
 
 const (
-	Present Observation = "present"
-	Absent  Observation = "absent"
+	Present DebtObservation = "present"
+	Absent  DebtObservation = "absent"
 	// Unknown means the scan cannot say, for example because the check did not fully run.
-	Unknown Observation = "unknown"
+	Unknown DebtObservation = "unknown"
 )
 
 // Debt is a finding accepted for a reason and until a date. It is reported
@@ -112,9 +112,9 @@ type Debt struct {
 	Severity Severity `json:"severity"`
 	Reason   string   `json:"reason"`
 	// Expires is the last day, in UTC, on which the entry applies.
-	Expires  string      `json:"expires"`
-	State    DebtState   `json:"state"`
-	Observed Observation `json:"observed"`
+	Expires  string          `json:"expires"`
+	State    DebtState       `json:"state"`
+	Observed DebtObservation `json:"observed"`
 }
 
 // Exempts reports whether the policies do not judge the entry's finding.

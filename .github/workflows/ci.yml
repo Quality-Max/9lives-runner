@@ -154,7 +154,7 @@ jobs:
       - name: Verify scan verdicts, coverage and existing baselines in Chromium
         env:
           NINELIVES_REQUIRE_BROWSER: '1'
-        run: go test ./cmd/9l -run '^(TestScanVerdictsAndExitCodes|TestScanDisclosesLinksBeyondTheLimit|TestScanStatesTheVerdictInEveryFormat|TestScanWithoutAResultReportsIncomplete|TestScanComparesWithAResultFromBeforeCoverage|TestScanComparesAgainstARetiredServerBaseline|TestAnIncompleteScanNeverReplacesItsBaseline|TestScanPolicyDiscoveryCases)$' -count=1
+        run: go test ./cmd/9l -run '^(TestScanVerdictsAndExitCodes|TestScanDisclosesLinksBeyondTheLimit|TestScanStatesTheVerdictInEveryFormat|TestScanWithoutAResultReportsIncomplete|TestScanComparesWithAResultFromBeforeCoverage|TestScanComparesAgainstARetiredServerBaseline|TestAnIncompleteScanNeverReplacesItsBaseline|TestScanPolicyDiscoveryCases|TestInspectDocumentsOfUnusualPages)$' -count=1
       - name: Qualify Playwright file selection, SDK JUnit timing, and browser tools
         env:
           NINELIVES_REQUIRE_BROWSER: '1'

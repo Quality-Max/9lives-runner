@@ -21,16 +21,29 @@ runner and its contract versions before decoding anything else:
   "cliVersion": "0.12.1",
   "contracts": {
     "driver": 1, "plan": 1, "runResult": 2, "runStatus": 2, "receipt": 2,
-    "progressEvent": 1, "assess": 3, "assessSuite": 1, "runRepeat": 1, "scanResult": 1, "acceptedBaseline": 1, "envInspect": 1,
+    "progressEvent": 1, "assess": 3, "assessSuite": 1, "runRepeat": 1, "scanResult": 1, "scanObservation": 1,
+    "inspectResult": 1, "inspectScreenResult": 1, "mcpResult": 1, "mcpRunResult": 2,
+    "browserCheckProtocol": 1, "acceptedBaseline": 1, "envInspect": 1,
     "executionReceipt": "execution-receipt/1.0", "engine": "9l.engine/1"
   },
   "commands": [
     "plan", "run", "status", "result", "cancel", "assess", "provenance", "prove",
     "confirm", "tier1", "heal-native", "heal", "mcp", "scan", "baseline", "inspect", "env",
     "doctor", "driver", "version", "update", "star", "meter"
+  ],
+  "mcpTools": [
+    "prove_wrong_target", "run_test", "heal_test", "assess_test", "confirm_finding",
+    "scan_url", "inspect_page", "inspect_screen", "generate_playwright_repro",
+    "list_failures", "get_failure"
   ]
 }
 ```
+
+`mcpTools` are the tools this binary's `9l mcp` offers, in the order of
+`tools/list`. `browserCheckProtocol` is the protocol between the binary and the
+browser helper embedded in it. It identifies the pair in a report, and a host
+never speaks it. An older release lists fewer members: a missing one means the
+output has no published contract there.
 
 `implementation` must be `go-runner`. Treat a missing or failing
 `version --format json` as an older or different `9l`. `9l --version` keeps
@@ -318,7 +331,9 @@ a result that is not complete as passed. See [cli.md](cli.md).
 JSON Schemas (draft 2020-12) are generated from the Go output types and
 checked by `go test ./cmd/9l`. Separately, `npm run smoke:contracts` uses
 Python `jsonschema==4.26.0` to validate real CLI, receipt and event documents
-against the schemas below except `run-repeat`. It validates `9l scan --sarif`
+against the schemas below except `run-repeat`. Screen inspections come from a
+stand-in `adb` and a recorded iOS page source, not a device, and are not checked
+on Windows. It validates `9l scan --sarif`
 against the OASIS SARIF 2.1.0 schema and rejects invalid version, outcome, required
 field, receipt status and attribution-count mutations and mistyped goal
 decision `requests` and `model` fields. CI requires this
@@ -335,6 +350,9 @@ independent validation in the SDK job:
 | `events.jsonl` line | [progress-event.schema.json](contracts/progress-event.schema.json) |
 | `9l run --repeat N --format json`, and `repeats/<batchId>.json` in the receipt directory | [run-repeat.schema.json](contracts/run-repeat.schema.json) |
 | `9l scan --format json` or `--json <file>` | [scan-result.schema.json](contracts/scan-result.schema.json) |
+| `scan_url` MCP tool | [scan-observation.schema.json](contracts/scan-observation.schema.json) |
+| `9l inspect <url> --format json`, and the `inspect_page` MCP tool | [inspect-result.schema.json](contracts/inspect-result.schema.json) |
+| `9l inspect --android` or `--ios` with `--format json`, and the `inspect_screen` MCP tool | [inspect-screen-result.schema.json](contracts/inspect-screen-result.schema.json) |
 | `.9lives/memory/baselines/<key>.json`, and `9l baseline show` | [accepted-baseline.schema.json](contracts/accepted-baseline.schema.json) |
 | `9l assess` on one spec | [assess.schema.json](contracts/assess.schema.json) |
 | `9l assess` on several specs, a directory or a pattern | [assess-suite.schema.json](contracts/assess-suite.schema.json) |
@@ -351,8 +369,10 @@ drafts and reads recipes; no command uses the other three yet, and
 above they are closed: an unknown member is an error, and any new field needs
 a new version.
 
-The scan result is closed too, so a misspelled or foreign member is an error.
-Validate a document with the schema of the release in its `tool.version`: a
+### Scan and inspection documents
+
+These four documents are closed too, so a misspelled or foreign member is an
+error. Validate a document with the schema of the release in its `tool.version`: a
 later release may add an optional member and keep the version. `evidence`,
 `metrics`, `scoring` and the baseline's own findings in `delta.fixed` and
 `delta.notCompared` stay open. The schema also ties members to the verdict: a
@@ -364,10 +384,34 @@ refuses one whose key does not match its context, or whose debt has no valid
 reason or date, which the schema does not state.
 `--baseline` accepts version 1 and results written before the version existed,
 and refuses any other version with exit 2 rather than treating it as empty.
-The `scan_url` MCP tool returns the same observations without `tool`, `scope`,
-`summary`, `limitations`, `policy` or a verdict, so its JSON is not this
-document; it is accepted as a baseline. The `9l inspect` JSON has no published
-schema yet.
+
+| Document | Listed as | Compatibility |
+| --- | --- | --- |
+| Scan result | `scanResult` | Accepted by `--baseline` when it has the version of this `9l` or, saved by an older release, none. `comparison.context` has its own `version` and `rules`: when they differ the file is read, but the comparison is [incomplete](scan.md#compare-previews) and no finding is called fixed |
+| `scan_url` result | `scanObservation` | The evidence of a scan without `scope`, `summary`, `limitations`, `policy` or a verdict; `comparison.context` holds the viewport and limits. Accepted by `--baseline` like a scan result |
+| Page inspection | `inspectResult` | Read by no `9l` command. Refused as a baseline |
+| Screen inspection | `inspectScreenResult` | Read by [`9l assess --screens`](test-assessment.md#test-ids-against-inspected-screens), which accepts this version and files from before it was stated, and refuses any other with exit 2 |
+
+Each has `tool`: the `9l` version and the browser helper's protocol version. An
+inspection also has:
+
+- `scope`: what was asked for. For a page that is the viewport, whether forms
+  and the accessibility tree were requested, and whether a storage state was
+  given; for a screen, the Android package. It names no device or file;
+- for a page, `coverage`: `domSettled`, and the `status` of the `headings`,
+  `controls`, `forms` and `accessibility_tree` parts (`completed`,
+  `incomplete` with a `reason`, or `not_run` when not requested). `complete` is
+  false when a requested part is incomplete, for example because Chromium's
+  accessibility tree could not be read and names are estimates. At most 250
+  controls and 300 tree nodes are listed; `total` above `examined` says that
+  more exist, and does not make a part incomplete;
+- for a screen, `truncated` and `testIdsTruncated` when more exists than is
+  listed.
+
+A page inspection does not record the HTTP status, so an error page is
+inspected like any other. A result that does not have the published shape, or
+whose counts disagree, is not returned in any format: `9l inspect` exits 3 and
+an MCP tool returns an error.
 
 Every top-level object carries an integer `version`, pinned with `const` in
 its schema and listed under `contracts` in `9l version --format json`.

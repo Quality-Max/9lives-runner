@@ -60,7 +60,7 @@ func (a scanArguments) scope() scanresult.Scope {
 func (d scanDecision) header(scope scanresult.Scope, coverage scanresult.Coverage, findings *scanresult.FindingCounts) scanHeader {
 	return scanHeader{
 		Version:     scanresult.Version,
-		Tool:        scanresult.Tool{Name: "9l", Version: version, BrowserCheckProtocol: browsercheck.ProtocolVersion},
+		Tool:        producedBy(),
 		Decision:    d.Decision,
 		Summary:     scanresult.Summary{Checks: scanresult.CountChecks(coverage.Checks), Findings: findings},
 		Limitations: d.limitations(scope, coverage, findings),

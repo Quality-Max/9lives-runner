@@ -7,6 +7,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
+
+	"github.com/Quality-Max/9lives-runner/internal/report/inspectresult"
 )
 
 // Screens are saved `9l inspect --android|--ios --format json` results: what
@@ -61,6 +64,7 @@ func LoadScreens(paths []string, read func(string, int64) ([]byte, error)) (*Scr
 			return nil, fmt.Errorf("screen %s: %w", path, err)
 		}
 		var raw struct {
+			Version          json.RawMessage `json:"version"`
 			Platform         string          `json:"platform"`
 			Apps             []string        `json:"apps"`
 			TestIDs          map[string]int  `json:"testIds"`
@@ -69,6 +73,10 @@ func LoadScreens(paths []string, read func(string, int64) ([]byte, error)) (*Scr
 		}
 		if json.Unmarshal(data, &raw) != nil || (raw.Platform != "android" && raw.Platform != "ios") || raw.Controls == nil {
 			return nil, fmt.Errorf("screen %s: not a `9l inspect --android` or `--ios` JSON result", path)
+		}
+		// A result saved before 9l stated a version has none.
+		if raw.Version != nil && string(raw.Version) != strconv.Itoa(inspectresult.ScreenVersion) {
+			return nil, fmt.Errorf("screen %s: has an unsupported result version; inspect it again with this 9l", path)
 		}
 		if raw.TestIDs == nil {
 			return nil, fmt.Errorf("screen %s: has no testIds; inspect it again with this 9l", path)

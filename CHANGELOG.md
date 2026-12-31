@@ -20,6 +20,18 @@ SDK versions.
   Only a JSON result may replace the baseline, and
   new report files, including those of `--out`, have mode 0600. See
   [reports for CI](docs/scan.md#reports-for-ci) (#82).
+- `9l inspect --format json` and the `inspect_page` and `inspect_screen` tools
+  return versioned documents with published schemas for a
+  [page](docs/contracts/inspect-result.schema.json) and a
+  [screen](docs/contracts/inspect-screen-result.schema.json). They add
+  `version`, `tool` and `scope`, and for a page `coverage`: which parts were
+  read, and how many controls the list leaves out. The `scan_url` result has a
+  [schema](docs/contracts/scan-observation.schema.json) and `tool` as well. A
+  result without the published shape is an error. `9l version --format json`
+  lists these contracts, the browser helper's protocol version and `mcpTools`,
+  and `9l assess --screens` refuses a screen of another version. See
+  [scan and inspection documents](docs/contracts.md#scan-and-inspection-documents)
+  (#102).
 - `9l scan --fail-on <severity>` exits 1 when any finding is at or above the
   severity, with or without a baseline. It is independent of
   `--fail-on-new`. Every scan report now states `PASS`, `FAIL` or
@@ -189,6 +201,19 @@ SDK versions.
 
 ### Fixed
 
+- With `--sdk`, a declared `test.fail('title', ...)`, a suite-level
+  `test.fail()` and `test.fail(true)` are no longer counted in
+  `runtimeExpectedFailures`. Playwright keeps them as annotations until the
+  test starts, so the reporter took them for a `test.fail()` that ran during
+  the test. A condition function and a call in the body or a hook still count.
+- With `--sdk`, a spec in which Playwright finds no test, such as one no
+  `--grep` title matches, says so and names the selection. It was reported as
+  an incompatible CLI and SDK pair. The run stays incomplete.
+- `--keep-attachments` applies its limits of 32 MiB per file and 128 MiB per
+  attempt to the redacted copy too. Redaction can lengthen text, so a copy
+  could exceed them. Such an attachment stays a reference.
+- The line for `skippedAfterAssertions` no longer says that the test body ran.
+  A passed assertion step can come from a hook or fixture.
 - On Windows, a directory junction inside the project could lead
   `generate_playwright_repro` to write outside it. `output_path`,
   `storage_state_path` and `baseline` now follow junctions before the check and

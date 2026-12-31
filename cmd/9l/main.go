@@ -1791,7 +1791,7 @@ func printReceiptNotes(w io.Writer, receipt runner.Receipt) {
 		fmt.Fprintf(w, "           %d failed test(s) count as expected only because test.fail() ran during the test; Playwright reports them green\n", receipt.RuntimeExpectedFailures)
 	}
 	if receipt.SkippedAfterAssertions > 0 {
-		fmt.Fprintf(w, "           %d skipped test(s) had already reported a passed assertion step; the body ran before the skip\n", receipt.SkippedAfterAssertions)
+		fmt.Fprintf(w, "           %d skipped test(s) had already reported a passed assertion step before the skip\n", receipt.SkippedAfterAssertions)
 	}
 	for _, setup := range receipt.TargetSetup {
 		fmt.Fprintf(w, "           %s\n", setupSummary(setup))

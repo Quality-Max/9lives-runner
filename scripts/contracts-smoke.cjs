@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {spawn, spawnSync} = require('node:child_process');
+const readline = require('node:readline');
 
 const root = path.resolve(__dirname, '..');
 const work = fs.mkdtempSync(path.join(os.tmpdir(), '9lives-contract-smoke-'));
@@ -51,10 +52,108 @@ function scan(origin, page, args, code, verdict) {
   return {document, log};
 }
 
+// Call tools of one `9l mcp` and record each JSON result under its schema.
+async function callTools(calls, env = process.env) {
+  const server = spawn(engine, ['mcp', '--provider', 'none'], {cwd: work, env, stdio: ['pipe', 'pipe', 'ignore']});
+  const ended = new Promise(resolve => server.once('close', resolve));
+  const timer = setTimeout(() => server.kill(), 60000);
+  try {
+    const replies = readline.createInterface({input: server.stdout})[Symbol.asyncIterator]();
+    const request = async (id, method, params) => {
+      server.stdin.write(JSON.stringify({jsonrpc: '2.0', id, method, params}) + '\n');
+      const {value, done} = await replies.next();
+      assert.equal(done, false);
+      return JSON.parse(value).result;
+    };
+    await request(0, 'initialize', {protocolVersion: '2025-06-18', capabilities: {}});
+    const documents = [];
+    for (const [index, [schema, name, args]] of calls.entries()) {
+      active = name;
+      const result = await request(index + 1, 'tools/call', {name, arguments: args});
+      assert.equal(result.isError, false);
+      const document = JSON.parse(result.content[0].text);
+      samples.push({schema, document, valid: true});
+      documents.push(document);
+    }
+    return documents;
+  } finally {
+    // It holds its working directory until it has exited, which blocks cleanup on Windows.
+    server.stdin.end();
+    await ended;
+    clearTimeout(timer);
+  }
+}
+
+// Every change must make a valid document invalid.
+function reject(schema, document, mutations) {
+  for (const mutate of mutations) {
+    const changed = structuredClone(document);
+    mutate(changed);
+    assert.notDeepEqual(changed, document);
+    samples.push({schema, document: changed, valid: false});
+  }
+}
+
+// Screens come from a stand-in adb, and from the iOS helper's own reading of a
+// recorded page source. No device or simulator is used, so this checks the
+// documents and does not qualify a platform. The stand-ins are shell scripts.
+async function screens() {
+  active = 'inspect-screen-result';
+  const sdk = path.join(work, 'sdk');
+  fs.mkdirSync(path.join(sdk, 'platform-tools'), {recursive: true});
+  const node = attributes => `<node package="com.example.app" class="android.view.View" clickable="true" ${attributes} />`;
+  const window = `<hierarchy rotation="0">${node('resource-id="save" text="Save"')}${node('content-desc="Alerts"')}${node('bounds="[1,2][3,4]"')}</hierarchy>`;
+  fs.writeFileSync(path.join(sdk, 'platform-tools', 'adb'), `#!/bin/sh\nif [ "$1" = devices ]; then printf 'List of devices attached\\nemulator-5554\\tdevice\\n'; exit 0; fi\ncat <<'XML'\n${window}\nXML\n`, {mode: 0o755});
+  const env = {...process.env, ANDROID_HOME: sdk};
+  const android = emit('inspect-screen-result', ['inspect', '--android', '--package', 'com.example.app'], 0, {cwd: work, env});
+  assert.deepEqual([android.platform, android.nodeCount, android.scope.package], ['android', 3, 'com.example.app']);
+  const [tool] = await callTools([['inspect-screen-result', 'inspect_screen', {platform: 'android', package: 'com.example.app'}]], env);
+  assert.deepEqual(tool, android);
+
+  const {inspectIosSource} = require('../packages/browser-checks/dist/inspect-ios.js');
+  const element = (type, attributes) => `<XCUIElementType${type} enabled="true" visible="true" x="0" y="0" width="9" height="9" ${attributes}/>`;
+  const source = `<XCUIElementTypeApplication name="Example" label="Example">${element('Button', 'name="save" label="Save"')}${element('Switch', 'name="Alerts" label="Alerts"')}</XCUIElementTypeApplication>`;
+  const bin = path.join(work, 'bin');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'answer.json'), JSON.stringify({version: 1, result: inspectIosSource(source)}));
+  fs.writeFileSync(path.join(bin, 'node'), `#!/bin/sh\n/bin/cat >/dev/null\n/bin/cat '${path.join(bin, 'answer.json')}'\n`, {mode: 0o755});
+  const ios = emit('inspect-screen-result', ['inspect', '--ios'], 0, {cwd: work, env: {...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`}});
+  assert.deepEqual([ios.platform, ios.elementCount, ios.controls.length], ['ios', 3, 2]);
+
+  reject('inspect-screen-result', android, [
+    doc => { doc.version = 2; },
+    doc => { delete doc.version; },
+    doc => { delete doc.tool; },
+    doc => { delete doc.testIds; },
+    doc => { doc.testIds.save = 'one'; },
+    doc => { doc.platform = 'windows'; },
+    doc => { doc.platform = 'ios'; },
+    doc => { delete doc.nodeCount; },
+    doc => { doc.elementCount = 3; },
+    doc => { doc.controls[0].stability = 'fragile'; },
+    doc => { delete doc.controls[0].className; },
+    doc => { doc.controls = null; },
+    doc => { doc.unknown = true; },
+    doc => { doc.scope.serial = 'emulator-5554'; },
+  ]);
+  reject('inspect-screen-result', ios, [
+    doc => { doc.platform = 'android'; },
+    doc => { doc.controls[0].resourceId = 'save'; },
+    doc => { doc.scope.package = 'com.example.app'; },
+  ]);
+}
+
 (async () => {
 try {
   assert.equal(command('go', ['build', '-o', engine, './cmd/9l']).status, 0);
-  emit('version', ['version']);
+  const info = emit('version', ['version']);
+  // Every published output contract is listed with the version its schema pins.
+  for (const [name, file] of Object.entries({scanResult: 'scan-result', scanObservation: 'scan-observation', inspectResult: 'inspect-result', inspectScreenResult: 'inspect-screen-result'})) {
+    const schema = JSON.parse(fs.readFileSync(path.join(root, 'docs/contracts', `${file}.schema.json`), 'utf8'));
+    assert.equal(info.contracts[name], schema.properties.version.const);
+  }
+  assert.ok(info.contracts.browserCheckProtocol >= 1 && info.mcpTools.includes('scan_url'));
+  reject('version', info, [doc => { doc.contracts.inspectResult = '1'; }, doc => { doc.mcpTools = 'scan_url'; }]);
   // Exercise remediation reports without touching the user's cache or SDK.
   const driverOptions = {env: {NINELIVES_DRIVER_DIR: path.join(work, 'drivers'),
     ANDROID_HOME: path.join(work, 'missing-sdk'), JAVA_HOME: path.join(work, 'missing-jdk')}};
@@ -149,7 +248,8 @@ try {
   site = spawn(process.execPath, ['-e', `require('node:http').createServer((request, response) => {
     response.setHeader('content-type', 'text/html');
     if (request.url === '/down') response.statusCode = 503;
-    response.end('<!doctype html><html lang="en"><title>Contract fixture</title><h1>Orders</h1>' + (request.url === '/broken' ? '<script>console.error("boom")</script>' : ''));
+    response.end('<!doctype html><html lang="en"><title>Contract fixture</title><h1>Orders</h1>' + (request.url === '/broken' ? '<script>console.error("boom")</script>' : '')
+      + (request.url === '/form' ? '<form><label>Name <input name="name"></label><button data-testid="save">Save</button></form>' : ''));
   }).listen(0, '127.0.0.1', function () { console.log(this.address().port); })`], {stdio: ['ignore', 'pipe', 'ignore']});
   active = 'scan-fixture';
   const origin = `http://127.0.0.1:${await new Promise((resolve, reject) => {
@@ -200,12 +300,76 @@ try {
     mutate(changed);
     samples.push({schema: 'scan-result', document: changed, valid: false});
   }
+  // A baseline of another version is refused, not read as an empty one.
+  for (const version of [0, 2, '1', null]) {
+    fs.writeFileSync(path.join(work, 'other.json'), JSON.stringify({...document, version}));
+    const refused = command(engine, ['scan', `${origin}/broken`, '--allow-private-network', '--baseline', 'other.json', '--fail-on-new'], {cwd: work});
+    assert.equal(refused.status, 2);
+    assert.match(refused.stderr, /unsupported result version/);
+  }
+
+  active = 'inspect-result';
+  const inspected = emit('inspect-result', ['inspect', `${origin}/form`, '--allow-private-network'], 0, {cwd: work});
+  assert.deepEqual([inspected.scope.viewport, inspected.coverage.complete, inspected.forms.length], [{width: 1366, height: 900}, true, 1]);
+  const page = {url: `${origin}/form`, allow_private_network: true};
+  const [same, reduced, observation] = await callTools([
+    ['inspect-result', 'inspect_page', page],
+    ['inspect-result', 'inspect_page', {...page, include_forms: false, include_accessibility_tree: false, viewport: {width: 390, height: 844}}],
+    ['scan-observation', 'scan_url', {url: `${origin}/broken`, allow_private_network: true, checks: ['console', 'seo'], environment: {app: origin}, route: '/orders', baseline: 'baseline.json'}],
+    ['scan-observation', 'scan_url', {url: `${origin}/broken`, allow_private_network: true, checks: ['seo'], baseline: 'baseline.json'}],
+    ['scan-observation', 'scan_url', {url: `${origin}/down`, allow_private_network: true}],
+  ]);
+  assert.deepEqual(same, inspected);
+  assert.deepEqual(reduced.coverage.parts.map(entry => entry.status), ['completed', 'completed', 'not_run', 'not_run']);
+  assert.equal(observation.delta.new.length, 1);
+  // What scan_url returned is a baseline for the command.
+  fs.writeFileSync(path.join(work, 'observed.json'), JSON.stringify(observation));
+  scan(origin, '/broken', ['--checks', 'console,seo', '--baseline', 'observed.json', '--fail-on-new', ...build], 0, 'PASS');
+  reject('inspect-result', inspected, [
+    doc => { doc.version = 2; },
+    doc => { delete doc.version; },
+    doc => { delete doc.tool; },
+    doc => { delete doc.tool.browserCheckProtocol; },
+    doc => { delete doc.scope.viewport; },
+    doc => { delete doc.title; },
+    doc => { doc.title = null; },
+    doc => { delete doc.coverage; },
+    doc => { doc.coverage.parts.pop(); },
+    doc => { doc.coverage.parts.reverse(); },
+    doc => { doc.coverage.parts[1].status = 'incomplete'; },
+    doc => { doc.coverage.parts[1].status = 'incomplete'; doc.coverage.parts[1].reason = 'r'; },
+    doc => { doc.coverage.parts[1].status = 'incomplete'; doc.coverage.complete = false; },
+    doc => { doc.coverage.parts[1].reason = 'r'; },
+    doc => { doc.coverage.complete = false; },
+    doc => { doc.coverage.parts[2].status = 'not_run'; },
+    doc => { delete doc.accessibilityTree; },
+    doc => { doc.interactive[0].stability = 'repeated'; },
+    doc => { delete doc.interactive[0].testId; },
+    doc => { doc.interactive[0].unknown = true; },
+    doc => { doc.forms[0].fields = null; },
+    doc => { doc.unknown = true; },
+  ]);
+  reject('scan-observation', observation, [
+    doc => { doc.version = 2; },
+    doc => { delete doc.version; },
+    doc => { delete doc.tool; },
+    doc => { delete doc.coverage; },
+    doc => { delete doc.score; },
+    doc => { delete doc.comparison; },
+    doc => { delete doc.delta; },
+    doc => { delete doc.findings[0].instance; },
+    doc => { doc.findings[0].severity = 'blocker'; },
+    doc => { doc.verdict = 'PASS'; },
+  ]);
+  if (process.platform !== 'win32') await screens();
+
   const changed = structuredClone(log);
   delete changed.runs[0].results[0].message;
   samples.push({schema: 'sarif', document: changed, valid: false});
   active = 'independent-validator';
   const validation = command(process.env.NINELIVES_CONTRACT_PYTHON || 'python3', ['scripts/validate-cli-contracts.py'], {input: JSON.stringify(samples)});
   assert.equal(validation.status, 0);
+  if (process.platform === 'win32') console.log('CLI contracts: inspect-screen-result was not checked on Windows (shell-script stand-ins)');
   console.log(`CLI contracts: ${samples.filter(item => item.valid).length} documents across ${new Set(samples.map(item => item.schema)).size} schemas validated; ${samples.filter(item => !item.valid).length} invalid mutations rejected`);
 } catch (error) {
   // Never echo process output, document bodies or exception payloads.

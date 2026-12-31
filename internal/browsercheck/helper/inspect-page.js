@@ -1,5 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.inspectionCoverage = inspectionCoverage;
 exports.emptySnapshotWarnings = emptySnapshotWarnings;
 exports.summarizeTestability = summarizeTestability;
 exports.flattenAccessibilityTree = flattenAccessibilityTree;
@@ -21,6 +22,7 @@ const redact_1 = require("./redact");
  *
  * Bounded and best-effort by design: if the page is still changing when the
  * budget runs out we snapshot anyway and report what we saw, rather than failing.
+ * Returns whether it did settle, so the result can say so.
  */
 async function waitForDomToSettle(page, timeoutMs = 5_000, quietMs = 250) {
     const deadline = Date.now() + timeoutMs;
@@ -28,10 +30,27 @@ async function waitForDomToSettle(page, timeoutMs = 5_000, quietMs = 250) {
     while (Date.now() < deadline) {
         const count = await page.evaluate(() => document.getElementsByTagName('*').length);
         if (count > 0 && count === previous)
-            return;
+            return true;
         previous = count;
         await page.waitForTimeout(quietMs);
     }
+    return false;
+}
+/** Account for every part of an inspection, requested or not. */
+function inspectionCoverage(seen) {
+    const parts = [
+        { part: 'headings', status: 'completed' },
+        seen.namesEstimated
+            ? { part: 'controls', status: 'incomplete', reason: 'accessible names were estimated from the DOM', ...seen.controls }
+            : { part: 'controls', status: 'completed', ...seen.controls },
+        { part: 'forms', status: seen.formsRequested ? 'completed' : 'not_run' },
+        !seen.treeRequested
+            ? { part: 'accessibility_tree', status: 'not_run' }
+            : seen.tree
+                ? { part: 'accessibility_tree', status: 'completed', ...seen.tree }
+                : { part: 'accessibility_tree', status: 'incomplete', reason: "the browser's accessibility tree could not be read" },
+    ];
+    return { complete: parts.every((entry) => entry.status !== 'incomplete'), domSettled: seen.domSettled, parts };
 }
 /**
  * Warn when a snapshot found nothing, and say how much DOM there was.
@@ -249,8 +268,8 @@ async function readBrowserAccessibility(page) {
         const tree = flattenAccessibilityTree(nodes, (id) => {
             const tag = tags.get(id);
             return tag && !tag.startsWith('#') ? tag : undefined;
-        });
-        return { tree, interactiveNames };
+        }, Number.POSITIVE_INFINITY);
+        return { tree: tree.slice(0, MAX_ACCESSIBILITY_NODES), treeTotal: tree.length, interactiveNames };
     }
     finally {
         await session.detach().catch(() => undefined);
@@ -310,8 +329,8 @@ async function inspectPage(args) {
         storageStatePath: args.storageStatePath,
         acknowledgePrivateContent: args.acknowledgePrivateContent,
     }, async (page) => {
-        await waitForDomToSettle(page);
-        const snapshot = await page.evaluate(({ includeForms, interactiveSelector, maxInteractive }) => {
+        const domSettled = await waitForDomToSettle(page);
+        const { interactiveTotal, ...snapshot } = await page.evaluate(({ includeForms, interactiveSelector, maxInteractive }) => {
             const text = (value) => (value || '').replace(/\s+/g, ' ').trim();
             // Where a control's name came from decides how much a locator built on
             // it is worth, so the source is carried rather than discarded. A name
@@ -503,7 +522,8 @@ async function inspectPage(args) {
                 }
                 return tag;
             };
-            const interactive = Array.from(document.querySelectorAll(interactiveSelector))
+            const matched = Array.from(document.querySelectorAll(interactiveSelector));
+            const interactive = matched
                 .slice(0, maxInteractive)
                 .map((el) => {
                 const role = roleFor(el);
@@ -605,6 +625,7 @@ async function inspectPage(args) {
                 url: location.href,
                 headings,
                 interactive,
+                interactiveTotal: matched.length,
                 forms,
             };
         }, { includeForms: args.includeForms ?? true, interactiveSelector: INTERACTIVE_SELECTOR, maxInteractive: MAX_INTERACTIVE });
@@ -635,14 +656,23 @@ async function inspectPage(args) {
         const warnings = emptySnapshotWarnings({ headings: snapshot.headings.length, interactive: snapshot.interactive.length, forms: snapshot.forms.length }, diagnostics.domNodeCount);
         if (accessibilityWarning)
             warnings.push(accessibilityWarning);
+        const treeRequested = args.includeAccessibilityTree ?? true;
         return (0, redact_1.redactSensitiveData)({
             ...snapshot,
             url: (0, network_policy_1.safeUrlForDisplay)(snapshot.url),
+            coverage: inspectionCoverage({
+                domSettled,
+                controls: { total: interactiveTotal, examined: interactive.length },
+                namesEstimated: accessibilityWarning !== undefined,
+                formsRequested: args.includeForms ?? true,
+                treeRequested,
+                tree: browserAccessibility && { total: browserAccessibility.treeTotal, examined: browserAccessibility.tree.length },
+            }),
             diagnostics,
             warnings: warnings.length > 0 ? warnings : undefined,
             interactive,
             forms: snapshot.forms.map((form) => ({ ...form, action: (0, network_policy_1.safeUrlForDisplay)(form.action) })),
-            accessibilityTree: args.includeAccessibilityTree ?? true ? browserAccessibility?.tree : undefined,
+            accessibilityTree: treeRequested ? browserAccessibility?.tree : undefined,
             testability: summarizeTestability(interactive),
             selectorGuidance: [
                 'recommendedLocator is already ranked: test id, then id, then a label-derived role name, then a text-derived one, then a placeholder. Prefer it over building your own.',

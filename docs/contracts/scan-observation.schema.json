@@ -1,0 +1,795 @@
+{
+  "$defs": {
+    "AuthContext": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "type": "object"
+    },
+    "BaselineComparison": {
+      "additionalProperties": false,
+      "properties": {
+        "accepted": {
+          "type": "boolean"
+        },
+        "debt": {
+          "items": {
+            "$ref": "#/$defs/Debt"
+          },
+          "type": "array"
+        },
+        "limits": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "matchedBy": {
+          "enum": [
+            "instance",
+            "wording",
+            "none"
+          ],
+          "type": "string"
+        },
+        "metrics": {
+          "$ref": "#/$defs/MetricMovement"
+        },
+        "reasons": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "status": {
+          "enum": [
+            "compared",
+            "incomplete"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "status",
+        "matchedBy"
+      ],
+      "type": "object"
+    },
+    "BaselineFinding": {
+      "properties": {
+        "category": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "instance": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "rule": {
+          "type": "string"
+        },
+        "selector": {
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "critical",
+            "high",
+            "medium",
+            "low",
+            "info"
+          ],
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "severity",
+        "category",
+        "message"
+      ],
+      "type": "object"
+    },
+    "Change": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "instance": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "previousMessage": {
+          "type": "string"
+        },
+        "previousSeverity": {
+          "enum": [
+            "critical",
+            "high",
+            "medium",
+            "low",
+            "info"
+          ],
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "critical",
+            "high",
+            "medium",
+            "low",
+            "info"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "instance",
+        "severity",
+        "message",
+        "previousSeverity",
+        "previousMessage"
+      ],
+      "type": "object"
+    },
+    "Check": {
+      "additionalProperties": false,
+      "properties": {
+        "check": {
+          "type": "string"
+        },
+        "examined": {
+          "type": "integer"
+        },
+        "limits": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "completed",
+            "incomplete",
+            "not_run"
+          ],
+          "type": "string"
+        },
+        "total": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "check",
+        "status"
+      ],
+      "type": "object"
+    },
+    "Comparison": {
+      "additionalProperties": false,
+      "properties": {
+        "baseline": {
+          "$ref": "#/$defs/BaselineComparison"
+        },
+        "context": {
+          "$ref": "#/$defs/ComparisonContext"
+        }
+      },
+      "required": [
+        "context"
+      ],
+      "type": "object"
+    },
+    "ComparisonContext": {
+      "additionalProperties": false,
+      "properties": {
+        "auth": {
+          "$ref": "#/$defs/AuthContext"
+        },
+        "mapped": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "page": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        },
+        "route": {
+          "type": "string"
+        },
+        "rules": {
+          "type": "integer"
+        },
+        "scanner": {
+          "type": "string"
+        },
+        "scheme": {
+          "type": "string"
+        },
+        "settings": {
+          "$ref": "#/$defs/MeasurementSettings"
+        },
+        "unnamed": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "version": {
+          "type": "integer"
+        },
+        "viewport": {
+          "$ref": "#/$defs/Viewport"
+        }
+      },
+      "required": [
+        "version",
+        "rules",
+        "scanner",
+        "scheme",
+        "auth",
+        "viewport",
+        "settings"
+      ],
+      "type": "object"
+    },
+    "Coverage": {
+      "additionalProperties": false,
+      "properties": {
+        "checks": {
+          "items": {
+            "$ref": "#/$defs/Check"
+          },
+          "type": "array"
+        },
+        "complete": {
+          "type": "boolean"
+        },
+        "page": {
+          "$ref": "#/$defs/Page"
+        }
+      },
+      "required": [
+        "complete",
+        "page",
+        "checks"
+      ],
+      "type": "object"
+    },
+    "Debt": {
+      "additionalProperties": false,
+      "properties": {
+        "expires": {
+          "type": "string"
+        },
+        "instance": {
+          "type": "string"
+        },
+        "observed": {
+          "enum": [
+            "present",
+            "absent",
+            "unknown"
+          ],
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "rule": {
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "critical",
+            "high",
+            "medium",
+            "low",
+            "info"
+          ],
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "active",
+            "exceeded",
+            "expired"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "instance",
+        "rule",
+        "severity",
+        "reason",
+        "expires",
+        "state",
+        "observed"
+      ],
+      "type": "object"
+    },
+    "Delta": {
+      "additionalProperties": false,
+      "properties": {
+        "changed": {
+          "items": {
+            "$ref": "#/$defs/Change"
+          },
+          "type": "array"
+        },
+        "fixed": {
+          "items": {
+            "$ref": "#/$defs/BaselineFinding"
+          },
+          "type": "array"
+        },
+        "new": {
+          "items": {
+            "$ref": "#/$defs/Finding"
+          },
+          "type": "array"
+        },
+        "notCompared": {
+          "items": {
+            "$ref": "#/$defs/BaselineFinding"
+          },
+          "type": "array"
+        },
+        "unchanged": {
+          "items": {
+            "$ref": "#/$defs/Finding"
+          },
+          "type": "array"
+        },
+        "verdict": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "new",
+        "unchanged",
+        "fixed",
+        "verdict"
+      ],
+      "type": "object"
+    },
+    "Finding": {
+      "additionalProperties": false,
+      "properties": {
+        "category": {
+          "type": "string"
+        },
+        "evidence": {},
+        "id": {
+          "type": "string"
+        },
+        "instance": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "occurrences": {
+          "type": "integer"
+        },
+        "omittedUrls": {
+          "type": "integer"
+        },
+        "repro": {
+          "type": "string"
+        },
+        "rule": {
+          "type": "string"
+        },
+        "selector": {
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "critical",
+            "high",
+            "medium",
+            "low",
+            "info"
+          ],
+          "type": "string"
+        },
+        "suggestion": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "urls": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "instance",
+        "id",
+        "rule",
+        "severity",
+        "category",
+        "message"
+      ],
+      "type": "object"
+    },
+    "MeasuredDocument": {
+      "additionalProperties": false,
+      "properties": {
+        "moved": {
+          "type": "boolean"
+        },
+        "page": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        },
+        "route": {
+          "type": "string"
+        },
+        "scheme": {
+          "type": "string"
+        },
+        "unnamed": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "MeasurementSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "maxLinks": {
+          "type": "integer"
+        },
+        "measuredOn": {
+          "type": "string"
+        },
+        "weightBudget": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "type": "object"
+        }
+      },
+      "type": "object"
+    },
+    "Metric": {
+      "additionalProperties": false,
+      "properties": {
+        "baseline": {
+          "type": "number"
+        },
+        "current": {
+          "type": "number"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "baseline",
+        "current"
+      ],
+      "type": "object"
+    },
+    "MetricMovement": {
+      "additionalProperties": false,
+      "properties": {
+        "compared": {
+          "type": "boolean"
+        },
+        "measuredOn": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "values": {
+          "items": {
+            "$ref": "#/$defs/Metric"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "compared",
+        "note"
+      ],
+      "type": "object"
+    },
+    "Page": {
+      "additionalProperties": false,
+      "properties": {
+        "document": {
+          "$ref": "#/$defs/MeasuredDocument"
+        },
+        "httpStatus": {
+          "type": "integer"
+        },
+        "loaded": {
+          "type": "boolean"
+        },
+        "networkIdle": {
+          "type": "boolean"
+        },
+        "served": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "served",
+        "loaded",
+        "networkIdle"
+      ],
+      "type": "object"
+    },
+    "Tool": {
+      "additionalProperties": false,
+      "properties": {
+        "browserCheckProtocol": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version",
+        "browserCheckProtocol"
+      ],
+      "type": "object"
+    },
+    "Viewport": {
+      "additionalProperties": false,
+      "properties": {
+        "height": {
+          "type": "integer"
+        },
+        "width": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "width",
+        "height"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://github.com/Quality-Max/9lives-runner/blob/main/docs/contracts/scan-observation.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "else": {
+        "not": {
+          "required": [
+            "delta"
+          ]
+        }
+      },
+      "if": {
+        "properties": {
+          "comparison": {
+            "properties": {
+              "baseline": {
+                "properties": {
+                  "matchedBy": {
+                    "enum": [
+                      "instance",
+                      "wording"
+                    ]
+                  }
+                }
+              }
+            },
+            "required": [
+              "baseline"
+            ]
+          }
+        },
+        "required": [
+          "comparison"
+        ]
+      },
+      "then": {
+        "required": [
+          "delta"
+        ]
+      }
+    },
+    {
+      "else": {
+        "properties": {
+          "comparison": {
+            "properties": {
+              "baseline": {
+                "properties": {
+                  "matchedBy": {
+                    "const": "instance"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "comparison": {
+            "properties": {
+              "baseline": {
+                "properties": {
+                  "status": {
+                    "const": "incomplete"
+                  }
+                }
+              }
+            },
+            "required": [
+              "baseline"
+            ]
+          }
+        },
+        "required": [
+          "comparison"
+        ]
+      },
+      "then": {
+        "properties": {
+          "comparison": {
+            "properties": {
+              "baseline": {
+                "properties": {
+                  "reasons": {
+                    "minItems": 1
+                  }
+                },
+                "required": [
+                  "reasons"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "comparison": {
+            "properties": {
+              "baseline": {
+                "properties": {
+                  "matchedBy": {
+                    "const": "wording"
+                  }
+                }
+              }
+            },
+            "required": [
+              "baseline"
+            ]
+          }
+        },
+        "required": [
+          "comparison"
+        ]
+      },
+      "then": {
+        "properties": {
+          "delta": {
+            "properties": {
+              "fixed": {
+                "maxItems": 0
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "description": "The evidence of one page scan without a policy or a verdict. 9l scan --baseline accepts it. Validate a document with the schema of the release named in tool.version.",
+  "properties": {
+    "checks": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "comparison": {
+      "$ref": "#/$defs/Comparison"
+    },
+    "coverage": {
+      "$ref": "#/$defs/Coverage"
+    },
+    "delta": {
+      "$ref": "#/$defs/Delta"
+    },
+    "findingCount": {
+      "type": "integer"
+    },
+    "findings": {
+      "items": {
+        "$ref": "#/$defs/Finding"
+      },
+      "type": "array"
+    },
+    "metrics": {},
+    "score": {
+      "type": "integer"
+    },
+    "scoring": {},
+    "screenshotPath": {
+      "type": "string"
+    },
+    "tool": {
+      "$ref": "#/$defs/Tool"
+    },
+    "url": {
+      "type": "string"
+    },
+    "version": {
+      "const": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "tool",
+    "url",
+    "checks",
+    "coverage",
+    "score",
+    "findingCount",
+    "findings",
+    "comparison"
+  ],
+  "title": "scan_url MCP tool result",
+  "type": "object"
+}
