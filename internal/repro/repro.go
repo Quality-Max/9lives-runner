@@ -19,6 +19,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/Quality-Max/9lives-runner/internal/realpath"
 )
 
 // DefaultDir is where a reproduction is written when neither a path nor the
@@ -91,43 +93,74 @@ func Generate(root string, options Options) (Result, error) {
 }
 
 func write(root, requested, content string, overwrite bool) (string, error) {
-	if filepath.IsAbs(requested) || filepath.VolumeName(requested) != "" {
+	if filepath.IsAbs(requested) || filepath.VolumeName(requested) != "" || (requested != "" && os.IsPathSeparator(requested[0])) {
 		return "", Error{"output_path must be relative to the project root"}
 	}
 	if !specName.MatchString(requested) {
 		return "", Error{"output_path must name a .spec or .test file, such as tests/repro.spec.ts"}
 	}
-	root, err := filepath.EvalSymlinks(root)
+	root, err := realpath.Resolve(root)
 	if err != nil {
 		return "", Error{"project root cannot be resolved"}
 	}
 	candidate := filepath.Join(root, filepath.FromSlash(requested))
-	if !within(root, candidate) {
+	if candidate == root || !realpath.Within(root, candidate) {
 		return "", Error{"output_path escapes the project root"}
 	}
-	// Resolve what exists before creating the rest, so directories are not
-	// created through a symbolic link that leaves the root.
-	existing := filepath.Dir(candidate)
+	directory, err := locate(root, filepath.Dir(candidate))
+	if err != nil {
+		return "", err
+	}
+	return writeBelow(root, directory, filepath.Base(candidate), content, overwrite)
+}
+
+// locate returns where directory is below root once the links in the part of
+// it that exists are followed. The rest need not exist and is not created.
+func locate(root, directory string) (string, error) {
+	existing := directory
 	for existing != root {
-		if _, err := os.Lstat(existing); err == nil {
+		_, err := os.Lstat(existing)
+		if err == nil {
 			break
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return "", Error{"output directory cannot be inspected"}
 		}
 		existing = filepath.Dir(existing)
 	}
-	if resolved, err := filepath.EvalSymlinks(existing); err != nil || !within(root, filepath.Join(resolved, "x")) {
+	missing, err := filepath.Rel(existing, directory)
+	if err != nil {
+		return "", Error{"output directory cannot be inspected"}
+	}
+	resolved, err := realpath.Resolve(existing)
+	if err != nil || !realpath.Within(root, resolved) {
 		return "", Error{"output_path resolves outside the project root"}
 	}
-	if err := os.MkdirAll(filepath.Dir(candidate), 0o755); err != nil {
+	relative, err := filepath.Rel(root, filepath.Join(resolved, missing))
+	if err != nil {
+		return "", Error{"output_path resolves outside the project root"}
+	}
+	return relative, nil
+}
+
+// writeBelow creates directory, relative to root, and writes name in it. Every
+// step goes through an open root, so a link placed in the path after locate
+// checked it cannot lead a directory or the file outside.
+func writeBelow(root, directory, name, content string, overwrite bool) (string, error) {
+	project, err := os.OpenRoot(root)
+	if err != nil {
+		return "", Error{"project root cannot be opened"}
+	}
+	defer project.Close()
+	if err := project.MkdirAll(directory, 0o755); err != nil {
 		return "", Error{"output directory cannot be created"}
 	}
-	// Create the file through its resolved parent, so a symbolic link in the
-	// path cannot redirect the write after the check.
-	parent, err := filepath.EvalSymlinks(filepath.Dir(candidate))
-	if err != nil || !within(root, filepath.Join(parent, "x")) {
-		return "", Error{"output_path resolves outside the project root"}
+	parent, err := project.OpenRoot(directory)
+	if err != nil {
+		return "", Error{"output directory cannot be opened"}
 	}
-	target := filepath.Join(parent, filepath.Base(candidate))
-	info, err := os.Lstat(target)
+	defer parent.Close()
+	info, err := parent.Lstat(name)
 	switch {
 	case err == nil && info.Mode()&fs.ModeSymlink != 0:
 		return "", Error{"output_path must not be a symbolic link"}
@@ -139,46 +172,35 @@ func write(root, requested, content string, overwrite bool) (string, error) {
 		return "", Error{"output_path cannot be inspected"}
 	}
 	if err == nil {
-		if err := replace(target, content); err != nil {
-			return "", Error{"reproduction could not be written"}
+		// Replace the file whole, so a failed write keeps the old one.
+		temporary := "." + name + "." + randomSuffix() + ".tmp"
+		err = create(parent, temporary, content, 0o600)
+		if err == nil {
+			if err = parent.Rename(temporary, name); err != nil {
+				_ = parent.Remove(temporary)
+			}
 		}
 	} else {
-		file, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-		if err != nil {
-			return "", Error{"reproduction could not be written"}
-		}
-		_, writeErr := file.WriteString(content)
-		if closeErr := file.Close(); writeErr != nil || closeErr != nil {
-			os.Remove(target)
-			return "", Error{"reproduction could not be written"}
-		}
+		err = create(parent, name, content, 0o644)
 	}
-	relative, err := filepath.Rel(root, target)
 	if err != nil {
-		return "", Error{"reproduction path cannot be expressed relative to the project root"}
+		return "", Error{"reproduction could not be written"}
 	}
-	return filepath.ToSlash(relative), nil
+	return filepath.ToSlash(filepath.Join(directory, name)), nil
 }
 
-func replace(target, content string) error {
-	temporary, err := os.CreateTemp(filepath.Dir(target), "."+filepath.Base(target)+".*.tmp")
+// create writes a new file and removes it again if the write fails.
+func create(parent *os.Root, name, content string, mode fs.FileMode) error {
+	file, err := parent.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 	if err != nil {
 		return err
 	}
-	_, writeErr := temporary.WriteString(content)
-	closeErr := temporary.Close()
-	if writeErr == nil && closeErr == nil {
-		if err := os.Rename(temporary.Name(), target); err == nil {
-			return nil
-		}
+	_, writeErr := file.WriteString(content)
+	if err := errors.Join(writeErr, file.Close()); err != nil {
+		_ = parent.Remove(name)
+		return err
 	}
-	os.Remove(temporary.Name())
-	return errors.New("replace failed")
-}
-
-func within(root, candidate string) bool {
-	relative, err := filepath.Rel(root, candidate)
-	return err == nil && relative != "." && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) && !filepath.IsAbs(relative)
+	return nil
 }
 
 func build(target, title, message string, selected template, sdk bool) string {

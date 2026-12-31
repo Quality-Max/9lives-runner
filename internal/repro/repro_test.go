@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/Quality-Max/9lives-runner/internal/realpath"
 )
 
 func TestGenerateWritesTheFindingTemplateBelowTheDefaultDirectory(t *testing.T) {
@@ -297,5 +299,85 @@ func TestGenerateRefusesUnsafeTargets(t *testing.T) {
 	}
 	if data, _ := os.ReadFile(filepath.Join(root, "existing.spec.ts")); string(data) != result.Code {
 		t.Fatal("overwrite did not replace the file")
+	}
+}
+
+func TestGenerateWritesThroughLinksInsideTheRoot(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "real"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// An absolute link target, which a rooted open alone would refuse.
+	if err := os.Symlink(filepath.Join(root, "real"), filepath.Join(root, "linked")); err != nil {
+		t.Skip("symlinks unavailable")
+	}
+	for output, want := range map[string]string{"linked/a.spec.ts": "real/a.spec.ts", "linked/new/deep/b.spec.ts": "real/new/deep/b.spec.ts"} {
+		result, err := Generate(root, Options{URL: "https://example.com/", Finding: supported[1], Output: output})
+		if err != nil || result.FilePath != want {
+			t.Fatalf("%s: %q, %v", output, result.FilePath, err)
+		}
+		if data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(want))); err != nil || string(data) != result.Code {
+			t.Fatalf("%s was not written: %v", want, err)
+		}
+		if _, err := Generate(root, Options{URL: "https://example.com/", Finding: supported[1], Output: output}); err == nil || !strings.Contains(err.Error(), "refusing to overwrite") {
+			t.Fatalf("%s: second write: %v", output, err)
+		}
+	}
+}
+
+func TestGenerateStopsAtAParentItCannotInspect(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "file"), []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Generate(root, Options{URL: "https://example.com/", Finding: supported[1], Output: "file/new/x.spec.ts"}); err == nil {
+		t.Fatal("a file was accepted as a directory")
+	}
+	if data, err := os.ReadFile(filepath.Join(root, "file")); err != nil || string(data) != "keep" {
+		t.Fatalf("the file changed: %v", err)
+	}
+	locked := filepath.Join(root, "locked")
+	if err := os.Mkdir(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
+	if _, err := os.Lstat(filepath.Join(locked, "x")); !errors.Is(err, os.ErrPermission) {
+		t.Skip("directory permissions do not restrict this account")
+	}
+	_, err := Generate(root, Options{URL: "https://example.com/", Finding: supported[1], Output: "locked/new/x.spec.ts"})
+	if err == nil || !strings.Contains(err.Error(), "cannot be inspected") {
+		t.Fatalf("uninspectable parent: %v", err)
+	}
+}
+
+// The parent can be replaced by a link after it was checked.
+func TestWriteBelowRefusesALinkThatAppearedAfterTheCheck(t *testing.T) {
+	root, outside := t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "existing.spec.ts"), []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	root, err := realpath.Resolve(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory, err := locate(root, filepath.Join(root, "tests", "new"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "tests")); err != nil {
+		t.Skip("symlinks unavailable")
+	}
+	if written, err := writeBelow(root, directory, "x.spec.ts", "code", false); err == nil {
+		t.Fatalf("wrote %q through a link", written)
+	}
+	if written, err := writeBelow(root, "tests", "existing.spec.ts", "code", true); err == nil {
+		t.Fatalf("overwrote %q through a link", written)
+	}
+	entries, err := os.ReadDir(outside)
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("changed the outside directory: %d entries, %v", len(entries), err)
+	}
+	if data, _ := os.ReadFile(filepath.Join(outside, "existing.spec.ts")); string(data) != "keep" {
+		t.Fatal("replaced the outside file")
 	}
 }

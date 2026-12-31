@@ -80,3 +80,29 @@ func TestRunRemovesTheHelperScratchEvenWhenTheHelperIsStopped(t *testing.T) {
 		}
 	}
 }
+
+// A page check's temporary files, such as the browser profile, go to its
+// scratch. A device inspection keeps the caller's temporary directory.
+func TestRunKeepsPageCheckTemporaryFilesInItsScratch(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake node is a shell script; TestBrowserCheckLeavesNoProcessOrTemporaryFile covers Windows")
+	}
+	bin, temp := t.TempDir(), t.TempDir()
+	script := "#!/bin/sh\ncat >/dev/null\n: > \"$TMPDIR/profile\"\nown=false\n[ \"$TMPDIR\" = \"$NINELIVES_HELPER_SCRATCH\" ] && own=true\nprintf '{\"version\":1,\"result\":{\"own\":%s}}\\n' $own\n"
+	if err := os.WriteFile(filepath.Join(bin, "node"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("TMPDIR", temp)
+	for tool, own := range map[string]string{"scan_url": `{"own":true}`, "inspect_page": `{"own":true}`, "inspect_android": `{"own":false}`} {
+		response, err := Run(context.Background(), Request{Tool: tool}, Options{Root: t.TempDir(), Timeout: time.Minute})
+		if err != nil || string(response.Result) != own {
+			t.Fatalf("%s: %s, %v", tool, response.Result, err)
+		}
+		_, statErr := os.Stat(filepath.Join(temp, "profile"))
+		if kept := statErr == nil; kept != (own == `{"own":false}`) {
+			t.Fatalf("%s: temporary file in the caller's directory: %v", tool, kept)
+		}
+		_ = os.Remove(filepath.Join(temp, "profile"))
+	}
+}
