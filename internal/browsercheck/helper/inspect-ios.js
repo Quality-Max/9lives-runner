@@ -91,6 +91,13 @@ function inspectIosSource(xml) {
     };
     const isControl = (index) => interactiveTypes.has(all[index].type) && all[index].visible && !inKeyboard(index);
     const holdsControl = (index) => children[index].some((child) => isControl(child) || holdsControl(child));
+    // Counted once: a scan per control would grow with the square of the screen.
+    const identifiers = new Map();
+    for (const element of all) {
+        const id = identifierOf(element);
+        if (id)
+            identifiers.set(id, (identifiers.get(id) ?? 0) + 1);
+    }
     const controls = [];
     for (const [index, element] of all.entries()) {
         if (!isControl(index))
@@ -106,7 +113,7 @@ function inspectIosSource(xml) {
         const base = { className: element.type, label, bounds: element.bounds };
         const id = identifierOf(element);
         if (id && testIdPattern.test(id)) {
-            const shared = all.filter((other) => identifierOf(other) === id).length;
+            const shared = identifiers.get(id);
             controls.push(shared === 1
                 ? { ...base, identifier: id, stability: 'stable', locator: `app.getByTestId(${JSON.stringify(id)})` }
                 : { ...base, identifier: id, stability: 'repeated', locator: `app.getByTestId(${JSON.stringify(id)})`,
@@ -276,7 +283,7 @@ async function inspectIos(args, deps = {}) {
     if (wdaProducts !== undefined && (!(0, node_path_1.isAbsolute)(wdaProducts) || !(0, node_fs_1.existsSync)((0, node_path_1.join)(wdaProducts, 'Debug-iphonesimulator/WebDriverAgentRunner-Runner.app')))) {
         throw new Error('wda products must be the absolute Build/Products directory that scripts/build-ios-wda.cjs produced');
     }
-    const timeoutMs = Math.min(Math.max(args.timeoutMs ?? 300_000, 5_000), 600_000);
+    const timeoutMs = (0, inspect_screen_1.boundedTimeout)(args.timeoutMs, 300_000, 5_000, 600_000);
     const deadline = Date.now() + timeoutMs;
     const exec = deps.run ?? run;
     const listed = exec('/usr/bin/xcrun', ['simctl', 'list', 'devices', 'booted', '-j'], 30_000);

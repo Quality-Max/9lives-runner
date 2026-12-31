@@ -102,6 +102,13 @@ SDK versions.
 
 ### Changed
 
+- `9l scan --storage-state` and `scan_url` with `storage_state_path` no longer
+  check links by default. A link is requested as the signed-in user, which can
+  sign them out or change their data. Name `links` in `--checks` or `checks` to
+  allow it. Otherwise the check is `not_run` with that reason, and link findings
+  of a baseline are listed as not compared, so the scan is `INCOMPLETE` until
+  you name `links` or save a new baseline. Anonymous scans are unchanged. See
+  [links of a signed-in page](docs/scan.md#links-of-a-signed-in-page).
 - MCP `generate_playwright_repro` asserts what the `scan_url` finding observed,
   such as the missing header, the cookie flag or the exceeded budget. It has
   templates for every scan category and refuses a finding none of them can
@@ -180,6 +187,18 @@ SDK versions.
 
 ### Fixed
 
+- When `links` is named for a scan with a session, `9l scan` also skips links whose
+  name is a data change written as one word (`/deleteAccount`), an OIDC
+  `endsession`, or an action segment such as `/user/update` or
+  `/orders/7/cancel`. They are listed as not requested.
+- Page checks of a plain-HTTP site no longer fail when its cookies exceed
+  16 KiB together. The local proxy now accepts 1 MiB of request headers and
+  256 KiB of response headers, enough for what Chromium itself allows.
+- `9l inspect --android` reports a failed `adb devices` with adb's reason
+  instead of "no device is attached", and refuses a time limit that is not a
+  number. Handles are counted once per screen, so a dump of 20,000 controls is
+  ranked in well under a second instead of several; `--ios` counts the same
+  way. Rankings do not change.
 - On Windows, a directory junction inside the project could lead
   `generate_playwright_repro` to write outside it. `output_path`,
   `storage_state_path` and `baseline` now follow junctions before the check and

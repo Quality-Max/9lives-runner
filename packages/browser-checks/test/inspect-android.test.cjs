@@ -167,3 +167,45 @@ test('testIds counts every test ID on the window, interactive or not, package-sc
   assert.deepEqual(result.testIds, { booking_card: 2, booking_join: 2, 'home.title': 1 });
   assert.equal(result.testIdsTruncated, undefined);
 });
+
+test('a failed device listing is reported as adb failing, not as no device attached', async () => {
+  const listing = (status, stdout, stderr) => fakeExec([{ status, stdout, stderr }]);
+  const failed = listing(1, '', '* daemon not running; starting now at tcp:5037\nadb: failed to check server version: \u001b[31mcannot connect to daemon\n');
+  await assert.rejects(inspectAndroid({}, { exec: failed.exec, adb: 'adb' }), (error) => {
+    assert.match(error.message, /^adb devices failed: adb: failed to check server version: .*cannot connect to daemon; run adb kill-server/);
+    assert.doesNotMatch(error.message, /no device|daemon not running|\u001b/);
+    return true;
+  });
+  assert.equal(failed.calls.length, 1, 'nothing is dumped after a failed listing');
+  // Even when stdout names a device, a failed listing is not trusted.
+  const partial = listing(null, 'List of devices attached\nemulator-5554\tdevice\n', 'x'.repeat(5_000));
+  await assert.rejects(inspectAndroid({}, { exec: partial.exec, adb: 'adb' }), (error) => /^adb devices failed: x+;/.test(error.message) && error.message.length < 300);
+  // Control: a listing that worked and is empty still means no device.
+  const none = listing(0, 'List of devices attached\n\n', '* daemon started successfully\n');
+  await assert.rejects(inspectAndroid({}, { exec: none.exec, adb: 'adb' }), /^Error: no device is attached and ready/);
+});
+
+test('a time limit that is not a finite number is refused before adb runs; a finite one is bounded', async () => {
+  for (const timeoutMs of ['soon', '5000', Number.NaN, Number.POSITIVE_INFINITY, null, {}]) {
+    const { calls, exec } = fakeExec([]);
+    await assert.rejects(inspectAndroid({ serial: 'x', timeoutMs }, { exec, adb: 'adb' }), /timeoutMs must be a finite number/);
+    assert.equal(calls.length, 0);
+  }
+  for (const [timeoutMs, used] of [[undefined, 30_000], [1, 1_000], [5_000, 5_000], [1e9, 120_000]]) {
+    let seen;
+    const exec = async (_file, _args, limit) => { seen = limit; return { status: 0, stdout: dump(), stderr: '' }; };
+    await inspectAndroid({ serial: 'x', timeoutMs }, { exec, adb: 'adb' });
+    assert.equal(seen, used);
+  }
+});
+
+test('a hierarchy of 20,000 controls is ranked without a scan per control', () => {
+  const rows = Array.from({ length: 20_000 }, (_, index) => `<node class="Row" package="${pkg}" clickable="true" content-desc="row ${index >> 1}"/>`);
+  const started = performance.now();
+  const result = inspectAndroidHierarchy(`<hierarchy>${rows.join('')}<node class="Row" package="${pkg}" clickable="true" content-desc="only"/></hierarchy>`);
+  const elapsed = performance.now() - started;
+  assert.equal(result.testability.none, 20_000);
+  assert.equal(result.testability.copy, 1);
+  // Counting per control took over 9 s on a fast machine; counting once takes well under 1 s.
+  assert.ok(elapsed < 5_000, `took ${Math.round(elapsed)} ms`);
+});

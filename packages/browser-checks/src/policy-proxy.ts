@@ -31,6 +31,13 @@ export type PolicyProxy = {
 
 const CONNECT_TIMEOUT_MS = 30_000;
 
+// Node refuses more than 16 KiB of headers by default, which several valid
+// cookies together exceed. Chromium keeps up to 180 cookies of 4 KiB for a
+// site, about 720 KiB, and accepts 256 KiB of response headers. HTTPS is
+// tunnelled and not parsed here.
+const MAX_REQUEST_HEADER_BYTES = 1 << 20;
+const MAX_RESPONSE_HEADER_BYTES = 256 << 10;
+
 // Hop-by-hop headers (RFC 9110 section 7.6.1) and the proxy's own; never forwarded.
 const HOP_BY_HOP = new Set([
   'connection',
@@ -55,7 +62,7 @@ export async function startPolicyProxy(policy: NetworkPolicyOptions): Promise<Po
   // passed the same policy when the socket connected.
   const agent = new http.Agent({ keepAlive: true });
 
-  const server = http.createServer((request, response) => {
+  const server = http.createServer({ maxHeaderSize: MAX_REQUEST_HEADER_BYTES }, (request, response) => {
     void forward(request, response, policy, agent);
   });
   server.on('connection', (socket) => track(socket));
@@ -115,6 +122,7 @@ async function forward(request: IncomingMessage, response: ServerResponse, polic
     method: request.method,
     headers: endToEndRawHeaders(request.headers, request.rawHeaders),
     agent,
+    maxHeaderSize: MAX_RESPONSE_HEADER_BYTES,
     lookup: pinnedLookup(url, policy),
   });
   upstream.on('error', fail);

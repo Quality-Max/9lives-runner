@@ -119,6 +119,13 @@ func (a pageArguments) timeout(fallback time.Duration) (time.Duration, error) {
 	return time.Duration(*a.Timeout) * time.Second, nil
 }
 
+// sessionLinksExcluded reports whether links are left out because the scan has
+// a stored session. They would be requested as the signed-in user, so naming
+// the check is the consent. The helper applies the same rule.
+func (a scanArguments) sessionLinksExcluded() bool {
+	return a.StorageStatePath != "" && !slices.Contains(a.Checks, "links")
+}
+
 // request converts the arguments for the helper and describes what the scan
 // looks at. An incomparable baseline is not passed on: its findings would say
 // nothing about this page.
@@ -179,6 +186,9 @@ func (a scanArguments) request(root string) (browsercheck.Request, *scanComparis
 	checks := uniqueStrings(a.Checks)
 	if len(checks) == 0 {
 		checks = browsercheck.Checks
+	}
+	if a.sessionLinksExcluded() {
+		checks = slices.DeleteFunc(slices.Clone(checks), func(check string) bool { return check == "links" })
 	}
 	comparison, err := a.comparison(mappings, checks, viewport, budget)
 	if err != nil {
@@ -366,7 +376,7 @@ func parseWeightBudget(raw string) (*weightBudget, error) {
 func scanCommand(args []string, out, errOut io.Writer) int {
 	fs := flag.NewFlagSet("scan", flag.ContinueOnError)
 	fs.SetOutput(errOut)
-	checks := fs.String("checks", "", "comma-separated checks to run: "+strings.Join(browsercheck.Checks, ", "))
+	checks := fs.String("checks", "", "comma-separated checks to run (default all, but with --storage-state links only when named, because it requests them as that user): "+strings.Join(browsercheck.Checks, ", "))
 	maxLinks := fs.Int("max-links", 50, "maximum links to check (0 to 250)")
 	screenshot := fs.Bool("screenshot", false, "capture a screenshot to a temporary file")
 	format := fs.String("format", "markdown", "markdown, json or issue")
@@ -468,7 +478,7 @@ func scanCommand(args []string, out, errOut io.Writer) int {
 		decision = scanWithoutResult(policy, required, err)
 	} else {
 		response.Result = comparison.withComparison(response.Result)
-		decision = decideScan(policy, required, *maxLinks == 0, response.Result)
+		decision = decideScan(policy, required, *maxLinks == 0 || scan.sessionLinksExcluded(), response.Result)
 	}
 	scope := scan.scope()
 	var document scanresult.Document

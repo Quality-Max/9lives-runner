@@ -95,6 +95,7 @@ test('inspectIos checks the platform, the device choice and the pinned tools bef
   try {
     await assert.rejects(inspectIos({}, { ...deps, platform: 'linux' }), /needs macOS/);
     await assert.rejects(inspectIos({ udid: 'x' }, deps), /not a simulator UDID/);
+    await assert.rejects(inspectIos({ timeoutMs: 'soon' }, { ...deps, run: listed(one) }), /timeoutMs must be a finite number/);
     await assert.rejects(inspectIos({ wdaProducts: 'relative' }, { ...deps, run: listed(one) }), /absolute Build\/Products/);
     await assert.rejects(inspectIos({}, { ...deps, run: listed() }), /no iOS simulator is booted/);
     await assert.rejects(inspectIos({}, { ...deps, run: listed(one, two) }), /2 simulators are booted; choose one with --udid/);

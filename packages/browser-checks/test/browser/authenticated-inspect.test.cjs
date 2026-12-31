@@ -169,3 +169,30 @@ test('inspection and scans use authenticated storage state without returning it'
     await rm(workspace, { recursive: true, force: true });
   }
 });
+
+test('a plain-HTTP page behind more than 16 KiB of cookies is inspected', async () => {
+  const cookies = Array.from({ length: 8 }, (_, index) => ({
+    name: `part${index}`, value: String(index).repeat(3_500), domain: '127.0.0.1', path: '/', expires: -1, httpOnly: true, secure: false, sameSite: 'Lax',
+  }));
+  const server = createHttpServer({ maxHeaderSize: 1 << 20 }, (request, response) => {
+    const complete = cookies.every(({ name, value }) => (request.headers.cookie ?? '').includes(`${name}=${value}`));
+    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    response.end(`<!doctype html><html lang="en"><head><title>${complete ? 'Private area' : 'Login'}</title></head><body><h1>Page</h1></body></html>`);
+  });
+  const directory = await mkdtemp(path.join(process.cwd(), '.many-cookies-test-'));
+  try {
+    const statePath = path.join(directory, 'state.json');
+    await writeFile(statePath, JSON.stringify({ cookies, origins: [] }));
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const url = `http://127.0.0.1:${server.address().port}/`;
+    const authenticated = await inspectPage({
+      url, allowPrivateNetwork: true, storageStatePath: path.relative(process.cwd(), statePath), acknowledgePrivateContent: true,
+    });
+    assert.equal(authenticated.title, 'Private area');
+    assert.equal((await inspectPage({ url, allowPrivateNetwork: true })).title, 'Login', 'control: without the cookies');
+  } finally {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+    await rm(directory, { recursive: true, force: true });
+  }
+});

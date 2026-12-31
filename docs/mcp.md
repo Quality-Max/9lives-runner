@@ -164,6 +164,13 @@ failure or a verified candidate that could not be saved or applied, returns
 `applied` means something was written. Heal calls run one at a time; a heal
 waiting for its turn can be cancelled.
 
+With `storage_state_path`, `scan_url` checks links only when `checks` names
+`links`. They are requested as the signed-in user and can change that
+account, so ask the person first. Otherwise `coverage` lists `links` as
+`not_run` with the reason; `coverage.complete` stays `true`, because it
+covers the checks that ran. See
+[links of a signed-in page](scan.md#links-of-a-signed-in-page).
+
 `scan_url` and `inspect_page` are observations of one cold page load, not
 authorization to change a site and not field data. They run in the same Node
 helper as [`9l scan` and `9l inspect`](cli.md), with the project's Playwright

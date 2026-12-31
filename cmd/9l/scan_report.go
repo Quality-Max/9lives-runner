@@ -116,7 +116,7 @@ func (d scanDecision) limitations(scope scanresult.Scope, coverage scanresult.Co
 		case scanresult.Unfinished:
 			lines = append(lines, check.Check+": incomplete, "+check.Reason)
 		case scanresult.NotRun:
-			lines = append(lines, check.Check+": not run")
+			lines = append(lines, check.Check+": not run, "+check.Reason)
 		}
 		for _, limit := range check.Limits {
 			lines = append(lines, check.Check+": "+limit)

@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.BENIGN_ABORT_MESSAGE = exports.SUPPORTED_CHECKS = void 0;
 exports.resolveChecks = resolveChecks;
+exports.sessionLinksExcluded = sessionLinksExcluded;
 exports.checkForCategory = checkForCategory;
 exports.isBenignNavigationAbort = isBenignNavigationAbort;
 exports.isPageWideFinding = isPageWideFinding;
@@ -60,6 +61,18 @@ function resolveChecks(requested) {
         throw new Error(`Unknown scan check(s): ${unknown.join(', ')}. Supported checks: ${exports.SUPPORTED_CHECKS.join(', ')}.`);
     }
     return new Set(normalized);
+}
+/** The reason a scan with a session leaves links out; cmd/9l/scan_evidence.go knows it. */
+const SESSION_LINKS_REASON = 'links with a storage state run only when named in checks';
+/**
+ * Whether links are left out because the scan has a stored session.
+ *
+ * A same-origin link is requested as the signed-in user, and no address shows
+ * whether a GET changes data or signs out. A default scan therefore requests
+ * none; naming `links` in the checks is the consent to do so.
+ */
+function sessionLinksExcluded(args) {
+    return Boolean(args.storageStatePath) && !(args.checks ?? []).some((check) => check.trim().toLowerCase() === 'links');
 }
 /** The check that produces findings of this category. */
 function checkForCategory(category) {
@@ -337,7 +350,7 @@ async function scanUrl(args, screenshotFile) {
             }, targetUrl));
             findings.push(...links.findings);
             return links.coverage;
-        }, args.maxLinks === 0 ? 'max_links is 0' : undefined);
+        }, args.maxLinks === 0 ? 'max_links is 0' : sessionLinksExcluded(args) ? SESSION_LINKS_REASON : undefined);
         await recorder.run('accessibility', async () => {
             const a11yIssues = await page.evaluate(() => {
                 const issues = [];
@@ -786,8 +799,13 @@ async function checkLinks(baseUrl, hrefs, maxLinks, allowPrivateNetwork, private
         limits.push(`${unanswered} gave no HTTP answer and are reported as findings`);
     return { findings, coverage: { total: all.length, examined: unique.length, ...(limits.length > 0 ? { limits } : {}) } };
 }
-const STATE_CHANGING_LINK = /(?:^|[/_.?=&-])(?:log-?out|log_out|log-?off|sign-?out|sign_out|delete|destroy|remove|unsubscribe|revoke|deactivate|disable)(?:$|[/_.?=&-])/i;
-/** Whether a same-origin link's path or query names a sign-out or a data change. */
+// Names that are unlikely in the address of an ordinary page match as any word of it.
+const STATE_CHANGING_LINK = /(?:^|[/_.?=&-])(?:log-?out|log_out|log-?off|log_off|sign-?out|sign_out|sign-?off|sign_off|end-?session|end_session|delete|destroy|remove|unsubscribe|revoke|deactivate|disable)(?:$|[/_.?=&-])/i;
+// Names that also occur in titles ("/blog/product-update") match only as a
+// whole path segment, a parameter name or a parameter value.
+const STATE_CHANGING_ACTION = /(?:^|[/?=&])(?:update|cancel|approve|reject|purge|erase|terminate|reset)(?:$|[/.?=&])/i;
+/** Whether a same-origin link's path or query names a sign-out or a data
+ * change. A name is a heuristic: an endpoint with a neutral one is not recognised. */
 function looksStateChanging(url) {
     let target = `${url.pathname}${url.search}`;
     try {
@@ -796,7 +814,9 @@ function looksStateChanging(url) {
     catch {
         // Keep the encoded form; a malformed escape cannot hide a keyword that matters.
     }
-    return STATE_CHANGING_LINK.test(target);
+    // deleteAccount and logoutUser name the same actions as delete-account and logout-user.
+    const words = target.replace(/([a-z0-9])([A-Z])/g, '$1-$2');
+    return [target, words].some((text) => STATE_CHANGING_LINK.test(text)) || STATE_CHANGING_ACTION.test(target);
 }
 async function withConcurrency(items, limit, worker) {
     let next = 0;

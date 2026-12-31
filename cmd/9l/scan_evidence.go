@@ -337,8 +337,9 @@ var coverageLimit = regexp.MustCompile(`^(?:` + strings.Join([]string{
 }, "|") + `)$`)
 
 const (
-	excludedReason = "max_links is 0"
-	unknownLimit   = "a limit applied that this 9l does not recognize"
+	excludedReason     = "max_links is 0"
+	sessionLinksReason = "links with a storage state run only when named in checks"
+	unknownLimit       = "a limit applied that this 9l does not recognize"
 )
 
 // safeCoverage returns a result whose reasons and limits are only those the
@@ -363,7 +364,9 @@ func safeCoverage(result json.RawMessage) (json.RawMessage, scanresult.Coverage,
 		case scanresult.Unfinished:
 			reason = safeCoverageReason(reason)
 		case scanresult.NotRun:
-			reason = excludedReason
+			if reason != sessionLinksReason {
+				reason = excludedReason
+			}
 		}
 		withheld = withheld || reason != check.Reason
 		check.Reason = reason
