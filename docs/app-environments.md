@@ -282,8 +282,10 @@ ready.
 ```
 
 This needs Docker Engine 28 or later behind a local Unix socket, `buildx`,
-and a daemon that can limit memory, swap, CPU and processes. It is
-qualified on one Mac with Docker Desktop. Windows is not supported.
+and a daemon that can limit memory, swap, CPU and processes. The Docker and
+Playwright lifecycle tests passed on one arm64 Mac with Docker Desktop
+(Engine 29.7.2) and on a clean Ubuntu 26.04 GitHub Actions runner.
+Engine 28 has not been tested separately. Windows is not supported.
 
 **Approval.** The first `approve` prints the services, commands, literal
 values, secret names, limits and uncommitted inputs, and exits 3. The second

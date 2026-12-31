@@ -233,6 +233,42 @@ func TestNothingRunsWithoutACurrentApproval(t *testing.T) {
 	})
 }
 
+func TestStateCannotBeInsideAnAliasedCheckout(t *testing.T) {
+	needsHost(t)
+	dir := shop(t)
+	parent := t.TempDir()
+	link := filepath.Join(parent, "checkout")
+	if err := os.Symlink(dir, link); err != nil {
+		t.Fatal(err)
+	}
+	d := newDaemon(t)
+	engine := openEngine(t, filepath.Join(dir, "nested", "state"), d.run)
+	if _, err := engine.Review(context.Background(), Source{link, recipeFile}); code(err) != "state-in-checkout" {
+		t.Fatalf("checkout through a link: %v", err)
+	}
+	if len(d.calls) != 0 {
+		t.Fatal("review contacted Docker")
+	}
+
+	// A link destination can also use another spelling on a case-insensitive volume.
+	real := filepath.Join(parent, "Work")
+	alias := filepath.Join(parent, "work")
+	state := filepath.Join(real, "nested", "state")
+	if err := os.MkdirAll(state, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	s := store{path: state}
+	if err := os.Mkdir(alias, 0o700); errors.Is(err, os.ErrExist) {
+		if err := s.outside(alias); code(err) != "state-in-checkout" {
+			t.Fatalf("different spellings of one directory: %v", err)
+		}
+	} else if err != nil {
+		t.Fatal(err)
+	} else if err := s.outside(alias); err != nil {
+		t.Fatalf("distinct directories on a case-sensitive volume: %v", err)
+	}
+}
+
 func TestUnsupportedRequestsAreRefusedBeforeAnythingRuns(t *testing.T) {
 	t.Parallel()
 	needsHost(t)

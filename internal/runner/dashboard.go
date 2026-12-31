@@ -217,6 +217,8 @@ func dashboardIdentityMatches(status RunStatus) bool {
 // agree with the plan and with each other. The plan must be the caller's own,
 // not one that came with the summary.
 func (summary RunSummary) ProvesPass(plan Plan) bool {
+	// dashboardIdentityMatches consumes each planned job exactly once for
+	// a passing run. The checks below additionally require a pass for each.
 	if summary.Outcome != OutcomePassed || len(plan.Jobs) == 0 ||
 		!dashboardIdentityMatches(RunStatus{RunID: plan.RunID, Plan: &plan, Result: &summary}) {
 		return false

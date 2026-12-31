@@ -70,6 +70,23 @@ func TestSmokeEvidenceMustProveThePass(t *testing.T) {
 	if !fresh().ProvesPass(plan) {
 		t.Fatal("the stored genuine result is refused")
 	}
+	t.Run("a missing job despite passing totals", func(t *testing.T) {
+		two := plan
+		second := plan.Jobs[0]
+		second.ID = "job-002"
+		two.Jobs = []runner.Job{plan.Jobs[0], second}
+		summary := fresh()
+		summary.PlannedJobs, summary.Passed = 2, 2
+		if summary.ProvesPass(two) {
+			t.Fatal("one receipt proved that two jobs passed")
+		}
+		receipt := summary.Receipts[0]
+		receipt.JobID, receipt.AttemptID = second.ID, second.ID+"-attempt-001"
+		summary.Receipts = append(summary.Receipts, receipt)
+		if !summary.ProvesPass(two) {
+			t.Fatal("matching receipts for both jobs were refused")
+		}
+	})
 	for name, edit := range map[string]func(*runner.RunSummary, *runner.Receipt){
 		"summary version":     func(s *runner.RunSummary, _ *runner.Receipt) { s.Version++ },
 		"summary run":         func(s *runner.RunSummary, _ *runner.Receipt) { s.RunID = "other" },

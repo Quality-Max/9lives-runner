@@ -77,15 +77,31 @@ func openStore(path string) (*store, error) {
 func (s *store) close() { _ = s.root.Close() }
 
 // outside refuses a state directory the repository could write or commit.
+// Compare directory identities. Even after resolving links, two spellings of
+// a directory can differ on a case-insensitive file system.
 func (s *store) outside(checkout string) error {
+	top, err := os.Stat(checkout)
+	if err != nil || !top.IsDir() {
+		return problem("source-unavailable", "the checkout cannot be read")
+	}
 	state, err := filepath.EvalSymlinks(s.path)
 	if err != nil {
 		return problem("state-unavailable", "the state directory cannot be resolved")
 	}
-	if relative, err := filepath.Rel(checkout, state); err != nil || filepath.IsLocal(relative) {
-		return problem("state-in-checkout", "the state directory must be outside the checkout it holds approvals for")
+	for {
+		dir, err := os.Stat(state)
+		if err != nil || !dir.IsDir() {
+			return problem("state-unavailable", "the state directory cannot be resolved")
+		}
+		if os.SameFile(top, dir) {
+			return problem("state-in-checkout", "the state directory must be outside the checkout it holds approvals for")
+		}
+		parent := filepath.Dir(state)
+		if parent == state {
+			return nil
+		}
+		state = parent
 	}
-	return nil
 }
 
 // approval and saveApproval keep the latest decision per checkout and recipe.
