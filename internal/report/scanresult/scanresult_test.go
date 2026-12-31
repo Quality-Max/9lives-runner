@@ -34,7 +34,7 @@ func TestRulesMatchTheBrowserChecks(t *testing.T) {
 const document = `{"version":1,"tool":{"name":"9l","version":"1.0.0","browserCheckProtocol":1},` +
 	`"verdict":"FAIL","policy":{"failOnNew":true,"newFindings":1,"violations":["a1"]},"verdictReasons":["1 new finding(s) since baseline"],` +
 	`"summary":{"checks":{"requested":1,"completed":1,"incomplete":0,"notRun":0},"findings":{"total":1,"new":1,"accepted":0,"fixed":1,"notCompared":0}},` +
-	`"limitations":["one page load"],"scope":{"viewport":{"width":1366,"height":900},"maxLinks":50,"authenticated":false,"compared":true},` +
+	`"limitations":["one page load"],"scope":{"viewport":{"width":1366,"height":900},"maxLinks":50,"storageStateProvided":false,"baselineProvided":true},` +
 	`"url":"https://example.com/","score":96,"checks":["seo"],` +
 	`"coverage":{"complete":true,"page":{"served":true,"httpStatus":200,"loaded":true,"networkIdle":true},"checks":[{"check":"seo","status":"completed"}]},` +
 	`"findingCount":1,"findings":[{"severity":"low","category":"seo","rule":"seo/title","message":"m","id":"a1"}],` +

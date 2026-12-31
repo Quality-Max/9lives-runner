@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"path/filepath"
 	"slices"
 
 	"github.com/Quality-Max/9lives-runner/internal/browsercheck"
@@ -40,10 +39,10 @@ const (
 // scope states what was asked for, with the defaults filled in.
 func (a scanArguments) scope() scanresult.Scope {
 	scope := scanresult.Scope{
-		Viewport:      scanresult.Viewport{Width: defaultViewportWidth, Height: defaultViewportHeight},
-		MaxLinks:      50,
-		Authenticated: a.StorageStatePath != "",
-		Compared:      len(a.Baseline) > 0,
+		Viewport:             scanresult.Viewport{Width: defaultViewportWidth, Height: defaultViewportHeight},
+		MaxLinks:             50,
+		StorageStateProvided: a.StorageStatePath != "",
+		BaselineProvided:     len(a.Baseline) > 0,
 	}
 	if a.Viewport != nil {
 		scope.Viewport = scanresult.Viewport{Width: a.Viewport.Width, Height: a.Viewport.Height}
@@ -58,30 +57,50 @@ func (a scanArguments) scope() scanresult.Scope {
 	return scope
 }
 
-func (d scanDecision) header(scope scanresult.Scope, checks []scanresult.Check, findings *scanresult.FindingCounts) scanHeader {
+func (d scanDecision) header(scope scanresult.Scope, coverage scanresult.Coverage, findings *scanresult.FindingCounts) scanHeader {
 	return scanHeader{
 		Version:     scanresult.Version,
 		Tool:        scanresult.Tool{Name: "9l", Version: version, BrowserCheckProtocol: browsercheck.ProtocolVersion},
 		Decision:    d.Decision,
-		Summary:     scanresult.Summary{Checks: scanresult.CountChecks(checks), Findings: findings},
-		Limitations: d.limitations(checks, findings),
+		Summary:     scanresult.Summary{Checks: scanresult.CountChecks(coverage.Checks), Findings: findings},
+		Limitations: d.limitations(scope, coverage, findings),
 		Scope:       scope,
 	}
 }
 
 // limitations say what the result does not establish, whatever its verdict.
-func (d scanDecision) limitations(checks []scanresult.Check, findings *scanresult.FindingCounts) []string {
-	lines := []string{"one cold page load in Chromium was observed; other pages, states and interactions were not"}
+// It claims an observation only when the coverage states one: an option such
+// as --storage-state says what was asked for, not what happened.
+func (d scanDecision) limitations(scope scanresult.Scope, coverage scanresult.Coverage, findings *scanresult.FindingCounts) []string {
+	var lines []string
+	switch page := coverage.Page; {
+	case findings == nil:
+		lines = append(lines, "the scan gave no usable result, so nothing is known about the page")
+	case page.HTTPStatus == nil:
+		lines = append(lines, "the page load returned no response, so the requested page was not observed")
+	case !page.Served:
+		lines = append(lines, fmt.Sprintf("the target answered HTTP %d, so the requested page was not observed", *page.HTTPStatus))
+	case !page.Loaded:
+		lines = append(lines, "one cold page load in Chromium was started and did not finish; other pages, states and interactions were not observed")
+	default:
+		lines = append(lines, "one cold page load in Chromium was observed; other pages, states and interactions were not")
+	}
+	if scope.StorageStateProvided {
+		lines = append(lines, "a storage state was provided; the scan does not check whether it signed in")
+	}
+	if scope.BaselineProvided && (findings == nil || findings.New == nil) {
+		lines = append(lines, "a baseline was provided, but nothing was compared with it")
+	}
 	if findings == nil {
-		return append(lines, "the scan gave no usable result, so nothing is known about the page")
+		return lines
 	}
 	if d.Policy.FailOn == "" && !d.Policy.FailOnNew {
 		lines = append(lines, "no policy was set, so findings were not judged")
 	}
-	for _, check := range checks {
+	for _, check := range coverage.Checks {
 		switch check.Status {
 		case scanresult.Unfinished:
-			lines = append(lines, check.Check+": incomplete, "+safeCoverageReason(check.Reason))
+			lines = append(lines, check.Check+": incomplete, "+check.Reason)
 		case scanresult.NotRun:
 			lines = append(lines, check.Check+": not run")
 		}
@@ -97,17 +116,22 @@ func (d scanDecision) limitations(checks []scanresult.Check, findings *scanresul
 
 // document joins the decision and the helper's result, and reads the outcome
 // back as the published contract. It fails when the result does not have that
-// shape; nothing in it is then reported.
-func (d scanDecision) document(scope scanresult.Scope, result json.RawMessage) (scanresult.Document, json.RawMessage, error) {
+// shape; nothing in it is then reported. The returned response has the joined
+// JSON, and text without the reasons and limits that are not repeated.
+func (d scanDecision) document(scope scanresult.Scope, response browsercheck.Response) (scanresult.Document, browsercheck.Response, error) {
+	none := browsercheck.Response{}
+	result, coverage, withheld, err := safeCoverage(response.Result)
+	if err != nil {
+		return scanresult.Document{}, none, err
+	}
 	var seen struct {
-		Coverage scanresult.Coverage `json:"coverage"`
-		Findings []json.RawMessage   `json:"findings"`
+		Findings []json.RawMessage `json:"findings"`
 		Delta    *struct {
 			New, Unchanged, Fixed, NotCompared []json.RawMessage
 		} `json:"delta"`
 	}
 	if err := json.Unmarshal(result, &seen); err != nil {
-		return scanresult.Document{}, nil, err
+		return scanresult.Document{}, none, err
 	}
 	counts := &scanresult.FindingCounts{Total: len(seen.Findings)}
 	if seen.Delta != nil {
@@ -115,17 +139,19 @@ func (d scanDecision) document(scope scanresult.Scope, result json.RawMessage) (
 		counts.New, counts.Accepted = number(seen.Delta.New), number(seen.Delta.Unchanged)
 		counts.Fixed, counts.NotCompared = number(seen.Delta.Fixed), number(seen.Delta.NotCompared)
 	}
-	joined, err := joinObjects(d.header(scope, seen.Coverage.Checks, counts), result)
+	joined, err := joinObjects(d.header(scope, coverage, counts), result)
 	if err != nil {
-		return scanresult.Document{}, nil, err
+		return scanresult.Document{}, none, err
 	}
 	document, err := scanresult.Decode(joined)
-	for index := range document.Coverage.Checks {
-		if check := &document.Coverage.Checks[index]; check.Status == scanresult.Unfinished {
-			check.Reason = safeCoverageReason(check.Reason)
-		}
+	if err != nil {
+		return scanresult.Document{}, none, err
 	}
-	return document, joined, err
+	text := response.Text
+	if withheld {
+		text = coverageText(text, coverage)
+	}
+	return document, browsercheck.Response{Result: joined, Text: text}, nil
 }
 
 // emptyDocument stands in for the result of a scan that produced none, or one
@@ -137,7 +163,7 @@ func (d scanDecision) emptyDocument(scope scanresult.Scope, target string) (scan
 	for _, check := range d.required {
 		coverage.Checks = append(coverage.Checks, scanresult.Check{Check: check, Status: scanresult.Unfinished, Reason: "the scan produced no usable result"})
 	}
-	header := d.header(scope, coverage.Checks, nil)
+	header := d.header(scope, coverage, nil)
 	document := scanresult.Document{Version: header.Version, Tool: header.Tool, Decision: header.Decision, Summary: header.Summary,
 		Limitations: header.Limitations, Scope: header.Scope, URL: displayURL(target), Checks: d.required, Coverage: coverage}
 	raw, _ := json.Marshal(document)
@@ -175,17 +201,33 @@ func (s *scanFiles) add(option, noun, path string, asked bool, render func(scanr
 	if !asked {
 		return nil
 	}
-	file, err := newReportFile(option, noun, ".scan-*", 0o644, path)
+	// The report can quote a page only the storage state may see.
+	file, err := newReportFile(option, noun, ".scan-*", 0o600, path)
 	if err == nil {
 		s.files = append(s.files, scanFile{file, render})
 	}
 	return err
 }
 
-// newScanFiles reads --json, --junit and --sarif. They must name different
-// files, and only --json may name the baseline, which it can replace.
-func newScanFiles(paths map[string]string, asked map[string]bool, out, baseline string) (scanFiles, error) {
+// scanPaths are the other files a scan command names.
+type scanPaths struct {
+	out, baseline, storageState string
+	// outJSON says --out gets the JSON result, which can be a baseline.
+	outJSON bool
+}
+
+// newScanFiles reads --json, --junit and --sarif, and checks them and --out
+// before anything is written. They must name different files, none may name the
+// storage state, and only a JSON result may replace the baseline.
+func newScanFiles(paths map[string]string, asked map[string]bool, other scanPaths) (scanFiles, error) {
 	var files scanFiles
+	out, baseline := other.out, other.baseline
+	if out != "" && other.storageState != "" && samePath(out, other.storageState) {
+		return files, errors.New("--out names the storage state")
+	}
+	if out != "" && !other.outJSON && baseline != "" && samePath(out, baseline) {
+		return files, errors.New("--out names the baseline, which only --format json can replace")
+	}
 	for _, each := range []struct {
 		name, noun string
 		render     func(scanresult.Document, json.RawMessage) ([]byte, error)
@@ -201,10 +243,13 @@ func newScanFiles(paths map[string]string, asked map[string]bool, out, baseline 
 		}
 	}
 	for index, file := range files.files {
-		for _, other := range files.files[:index] {
-			if samePath(file.path, other.path) {
-				return files, errors.New(other.option + " and " + file.option + " name the same file")
+		for _, earlier := range files.files[:index] {
+			if samePath(file.path, earlier.path) {
+				return files, errors.New(earlier.option + " and " + file.option + " name the same file")
 			}
+		}
+		if other.storageState != "" && samePath(file.path, other.storageState) {
+			return files, errors.New(file.option + " names the storage state")
 		}
 		if out != "" && samePath(file.path, out) {
 			return files, errors.New("--out and " + file.option + " name the same file")
@@ -241,21 +286,4 @@ func (s scanFiles) write(decision scanDecision, document scanresult.Document, ra
 		code = file.finished(err, code, errOut)
 	}
 	return code
-}
-
-// samePath reports whether two paths name one file, which need not exist yet.
-func samePath(a, b string) bool {
-	if sameFile(a, b) {
-		return true
-	}
-	resolve := func(path string) string {
-		if absolute, err := filepath.Abs(path); err == nil {
-			path = absolute
-		}
-		if directory, err := filepath.EvalSymlinks(filepath.Dir(path)); err == nil {
-			path = filepath.Join(directory, filepath.Base(path))
-		}
-		return path
-	}
-	return resolve(a) == resolve(b)
 }

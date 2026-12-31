@@ -103,10 +103,11 @@ type Scope struct {
 	MaxLinks int      `json:"maxLinks"`
 	// WeightBudget holds only the limits the caller set.
 	WeightBudget map[string]int `json:"weightBudget,omitempty"`
-	// Authenticated is true when the page was loaded with a storage state.
-	Authenticated bool `json:"authenticated"`
-	// Compared is true when a baseline was given.
-	Compared bool `json:"compared"`
+	// StorageStateProvided says a storage state was given, not that it was
+	// loaded or that the page accepted it.
+	StorageStateProvided bool `json:"storageStateProvided"`
+	// BaselineProvided says a baseline was given; Delta holds a comparison.
+	BaselineProvided bool `json:"baselineProvided"`
 }
 
 type Viewport struct {

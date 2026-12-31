@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Quality-Max/9lives-runner/internal/browsercheck"
 	"github.com/Quality-Max/9lives-runner/internal/contracttest"
 	"github.com/Quality-Max/9lives-runner/internal/report/junit"
 	"github.com/Quality-Max/9lives-runner/internal/report/sarif"
@@ -268,11 +269,11 @@ func failedScan(t *testing.T, result string) (scanresult.Document, json.RawMessa
 	t.Helper()
 	result = strings.ReplaceAll(result, `"category":"seo",`, `"category":"seo","rule":"seo/title",`)
 	decision := decideScan(scanPolicy{FailOnNew: true}, []string{"seo", "links"}, false, json.RawMessage(result))
-	document, raw, err := decision.document(scanArguments{Baseline: json.RawMessage(`{}`)}.scope(), json.RawMessage(result))
+	document, response, err := decision.document(scanArguments{Baseline: json.RawMessage(`{}`)}.scope(), browsercheck.Response{Result: json.RawMessage(result)})
 	if err != nil || document.Verdict != scanFail {
 		t.Fatalf("%v: %+v", err, decision)
 	}
-	return document, raw
+	return document, response.Result
 }
 
 func TestScanSchemasRefuseInvalidDocuments(t *testing.T) {
@@ -448,7 +449,7 @@ func TestScanScopeStatesTheHelperDefaults(t *testing.T) {
 	}
 	limit, bytesLimit := 7, 1000
 	scope := scanArguments{MaxLinks: &limit, WeightBudget: &weightBudget{TotalBytes: &bytesLimit}, pageArguments: pageArguments{Viewport: &browserViewport{Width: 390, Height: 844}, StorageStatePath: "state.json"}}.scope()
-	if scope.MaxLinks != 7 || scope.Viewport.Width != 390 || !scope.Authenticated || scope.Compared || fmt.Sprint(scope.WeightBudget) != "map[total_bytes:1000]" {
+	if scope.MaxLinks != 7 || scope.Viewport.Width != 390 || !scope.StorageStateProvided || scope.BaselineProvided || fmt.Sprint(scope.WeightBudget) != "map[total_bytes:1000]" {
 		t.Fatalf("%+v", scope)
 	}
 }

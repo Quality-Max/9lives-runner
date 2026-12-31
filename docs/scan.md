@@ -143,12 +143,26 @@ The JSON result is the contract
 are rendered from it. Beside the verdict, coverage and findings it has:
 
 - `tool`: the `9l` version and the browser helper's protocol version;
-- `scope`: viewport, link limit, weight budget, and whether the page was
-  loaded with a storage state or compared with a baseline;
+- `scope`: what was asked for: viewport, link limit, weight budget, and
+  whether a storage state (`storageStateProvided`) or a baseline
+  (`baselineProvided`) was given. Neither says that a login or a comparison
+  succeeded; a comparison that took place is in `delta`;
 - `summary`: how many checks completed, did not finish or were not run, and
   how many findings are new, accepted, fixed or not compared;
 - `policy.violations`: the `id` of each finding that breaks a policy;
-- `limitations`: what the result does not establish, in words.
+- `limitations`: what the result does not establish, in words. It says that
+  a page load was observed only when the page was served and loaded.
+
+The report files and `--out` must name different files. None may name the
+`--storage-state` file, and only a JSON result may replace the baseline
+(`--format json --out` or `--json`). Links, `..` and directories that do not
+exist yet are resolved first, and a conflict exits 2 before anything is
+written or a browser starts. New files are readable by their owner only (mode
+0600). `--json`, `--junit` and `--sarif` always replace the file with such a
+file, while `--out` keeps the mode of an existing one.
+
+A `reason` or `limits` text that this `9l` does not know is replaced in every
+format, because it could quote an error message.
 
 Every finding has a `rule`, the kind of problem, such as
 `security_headers/content-security-policy`. It is the same on every page. The

@@ -632,7 +632,10 @@
   finding, filtered by `--min-severity`), and `--out` writes the report to a
   file. `--json`, `--junit` and `--sarif <file>` also write the versioned
   JSON result, a JUnit XML report and a SARIF 2.1.0 log of the same page load;
-  see [reports for CI](scan.md#reports-for-ci). They must name different files.
+  see [reports for CI](scan.md#reports-for-ci). They must name different files,
+  and neither they nor `--out` may name the `--storage-state` file, also
+  through a link. Only a JSON result may replace the baseline. New files get
+  mode 0600.
   A path that cannot be used exits 2 before a browser starts, and a file that
   cannot be written afterwards turns exit 0 into 3.
   `--baseline <previous.json>` adds the new, fixed and unchanged

@@ -305,14 +305,14 @@
     "Scope": {
       "additionalProperties": false,
       "properties": {
-        "authenticated": {
-          "type": "boolean"
-        },
-        "compared": {
+        "baselineProvided": {
           "type": "boolean"
         },
         "maxLinks": {
           "type": "integer"
+        },
+        "storageStateProvided": {
+          "type": "boolean"
         },
         "viewport": {
           "$ref": "#/$defs/Viewport"
@@ -327,8 +327,8 @@
       "required": [
         "viewport",
         "maxLinks",
-        "authenticated",
-        "compared"
+        "storageStateProvided",
+        "baselineProvided"
       ],
       "type": "object"
     },

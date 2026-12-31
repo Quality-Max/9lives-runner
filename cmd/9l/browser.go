@@ -359,7 +359,8 @@ func scanCommand(args []string, out, errOut io.Writer) int {
 		fmt.Fprintln(errOut, "9l: --fail-on must be one of "+strings.Join(severities, ", "))
 		return exitUsage
 	}
-	files, err := newScanFiles(map[string]string{"json": *jsonPath, "junit": *junitPath, "sarif": *sarifPath}, set, *outPath, *baseline)
+	files, err := newScanFiles(map[string]string{"json": *jsonPath, "junit": *junitPath, "sarif": *sarifPath}, set,
+		scanPaths{out: *outPath, baseline: *baseline, storageState: *page.storageState, outJSON: *format == "json"})
 	if err != nil {
 		fmt.Fprintln(errOut, "9l:", err)
 		return exitUsage
@@ -415,9 +416,8 @@ func scanCommand(args []string, out, errOut io.Writer) int {
 	scope := scan.scope()
 	var document scanresult.Document
 	if decision.usable {
-		var raw json.RawMessage
-		if document, raw, err = decision.document(scope, response.Result); err == nil {
-			response = browsercheck.Response{Result: raw, Text: decision.annotate(response.Text, *format)}
+		if document, response, err = decision.document(scope, response); err == nil {
+			response.Text = decision.annotate(response.Text, *format)
 		} else {
 			decision = incompleteScan(policy, required, errScanEvidence.Error())
 		}
@@ -427,7 +427,7 @@ func scanCommand(args []string, out, errOut io.Writer) int {
 		response.Text = decision.emptyReport(fs.Arg(0), *format)
 	}
 	code := files.write(decision, document, response.Result, *baseline, errOut)
-	if !decision.complete && *outPath != "" && *baseline != "" && sameFile(*outPath, *baseline) {
+	if !decision.complete && *outPath != "" && *baseline != "" && samePath(*outPath, *baseline) {
 		fmt.Fprintln(errOut, "9l: --out names the baseline, which an incomplete scan does not replace")
 	} else if writeReport(response, *format == "json", *outPath, out, errOut) != nil {
 		return exitIncomplete
@@ -661,7 +661,9 @@ func writeReport(response browsercheck.Response, asJSON bool, outPath string, ou
 		_, err := io.WriteString(out, text)
 		return err
 	}
-	if err := os.WriteFile(outPath, []byte(text), 0o644); err != nil {
+	// A new file is private: the report can quote a page behind a login. An
+	// existing file keeps its mode.
+	if err := os.WriteFile(outPath, []byte(text), 0o600); err != nil {
 		fmt.Fprintln(errOut, "9l: report could not be written:", outPath)
 		return err
 	}
