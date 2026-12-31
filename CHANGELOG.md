@@ -253,6 +253,9 @@ SDK versions.
 - `--keep-attachments` applies its limits of 32 MiB per file and 128 MiB per
   attempt to the redacted copy too. Redaction can lengthen text, so a copy
   could exceed them. Such an attachment stays a reference.
+- `9l meter run` and `9l meter mcp` pass on an interrupt or a termination
+  request that arrives while the command is starting. It ended the wrapper
+  and left the command running.
 - The line for `skippedAfterAssertions` no longer says that the test body ran.
   A passed assertion step can come from a hook or fixture.
 - When `links` is named for a scan with a session, `9l scan` also skips links whose
