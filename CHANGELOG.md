@@ -25,6 +25,12 @@ SDK versions.
   server that answers `initialize` and `tools/list`. Neither the entry nor the
   launcher is published. See
   [MCP Registry entry](docs/releases.md#mcp-registry-entry) (#114).
+- A manual, opt-in [adoption scorecard](docs/adoption-scorecard.md) for
+  maintainers defines cohort denominators and consent, proposes draft retention
+  limits for approval, and counts useful scans apart from useful runs.
+  `scripts/adoption-scorecard.cjs` prints aggregate counts from a local file.
+  It ships with invented demonstration data only. 9lives collects and sends
+  nothing for it (#96).
 - Native iOS drivers expose `agentTimings()` for the start of `xcodebuild`,
   runner installation and launch observations, connection and identification.
   The iOS smoke prints these milestones to show how far startup progressed
