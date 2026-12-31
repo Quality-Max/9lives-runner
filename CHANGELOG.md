@@ -205,6 +205,12 @@ SDK versions.
 
 ### Fixed
 
+- `9l-prepare-biometric-avd` stops as soon as its emulator exits or fails to
+  start, instead of polling for the full boot limit, and that limit is now
+  elapsed time even when a device command hangs. It sends no further command
+  to a port whose emulator is gone.
+- Android gesture diagnostics no longer give a failed tap, fill, submit or
+  scroll the coordinates of an earlier `tapAt()`.
 - With `--sdk`, a declared `test.fail('title', ...)`, a suite-level
   `test.fail()` and `test.fail(true)` are no longer counted in
   `runtimeExpectedFailures`. Playwright keeps them as annotations until the
