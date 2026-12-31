@@ -2,8 +2,10 @@ package localenv
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -75,7 +77,7 @@ func (e *Engine) Start(ctx context.Context, source Source, restart string) (appe
 	}
 	defer lease.Close()
 	if restart != "" {
-		previous, err := entry.environment()
+		previous, err := e.cleared(ctx, docker, entry)
 		if err != nil {
 			return none, err
 		}
@@ -92,6 +94,22 @@ func (e *Engine) Start(ctx context.Context, source Source, restart string) (appe
 		origins: map[string]string{}, probes: map[string]string{},
 	}
 	return s.start(ctx)
+}
+
+// cleared deletes what earlier generations of a stopped environment still own
+// and returns its record. A restart that cannot confirm this is refused.
+func (e *Engine) cleared(ctx context.Context, docker docker, entry *entry) (appenv.Environment, error) {
+	previous, err := entry.environment()
+	if err != nil || previous.State != appenv.StateStopped {
+		return previous, err // Restart refuses any other state
+	}
+	recipe, err := entry.recipe(previous)
+	if err != nil {
+		return previous, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(recipe.Limits.StopSeconds)*time.Second)
+	defer cancel()
+	return e.cleanup(ctx, docker, entry, recipe, false)
 }
 
 // secrets resolves the declared references from the operator's environment.
@@ -180,54 +198,69 @@ func (e *Engine) record(entry *entry, recipe appenv.Recipe, event appenv.Event) 
 	})
 }
 
-// owned lists every resource with this owner's label. An error means that
-// the listing is not complete.
-func (d docker) owned(ctx context.Context, owner string) ([]appenv.Resource, error) {
-	filter := "label=" + environmentLabel + "=" + owner
+// owned lists every resource that a generation of this environment up to last
+// labelled. One listing per kind covers any number of generations, so a late
+// resource of an earlier one stays visible for as long as the record exists.
+// The daemon filters by the label's name only; the value is compared here,
+// exactly. An error means that the listing is not complete.
+func (d docker) owned(ctx context.Context, id string, last int) ([]appenv.Resource, error) {
+	filter := "label=" + environmentLabel
+	// JSON keeps a label with a line break on one line.
+	label := ` {{json (.Label "` + environmentLabel + `")}}`
 	found := []appenv.Resource{}
 	for _, kind := range []struct {
 		kind appenv.ResourceKind
 		args []string
 	}{
-		{appenv.ResourceContainer, []string{"container", "ls", "--all", "--no-trunc", "--quiet", "--filter", filter}},
-		{appenv.ResourceVolume, []string{"volume", "ls", "--quiet", "--filter", filter}},
-		{appenv.ResourceNetwork, []string{"network", "ls", "--no-trunc", "--quiet", "--filter", filter}},
+		{appenv.ResourceContainer, []string{"container", "ls", "--all", "--no-trunc", "--filter", filter, "--format", "{{.ID}}" + label}},
+		{appenv.ResourceVolume, []string{"volume", "ls", "--filter", filter, "--format", "{{.Name}}" + label}},
+		{appenv.ResourceNetwork, []string{"network", "ls", "--no-trunc", "--filter", filter, "--format", "{{.ID}}" + label}},
 	} {
 		output, err := d(ctx, call{args: kind.args})
 		if err != nil {
 			return nil, err
 		}
-		for _, id := range lines(strings.TrimSpace(output)) {
-			found = append(found, appenv.Resource{Kind: kind.kind, ID: id})
+		for _, line := range lines(strings.TrimSpace(output)) {
+			resource, encoded, _ := strings.Cut(line, " ")
+			var owner string
+			if resource == "" || json.Unmarshal([]byte(encoded), &owner) != nil {
+				return nil, problem("docker-unavailable", "the daemon's listing cannot be read")
+			}
+			if ownedBy(owner, id, last) {
+				found = append(found, appenv.Resource{Kind: kind.kind, ID: resource})
+			}
 		}
 	}
 	return found, nil
 }
 
-// cleanup deletes what carries this owner's label until a listing is empty or
-// ctx ends, and records the last thing the daemon confirmed. Recorded IDs are
-// not deleted by themselves: everything this package creates is labelled, and
-// an edited record must not select somebody else's resource. uncertain means
-// that a create may still complete, so an empty listing proves nothing yet.
-func (e *Engine) cleanup(ctx context.Context, docker docker, entry *entry, recipe appenv.Recipe, uncertain bool) (appenv.Environment, error) {
-	current, err := entry.environment()
+// ownedBy reports whether owner is exactly the label of generation 1 to last
+// of the environment id.
+func ownedBy(owner, id string, last int) bool {
+	number, ok := strings.CutPrefix(owner, "9l-env-"+id+"-")
+	generation, err := strconv.Atoi(number)
+	return ok && err == nil && generation >= 1 && generation <= last &&
+		owner == appenv.Environment{ID: id, Generation: generation}.Owner()
+}
+
+// remove deletes what generations 1 to last own until a listing is empty or
+// ctx ends. It returns the last complete listing; listed is false without one.
+func (d docker) remove(ctx context.Context, id string, last int) (remaining []appenv.Resource, listed bool) {
+	remaining, err := d.owned(ctx, id, last)
 	if err != nil {
-		return current, err
+		return nil, false
 	}
-	owner := current.Owner()
-	remaining, err := docker.owned(ctx, owner)
-	listed := err == nil
 	// The daemon deletes in dependency order only.
 	remove := map[appenv.ResourceKind][]string{
 		appenv.ResourceContainer: {"container", "rm", "--force", "--volumes"},
 		appenv.ResourceVolume:    {"volume", "rm"},
 		appenv.ResourceNetwork:   {"network", "rm"},
 	}
-	for listed && len(remaining) > 0 && ctx.Err() == nil {
+	for len(remaining) > 0 && ctx.Err() == nil {
 		for _, resource := range remaining {
-			_, _ = docker(ctx, call{args: append(slices.Clone(remove[resource.Kind]), resource.ID)})
+			_, _ = d(ctx, call{args: append(slices.Clone(remove[resource.Kind]), resource.ID)})
 		}
-		again, err := docker.owned(ctx, owner)
+		again, err := d.owned(ctx, id, last)
 		if err != nil {
 			break // the previous, complete listing stands
 		}
@@ -238,16 +271,35 @@ func (e *Engine) cleanup(ctx context.Context, docker docker, entry *entry, recip
 			}
 		}
 	}
+	return remaining, true
+}
+
+func cleanupUnknown(id string) error {
+	return problem("cleanup-unknown", "deletion is not confirmed; run 9l env reconcile "+id)
+}
+
+// cleanup deletes what carries a label of this environment, of the current or
+// an earlier generation, and records the last thing the daemon confirmed. Recorded IDs are
+// not deleted by themselves: everything this package creates is labelled, and
+// an edited record must not select somebody else's resource. uncertain means
+// that a create may still complete, so an empty listing proves nothing yet.
+func (e *Engine) cleanup(ctx context.Context, docker docker, entry *entry, recipe appenv.Recipe, uncertain bool) (appenv.Environment, error) {
+	current, err := entry.environment()
+	if err != nil {
+		return current, err
+	}
+	remaining, listed := docker.remove(ctx, current.ID, current.Generation)
 	if uncertain && len(remaining) == 0 {
 		listed = false
 	}
-	unknown := problem("cleanup-unknown", "deletion is not confirmed; run 9l env reconcile "+current.ID)
+	unknown := cleanupUnknown(current.ID)
 	if !listed && current.State == appenv.StateStopped {
 		return current, unknown // an unanswered query withdraws nothing
 	}
 	event := appenv.Event{Type: appenv.EventCleanup, Listed: listed}
 	if listed {
-		event.Remaining = remaining
+		// A record holds no more; the state still says that something is left.
+		event.Remaining = remaining[:min(len(remaining), maxResources)]
 	}
 	next, err := e.record(entry, recipe, event)
 	if err != nil {
@@ -457,6 +509,16 @@ func (e *Engine) reconcile(ctx context.Context, id string) (appenv.Environment, 
 			return current, problem("docker-unavailable", "the daemon does not answer; nothing was changed")
 		}
 		if alive {
+			if current.Generation == 1 {
+				return current, nil
+			}
+			// Earlier generations were stopped, but a resource of theirs can
+			// still appear. The usable generation is not touched.
+			ctx, cancel := context.WithTimeout(ctx, time.Duration(recipe.Limits.StopSeconds)*time.Second)
+			defer cancel()
+			if remaining, listed := docker.remove(ctx, current.ID, current.Generation-1); !listed || len(remaining) > 0 {
+				return current, cleanupUnknown(current.ID)
+			}
 			return current, nil
 		}
 		if current, err = e.record(entry, recipe, appenv.Event{Type: appenv.EventFailed, Reason: appenv.ReasonServiceUnhealthy}); err != nil {
@@ -464,7 +526,7 @@ func (e *Engine) reconcile(ctx context.Context, id string) (appenv.Environment, 
 		}
 	case appenv.StateStopped:
 		// Something that appeared after the confirmation withdraws it.
-		late, err := docker.owned(ctx, current.Owner())
+		late, err := docker.owned(ctx, current.ID, current.Generation)
 		if err != nil {
 			return current, problem("docker-unavailable", "the daemon does not answer; nothing was changed")
 		}
@@ -474,7 +536,7 @@ func (e *Engine) reconcile(ctx context.Context, id string) (appenv.Environment, 
 			}
 			return current, nil
 		}
-		if current, err = e.record(entry, recipe, appenv.Event{Type: appenv.EventCleanup, Listed: true, Remaining: late}); err != nil {
+		if current, err = e.record(entry, recipe, appenv.Event{Type: appenv.EventCleanup, Listed: true, Remaining: late[:min(len(late), maxResources)]}); err != nil {
 			return current, err
 		}
 	}

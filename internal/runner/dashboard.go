@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -209,6 +210,40 @@ func dashboardIdentityMatches(status RunStatus) bool {
 	return result.Outcome != OutcomePassed || (result.Complete && len(jobs) == 0 &&
 		result.Passed+notSelected == len(plan.Jobs) && result.Partial == 0 && result.Failed == 0 && result.Canceled == 0 &&
 		result.TimedOut == 0 && result.Errors == 0 && classifyRun(*result, false) == OutcomePassed)
+}
+
+// ProvesPass reports whether the summary is complete evidence that every job
+// of plan ran and passed: its identities, times, counts and receipts must
+// agree with the plan and with each other. The plan must be the caller's own,
+// not one that came with the summary.
+func (summary RunSummary) ProvesPass(plan Plan) bool {
+	if summary.Outcome != OutcomePassed || len(plan.Jobs) == 0 ||
+		!dashboardIdentityMatches(RunStatus{RunID: plan.RunID, Plan: &plan, Result: &summary}) {
+		return false
+	}
+	jobs := map[string]Job{}
+	for _, job := range plan.Jobs {
+		jobs[job.ID] = job
+	}
+	for _, receipt := range summary.Receipts {
+		job := jobs[receipt.JobID]
+		if receipt.Version != ReceiptVersion || receipt.Status != StatusPassed || receipt.Adapter != job.Adapter || receipt.Target != job.Target ||
+			receipt.Attempt < 1 || receipt.AttemptID != fmt.Sprintf("%s-attempt-%03d", job.ID, receipt.Attempt) ||
+			receipt.Error != "" || receipt.ApprovalRefused {
+			return false
+		}
+		// ValidTests already compared the test list with these counts.
+		if validateValidation(Validation{
+			ExecutedTests: receipt.ExecutedTests, SkippedTests: receipt.SkippedTests, FailureCount: receipt.FailureCount,
+			NonGoalFailureCount: receipt.NonGoalFailureCount, PartialTests: receipt.PartialTests, FlakyTests: receipt.FlakyTests,
+			VerifiedAssertions: receipt.VerifiedAssertions, TargetAssertions: receipt.TargetAssertions,
+			ReportedAssertions: receipt.ReportedAssertions, PassedWithoutAssertions: receipt.PassedWithoutAssertions,
+			RuntimeExpectedFailures: receipt.RuntimeExpectedFailures, SkippedAfterAssertions: receipt.SkippedAfterAssertions,
+		}) != nil {
+			return false
+		}
+	}
+	return true
 }
 
 func dashboardPassingReceipt(receipt Receipt) bool {

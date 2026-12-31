@@ -68,12 +68,12 @@ func signIn(ctx context.Context, request smokeRequest) (runner.RunSummary, error
 	if body, _ := io.ReadAll(response.Body); !strings.Contains(string(body), "Welcome, robin") {
 		return smokeSummary(runner.OutcomeFailed, 1), nil
 	}
-	return smokeSummary(runner.OutcomePassed, 1), nil
+	return passingSmoke(request), nil
 }
 
 func nothingLeft(t *testing.T, engine *Engine, environment appenv.Environment) {
 	t.Helper()
-	if left, err := engine.docker.owned(context.Background(), environment.Owner()); err != nil || len(left) != 0 {
+	if left, err := engine.docker.owned(context.Background(), environment.ID, environment.Generation); err != nil || len(left) != 0 {
 		t.Errorf("left %v (%v)", left, err)
 	}
 }

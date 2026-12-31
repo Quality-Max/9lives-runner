@@ -79,18 +79,20 @@ func TestFailedStartsAreExplainedAndCleaned(t *testing.T) {
 			}
 		}},
 		{"smoke executes nothing", appenv.ReasonSmokeFailed, nil, func(e *Engine, _ *daemon) {
-			e.smoke = func(context.Context, smokeRequest) (runner.RunSummary, error) {
-				return smokeSummary(runner.OutcomePassed, 0), nil
+			e.smoke = func(_ context.Context, request smokeRequest) (runner.RunSummary, error) {
+				summary := passingSmoke(request)
+				summary.Receipts[0].ExecutedTests = 0
+				return summary, nil
 			}
 		}},
 		{"service dies in the smoke", appenv.ReasonServiceUnhealthy, nil, func(e *Engine, d *daemon) {
-			e.smoke = func(context.Context, smokeRequest) (runner.RunSummary, error) {
+			e.smoke = func(_ context.Context, request smokeRequest) (runner.RunSummary, error) {
 				d.mu.Lock()
 				defer d.mu.Unlock()
 				for _, o := range d.objects {
 					o.running = false
 				}
-				return smokeSummary(runner.OutcomePassed, 1), nil
+				return passingSmoke(request), nil
 			}
 		}},
 	} {
@@ -128,9 +130,9 @@ func TestFailedStartsAreExplainedAndCleaned(t *testing.T) {
 func TestSmokeFilesMustStayTheApprovedOnes(t *testing.T) {
 	t.Parallel()
 	engine, d, source := prepared(t)
-	engine.smoke = func(context.Context, smokeRequest) (runner.RunSummary, error) {
+	engine.smoke = func(_ context.Context, request smokeRequest) (runner.RunSummary, error) {
 		replace(t, filepath.Join(source.Workspace, "tests", "signed-in.spec.ts"), "Welcome", "Hello")
-		return smokeSummary(runner.OutcomePassed, 1), nil
+		return passingSmoke(request), nil
 	}
 	if environment, err := engine.Start(context.Background(), source, ""); err == nil || environment.Reason != appenv.ReasonSmokeFailed || ownedCount(d) != 0 {
 		t.Fatalf("reason=%s err=%v", environment.Reason, err)

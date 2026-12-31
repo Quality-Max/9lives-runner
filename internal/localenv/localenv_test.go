@@ -50,7 +50,7 @@ func TestLifecycleOwnsExactlyWhatItCreated(t *testing.T) {
 	var seen smokeRequest
 	engine.smoke = func(_ context.Context, request smokeRequest) (runner.RunSummary, error) {
 		seen = request
-		return smokeSummary(runner.OutcomePassed, 1), nil
+		return passingSmoke(request), nil
 	}
 	environment := started(t, engine, source)
 	if want := "http://" + d.web; environment.Endpoints[0].Origin != want || seen.values["BASE_URL"] != want || seen.values["SHOPPER_PASSWORD"] != shopperCanary || len(seen.values) != 2 {

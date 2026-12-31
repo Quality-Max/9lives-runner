@@ -256,7 +256,8 @@ ready.
   and is recorded as soon as it exists. A provider deletes only recorded or
   labelled resources and never prunes.
 - **Generations.** A restart is a new generation with fresh state. It needs
-  the previous one to be `stopped`. Events that name another environment or
+  the previous one to be `stopped`. Resources of earlier generations can still
+  appear late, so a provider keeps looking for them while the record exists. Events that name another environment or
   generation are refused.
 - **Cancellation** is a stop request plus the reason `canceled`. A resource
   that appears later is still recorded, and withdraws an earlier `stopped`.
@@ -319,14 +320,42 @@ the next generation of a stopped one with fresh state.
 A step or build that fails is not tried again. `start` that fails, is
 interrupted or passes `startSeconds` deletes what it created before it
 returns. `--show-output` prints the redacted end of the failed output; without
-it nothing is read or kept. The smoke runs like `9l run`, on your machine with
-your account. Its run result is kept without test messages or attachments.
+it nothing is read or kept.
+
+**The smoke** runs like `9l run`, on your machine with your account. The
+approved inputs are captured again before it is handed to the runner, again
+immediately before Playwright starts, and once more after it ended. A changed
+spec, configuration, static local import, recipe or build context therefore
+stops `start` before the changed code runs. The result counts only if it is
+complete evidence for the run that was planned: matching run, job, attempt,
+spec and adapter, consistent times and counts, and a validated receipt with an
+executed test. It is kept without test messages or attachments.
+
+This still relies on a checkout you trust. The checks do not cover:
+
+- a change in the moment between the last capture and Playwright reading the
+  files, or one that is undone before the capture after the run;
+- `node_modules`, `package.json` and `tsconfig.json`, unless they are inputs
+  for another reason. The Playwright that runs is the installed one;
+- files the configuration or spec loads in another way than a static relative
+  import: a `globalSetup`, reporter or `webServer` named by a string, path
+  aliases, computed imports and data files.
+
+Do not let another process or person write to the checkout during `start`.
 
 ### Ownership and recovery
 
 Everything created carries the owner's label, and only labelled objects are
 deleted. 9lives never prunes, and never deletes an ID just because a record
 names it. The build cache stays: Docker does not say whose it is.
+
+A restart does not forget earlier generations. `stop`, `reconcile` and
+`start --restart` look for resources of generation 1 up to the current one,
+by the exact label. A restart is refused with `cleanup_unknown` until the
+earlier ones are confirmed gone. While a later generation is usable,
+`reconcile` deletes only what belongs to earlier ones; if it cannot confirm
+that, it reports an error and leaves the environment usable. Once the record
+is gone, 9lives no longer looks for its resources.
 
 Approvals and records are private files in the user's configuration directory
 (`9lives/environments`; `NINELIVES_ENV_STATE` selects another). It must be

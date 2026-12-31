@@ -2,6 +2,7 @@ package localenv
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -85,12 +86,35 @@ func openEngine(t *testing.T, state string, d docker) *Engine {
 		value, ok := map[string]string{"SHOP_DB_PASSWORD": dbCanary, "SHOP_SHOPPER_PASSWORD": shopperCanary}[name]
 		return value, ok
 	}
-	engine.smoke = func(context.Context, smokeRequest) (runner.RunSummary, error) {
-		return smokeSummary(runner.OutcomePassed, 1), nil
+	engine.plan = func(request smokeRequest) (runner.Plan, error) {
+		return runner.Plan{
+			Version: runner.PlanVersion, RunID: "run-fixture", CreatedAt: time.Now(),
+			Jobs: []runner.Job{{ID: "job-001", Spec: request.spec, Adapter: "playwright"}},
+		}, nil
+	}
+	engine.smoke = func(_ context.Context, request smokeRequest) (runner.RunSummary, error) {
+		return passingSmoke(request), nil
 	}
 	return engine
 }
 
+// passingSmoke is what the runner returns for the request's plan when its
+// one test passed.
+func passingSmoke(request smokeRequest) runner.RunSummary {
+	plan, now := request.plan, time.Now()
+	job := plan.Jobs[0]
+	return runner.RunSummary{
+		Version: runner.RunSummaryVersion, RunID: plan.RunID, Outcome: runner.OutcomePassed, Complete: true,
+		StartedAt: now, FinishedAt: now, PlannedJobs: 1, Passed: 1,
+		Receipts: []runner.Receipt{{
+			Version: runner.ReceiptVersion, RunID: plan.RunID, JobID: job.ID, Attempt: 1, AttemptID: job.ID + "-attempt-001",
+			Spec: job.Spec, Adapter: job.Adapter, Status: runner.StatusPassed, StartedAt: now, FinishedAt: now,
+			Executed: true, Validated: true, ExecutedTests: 1,
+		}},
+	}
+}
+
+// smokeSummary only claims an outcome. No plan or receipt supports it.
 func smokeSummary(outcome runner.RunOutcome, executed int) runner.RunSummary {
 	return runner.RunSummary{Version: runner.RunSummaryVersion, RunID: "run-fixture", Outcome: outcome, Complete: outcome == runner.OutcomePassed, Receipts: []runner.Receipt{{ExecutedTests: executed}}}
 }
@@ -263,14 +287,21 @@ func (d *daemon) run(ctx context.Context, c call) (string, error) {
 			matches := o.kind == c.args[0]
 			for _, filter := range flag(c.args, "--filter") {
 				if label, ok := strings.CutPrefix(filter, "label="); ok {
-					key, value, _ := strings.Cut(label, "=")
-					matches = matches && o.labels[key] == value
+					key, value, exact := strings.Cut(label, "=")
+					found, labelled := o.labels[key]
+					matches = matches && labelled && (!exact || found == value)
 				} else {
 					matches = matches && o.running
 				}
 			}
 			if matches && o.kind == "image" {
 				fmt.Fprintf(&output, "%s %s\n", o.name, o.id)
+			} else if format := append(flag(c.args, "--format"), "")[0]; matches && format != "" {
+				if !strings.HasSuffix(format, `}} {{json (.Label "`+environmentLabel+`")}}`) {
+					return "", fmt.Errorf("unexpected format %q", format)
+				}
+				encoded, _ := json.Marshal(o.labels[environmentLabel])
+				fmt.Fprintf(&output, "%s %s\n", o.id, encoded)
 			} else if matches {
 				fmt.Fprintln(&output, o.id)
 			}

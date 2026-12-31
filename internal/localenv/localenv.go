@@ -56,6 +56,7 @@ type Engine struct {
 	store   *store
 	scratch *reclaim.Scratch
 	docker  docker
+	plan    func(smokeRequest) (runner.Plan, error)
 	smoke   smokeRunner
 	lookup  func(string) (string, bool)
 	now     func() time.Time
@@ -75,7 +76,7 @@ func Open(options Options) (*Engine, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Engine{options: options, store: store, smoke: playwrightSmoke, lookup: os.LookupEnv, now: time.Now}, nil
+	return &Engine{options: options, store: store, plan: planPlaywright, smoke: playwrightSmoke, lookup: os.LookupEnv, now: time.Now}, nil
 }
 
 func (e *Engine) Close() {
