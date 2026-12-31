@@ -102,8 +102,8 @@ type testState struct {
 	reportedFinal   int
 	finalStatus     string
 	// skippedAfterAssertions marks a test whose last attempt ended skipped
-	// after the worker had reported a passed assertion step in it: the body
-	// ran before a modifier relabeled the result.
+	// after the worker had reported a passed assertion step in it. The frame
+	// carries no execution phase, so the step can be a hook's or a fixture's.
 	skippedAfterAssertions bool
 	// failedAttempt is the failed step the attempt in progress attributes
 	// its failure to, and failedFinal that of the last completed attempt;
@@ -442,9 +442,8 @@ func validate(raw []byte, identity runner.AttemptIdentity, skipPins map[string]b
 				state.reportedFinal, state.finalStatus = state.reportedAttempt, frame.Status
 				state.failedFinal = state.failedAttempt
 			} else {
-				// From the last attempt only: a skip before any reported
-				// assertion step did not run the body, whatever an earlier
-				// attempt of this test did.
+				// From the last attempt only: an earlier attempt's assertion
+				// steps say nothing about the one that was skipped.
 				state.skippedAfterAssertions = state.reportedAttempt > 0
 			}
 		case "test_result":

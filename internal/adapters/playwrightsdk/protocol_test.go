@@ -581,10 +581,11 @@ func TestOldSDKRejectionExplainsCoordinatedUpgrade(t *testing.T) {
 	}
 }
 
-// A test reported skipped after the worker reported a passed assertion step
-// in that attempt ran its body (microsoft/playwright#43676 for test.skip()
-// in an afterEach). It still needs a pin and still counts as skipped; the
-// receipt says the body ran. Other steps and failed assertions do not count.
+// A test reported skipped after the worker reported a passed assertion step in
+// that attempt is counted (microsoft/playwright#43676 for test.skip() in an
+// afterEach). It still needs a pin and still counts as skipped. The step may be
+// a hook's, so the count does not say that the body ran. Other steps and failed
+// assertions do not count.
 func TestSkipAfterReportedAssertionIsCounted(t *testing.T) {
 	skipped, other := strings.Repeat("b", 64), strings.Repeat("c", 64)
 	pinTitle := "tests/hooks.spec.ts › relabeled › runs then skips"

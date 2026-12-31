@@ -471,7 +471,7 @@ async function main() {
   assert.doesNotMatch(selectedSkip.summary.receipts[0].error, /test selection/);
   // microsoft/playwright#43676: test.skip() in an afterEach reports a passed
   // test as skipped. Unpinned, the attempt stays incomplete as for any skip;
-  // pinned, it counts as skipped and the receipt says the body had asserted.
+  // pinned, it counts as skipped and the receipt says an assertion step had passed.
   const relabeledSkip = invoke('testdata/sdk/tests/after-hook-skip.spec.ts');
   assert.equal(relabeledSkip.code, 3);
   assert.equal(relabeledSkip.summary.complete, false);

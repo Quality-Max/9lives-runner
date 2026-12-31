@@ -103,10 +103,11 @@ and derives two counts from the rest:
   function, or in an after hook, so all three count. Playwright's verdict is
   kept: the test is executed and not a failure, and the attempt can pass.
 - `skippedAfterAssertions`: skipped tests whose final attempt had already
-  reported a passed assertion step, so the body ran before a modifier
-  relabeled it. The skip still needs a `--pin-skip` and still counts as
-  skipped, never as executed; a conditional `test.skip()` placed after an
-  assertion counts too.
+  reported a passed assertion step. The step can come from the body, a hook or
+  a fixture, and the stream does not say which, so the count does not show that
+  the body ran: a `beforeEach` that asserts and then calls `test.skip()` counts
+  too, as does a conditional `test.skip()` placed after an assertion. The skip
+  still needs a `--pin-skip` and still counts as skipped, never as executed.
 
 Both are in the receipt's validation summary and in its JSON, and `9l run`
 and `9l result` print them under the job. They are the worker's report, not

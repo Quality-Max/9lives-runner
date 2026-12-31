@@ -172,6 +172,8 @@ SDK versions.
 - `--keep-attachments` applies its limits of 32 MiB per file and 128 MiB per
   attempt to the redacted copy too. Redaction can lengthen text, so a copy
   could exceed them. Such an attachment stays a reference.
+- The line for `skippedAfterAssertions` no longer says that the test body ran.
+  A passed assertion step can come from a hook or fixture.
 - On Windows, a directory junction inside the project could lead
   `generate_playwright_repro` to write outside it. `output_path`,
   `storage_state_path` and `baseline` now follow junctions before the check and
