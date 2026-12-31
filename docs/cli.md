@@ -739,6 +739,27 @@ The runner classifies handled interruptions and persists terminal receipts.
 When a run is killed, startup cleanup or `9l gc` can mark it interrupted and
 reclaim its private scratch.
 
+## Application environment inspection
+
+`9l env inspect [DIR]` is experimental. It reads a checkout and drafts an
+[application-environment recipe](app-environments.md#inspect-a-checkout)
+without executing anything. `DIR` is the checkout's root and defaults to the
+current directory; the other paths are relative to it.
+
+- `--source FILE` chooses the Compose file or Dockerfile when several exist.
+- `--recipe FILE` checks and compares an existing recipe instead of drafting.
+- `--write FILE` also saves the draft as a new file only its owner can read. It
+  never replaces a file or creates a directory.
+- Recipe files need a name such as `recipe.json`, `shop-recipe.json` or
+  `app-environment.json`.
+- `--format text|json`: the JSON follows
+  [env-inspect.schema.json](contracts/env-inspect.schema.json).
+
+It exits 0 with a draft or a recipe that agrees with the checkout, 1 when the
+recipe needs review, 2 for invalid arguments, an exceeded budget or a refused
+output path, and 3 when no recipe could be drafted. Exit 0 with a draft does
+not mean the draft is complete.
+
 ## Project settings
 
 A project can commit the options every person and agent would otherwise

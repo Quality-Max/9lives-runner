@@ -77,9 +77,17 @@ SDK versions.
 
 - Contract only: a versioned recipe for preparing an application under test,
   with approval, preparation and lifecycle records, published schemas and a
-  data-only compatibility kit. No `9l` command uses it yet, and nothing
-  builds or starts an application. See
+  data-only compatibility kit. Nothing builds or starts an application. See
   [application environments](docs/app-environments.md) (#153).
+
+- Experimental: `9l env inspect [DIR]` reads a checkout's Compose file or
+  Dockerfile and related files, and drafts a recipe for review. It names the
+  evidence and confidence of each field, and leaves ambiguous or missing ones
+  open. `--recipe` compares an existing recipe instead; `--write` saves the
+  draft as one new private file. Environment values and build arguments are
+  named, not repeated. It executes nothing, opens no connection and does not
+  read `.env`, key or session files. See
+  [inspecting a checkout](docs/app-environments.md#inspect-a-checkout) (#154).
 
 ### Changed
 

@@ -30,6 +30,9 @@ var contractEnums = map[reflect.Type][]string{
 	reflect.TypeFor[appenv.ChangeKind]():         {"modified", "added", "deleted"},
 	reflect.TypeFor[appenv.State]():              {"requested", "provisioning", "ready", "failed", "stopped", "cleanup_unknown"},
 	reflect.TypeFor[appenv.Reason]():             {"provider_failed", "resource_limit", "service_unhealthy", "step_failed", "smoke_failed", "deadline_exceeded", "canceled", "interrupted"},
+	reflect.TypeFor[appenv.InspectionStatus]():   {"needs_review", "blocked", "consistent"},
+	reflect.TypeFor[appenv.Confidence]():         {"high", "medium", "low", "default"},
+	reflect.TypeFor[appenv.ChangeOp]():           {"add", "replace"},
 	reflect.TypeFor[appenv.ResourceKind]():       {"container", "network", "volume", "image", "sandbox"},
 }
 
@@ -50,6 +53,7 @@ var publishedContracts = []struct {
 	{"run-repeat", "9l run --repeat N --format json", "Aggregate of a repeated run: pass rate, failure categories and the member run IDs. Each member is an ordinary run with its own result and receipts; outcome is passed only when every requested member ran and passed.", reflect.TypeFor[RepeatSummary](), RepeatSummaryVersion, false},
 	{"assess-suite", "9l assess <several specs|dir|glob> --format json", "Advisory combined assessment of several files.", reflect.TypeFor[assessment.SuiteReport](), assessment.SuiteVersion, false},
 	{"scan-result", "9l scan --format json", "One page scan: verdict, coverage, findings and their movement since a baseline. Validate a document with the schema of the release named in tool.version.", reflect.TypeFor[scanresult.Document](), scanresult.Version, true},
+	{"env-inspect", "9l env inspect --format json", "What a checkout says about preparing its application, and what a person must still decide. The draft is not a valid recipe and nothing in it is an approval. Source values that are not conventional are named, not repeated.", reflect.TypeFor[appenv.Inspection](), appenv.InspectionVersion, false},
 	{"app-environment-recipe", "Application environment recipe", "How to prepare one application under test. A document this schema accepts must still pass the rules in docs/app-environments.md.", reflect.TypeFor[appenv.Recipe](), appenv.RecipeVersion, true},
 	{"app-environment-approval", "Application environment approval", "The exact inputs a reviewer accepted for one provider and tenant. The record is not signed.", reflect.TypeFor[appenv.Approval](), appenv.ApprovalVersion, true},
 	{"app-environment-preparation", "Application environment preparation", "Immutable artifacts built under one approval.", reflect.TypeFor[appenv.Preparation](), appenv.PreparationVersion, true},

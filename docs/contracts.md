@@ -21,12 +21,12 @@ runner and its contract versions before decoding anything else:
   "cliVersion": "0.12.1",
   "contracts": {
     "driver": 1, "plan": 1, "runResult": 2, "runStatus": 2, "receipt": 2,
-    "progressEvent": 1, "assess": 3, "assessSuite": 1, "runRepeat": 1, "scanResult": 1,
+    "progressEvent": 1, "assess": 3, "assessSuite": 1, "runRepeat": 1, "scanResult": 1, "envInspect": 1,
     "executionReceipt": "execution-receipt/1.0", "engine": "9l.engine/1"
   },
   "commands": [
     "plan", "run", "status", "result", "cancel", "assess", "provenance", "prove",
-    "confirm", "tier1", "heal-native", "heal", "mcp", "scan", "inspect",
+    "confirm", "tier1", "heal-native", "heal", "mcp", "scan", "inspect", "env",
     "doctor", "driver", "version", "update", "star", "meter"
   ]
 }
@@ -318,8 +318,8 @@ a result that is not complete as passed. See [cli.md](cli.md).
 JSON Schemas (draft 2020-12) are generated from the Go output types and
 checked by `go test ./cmd/9l`. Separately, `npm run smoke:contracts` uses
 Python `jsonschema==4.26.0` to validate real CLI, receipt and event documents
-against their schemas and `9l scan --sarif` against the OASIS SARIF 2.1.0
-schema, and rejects invalid version, outcome, required
+against the schemas below except `run-repeat`. It validates `9l scan --sarif`
+against the OASIS SARIF 2.1.0 schema and rejects invalid version, outcome, required
 field, receipt status and attribution-count mutations and mistyped goal
 decision `requests` and `model` fields. CI requires this
 independent validation in the SDK job:
@@ -337,10 +337,12 @@ independent validation in the SDK job:
 | `9l scan --format json` or `--json <file>` | [scan-result.schema.json](contracts/scan-result.schema.json) |
 | `9l assess` on one spec | [assess.schema.json](contracts/assess.schema.json) |
 | `9l assess` on several specs, a directory or a pattern | [assess-suite.schema.json](contracts/assess-suite.schema.json) |
+| `9l env inspect --format json` (experimental) | [env-inspect.schema.json](contracts/env-inspect.schema.json) |
 
 Four more schemas describe documents of the
-[application-environment contract](app-environments.md). No `9l` command
-reads or writes them yet, so `9l version` does not list them:
+[application-environment contract](app-environments.md). `9l env inspect`
+drafts and reads recipes; no command uses the other three yet, and
+`9l version` lists none of them:
 [recipe](contracts/app-environment-recipe.schema.json),
 [approval](contracts/app-environment-approval.schema.json),
 [preparation](contracts/app-environment-preparation.schema.json) and
