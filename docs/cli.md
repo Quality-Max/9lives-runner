@@ -240,7 +240,8 @@
   longer than 16 KiB is split, which can also split a secret past redaction.
   The stream never holds a run back: when the terminal or pipe reading 9l's
   stderr falls behind, 9l drops output and prints
-  `[job-001] [9l: N bytes of output dropped]`. When an attempt ends and its
+  `[job-001] [9l: N bytes of output dropped]`. A line that lost a part is
+  dropped as a whole. When an attempt ends and its
   queued lines have not reached stderr within two seconds, the rest of that
   attempt's lines are skipped with
   `[job-001] [9l: the rest of this attempt's output was not shown in time]`,
@@ -787,6 +788,15 @@ It exits 0 with a draft or a recipe that agrees with the checkout, 1 when the
 recipe needs review, 2 for invalid arguments, an exceeded budget or a refused
 output path, and 3 when no recipe could be drafted. Exit 0 with a draft does
 not mean the draft is complete.
+
+## Local application environments
+
+`9l env approve`, `prepare`, `start`, `status`, `stop`, `reconcile` and
+`discard` are experimental. They run an approved recipe in local Docker,
+without an account. See
+[run it locally](app-environments.md#run-it-locally) for the steps, limits and
+exit codes. `approve`, `prepare` and `start` take `--recipe FILE`, relative to
+the checkout's root, and `--directory DIR` when it is not the current one.
 
 ## Project settings
 

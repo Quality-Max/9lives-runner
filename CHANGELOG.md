@@ -103,6 +103,13 @@ SDK versions.
   data-only compatibility kit. Nothing builds or starts an application. See
   [application environments](docs/app-environments.md) (#153).
 
+- Experimental: `9l env approve`, `prepare`, `start`, `status`, `stop`,
+  `reconcile` and `discard` run an approved application recipe in local Docker
+  (Engine 28 or later, macOS and Linux). Any change after the review needs a
+  new approval. Each environment has its own closed network, in-memory storage
+  and loopback endpoints; a recipe that needs external traffic is refused.
+  Tests borrow the environment and only `stop` or `reconcile` deletes it. See
+  [run it locally](docs/app-environments.md#run-it-locally) (#155).
 - Experimental: `9l env inspect [DIR]` reads a checkout's Compose file or
   Dockerfile and related files, and drafts a recipe for review. It names the
   evidence and confidence of each field, and leaves ambiguous or missing ones

@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -17,12 +18,16 @@ import (
 
 // envCommand is the experimental application-environment command group.
 func envCommand(args []string, out, errOut io.Writer) int {
-	if len(args) == 0 || args[0] != "inspect" {
-		fmt.Fprintln(errOut, "9l: env takes one subcommand: inspect")
+	operations := []string{"inspect", "approve", "prepare", "start", "status", "stop", "reconcile", "discard"}
+	if len(args) == 0 || !slices.Contains(operations, args[0]) {
+		fmt.Fprintln(errOut, "9l: env takes one subcommand:", strings.Join(operations, ", "))
 		return exitUsage
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if args[0] != "inspect" {
+		return envLocalCommand(ctx, args[0], args[1:], out, errOut)
+	}
 	return envInspectCommand(ctx, args[1:], out, errOut)
 }
 
