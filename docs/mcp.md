@@ -2,7 +2,8 @@
 
 `9l mcp` serves the runner to coding agents over the MCP stdio transport:
 newline-delimited JSON-RPC 2.0, one message per line. It needs no Python,
-account or network beyond what a heal provider uses. Start it in the project
+account or network beyond what a heal provider uses. Tools for a hosted
+QualityMax account are [off unless you turn them on](#hosted-qualitymax-tools). Start it in the project
 root:
 
 ```bash
@@ -212,6 +213,77 @@ The result's `assessment` holds what `assess_test` finds in the new spec:
 places the analyzer does not follow. Use `run_test` to execute a generated
 reproduction; there is no separate tool that runs inline code.
 
+## Hosted QualityMax tools
+
+Experimental and off by default. If you have a QualityMax account, this mode
+lets an agent reach its hosted tools through the same `9l mcp` server. No
+local tool needs it or behaves differently with it.
+
+Create an API key in the QualityMax settings, set `QUALITYMAX_API_KEY` in the
+environment that starts the server, and add the flag:
+
+```bash
+9l mcp --hosted-qualitymax
+```
+
+Only this startup flag turns the mode on. A key in the environment, a tool
+argument or `.9lives/config.json` does not. The server then lists two more
+tools after the local ones.
+
+| Tool | Arguments | Result |
+| --- | --- | --- |
+| `qualitymax_hosted_list_tools` | optional `tool` | `tools` with the `name`, shortened `description` and `readOnlyHint` of each hosted tool; with `tool`, that tool's full definition and `inputSchema` |
+| `qualitymax_hosted_call_tool` | `tool`, optional `arguments` (an object) | `text` from the hosted tool, or its `structuredContent` when it sent no text; `omittedContent` counts images and other content that is not returned |
+
+The [QualityMax MCP reference](https://docs.qualitymax.io/reference/mcp/)
+describes the hosted tools. What the key's account may do is decided there.
+
+### What is sent
+
+Requests go only to `https://app.qualitymax.io/api/mcp/`. No option or
+variable changes the address, and a redirect is refused. Starting the server
+and listing its tools send nothing. One call of a hosted tool sends:
+
+- the API key, as the `Authorization` header;
+- the client name `9lives` and the `9l` version;
+- MCP protocol messages, with the session ID the service issued;
+- for `qualitymax_hosted_call_tool`, the hosted tool's name and all of
+  `arguments`, exactly as the agent wrote them.
+
+9lives adds no files, receipts, test results, paths or environment values. An
+agent can put any of these in `arguments`, so review what it sends.
+QualityMax keeps what it receives under its own terms. Go's standard proxy
+variables, such as `HTTPS_PROXY`, apply; the proxy sees the host name.
+
+### Key and consent
+
+The server reads the key once and removes the variable from its environment,
+so test processes, the browser helper and provider CLIs do not inherit it.
+Naming it in `--pass-env`, `--allow-env` or the project settings stops the
+server with a usage error. The key is replaced with `[REDACTED]` if the service
+returns it.
+
+With `--execution-approval=elicit`, every `qualitymax_hosted_call_tool` call
+asks for consent. The form shows the destination, the hosted tool, a SHA-256
+of the arguments and their first 4 KiB. Approval reuse does not apply.
+Reading the catalog does not ask. In the other modes calls run without a form.
+
+### Failures
+
+- Without a usable key the server starts, the local tools work and each hosted
+  tool returns an error that names the variable. Nothing is sent. A key the
+  service refuses gives an error with HTTP 401.
+- Arguments are limited to 256 KiB, each response to 1 MiB and each call to
+  60 seconds. The four-call limit covers local and hosted calls together.
+- Nothing is retried. When the hosted tool may have run although no result
+  arrived, the error says so. Check the account before calling it again.
+- Cancelling a call stops waiting for it. It does not stop work the service
+  has started.
+- `isError: true` with `text` is the hosted tool's own failure.
+
+A hosted result has no 9lives receipt. It is never evidence that a local spec
+passed.
+
 ## The run_test result
 
 An agent pays for every token of a result, so version 2 says what the caller
@@ -287,7 +359,8 @@ when starting the server.
 
 Configure the mode in the client’s server startup arguments. It applies to
 `run_test`, `heal_test`, and `confirm_finding` for the lifetime of that server.
-The tools advertise destructive and open-world behavior.
+The tools advertise destructive and open-world behavior. `elicit` also covers
+[hosted calls](#key-and-consent).
 
 | Startup arguments | How execution is authorized |
 | --- | --- |

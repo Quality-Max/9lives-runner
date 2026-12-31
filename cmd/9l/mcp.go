@@ -23,6 +23,7 @@ import (
 	"github.com/Quality-Max/9lives-runner/internal/browsercheck"
 	"github.com/Quality-Max/9lives-runner/internal/confirm"
 	"github.com/Quality-Max/9lives-runner/internal/healing/tier2"
+	"github.com/Quality-Max/9lives-runner/internal/hostedmcp"
 	"github.com/Quality-Max/9lives-runner/internal/meter"
 	"github.com/Quality-Max/9lives-runner/internal/prove/wrongtarget"
 	"github.com/Quality-Max/9lives-runner/internal/realpath"
@@ -283,7 +284,7 @@ func mergeProperties(sets ...map[string]any) map[string]any {
 	return merged
 }
 
-// mcpToolNames are the tools tools/call accepts.
+// mcpToolNames are the local tools tools/call accepts.
 var mcpToolNames = func() map[string]bool {
 	names := map[string]bool{}
 	for _, tool := range mcpTools {
@@ -319,6 +320,8 @@ type mcpServer struct {
 	healReceipt string
 	out         io.Writer
 	log         io.Writer
+	// hosted is nil unless the server was started with --hosted-qualitymax.
+	hosted *hostedmcp.Client
 	// meter counts what an agent reads and writes; nil unless NINELIVES_METER is set.
 	meter *meter.MCP
 
@@ -354,6 +357,7 @@ func mcpCommand(args []string, in io.Reader, out, errOut io.Writer) int {
 	healReceipts := fs.String("heal-receipt-dir", ".9lives/healing-receipts", "heal_test verification receipts")
 	approvalMode := fs.String("execution-approval", "", "authorization for execution tools: elicit or unattended (omitted: legacy)")
 	approvalReuse := fs.String("approval-reuse", "", "with --execution-approval=elicit, reuse an accepted approval while its inputs are unchanged: inputs (omitted: ask for every execution)")
+	hostedMode := fs.Bool(hostedFlag, false, "also offer tools that send data to your QualityMax account at "+hostedmcp.Service+"; reads "+hostedmcp.CredentialName)
 	var passEnv, allowEnv envNames
 	var originFlags browserOriginFlags
 	fs.Var(&originFlags, "allow-origin", "run SDK specs with this browser origin allowed (repeatable)")
@@ -411,6 +415,14 @@ func mcpCommand(args []string, in io.Reader, out, errOut io.Writer) int {
 		}
 		fmt.Fprintln(errOut, "9l:"+approval.instructions())
 	}
+	var hosted *hostedmcp.Client
+	if *hostedMode {
+		// Before anything below can start a process.
+		var ok bool
+		if hosted, ok = takeHostedClient(passEnv, allowEnv, errOut); !ok {
+			return exitUsage
+		}
+	}
 
 	sweepOnStart(*receiptDir, *healReceipts)
 	provider, err := resolveHealProvider(*providerName, *model, *providerURL)
@@ -423,7 +435,7 @@ func mcpCommand(args []string, in io.Reader, out, errOut io.Writer) int {
 		return exitUsage
 	}
 	server := &mcpServer{approval: approval, allowedOrigins: originFlags.origins, passEnv: passEnv, allowEnv: allowEnv, provider: provider, model: *model, runTimeout: nativeRunTimeout(),
-		receiptDir: *receiptDir, healReceipt: *healReceipts, out: out, log: errOut, meter: meterServer(errOut), calls: map[string]context.CancelFunc{}, healSlot: make(chan struct{}, 1)}
+		receiptDir: *receiptDir, healReceipt: *healReceipts, hosted: hosted, out: out, log: errOut, meter: meterServer(errOut), calls: map[string]context.CancelFunc{}, healSlot: make(chan struct{}, 1)}
 	{
 		cwd, err := workingRoot()
 		if err != nil {
@@ -552,12 +564,12 @@ func (s *mcpServer) handle(ctx context.Context, line []byte) {
 			"protocolVersion": protocol,
 			"capabilities":    map[string]any{"tools": map[string]any{}},
 			"serverInfo":      map[string]any{"name": "9lives", "title": "9lives Go runner", "version": version},
-			"instructions":    mcpInstructions + " heal_test provider: " + tier2.Describe(s.provider) + "." + s.approval.instructions(),
+			"instructions":    mcpInstructions + " heal_test provider: " + tier2.Describe(s.provider) + "." + s.approval.instructions() + s.hostedInstructions(),
 		})
 	case "ping":
 		s.result(message.ID, map[string]any{})
 	case "tools/list":
-		s.result(message.ID, map[string]any{"tools": mcpTools})
+		s.result(message.ID, map[string]any{"tools": s.tools()})
 	case "tools/call":
 		if notification {
 			return
@@ -588,7 +600,7 @@ func (s *mcpServer) call(ctx context.Context, message mcpMessage) {
 		Name      string          `json:"name"`
 		Arguments json.RawMessage `json:"arguments"`
 	}
-	if json.Unmarshal(message.Params, &params) != nil || !mcpToolNames[params.Name] {
+	if json.Unmarshal(message.Params, &params) != nil || !s.hasTool(params.Name) {
 		s.send(map[string]any{"jsonrpc": "2.0", "id": message.ID, "error": map[string]any{"code": -32602, "message": "Unknown tool"}})
 		return
 	}
@@ -694,6 +706,8 @@ func (s *mcpServer) runTool(ctx context.Context, name string, raw json.RawMessag
 			return nil, toolError{err.Error()}
 		}
 		return report, nil
+	case hostedListTool, hostedCallTool:
+		return s.hostedTool(ctx, name, raw)
 	case "list_failures", "get_failure":
 		return s.lookupFailure(name, raw)
 	case "run_test":

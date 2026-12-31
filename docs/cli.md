@@ -612,7 +612,8 @@
   `list_failures`, `get_failure`, `confirm_finding`, `prove_wrong_target`,
   `scan_url`, `inspect_page`, `inspect_screen` and
   `generate_playwright_repro` to coding agents over MCP stdio. See
-  [MCP server](mcp.md).
+  [MCP server](mcp.md). `--hosted-qualitymax` adds two tools that send data to
+  a [QualityMax account](mcp.md#hosted-qualitymax-tools); it is off by default.
 - `9l scan <url>`: load the page once in Chromium and report console errors
   and failed requests, broken links, accessibility, the Core Web Vitals LCP
   and CLS (INP is not measured) with TTFB and FCP, SEO, security headers, cookies and

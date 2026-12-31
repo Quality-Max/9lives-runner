@@ -134,7 +134,7 @@ gives `incomplete`. See [the run_test result](mcp.md#the-run_test-result).
 | `qmax-mcp inspect <url>` | `9l inspect <url>` |
 | `qmax-mcp` or `qmax-mcp serve` | `9l mcp` |
 | `qmax-mcp --clients` | None. See the [client examples](mcp.md) |
-| `qmax-mcp proxy` | None in `9l`. Connect to [hosted QualityMax MCP](https://docs.qualitymax.io/quickstart-mcp/) directly |
+| `qmax-mcp proxy` | `9l mcp --hosted-qualitymax`, with the same `QUALITYMAX_API_KEY` variable. It offers the hosted tools through [two tools](mcp.md#hosted-qualitymax-tools) beside the local ones. Or connect to [hosted QualityMax MCP](https://docs.qualitymax.io/quickstart-mcp/) directly |
 
 The `scan` and `inspect` options keep their names. A JSON scan saved by
 qmax-mcp 0.9.2 can still be read as a `--baseline` for the same URL, because

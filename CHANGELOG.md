@@ -8,6 +8,13 @@ SDK versions.
 
 ### Added
 
+- `9l mcp --hosted-qualitymax` (experimental, off by default) adds two tools,
+  `qualitymax_hosted_list_tools` and `qualitymax_hosted_call_tool`, for people
+  with a QualityMax account. They read `QUALITYMAX_API_KEY` in Go and send
+  requests only to `https://app.qualitymax.io/api/mcp/`, only when called.
+  Without the flag nothing is sent, and the local tools are the same either
+  way. With `--execution-approval=elicit` every hosted call asks for consent.
+  See [what is sent](docs/mcp.md#what-is-sent) (#106).
 - `9l scan --json`, `--junit` and `--sarif <file>` write the JSON result, a
   JUnit XML report and a SARIF 2.1.0 log of one page load. The JSON result is
   now a versioned contract with a
