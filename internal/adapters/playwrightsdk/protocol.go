@@ -102,8 +102,8 @@ type testState struct {
 	reportedFinal   int
 	finalStatus     string
 	// skippedAfterAssertions marks a test whose last attempt ended skipped
-	// after the worker had reported a passed assertion step in it: the body
-	// ran before a modifier relabeled the result.
+	// after the worker had reported a passed assertion step in it. The frame
+	// carries no execution phase, so the step can be a hook's or a fixture's.
 	skippedAfterAssertions bool
 	// failedAttempt is the failed step the attempt in progress attributes
 	// its failure to, and failedFinal that of the last completed attempt;
@@ -215,8 +215,15 @@ func validate(raw []byte, identity runner.AttemptIdentity, skipPins map[string]b
 			} else if frame.TargetVersion != "" {
 				return invalid("unexpected target contract")
 			}
-			if frame.Type != "hello" || frame.TotalTests < 1 || frame.TotalTests > maxEvents || !equalCapabilities(caps) {
-				return invalid("missing handshake, unsupported capabilities or zero tests; update the CLI and @9l/playwright together")
+			if frame.Type != "hello" || frame.TotalTests < 0 || frame.TotalTests > maxEvents || !equalCapabilities(caps) {
+				return invalid("missing handshake or unsupported capabilities; update the CLI and @9l/playwright together")
+			}
+			if frame.TotalTests == 0 {
+				// Playwright reports an unmatched filter, a config that excludes
+				// the spec and a file that fails to load alike, and the stream
+				// carries no error text, so this names all of them. It is not a
+				// NoTestsInSpecError, which would claim nothing failed to load.
+				return invalid("Playwright found no tests in this spec: the spec or an import may have failed to load, or the config may not include it (testDir, testMatch, testIgnore)")
 			}
 			total = frame.TotalTests
 			continue
@@ -435,9 +442,8 @@ func validate(raw []byte, identity runner.AttemptIdentity, skipPins map[string]b
 				state.reportedFinal, state.finalStatus = state.reportedAttempt, frame.Status
 				state.failedFinal = state.failedAttempt
 			} else {
-				// From the last attempt only: a skip before any reported
-				// assertion step did not run the body, whatever an earlier
-				// attempt of this test did.
+				// From the last attempt only: an earlier attempt's assertion
+				// steps say nothing about the one that was skipped.
 				state.skippedAfterAssertions = state.reportedAttempt > 0
 			}
 		case "test_result":
@@ -899,7 +905,7 @@ var setupReasons = map[string][]string{
 	runner.SetupBlocked: {"device-locked", "screen-off", "host-gateway-unreachable"},
 	runner.SetupDirty:   {"extra-window", "foreign-focus", "ime-showing"},
 	runner.SetupMismatch: {"posture", "display-width", "build-digest", "build-version", "build-signer", "biometrics-unavailable", "build-sdk", "build-abi",
-		"build-installed", "build-tree", "build-platform", "runtime-metadata"},
+		"build-installed", "build-tree", "build-platform", "runtime-metadata", "driver-configuration"},
 	runner.SetupObserver: {"window-gone-element-displayed"},
 	runner.SetupUnknown: {"device-state-unknown", "launch-command-failed", "launch-rejected", "launch-invalid-report",
 		"launch-activity-mismatch", "launch-am-timeout", "launch-activity-unverified", "launch-window-unverified", "launch-configuration-unsettled",
@@ -955,6 +961,10 @@ func validTargetSetup(s runner.TargetSetup) bool {
 		return false
 	}
 	if s.Reason == "host-gateway-unreachable" && (s.Stage != runner.SetupStageOpen || (s.Phase != "gateway" && s.Phase != "boot")) {
+		return false
+	}
+	// Construction precedes open: there is no phase and nothing to recheck.
+	if s.Reason == "driver-configuration" && (s.Stage != runner.SetupStageOpen || s.Phase != "") {
 		return false
 	}
 	if s.Classification == runner.SetupObserver && s.Stage != runner.SetupStageRecheck {

@@ -84,6 +84,45 @@ test('test_begin carries the expected status declared before the test ran', () =
   }
 });
 
+// Playwright leaves a declared fail as an annotation until the worker starts
+// the test, and adds a runtime one to the same list when the attempt ends. The
+// first must read "failed" from the start and the second must not.
+test('test_begin derives a declared fail from the initial annotations', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), '9l-reporter-'));
+  const events = path.join(dir, 'events.ndjson');
+  const saved = {...process.env};
+  Object.assign(process.env, {
+    NINELIVES_ENGINE_PROTOCOL: '9l.engine/1', NINELIVES_RUN_ID: 'run-1', NINELIVES_JOB_ID: 'job-001',
+    NINELIVES_ATTEMPT_ID: 'job-001-attempt-001', NINELIVES_ENGINE_EVENTS: events,
+  });
+  delete process.env.NINELIVES_TARGET;
+  try {
+    const Reporter = require('../dist/reporter.js').default;
+    const reporter = new Reporter();
+    const cases = [
+      {id: 'declared', expectedStatus: 'passed', annotations: [{type: 'fail'}], want: 'failed'},
+      {id: 'runtime', expectedStatus: 'passed', annotations: [], want: 'passed'},
+      {id: 'unrelated', expectedStatus: 'passed', annotations: [{type: 'issue', description: 'fail'}], want: 'passed'},
+      {id: 'skip over fail', expectedStatus: 'skipped', annotations: [{type: 'fail'}, {type: 'skip'}], want: 'skipped'},
+      {id: 'fixme over fail', expectedStatus: 'skipped', annotations: [{type: 'fixme'}, {type: 'fail'}], want: 'skipped'},
+    ];
+    reporter.onBegin({}, {allTests: () => cases});
+    for (const retry of [0, 1]) {
+      for (const testCase of cases) {
+        reporter.onTestBegin(testCase, {retry});
+        testCase.expectedStatus = 'failed';
+        testCase.annotations = [{type: 'fail'}];
+      }
+    }
+    const begun = fs.readFileSync(events, 'utf8').trim().split('\n').map(line => JSON.parse(line)).filter(frame => frame.type === 'test_begin');
+    assert.deepEqual(begun.map(frame => frame.expectedStatus), [...cases, ...cases].map(testCase => testCase.want));
+  } finally {
+    for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
+    Object.assign(process.env, saved);
+    fs.rmSync(dir, {recursive: true, force: true});
+  }
+});
+
 // A native driver's setup classification reaches Go as one closed frame per
 // attempt; a web target, a second record or content cannot.
 test('a target setup attachment becomes one bounded target_setup frame', () => {

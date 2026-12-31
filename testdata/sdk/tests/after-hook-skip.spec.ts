@@ -4,7 +4,7 @@ import {test, expect} from '@9l/playwright';
 // Playwright's modifier handling for 9l. On 1.43.0 through 1.66.0 a test.skip()
 // in an afterEach hook reports a test whose body ran and passed as skipped. In
 // 9l the skip still needs a pin, stays counted as skipped, and the receipt says
-// the body had already reported a passed assertion step before the skip.
+// an assertion step had already passed before the skip.
 test.describe('relabeled', () => {
   test.afterEach(() => {
     test.skip();

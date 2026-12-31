@@ -60,7 +60,7 @@ func (a scanArguments) scope() scanresult.Scope {
 func (d scanDecision) header(scope scanresult.Scope, coverage scanresult.Coverage, findings *scanresult.FindingCounts) scanHeader {
 	return scanHeader{
 		Version:     scanresult.Version,
-		Tool:        scanresult.Tool{Name: "9l", Version: version, BrowserCheckProtocol: browsercheck.ProtocolVersion},
+		Tool:        producedBy(),
 		Decision:    d.Decision,
 		Summary:     scanresult.Summary{Checks: scanresult.CountChecks(coverage.Checks), Findings: findings},
 		Limitations: d.limitations(scope, coverage, findings),
@@ -87,12 +87,26 @@ func (d scanDecision) limitations(scope scanresult.Scope, coverage scanresult.Co
 	}
 	if scope.StorageStateProvided {
 		lines = append(lines, "a storage state was provided; the scan does not check whether it signed in")
+		if d.unlabelled {
+			lines = append(lines, unlabelledSession)
+		}
 	}
 	if scope.BaselineProvided && (findings == nil || findings.New == nil) {
 		lines = append(lines, "a baseline was provided, but nothing was compared with it")
 	}
 	if findings == nil {
 		return lines
+	}
+	if coverage.Page.Document != nil {
+		lines = append(lines, "the requested address led to another page or changed while it loaded; the findings describe the page it led to")
+	}
+	if comparison := d.comparison; comparison != nil {
+		for _, reason := range comparison.Reasons {
+			lines = append(lines, "comparison: "+reason)
+		}
+		for _, limit := range comparison.Limits {
+			lines = append(lines, "comparison: "+limit)
+		}
 	}
 	if d.Policy.FailOn == "" && !d.Policy.FailOnNew {
 		lines = append(lines, "no policy was set, so findings were not judged")
@@ -109,7 +123,7 @@ func (d scanDecision) limitations(scope scanresult.Scope, coverage scanresult.Co
 		}
 	}
 	if findings.NotCompared != nil && *findings.NotCompared > 0 {
-		lines = append(lines, fmt.Sprintf("%d baseline finding(s) were not compared, because their check did not fully run", *findings.NotCompared))
+		lines = append(lines, fmt.Sprintf("%d baseline finding(s) are not on the page, but this scan cannot show that they are fixed", *findings.NotCompared))
 	}
 	return lines
 }
@@ -127,7 +141,7 @@ func (d scanDecision) document(scope scanresult.Scope, response browsercheck.Res
 	var seen struct {
 		Findings []json.RawMessage `json:"findings"`
 		Delta    *struct {
-			New, Unchanged, Fixed, NotCompared []json.RawMessage
+			New, Unchanged, Fixed, NotCompared, Changed []json.RawMessage
 		} `json:"delta"`
 	}
 	if err := json.Unmarshal(result, &seen); err != nil {
@@ -138,6 +152,7 @@ func (d scanDecision) document(scope scanresult.Scope, response browsercheck.Res
 		number := func(items []json.RawMessage) *int { count := len(items); return &count }
 		counts.New, counts.Accepted = number(seen.Delta.New), number(seen.Delta.Unchanged)
 		counts.Fixed, counts.NotCompared = number(seen.Delta.Fixed), number(seen.Delta.NotCompared)
+		counts.Changed = number(seen.Delta.Changed)
 	}
 	joined, err := joinObjects(d.header(scope, coverage, counts), result)
 	if err != nil {

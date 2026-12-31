@@ -185,9 +185,10 @@ func TestRetiredLaunchArgumentsStopWithAUsageError(t *testing.T) {
 }
 
 func TestScanComparesAgainstARetiredServerBaseline(t *testing.T) {
-	recorded := migrationFile(t, retiredFixtures, "scan.json")
 	root := browserProject(t)
 	page := browserServer(t)
+	// The recording leaves out the port its server had.
+	recorded := bytes.ReplaceAll(migrationFile(t, retiredFixtures, "scan.json"), []byte("http://127.0.0.1/"), []byte(page))
 	t.Chdir(root)
 	scan := func(baseline []byte) (int, map[string][]any) {
 		t.Helper()
@@ -213,7 +214,9 @@ func TestScanComparesAgainstARetiredServerBaseline(t *testing.T) {
 		t.Fatal(err)
 	}
 	findings := baseline["findings"].([]any)
-	if code, delta := scan(recorded); code != exitPassed || len(delta["new"]) != 0 || len(delta["fixed"]) != 0 || len(delta["unchanged"]) != len(findings) {
+	// Every finding is recognised, but the recording does not say how the page
+	// was looked at, so the comparison cannot pass.
+	if code, delta := scan(recorded); code != exitIncomplete || len(delta["new"]) != 0 || len(delta["fixed"]) != 0 || len(delta["unchanged"]) != len(findings) {
 		t.Fatalf("exit %d, delta %v", code, delta)
 	}
 	// A truncated file is invalid. A complete legacy scan with one fewer

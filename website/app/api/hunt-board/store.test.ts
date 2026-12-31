@@ -6,7 +6,10 @@ function storage() {
   const objects = new Map<string, { body: string; etag: string }>();
   let sequence = 0;
   let conflicts = 0;
+  let readError: Error | undefined;
+  let writeError: Error | undefined;
   const read = async (path: string) => {
+    if (readError) throw readError;
     const item = objects.get(path);
     return (
       item && {
@@ -20,6 +23,7 @@ function storage() {
     body: string,
     options: { ifMatch?: string },
   ) => {
+    if (writeError) throw writeError;
     const prior = objects.get(path);
     if (prior && !options.ifMatch) throw Error("Already exists");
     if (options.ifMatch && (options.ifMatch !== prior?.etag || conflicts > 0)) {
@@ -35,6 +39,12 @@ function storage() {
     ),
     blockWrites: (n: number) => {
       conflicts = n;
+    },
+    failReads: (error?: Error) => {
+      readError = error;
+    },
+    failWrites: (error?: Error) => {
+      writeError = error;
     },
   };
 }
@@ -61,6 +71,28 @@ describe("private leaderboard storage", () => {
     expect(await board.rows()).toEqual([player("a", 1)]);
     await board.win(player("b", 2));
     expect(await board.rows()).toHaveLength(2);
+  });
+  it("reports storage failures instead of retrying or accepting them", async () => {
+    const { board, failReads, failWrites } = storage();
+    const offline = Error("Storage offline");
+    // Nothing exists yet, so a failed creation is not a lost race.
+    failWrites(offline);
+    await expect(board.win(player("a", 1))).rejects.toBe(offline);
+    await expect(board.confirm("round", 100)).rejects.toBe(offline);
+    await expect(board.key()).rejects.toBe(offline);
+    failWrites();
+    expect(await board.rows()).toEqual([]);
+    expect(await board.confirm("round", null)).toBeNull();
+    await board.win(player("a", 1));
+    // A failed conditional update is not a conflict either.
+    failWrites(offline);
+    await expect(board.win(player("b", 2))).rejects.toBe(offline);
+    failWrites();
+    failReads(offline);
+    await expect(board.rows()).rejects.toBe(offline);
+    await expect(board.win(player("b", 2))).rejects.toBe(offline);
+    failReads();
+    expect(await board.rows()).toEqual([player("a", 1)]);
   });
   it("retains the first accepted finish across readbacks and retries", async () => {
     const { board } = storage();

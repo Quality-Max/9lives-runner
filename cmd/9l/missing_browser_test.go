@@ -98,9 +98,7 @@ func TestMCPMissingBrowserConfirmationIsInconclusive(t *testing.T) {
 	if err := os.RemoveAll(filepath.Join(root, "node_modules")); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(modules, filepath.Join(root, "node_modules")); err != nil {
-		t.Skip("symlinks unavailable")
-	}
+	linkModules(t, modules, root)
 	writeTestFile(t, spec, missingBrowserSpec)
 	t.Setenv("PLAYWRIGHT_BROWSERS_PATH", t.TempDir())
 	h := startMCP(t, root)

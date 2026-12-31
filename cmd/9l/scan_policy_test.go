@@ -78,12 +78,18 @@ func runScan(t *testing.T, args ...string) (int, string, string) {
 	return code, out.String(), errOut.String()
 }
 
+// asOrders declares that whichever page is scanned is the application's
+// /orders, so the server's pages stand for successive builds of one page.
+func asOrders(server string) []string {
+	return []string{"--map", "app=" + server, "--route", "/orders"}
+}
+
 func TestScanVerdictsAndExitCodes(t *testing.T) {
 	root := browserProject(t)
 	server := scanPolicyServer(t)
 	t.Chdir(root)
 	accept := func(name, page, checks string) {
-		if code, _, stderr := runScan(t, server+page, "--allow-private-network", "--checks", checks, "--format", "json", "--out", name); code != exitPassed {
+		if code, _, stderr := runScan(t, append(asOrders(server), server+page, "--allow-private-network", "--checks", checks, "--format", "json", "--out", name)...); code != exitPassed {
 			t.Fatalf("baseline %s: exit %d: %s", name, code, stderr)
 		}
 	}
@@ -118,7 +124,7 @@ func TestScanVerdictsAndExitCodes(t *testing.T) {
 		{"broken link", "/links", "--checks links --fail-on medium", exitFailed, scanFail, "at or above medium"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			args := []string{server + tc.page, "--allow-private-network", "--format", "json"}
+			args := append(asOrders(server), server+tc.page, "--allow-private-network", "--format", "json")
 			if !strings.Contains(tc.args, "--checks") {
 				args = append(args, "--checks", "seo,console,security_headers")
 			}
@@ -291,10 +297,37 @@ func scanResult(t *testing.T, edit ...string) string {
 	return result
 }
 
+// identified gives the findings of a scanResult the rule and instance that
+// every current result has.
+func identified(result string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(result, `"category":"seo",`, `"category":"seo","rule":"seo/title",`), `"id":"a1"`, `"id":"a1","instance":"`+seoInstance+`"`)
+}
+
+// unbased is an identified result as the helper gives it without a baseline.
+func unbased(t *testing.T, result string) string {
+	t.Helper()
+	before, after, found := strings.Cut(identified(result), `,"delta":{`)
+	_, rest, ended := strings.Cut(after, `"verdict":"v"}`)
+	if !found || !ended {
+		t.Fatalf("no delta in %s", result)
+	}
+	return before + rest
+}
+
+// acceptScan writes baseline.json with a complete scan made with these arguments.
+func acceptScan(t *testing.T, args ...string) {
+	t.Helper()
+	fakeHelper(t, `{"version":1,"text":"","result":`+unbased(t, scanResult(t))+`}`, "")
+	if code, _, stderr := runScan(t, append(args, "--json", "baseline.json")...); code != exitPassed {
+		t.Fatalf("baseline: exit %d: %s", code, stderr)
+	}
+}
+
 const (
-	seoDone   = `{"check":"seo","status":"completed"}`
-	linksDone = `{"check":"links","status":"completed","total":2,"examined":2}`
-	pageDone  = `"served":true,"httpStatus":200,"loaded":true,"networkIdle":true`
+	seoInstance = "00000000000000a1"
+	seoDone     = `{"check":"seo","status":"completed"}`
+	linksDone   = `{"check":"links","status":"completed","total":2,"examined":2}`
+	pageDone    = `"served":true,"httpStatus":200,"loaded":true,"networkIdle":true`
 )
 
 // contradictions are results no scan can produce. None may give a verdict or
@@ -435,29 +468,51 @@ func TestContradictoryBaselinesAreRefused(t *testing.T) {
 }
 
 // A result saved by 9l 0.12.1 or qmax-mcp has the fields of today's result
-// except coverage and the verdict.
+// except coverage, the verdict, the comparison context and rule identities. Its
+// findings are still compared by id for the same URL, but nothing says how the
+// page was looked at, so no comparison with it passes.
 func TestScanComparesWithAResultFromBeforeCoverage(t *testing.T) {
 	root := browserProject(t)
 	server := scanPolicyServer(t)
 	t.Chdir(root)
-	code, stdout, stderr := runScan(t, server+"/clean", "--allow-private-network", "--checks", "console,seo,security_headers", "--format", "json")
+	args := []string{server + "/broken", "--allow-private-network", "--checks", "console,seo,security_headers", "--format", "json"}
+	code, stdout, stderr := runScan(t, args...)
 	var result map[string]any
 	if err := json.Unmarshal([]byte(stdout), &result); err != nil || code != exitPassed {
 		t.Fatalf("exit %d, %v: %s", code, err, stderr)
 	}
-	for _, field := range []string{"coverage", "verdict", "policy", "scoring"} {
+	for _, field := range []string{"coverage", "verdict", "policy", "scoring", "comparison"} {
 		if result[field] == nil {
 			t.Fatalf("no %s", field)
 		}
 		delete(result, field)
 	}
-	legacy, _ := json.Marshal(result)
-	if err := os.WriteFile("legacy.json", legacy, 0o600); err != nil {
-		t.Fatal(err)
+	findings := result["findings"].([]any)
+	for _, finding := range findings {
+		delete(finding.(map[string]any), "rule")
+		delete(finding.(map[string]any), "instance")
 	}
-	for page, want := range map[string]int{"/clean": exitPassed, "/broken": exitFailed} {
-		if code, _, stderr := runScan(t, server+page, "--allow-private-network", "--checks", "console,seo,security_headers", "--baseline", "legacy.json", "--fail-on-new"); code != want {
-			t.Errorf("%s: exit %d: %s", page, code, stderr)
+	// The console error is the first finding; without it, it is a regression.
+	for name, tc := range map[string]struct {
+		findings []any
+		url      any
+		code     int
+		reason   string
+		compared bool
+	}{
+		"same findings": {findings, result["url"], exitIncomplete, "an earlier version saved it", true},
+		"regression":    {findings[1:], result["url"], exitFailed, "1 new finding(s) since baseline", true},
+		"another page":  {findings, server + "/clean", exitIncomplete, "an earlier version saved it", false},
+		"no page":       {findings, nil, exitIncomplete, "an earlier version saved it", false},
+	} {
+		result["url"], result["findings"], result["findingCount"] = tc.url, tc.findings, len(tc.findings)
+		legacy, _ := json.Marshal(result)
+		if err := os.WriteFile("legacy.json", legacy, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		code, stdout, stderr := runScan(t, append(args, "--baseline", "legacy.json", "--fail-on-new")...)
+		if code != tc.code || !strings.Contains(stderr, tc.reason) || strings.Contains(stdout, `"delta"`) != tc.compared {
+			t.Errorf("%s: exit %d: %s", name, code, stderr)
 		}
 	}
 }
@@ -467,7 +522,7 @@ func TestAnIncompleteScanNeverReplacesItsBaseline(t *testing.T) {
 	server := scanPolicyServer(t)
 	t.Chdir(root)
 	accept := func() []byte {
-		if code, _, stderr := runScan(t, server+"/clean", "--allow-private-network", "--checks", "accessibility,console", "--format", "json", "--out", "accepted.json"); code != exitPassed {
+		if code, _, stderr := runScan(t, append(asOrders(server), server+"/clean", "--allow-private-network", "--checks", "accessibility,console", "--format", "json", "--out", "accepted.json")...); code != exitPassed {
 			t.Fatalf("exit %d: %s", code, stderr)
 		}
 		data, err := os.ReadFile("accepted.json")
@@ -481,21 +536,21 @@ func TestAnIncompleteScanNeverReplacesItsBaseline(t *testing.T) {
 		t.Skip("symlinks unavailable")
 	}
 	for _, out := range []string{"accepted.json", "./accepted.json", "alias.json"} {
-		code, _, stderr := runScan(t, server+"/partial-broken", "--allow-private-network", "--checks", "accessibility,console", "--fail-on", "high", "--baseline", "accepted.json", "--format", "json", "--out", out)
+		code, _, stderr := runScan(t, append(asOrders(server), server+"/partial-broken", "--allow-private-network", "--checks", "accessibility,console", "--fail-on", "high", "--baseline", "accepted.json", "--format", "json", "--out", out)...)
 		if after, _ := os.ReadFile("accepted.json"); code != exitFailed || !bytes.Equal(after, accepted) || !strings.Contains(stderr, "does not replace") || !strings.Contains(stderr, "FAIL") {
 			t.Fatalf("%s: exit %d, changed %v: %s", out, code, !bytes.Equal(after, accepted), stderr)
 		}
 	}
 	// A complete scan still updates it, whatever its verdict, and another
 	// file still receives the incomplete report.
-	if code, _, _ := runScan(t, server+"/broken", "--allow-private-network", "--checks", "accessibility,console", "--fail-on", "high", "--baseline", "accepted.json", "--format", "json", "--out", "accepted.json"); code != exitFailed {
+	if code, _, _ := runScan(t, append(asOrders(server), server+"/broken", "--allow-private-network", "--checks", "accessibility,console", "--fail-on", "high", "--baseline", "accepted.json", "--format", "json", "--out", "accepted.json")...); code != exitFailed {
 		t.Fatalf("exit %d", code)
 	}
 	if after, _ := os.ReadFile("accepted.json"); bytes.Equal(after, accepted) {
 		t.Fatal("a complete scan did not replace its output")
 	}
 	accept()
-	if code, _, _ := runScan(t, server+"/partial-broken", "--allow-private-network", "--checks", "accessibility,console", "--fail-on", "high", "--baseline", "accepted.json", "--format", "json", "--out", "report.json"); code != exitFailed {
+	if code, _, _ := runScan(t, append(asOrders(server), server+"/partial-broken", "--allow-private-network", "--checks", "accessibility,console", "--fail-on", "high", "--baseline", "accepted.json", "--format", "json", "--out", "report.json")...); code != exitFailed {
 		t.Fatalf("exit %d", code)
 	}
 	if report, _ := os.ReadFile("report.json"); !strings.Contains(string(report), `"verdict": "FAIL"`) || !strings.Contains(string(report), `"complete": false`) {
@@ -528,7 +583,7 @@ func TestScanReportsDoNotRepeatHelperPayloads(t *testing.T) {
 	const canary = "canary--><script>"
 	quoted, _ := json.Marshal(canary)
 	answer := func(result string) string {
-		return `{"version":1,"text":"# QA Scan\n\nreport\n","result":` + strings.ReplaceAll(result, `"category":"seo",`, `"category":"seo","rule":"seo/title",`) + `}`
+		return `{"version":1,"text":"# QA Scan\n\nreport\n","result":` + identified(result) + `}`
 	}
 	unfinished := scanResult(t, `"complete":true`, `"complete":false`, seoDone, `{"check":"seo","status":"incomplete","reason":`+string(quoted)+`}`)
 	for name, tc := range map[string]struct {

@@ -20,6 +20,7 @@ import (
 
 	"github.com/Quality-Max/9lives-runner/internal/assessment"
 	"github.com/Quality-Max/9lives-runner/internal/browsercheck"
+	"github.com/Quality-Max/9lives-runner/internal/realpath"
 	"github.com/Quality-Max/9lives-runner/internal/report/scanresult"
 	"github.com/Quality-Max/9lives-runner/internal/repro"
 )
@@ -58,6 +59,10 @@ type scanArguments struct {
 	WeightBudget *weightBudget   `json:"weight_budget"`
 	Format       string          `json:"format"`
 	MinSeverity  string          `json:"min_severity"`
+	// What the scanned page is called in other scans; see scan_comparison.go.
+	Environment map[string]string `json:"environment"`
+	Route       string            `json:"route"`
+	AuthContext string            `json:"auth_context"`
 }
 
 type inspectArguments struct {
@@ -114,33 +119,41 @@ func (a pageArguments) timeout(fallback time.Duration) (time.Duration, error) {
 	return time.Duration(*a.Timeout) * time.Second, nil
 }
 
-func (a scanArguments) request(root string) (browsercheck.Request, error) {
+// request converts the arguments for the helper and describes what the scan
+// looks at. An incomparable baseline is not passed on: its findings would say
+// nothing about this page.
+func (a scanArguments) request(root string) (browsercheck.Request, *scanComparison, error) {
 	args, err := a.helperArgs(root)
 	if err != nil {
-		return browsercheck.Request{}, err
+		return browsercheck.Request{}, nil, err
 	}
+	viewport := browserViewport{Width: 1366, Height: 900}
+	if a.Viewport != nil {
+		viewport = *a.Viewport
+	}
+	args["viewport"] = map[string]int{"width": viewport.Width, "height": viewport.Height}
 	if a.Checks != nil {
 		if len(a.Checks) == 0 {
-			return browsercheck.Request{}, toolError{"checks must name at least one check; omit it to run all"}
+			return browsercheck.Request{}, nil, toolError{"checks must name at least one check; omit it to run all"}
 		}
 		for _, check := range a.Checks {
 			if !slices.Contains(browsercheck.Checks, check) {
-				return browsercheck.Request{}, toolError{fmt.Sprintf("unknown check %q; supported: %s", check, strings.Join(browsercheck.Checks, ", "))}
+				return browsercheck.Request{}, nil, toolError{fmt.Sprintf("unknown check %q; supported: %s", check, strings.Join(browsercheck.Checks, ", "))}
 			}
 		}
 		args["checks"] = a.Checks
 	}
 	if a.MaxLinks != nil {
 		if *a.MaxLinks < 0 || *a.MaxLinks > 250 {
-			return browsercheck.Request{}, toolError{"max_links must be 0 to 250"}
+			return browsercheck.Request{}, nil, toolError{"max_links must be 0 to 250"}
 		}
 		args["maxLinks"] = *a.MaxLinks
 	}
 	if a.Screenshot {
 		args["screenshot"] = true
 	}
+	budget := map[string]int{}
 	if a.WeightBudget != nil {
-		budget := map[string]int{}
 		for _, field := range []struct {
 			name  string
 			value *int
@@ -150,45 +163,72 @@ func (a scanArguments) request(root string) (browsercheck.Request, error) {
 				continue
 			}
 			if *field.value < field.min {
-				return browsercheck.Request{}, toolError{"weight_budget values must be positive (render_blocking may be 0)"}
+				return browsercheck.Request{}, nil, toolError{"weight_budget values must be positive (render_blocking may be 0)"}
 			}
 			budget[field.name] = *field.value
 		}
 		args["weightBudget"] = budget
+	}
+	mappings, err := environmentMappings(a.Environment)
+	if err != nil {
+		return browsercheck.Request{}, nil, err
+	}
+	if len(mappings) > 0 {
+		args["environment"] = mappings
+	}
+	checks := uniqueStrings(a.Checks)
+	if len(checks) == 0 {
+		checks = browsercheck.Checks
+	}
+	comparison, err := a.comparison(mappings, checks, viewport, budget)
+	if err != nil {
+		return browsercheck.Request{}, nil, err
 	}
 	if baseline := bytes.TrimSpace(a.Baseline); len(baseline) > 0 && !bytes.Equal(baseline, []byte("null")) {
 		switch baseline[0] {
 		case '"':
 			var path string
 			if json.Unmarshal(baseline, &path) != nil || path == "" {
-				return browsercheck.Request{}, toolError{"baseline must be a previous scan result or a path to one"}
+				return browsercheck.Request{}, nil, toolError{"baseline must be a previous scan result or a path to one"}
 			}
 			relative, err := workspaceFile(root, path, "baseline")
 			if err != nil {
-				return browsercheck.Request{}, err
+				return browsercheck.Request{}, nil, err
 			}
-			if err := checkBaselineFile(filepath.Join(root, filepath.FromSlash(relative))); err != nil {
-				return browsercheck.Request{}, err
+			if baseline, err = readBaselineFile(filepath.Join(root, filepath.FromSlash(relative))); err != nil {
+				return browsercheck.Request{}, nil, err
 			}
-			args["baseline"] = relative
 		case '{':
-			if err := checkBaseline(baseline); err != nil {
-				return browsercheck.Request{}, err
-			}
-			args["baseline"] = json.RawMessage(baseline)
 		default:
-			return browsercheck.Request{}, toolError{"baseline must be a previous scan result or a path to one"}
+			return browsercheck.Request{}, nil, toolError{"baseline must be a previous scan result or a path to one"}
+		}
+		if err := checkBaseline(baseline); err != nil {
+			return browsercheck.Request{}, nil, err
+		}
+		var accepted baselineScan
+		if json.Unmarshal(baseline, &accepted) != nil {
+			return browsercheck.Request{}, nil, toolError{"baseline must be a previous scan result or a path to one"}
+		}
+		if a.MaxLinks != nil && *a.MaxLinks == 0 {
+			checks = slices.DeleteFunc(slices.Clone(checks), func(check string) bool { return check == "links" })
+		}
+		comparison.against(accepted, checks)
+		// The helper gets the findings that were just checked, not the file again.
+		if comparison.Baseline.MatchedBy != scanresult.NotMatched {
+			// The helper compares what it measured with what the baseline measured.
+			args["baseline"] = map[string]any{"findings": accepted.Findings, "unrecorded": comparison.Baseline.MatchedBy == scanresult.ByWording,
+				"coverage": map[string]any{"page": map[string]any{"document": comparison.measured}}}
 		}
 	}
 	switch a.Format {
 	case "", "json", "markdown", "issue":
 	default:
-		return browsercheck.Request{}, toolError{"format must be json, markdown or issue"}
+		return browsercheck.Request{}, nil, toolError{"format must be json, markdown or issue"}
 	}
 	if a.MinSeverity != "" && !slices.Contains(severities, a.MinSeverity) {
-		return browsercheck.Request{}, toolError{"min_severity must be one of " + strings.Join(severities, ", ")}
+		return browsercheck.Request{}, nil, toolError{"min_severity must be one of " + strings.Join(severities, ", ")}
 	}
-	return browsercheck.Request{Tool: "scan_url", Args: args, Format: a.Format, MinSeverity: a.MinSeverity, Screenshot: a.Screenshot}, nil
+	return browsercheck.Request{Tool: "scan_url", Args: args, Format: a.Format, MinSeverity: a.MinSeverity, Screenshot: a.Screenshot}, comparison, nil
 }
 
 func (a inspectArguments) request(root string) (browsercheck.Request, error) {
@@ -209,13 +249,14 @@ func (a inspectArguments) request(root string) (browsercheck.Request, error) {
 }
 
 // workspaceFile resolves a file the helper will read, which must be a
-// regular file inside root after symbolic links, and returns it relative to root.
+// regular file inside root after symbolic links and Windows junctions, and
+// returns it relative to root.
 func workspaceFile(root, raw, label string) (string, error) {
-	absolute := raw
-	if !filepath.IsAbs(absolute) {
-		absolute = filepath.Join(root, raw)
+	absolute, err := realpath.Join(root, raw)
+	if err != nil {
+		return "", toolError{label + " is outside the working directory"}
 	}
-	resolved, err := filepath.EvalSymlinks(absolute)
+	resolved, err := realpath.Resolve(absolute)
 	if err != nil {
 		return "", toolError{label + " must name an existing file in the working directory"}
 	}
@@ -224,18 +265,18 @@ func workspaceFile(root, raw, label string) (string, error) {
 		return "", toolError{label + " must name a regular file"}
 	}
 	relative, err := filepath.Rel(root, resolved)
-	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) || filepath.IsAbs(relative) {
+	if err != nil || !realpath.Within(root, resolved) {
 		return "", toolError{label + " is outside the working directory"}
 	}
 	return filepath.ToSlash(relative), nil
 }
 
 // workingRoot is the directory browser checks and reproductions are
-// confined to: where 9l was started, after symbolic links.
+// confined to: where 9l was started, after symbolic links and junctions.
 func workingRoot() (string, error) {
 	cwd, err := os.Getwd()
 	if err == nil {
-		cwd, err = filepath.EvalSymlinks(cwd)
+		cwd, err = realpath.Resolve(cwd)
 	}
 	return cwd, err
 }
@@ -250,20 +291,6 @@ func browserFailure(err error) string {
 		return err.Error()
 	}
 	return "browser check failed"
-}
-
-// withVersion adds the MCP result version to a helper result object
-// without reordering its fields.
-func withVersion(result json.RawMessage) json.RawMessage {
-	trimmed := bytes.TrimSpace(result)
-	if len(trimmed) < 2 || trimmed[0] != '{' {
-		return result
-	}
-	prefix := fmt.Sprintf(`{"version":%d`, MCPToolResultVersion)
-	if rest := bytes.TrimSpace(trimmed[1:]); len(rest) > 0 && rest[0] != '}' {
-		prefix += ","
-	}
-	return json.RawMessage(prefix + string(trimmed[1:]))
 }
 
 // pageFlags are the scan and inspect options that choose and load the page.
@@ -335,10 +362,21 @@ func scanCommand(args []string, out, errOut io.Writer) int {
 	failOnNew := fs.Bool("fail-on-new", false, "exit 1 when the scan finds anything absent from --baseline")
 	failOn := fs.String("fail-on", "", "exit 1 when any finding is at or above this severity: "+strings.Join(severities, ", "))
 	budget := fs.String("weight-budget", "", "page-weight budget as NAME=VALUE pairs: total_bytes, request_count, render_blocking, image_bytes, script_bytes")
+	environment := map[string]string{}
+	fs.Func("map", "NAME=URL: treat this base address as application NAME, also at another address in a baseline (repeatable)", func(value string) error {
+		name, address, ok := strings.Cut(value, "=")
+		if _, repeated := environment[name]; !ok || repeated {
+			return errors.New("takes NAME=URL, each name once")
+		}
+		environment[name] = address
+		return nil
+	})
+	route := fs.String("route", "", "with --map, the page's logical route when its path does not identify it, such as /orders")
+	authContext := fs.String("auth-context", "", "with --storage-state, a label for who is signed in, such as admin; never a credential")
 	jsonPath := fs.String("json", "", "also write the versioned JSON result to this file")
 	junitPath := fs.String("junit", "", "also write a JUnit XML report to this file")
 	sarifPath := fs.String("sarif", "", "also write a SARIF 2.1.0 log to this file")
-	valued := map[string]bool{"--checks": true, "--max-links": true, "--format": true, "--min-severity": true, "--out": true, "--baseline": true, "--fail-on": true, "--weight-budget": true, "--json": true, "--junit": true, "--sarif": true}
+	valued := map[string]bool{"--map": true, "--route": true, "--auth-context": true, "--checks": true, "--max-links": true, "--format": true, "--min-severity": true, "--out": true, "--baseline": true, "--fail-on": true, "--weight-budget": true, "--json": true, "--junit": true, "--sarif": true}
 	page := addPageFlags(fs, valued)
 	timeout := page.timeout
 	if fs.Parse(flagsFirst(args, valued)) != nil {
@@ -376,7 +414,7 @@ func scanCommand(args []string, out, errOut io.Writer) int {
 		fmt.Fprintln(errOut, "9l:", err)
 		return exitUsage
 	}
-	scan := scanArguments{pageArguments: pageArgs, MaxLinks: maxLinks, Screenshot: *screenshot, Format: *format, MinSeverity: *minSeverity}
+	scan := scanArguments{pageArguments: pageArgs, MaxLinks: maxLinks, Screenshot: *screenshot, Format: *format, MinSeverity: *minSeverity, Environment: environment, Route: *route, AuthContext: *authContext}
 	if *budget != "" {
 		if scan.WeightBudget, err = parseWeightBudget(*budget); err != nil {
 			fmt.Fprintln(errOut, "9l:", err)
@@ -394,10 +432,13 @@ func scanCommand(args []string, out, errOut io.Writer) int {
 	if *baseline != "" {
 		scan.Baseline, _ = json.Marshal(*baseline)
 	}
-	request, err := scan.request(root)
+	request, comparison, err := scan.request(root)
 	if err != nil {
 		fmt.Fprintln(errOut, "9l:", err)
 		return exitUsage
+	}
+	if comparison.unlabelled() {
+		fmt.Fprintln(errOut, "9l:", unlabelledSession+"; use --auth-context with a non-sensitive role name")
 	}
 	required := scan.Checks
 	if len(required) == 0 {
@@ -412,13 +453,14 @@ func scanCommand(args []string, out, errOut io.Writer) int {
 	if err != nil {
 		decision = scanWithoutResult(policy, required, err)
 	} else {
+		response.Result = comparison.withComparison(response.Result)
 		decision = decideScan(policy, required, *maxLinks == 0, response.Result)
 	}
 	scope := scan.scope()
 	var document scanresult.Document
 	if decision.usable {
 		if document, response, err = decision.document(scope, response); err == nil {
-			response.Text = decision.annotate(response.Text, *format)
+			response.Text = decision.annotate(response.Text, *format, document)
 		} else {
 			decision = incompleteScan(policy, required, errScanEvidence.Error())
 		}
@@ -505,9 +547,13 @@ func inspectCommand(args []string, out, errOut io.Writer) int {
 		fmt.Fprintln(errOut, "9l:", err)
 		return exitUsage
 	}
-	response, code := runBrowserCheck(request, root, *timeout, errOut)
-	if code != 0 {
-		return code
+	response, err := browserCheck(request, root, *timeout, errOut)
+	if err != nil {
+		return exitIncomplete
+	}
+	if response, err = inspect.document(response); err != nil {
+		fmt.Fprintln(errOut, "9l:", browserFailure(err))
+		return exitIncomplete
 	}
 	if writeReport(response, *format == "json", *outPath, out, errOut) != nil {
 		return exitIncomplete
@@ -617,15 +663,11 @@ func runScreenCheck(ctx context.Context, a screenArguments, root string, timeout
 		return browsercheck.Response{}, toolError{"platform must be android or ios"}
 	}
 	request := browsercheck.Request{Tool: "inspect_" + a.Platform, Args: args, Format: a.Format}
-	return browsercheck.Run(ctx, request, browsercheck.Options{Root: root, Timeout: timeout + 5*time.Second, Env: screenEnv[a.Platform]})
-}
-
-func runBrowserCheck(request browsercheck.Request, root string, timeout time.Duration, errOut io.Writer) (browsercheck.Response, int) {
-	response, err := browserCheck(request, root, timeout, errOut)
+	response, err := browsercheck.Run(ctx, request, browsercheck.Options{Root: root, Timeout: timeout + 5*time.Second, Env: screenEnv[a.Platform]})
 	if err != nil {
-		return response, exitIncomplete
+		return response, err
 	}
-	return response, 0
+	return a.document(response)
 }
 
 // browserCheck runs one helper check and prints why it gave no result.
@@ -792,10 +834,12 @@ func (s *mcpServer) browserTool(ctx context.Context, name string, raw json.RawMe
 		case args.Format == "markdown":
 			return textResult(response.Text), nil
 		}
-		return withVersion(response.Result), nil
+		return response.Result, nil
 	}
 	var request browsercheck.Request
 	var timeout time.Duration
+	var comparison *scanComparison
+	var inspect inspectArguments
 	if name == "scan_url" {
 		var args scanArguments
 		if err := decodeArguments(name, raw, &args); err != nil {
@@ -804,16 +848,15 @@ func (s *mcpServer) browserTool(ctx context.Context, name string, raw json.RawMe
 		if timeout, err = args.timeout(s.runTimeout); err != nil {
 			return nil, err
 		}
-		request, err = args.request(root)
+		request, comparison, err = args.request(root)
 	} else {
-		var args inspectArguments
-		if err := decodeArguments(name, raw, &args); err != nil {
+		if err := decodeArguments(name, raw, &inspect); err != nil {
 			return nil, err
 		}
-		if timeout, err = args.timeout(s.runTimeout); err != nil {
+		if timeout, err = inspect.timeout(s.runTimeout); err != nil {
 			return nil, err
 		}
-		request, err = args.request(root)
+		request, err = inspect.request(root)
 	}
 	if err != nil {
 		return nil, err
@@ -825,8 +868,18 @@ func (s *mcpServer) browserTool(ctx context.Context, name string, raw json.RawMe
 		}
 		return nil, toolError{browserFailure(err)}
 	}
+	if comparison != nil {
+		response.Result = comparison.withComparison(response.Result)
+		response.Text = comparison.withLine(response.Text, request.Format)
+		response, err = scanObservation(response)
+	} else {
+		response, err = inspect.document(response)
+	}
+	if err != nil {
+		return nil, toolError{browserFailure(err)}
+	}
 	if request.Format == "markdown" || request.Format == "issue" {
 		return textResult(response.Text), nil
 	}
-	return withVersion(response.Result), nil
+	return response.Result, nil
 }

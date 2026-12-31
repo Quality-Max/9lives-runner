@@ -70,6 +70,16 @@ keys) and in a decision-only mode:
 | `codex` | `codex exec --json --sandbox read-only --ephemeral --output-schema <decision schema>` |
 | `opencode` | `opencode run --agent plan --format json` (read-only agent) |
 
+Codex must support the [CLI switches](https://developers.openai.com/codex/cli/reference)
+and [feature settings](https://developers.openai.com/codex/config-reference)
+that 9l uses for isolation. It keeps the login, ignores user configuration and
+rules, clears MCP servers and disables shell, local image access, web search,
+apps, plugins, hooks, browser and computer use, and delegation before sending
+page text. An unsupported switch fails the call. A decision containing a tool
+item is refused even when the last message looks valid. Only use a trusted
+installation and managed configuration. Built-in interactions such as
+`message_user` can still be present.
+
 The answer is decoded and checked exactly like an API answer. A CLI cannot cap
 generation the way an API's `max_tokens` does; each call reports its usage
 instead (input including cache, output plus reasoning), and a decision whose

@@ -87,6 +87,89 @@ func TestMCPBrowserToolArgumentsAreRefusedBeforeABrowserStarts(t *testing.T) {
 	}
 }
 
+// linkDirectory makes link name an existing directory: a junction on Windows,
+// which needs no privilege and which filepath.EvalSymlinks does not follow,
+// and a symbolic link elsewhere.
+func linkDirectory(t *testing.T, target, link string) {
+	t.Helper()
+	var err error
+	if runtime.GOOS == "windows" {
+		err = exec.Command("cmd", "/c", "mklink", "/J", link, target).Run()
+	} else {
+		err = os.Symlink(target, link)
+	}
+	if err != nil {
+		t.Fatalf("link a directory: %v", err)
+	}
+}
+
+func TestBrowserToolPathsStayInsideTheWorkingDirectory(t *testing.T) {
+	root, outside := t.TempDir(), t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "real"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{filepath.Join(root, "real", "state.json"), filepath.Join(outside, "state.json")} {
+		if err := os.WriteFile(path, []byte("{}"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	linkDirectory(t, outside, filepath.Join(root, "out"))
+	linkDirectory(t, filepath.Join(root, "real"), filepath.Join(root, "in"))
+	alias := filepath.Join(t.TempDir(), "alias")
+	linkDirectory(t, root, alias)
+
+	files := map[string]string{filepath.Join("out", "state.json"): "is outside the working directory"}
+	outputs := map[string]string{"out/x.spec.ts": "resolves outside", "out/new/x.spec.ts": "resolves outside"}
+	if runtime.GOOS == "windows" {
+		volume := filepath.VolumeName(root)
+		for _, path := range []string{volume + "state.json", `\state.json`, `\\server.invalid\share\state.json`, `//server.invalid/share/state.json`, `\\?\` + filepath.Join(root, "real", "state.json")} {
+			files[path] = "is outside the working directory"
+		}
+		for _, path := range []string{volume + "x.spec.ts", `\x.spec.ts`, `\\server.invalid\share\x.spec.ts`, `//server.invalid/share/x.spec.ts`} {
+			outputs[path] = "relative to the project root"
+		}
+	}
+	// The server is started through a link to its directory.
+	h := startMCP(t, alias)
+	id := 0
+	refuse := func(tool string, args map[string]any, want string) {
+		t.Helper()
+		id++
+		args["url"] = "https://example.com/"
+		payload, isError := h.toolCall(t, id, tool, args)
+		message, _ := payload["error"].(string)
+		if !isError || !strings.Contains(message, want) {
+			t.Errorf("%s %v: %v", tool, args, payload)
+		}
+	}
+	for path, want := range files {
+		refuse("scan_url", map[string]any{"baseline": path}, "baseline "+want)
+		refuse("inspect_page", map[string]any{"storage_state_path": path, "acknowledge_private_content": true}, "storage_state_path "+want)
+	}
+	finding := map[string]any{"category": "console", "message": "boom"}
+	for path, want := range outputs {
+		refuse("generate_playwright_repro", map[string]any{"output_path": path, "finding": finding}, want)
+	}
+	if entries, err := os.ReadDir(outside); err != nil || len(entries) != 1 {
+		t.Errorf("a refused output_path changed the outside directory: %d entries, %v", len(entries), err)
+	}
+
+	t.Chdir(alias)
+	resolved, err := workingRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"in/state.json", filepath.Join(root, "real", "state.json"), filepath.Join(alias, "in", "state.json")} {
+		if relative, err := workspaceFile(resolved, path, "baseline"); err != nil || relative != "real/state.json" {
+			t.Errorf("%s inside the working directory: %q, %v", path, relative, err)
+		}
+	}
+	payload, isError := h.toolCall(t, id+1, "generate_playwright_repro", map[string]any{"url": "https://example.com/", "output_path": "in/new/x.spec.ts", "finding": finding})
+	if isError || payload["filePath"] != "real/new/x.spec.ts" {
+		t.Errorf("output through a link inside the working directory: %v", payload)
+	}
+}
+
 func TestMCPGenerateReproWritesInsideTheWorkingDirectory(t *testing.T) {
 	root := t.TempDir()
 	h := startMCP(t, root)
@@ -102,18 +185,6 @@ func TestMCPGenerateReproWritesInsideTheWorkingDirectory(t *testing.T) {
 	}
 	if payload, isError = h.toolCall(t, 2, "generate_playwright_repro", map[string]any{"url": "https://example.com/", "finding": map[string]any{"category": "console", "message": "boom"}, "output_path": "tests/boom.spec.ts"}); !isError || !strings.Contains(payload["error"].(string), "overwrite") {
 		t.Fatalf("second write: %v", payload)
-	}
-}
-
-func TestWithVersionKeepsTheResultFields(t *testing.T) {
-	for raw, want := range map[string]string{
-		`{"url":"u","score":1}`: `{"version":1,"url":"u","score":1}`,
-		` {} `:                  `{"version":1}`,
-		`[1]`:                   `[1]`,
-	} {
-		if got := string(withVersion(json.RawMessage(raw))); got != want {
-			t.Fatalf("withVersion(%s) = %s", raw, got)
-		}
 	}
 }
 
@@ -144,10 +215,25 @@ func browserProject(t *testing.T) string {
 		t.Skip("npm exec playwright install chromium to run browser checks")
 	}
 	root := t.TempDir()
-	if err := os.Symlink(modules, filepath.Join(root, "node_modules")); err != nil {
+	linkModules(t, modules, root)
+	return root
+}
+
+// linkModules makes root resolve the installed packages in modules. Windows
+// accounts that may not create symbolic links can still create a junction.
+func linkModules(t *testing.T, modules, root string) {
+	t.Helper()
+	link := filepath.Join(root, "node_modules")
+	err := os.Symlink(modules, link)
+	if err != nil && runtime.GOOS == "windows" {
+		err = exec.Command("cmd", "/c", "mklink", "/J", link, modules).Run()
+	}
+	if err != nil {
+		if os.Getenv("NINELIVES_REQUIRE_BROWSER") == "1" {
+			t.Fatalf("NINELIVES_REQUIRE_BROWSER=1 but node_modules cannot be linked: %v", err)
+		}
 		t.Skip("symlinks unavailable")
 	}
-	return root
 }
 
 var (

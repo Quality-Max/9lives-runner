@@ -46,7 +46,9 @@
   `--grep-invert <regexp>` pass Playwright's title filters to every job.
   The plan shows each job's `selection`, the receipt's evidence command
   records the filter, and a selection that matches no test leaves the run
-  incomplete with a reason naming the selection, never green.
+  incomplete with a reason naming the selection, never green. With `--sdk`
+  the reason also names a spec that failed to load, because the engine
+  protocol does not tell the two apart.
 - Use `9l plan --changed-since origin/main` or `9l run --changed-since
   origin/main` to select Playwright specs from the Git working tree by
   comparing it with the merge base of the named ref and HEAD. The selection
@@ -102,9 +104,11 @@
   target is named only as `scheme://host:port` or `host:port`, never with
   its path, query, fragment or credentials; the reason is an HTTP status, a
   network error code, `no such host` (the resolver said the name does not
-  exist), `dns lookup timed out` or `dns lookup failed` (the resolver did not
-  answer), `timed out`, `certificate not trusted` or `tls handshake failed`. An https target with a self-signed certificate is not
-  trusted and never becomes ready; wait for its `host:port` instead, which
+  exist), `dns lookup timed out`, `dns lookup failed` (any other resolver
+  failure, such as SERVFAIL, which does not say whether the name exists),
+  `timed out`, `certificate not trusted` or `tls handshake failed`.
+  An https target with a self-signed certificate is not trusted and never
+  becomes ready; wait for its `host:port` instead, which
   checks only that it accepts connections. The host is a name, an IPv4
   address or a bracketed IPv6 literal (`[::1]:8080`, `http://[fe80::1%25en0]/`);
   any other host with a colon, such as `http://localhost:80:90`, is a usage
@@ -236,7 +240,8 @@
   longer than 16 KiB is split, which can also split a secret past redaction.
   The stream never holds a run back: when the terminal or pipe reading 9l's
   stderr falls behind, 9l drops output and prints
-  `[job-001] [9l: N bytes of output dropped]`. When an attempt ends and its
+  `[job-001] [9l: N bytes of output dropped]`. A line that lost a part is
+  dropped as a whole. When an attempt ends and its
   queued lines have not reached stderr within two seconds, the rest of that
   attempt's lines are skipped with
   `[job-001] [9l: the rest of this attempt's output was not shown in time]`,
@@ -364,8 +369,9 @@
   project's next run may delete, and 9l does not retain page content unless
   asked. `--keep-attachments` copies them into the attempt's receipt
   directory with a SHA-256 digest (text redacted; at most 32 MiB per file and
-  128 MiB per attempt; only regular files inside the project, with one
-  exception: the two files of an Android driver's opt-in
+  128 MiB per attempt, both before and after redaction, which can lengthen
+  text; only regular files inside the project, with one exception:
+  the two files of an Android driver's opt-in
   [failure capture](android-driver.md#failure-screenshot-and-view-tree-opt-in)
   in a native target's private Playwright output, referenced only when
   copied. Nothing else from that output, which is deleted with the attempt,
@@ -644,6 +650,11 @@
   or not, is at or above that severity. The two policies are independent.
   Each report states `PASS`, `FAIL` or `INCOMPLETE` and what each check
   covered; see [gate a pipeline](scan.md#gate-a-pipeline).
+  `--map NAME=URL` (repeatable) says which application a base address serves,
+  so that scans of two previews can be compared; `--route` names a page its
+  path does not identify and `--auth-context` labels a `--storage-state`
+  session. A baseline from another page, viewport, session or rule version is
+  `INCOMPLETE`; see [compare previews](scan.md#compare-previews).
   `--weight-budget total_bytes=500000,request_count=40` scans against your
   own page-weight budget (also `render_blocking`, `image_bytes`,
   `script_bytes`).
@@ -652,7 +663,9 @@
   testability verdict, as Markdown or `--format json`;
   `--accessibility-tree` adds Chromium's accessibility tree. A control is
   quoted by its accessible name only; a `name` attribute is shown as
-  `[name=…] (no accessible name)`.
+  `[name=…] (no accessible name)`. The JSON states its version, what was
+  requested and what was read; see
+  [scan and inspection documents](contracts.md#scan-and-inspection-documents).
 - `9l inspect --ios [--udid UDID] [--wda-products DIR]`: the same ranking
   for the app in front on a booted iOS Simulator, by the identifiers the iOS
   driver matches, through a private Appium session that names no app. Needs
@@ -703,6 +716,22 @@ arguments and 3 when no result was produced, such as a refused or unreachable
 target, a missing browser or `--timeout` (default 300 s, or
 `NINELIVES_RUN_TIMEOUT`). `scan` also exits 3 when a requested check did not
 finish or the target answered with an HTTP error.
+
+On Windows, `--storage-state` and `--baseline` also refuse drive-relative
+(`C:x`), rooted (`\x`), device and network paths, and a directory junction
+that leads out of the working directory.
+
+A platform is qualified for page checks when the checks, their cancellation
+and timeout, and the removal of their processes and temporary files have
+passed there in real Chromium:
+
+| Platform | Page checks |
+| --- | --- |
+| Linux amd64 | Qualified in the `sdk` job |
+| macOS arm64 | Qualified locally and in the `macos-15` job |
+| Windows amd64 | Qualified in the `windows-2022` job |
+| Windows arm64 | Qualified in the `windows-11-arm` job |
+| Linux arm64, macOS amd64 | Unqualified. The checks do not run there |
 
 ```bash
 9l scan https://example.com --format markdown
@@ -759,6 +788,15 @@ It exits 0 with a draft or a recipe that agrees with the checkout, 1 when the
 recipe needs review, 2 for invalid arguments, an exceeded budget or a refused
 output path, and 3 when no recipe could be drafted. Exit 0 with a draft does
 not mean the draft is complete.
+
+## Local application environments
+
+`9l env approve`, `prepare`, `start`, `status`, `stop`, `reconcile` and
+`discard` are experimental. They run an approved recipe in local Docker,
+without an account. See
+[run it locally](app-environments.md#run-it-locally) for the steps, limits and
+exit codes. `approve`, `prepare` and `start` take `--recipe FILE`, relative to
+the checkout's root, and `--directory DIR` when it is not the current one.
 
 ## Project settings
 

@@ -17,6 +17,7 @@ const mixed_content_1 = require("./checks/mixed-content");
 const signals_1 = require("./checks/signals");
 const vitals_1 = require("./checks/vitals");
 const weight_1 = require("./checks/weight");
+const identity_1 = require("./identity");
 const network_policy_1 = require("./network-policy");
 const redact_1 = require("./redact");
 /**
@@ -136,6 +137,8 @@ async function scanUrl(args, screenshotFile) {
     let screenshotPath;
     const metrics = {};
     const recorder = new coverage_1.CoverageRecorder(checks);
+    const environment = new identity_1.EnvironmentMap(args.environment);
+    let measured;
     const wantsInventory = PAGE_INVENTORY_CHECKS.some((check) => checks.has(check));
     await (0, common_1.withPage)({
         url,
@@ -256,6 +259,7 @@ async function scanUrl(args, screenshotFile) {
         const response = reloaded ?? documentResponse;
         mainHeaders = response?.headers() ?? {};
         recorder.page(response?.status(), loaded, networkIdle);
+        const loadedAddress = page.url();
         await recorder.run('console', () => {
             const { failed, unrelated } = (0, request_failures_1.correlateFailedRequests)(consoleMessages, Array.from(requests.values()));
             for (const message of unrelated) {
@@ -271,6 +275,7 @@ async function scanUrl(args, screenshotFile) {
                     severity: message.type === 'error' ? 'high' : 'medium',
                     category: 'console',
                     rule: message.type === 'error' ? 'console/error' : 'console/warning',
+                    key: [(0, request_failures_1.fullConsoleText)(message)],
                     message: `${message.type}: ${text}`,
                     evidence: locationUrl ? { ...message.location, url: (0, network_policy_1.safeUrlForDisplay)(locationUrl) } : message.location,
                     repro: `1. Open ${displayUrl}\n2. Open DevTools → Console\n3. Observe: ${text}`,
@@ -287,6 +292,7 @@ async function scanUrl(args, screenshotFile) {
                     severity: 'info',
                     category: 'network',
                     rule: 'network/aborted-by-page',
+                    key: [],
                     message: exports.BENIGN_ABORT_MESSAGE,
                     url: (0, network_policy_1.safeUrlForDisplay)(aborted.url),
                     repro: `1. Open ${displayUrl}\n2. Open DevTools → Network\n3. Observe prefetch and RSC requests end with net::ERR_ABORTED when a navigation supersedes them`,
@@ -572,6 +578,7 @@ async function scanUrl(args, screenshotFile) {
                 const { inventory, resources } = await reading;
                 const weight = (0, weight_1.analyzeWeight)({
                     pageUrl: displayUrl,
+                    environment,
                     resources,
                     renderBlocking: inventory.renderBlocking.map((item) => ({ ...item, url: (0, network_policy_1.safeUrlForDisplay)(item.url) })),
                     budget: args.weightBudget,
@@ -582,6 +589,8 @@ async function scanUrl(args, screenshotFile) {
                     return { limits: ['some responses did not disclose their size, so byte totals are a lower bound'] };
             });
         }
+        measured = environment.measured(url, loadedAddress, page.url());
+        recorder.document(measured);
         if (args.screenshot) {
             const file = screenshotFile ?? await (0, common_1.writeTempFile)('scan', 'png', '');
             await page.screenshot({ path: file, fullPage: true });
@@ -590,14 +599,22 @@ async function scanUrl(args, screenshotFile) {
     });
     // Deduplicate before scoring so a problem observed N times is penalised once,
     // then fingerprint so the survivors can be compared against another run.
-    const deduped = (0, common_1.withFingerprints)((0, common_1.dedupeFindings)(findings, { acrossUrls: isPageWideFinding }));
+    const deduped = (0, identity_1.withInstances)((0, common_1.withFingerprints)((0, common_1.dedupeFindings)(findings, { acrossUrls: isPageWideFinding })), environment);
     const redacted = (0, redact_1.redactSensitiveData)(deduped);
     // Diff the redacted findings, not the raw ones: the baseline was written from
     // a previous response and so is already redacted. Comparing across the
     // boundary would report every redacted finding as both fixed and new.
     let delta;
     if (args.baseline !== undefined) {
-        delta = (0, common_1.diffFindings)(redacted, await (0, common_1.loadBaselineFindings)(args.baseline), (finding) => recorder.covers(checkForCategory(finding.category)));
+        const baseline = await (0, common_1.loadBaseline)(args.baseline);
+        // A link that gave no answer may still be broken, and a baseline's address
+        // for it can be another preview's, so no absent link then counts as fixed.
+        const unanswered = redacted.some((finding) => finding.rule === 'links/no-answer');
+        const covered = (finding) => !baseline.unrecorded && !(unanswered && finding.category === 'links') && recorder.covers(checkForCategory(finding.category));
+        // Findings of another document say nothing about this one.
+        if ((0, identity_1.sameDocument)(measured, baseline.document) && !(baseline.unrecorded && measured)) {
+            delta = (0, common_1.diffFindings)(redacted, baseline.findings, covered, baseline.unrecorded ? 'the baseline does not record how the page was looked at' : undefined);
+        }
     }
     const coverage = recorder.result();
     const score = (0, common_1.scoreFromFindings)(deduped);
@@ -742,6 +759,7 @@ async function checkLinks(baseUrl, hrefs, maxLinks, allowPrivateNetwork, private
                     severity: status >= 500 ? 'high' : 'medium',
                     category: 'links',
                     rule: 'links/http-error',
+                    key: [(0, network_policy_1.safeUrlForDisplay)(url), String(status)],
                     message: `Link returned HTTP ${status}.`,
                     url: (0, network_policy_1.safeUrlForDisplay)(url),
                     suggestion: 'Update, redirect, or remove the broken link.',
@@ -821,6 +839,7 @@ function checkSecurityHeaders(headers, url) {
             severity,
             category: 'security_headers',
             rule: `security_headers/${header}`,
+            key: [header],
             message: `Missing ${header} header.`,
             repro: `curl -sI ${url} | grep -i ${header}`,
             suggestion,

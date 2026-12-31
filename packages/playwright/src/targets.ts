@@ -231,6 +231,11 @@ class TargetStopped extends Error {
   }
 }
 const stopped = (reason: string, cause?: unknown, detail?: string) => new TargetStopped(reason, cause, detail);
+/** @internal A call the driver refuses before asking the device: it does not
+ * have the operation or cannot take the argument. The reason reaches the
+ * receipt as it is, and no layer is probed: a healthy screen would otherwise
+ * make the spec's own mistake read as the app's. */
+export const refused = (reason: 'unsupported_operation' | 'unsupported_state' | 'invalid_value'): Error => stopped(reason);
 const recheckMs = 5_000;
 const probedReasons = ['operation_failed', 'assertion_failed', 'missing_test_id', 'ambiguous_test_id', 'invalid_property', 'operation_timeout'];
 // A closed metadata record; the reporter forwards it as one target_setup frame.
@@ -358,6 +363,9 @@ export class TargetApp {
     // its own arguments, or an operation the driver does not have, is the
     // spec's and needs no probe.
     if (!probedReasons.includes(reason)) return;
+    // A state answer that is not a boolean is the driver's own fault. The
+    // screen cannot explain it, and a healthy one would blame the app.
+    if (operation === 'assert-state' && reason === 'invalid_property') return;
     if (this.probed || this.closing || this.driver.kind === 'web' || typeof this.driver.probe !== 'function') return;
     this.probed = true;
     const started = Date.now(), bound = Math.min(this.options.deadlineMs, started + layerProbeMs);
@@ -510,7 +518,11 @@ export class TargetApp {
       } catch (error) {
         // Keep the first reason (deadline, cancellation, a missing control...)
         // and the local cause. Neither crosses the engine bridge.
-        if (!signal.aborted && Date.now() >= deadlineMs) expire();
+        // The request's timer has the same deadline as ours and can fire
+        // first, a tick before the clock reaches it. That is this bound, not
+        // a lost agent. A request that had an earlier limit is not.
+        const expired = error instanceof DeviceDisconnectedError && error.expiredDeadlineMs === deadlineMs;
+        if (!signal.aborted && (expired || Date.now() >= deadlineMs)) expire();
         // The operation is over: its timer must not fire while diagnostics
         // or a recheck run, or it would release the driver under them.
         clearTimeout(timer);
@@ -629,13 +641,18 @@ export class TargetApp {
   /** Poll a check to its bound. A completed false observation is an assertion
    * failure even if a later read stalls; a bound reached before any completed
    * check is a deadline; failed reads alone keep their own operation error.
+   * `refusal` gives the agent's refusal when the last read ended in one and
+   * nothing was compared: the state is unsupported, not different.
    * After a completed failure, the driver may reclassify the device state. */
-  private async assertLoop(operation: string, attempt: (context: TargetContext) => Promise<boolean>, timeoutMs = defaultAssertionMs, control?: string, observations = maxObservations) {
+  private async assertLoop(operation: string, attempt: (context: TargetContext) => Promise<boolean>, timeoutMs = defaultAssertionMs, control?: string, observations = maxObservations, refusal: () => unknown = () => undefined) {
     let observedFalse = false;
     try {
       return await this.perform(operation, async context => {
-        const result = await this.poll(context, attempt, timeoutMs, observations, () => { observedFalse = true; });
-        if (!result.held) throw stopped('assertion_failed', result.last);
+        const unsupported = () => refusal() === undefined ? undefined : stopped('unsupported_state', refusal());
+        let result;
+        try { result = await this.poll(context, attempt, timeoutMs, observations, () => { observedFalse = true; }); }
+        catch (error) { throw (error === refusal() ? unsupported() : undefined) ?? error; }
+        if (!result.held) throw unsupported() ?? stopped('assertion_failed', result.last);
       }, timeoutMs, this.maxMs, () => observedFalse ? 'assertion_failed' : 'operation_timeout', undefined, control);
     } catch (error) {
       // A completed mismatch on a device the driver can still read: ask it
@@ -989,13 +1006,25 @@ export class TargetApp {
       },
       toHaveState: (name: TargetState, value: boolean, timeoutMs?: number) => {
         if (!['enabled', 'checked', 'invalid'].includes(name) || typeof value !== 'boolean') return assertion('assert-state', async () => { throw stopped('unsupported_state'); }, timeoutMs);
-        return assertion('assert-state', async (handle, context) => {
-          if (name !== 'invalid') return await handle.state(name, context) === value;
-          if (typeof handle.invalid !== 'function') throw stopped('unsupported_state');
-          const invalid: unknown = await handle.invalid(context);
-          if (typeof invalid !== 'boolean') throw stopped('invalid_property');
-          return invalid === value;
-        }, timeoutMs);
+        // A refusal can belong to a screen that is still changing, so polling
+        // goes on and only the last read counts. A value that was compared
+        // once is a mismatch, whatever a later read answers.
+        let compared = false, refusal: unknown;
+        return this.assertLoop('assert-state', async context => {
+          refusal = undefined;
+          const handle = await observe(context);
+          if (!handle) return false;
+          if (name === 'invalid' && typeof handle.invalid !== 'function') throw stopped('unsupported_state');
+          let actual: unknown;
+          try { actual = name === 'invalid' ? await handle.invalid!(context) : await handle.state(name, context); }
+          catch (error) {
+            if (!compared && error instanceof DeviceReplyError && error.code === 'unsupported') refusal = error;
+            throw error;
+          }
+          if (typeof actual !== 'boolean') throw stopped('invalid_property');
+          compared = true;
+          return actual === value;
+        }, timeoutMs, id, maxObservations, () => refusal);
       },
     };
   }
@@ -1113,6 +1142,17 @@ type TargetOptions = DeviceOptions & {
  * context or browser dependency, including when the default config uses them.
  * Specs load without 9l (listing, editors); using `app` requires 9l run --sdk --target. */
 export function createTargetTest(options: TargetOptions) {
+  // A factory only reads its options and the installed agent, so one that
+  // throws rejected the configuration before any device or app was reached.
+  // Record that apart from their failures. The error stays local, unchanged.
+  const construct = async (create: NonNullable<TargetOptions['native']>, target: TargetIdentity, info: TestInfo) => {
+    try { return create(target, info); } catch (error) {
+      if (target.kind === 'android' || target.kind === 'ios') {
+        await attachSetup({classification: 'mismatch', reason: 'driver-configuration', stage: 'open'});
+      }
+      throw error;
+    }
+  };
   const resolve = () => { engineIdentity(); return selectedTarget(); };
   const useApp = async (target: ReturnType<typeof selectedTarget>, driver: TargetDriver, use: (app: TargetApp) => Promise<void>, info: TestInfo, lease?: ReturnType<DeviceBatch['lease']>) => {
     let app: TargetApp | undefined;
@@ -1160,7 +1200,7 @@ export function createTargetTest(options: TargetOptions) {
           recorded = true;
           await info.attach('9l.device-reuse', {contentType: 'text/plain', body: decision});
         };
-        const lease = deviceBatch.lease(options.native(target, info), owner, mode === 'batch', record);
+        const lease = deviceBatch.lease(await construct(options.native, target, info), owner, mode === 'batch', record);
         try { await useApp(target, lease.driver, use, info, lease); }
         finally { if (!recorded) await record(lease.decision()); }
       },
@@ -1170,6 +1210,6 @@ export function createTargetTest(options: TargetOptions) {
     const target = resolve();
     owned(target, info);
     if ((target.kind !== 'android-fake' && target.kind !== 'android' && target.kind !== 'ios') || !options.native) throw stopped('unsupported_target');
-    await useApp(target, options.native(target, info), use, info);
+    await useApp(target, await construct(options.native, target, info), use, info);
   }});
 }

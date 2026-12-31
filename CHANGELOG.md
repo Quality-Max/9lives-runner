@@ -20,18 +20,40 @@ SDK versions.
   [published schema](docs/contracts/scan-result.schema.json): it adds
   `version`, `tool`, `scope`, `summary`, `limitations`, `policy.violations`
   and a stable `rule` for every finding, also in `scan_url`. Finding IDs do not
-  change. The Markdown report leads with new, fixed, accepted and not compared
+  change; `policy.violations` and JUnit test names use the `instance`. The Markdown report leads with new, fixed, accepted and not compared
   findings and unfinished checks, and escapes page text. Both `scan` and
   `inspect` protect the `--storage-state` file from report writes.
   Only a JSON result may replace the baseline, and
   new report files, including those of `--out`, have mode 0600. See
   [reports for CI](docs/scan.md#reports-for-ci) (#82).
+- `9l inspect --format json` and the `inspect_page` and `inspect_screen` tools
+  return versioned documents with published schemas for a
+  [page](docs/contracts/inspect-result.schema.json) and a
+  [screen](docs/contracts/inspect-screen-result.schema.json). They add
+  `version`, `tool` and `scope`, and for a page `coverage`: which parts were
+  read, and how many controls the list leaves out. The `scan_url` result has a
+  [schema](docs/contracts/scan-observation.schema.json) and `tool` as well. A
+  result without the published shape is an error. `9l version --format json`
+  lists these contracts, the browser helper's protocol version and `mcpTools`,
+  and `9l assess --screens` refuses a screen of another version. See
+  [scan and inspection documents](docs/contracts.md#scan-and-inspection-documents)
+  (#102).
 - `9l scan --fail-on <severity>` exits 1 when any finding is at or above the
   severity, with or without a baseline. It is independent of
   `--fail-on-new`. Every scan report now states `PASS`, `FAIL` or
   `INCOMPLETE`, and scan results, including `scan_url`, carry `coverage`:
   what happened to each requested check. See
   [gate a pipeline](docs/scan.md#gate-a-pipeline) (#81).
+- `9l scan --map NAME=URL` declares which application an address serves, so
+  scans of two preview deployments compare without reporting every finding as
+  fixed and new. `--route` names a page its path does not identify and
+  `--auth-context` labels a session; `scan_url` takes `environment`, `route`
+  and `auth_context`. Findings have a `rule` and an `instance` that do not
+  depend on wording, counts, severity or the mapped host, and
+  `delta.changed` lists unchanged findings that now read differently. The
+  comparison is stated in the JSON, Markdown, JUnit and SARIF reports, and
+  `coverage.page.document` names the page when the address led to another one. See
+  [compare previews](docs/scan.md#compare-previews) (#92).
 - The opt-in `save-password` smoke checks the sheet iOS presents after login.
   The native agent's `declineSavePassword()` and Appium's
   `answerAlert('Not Now')` both declined it on an iOS 27.2 Simulator
@@ -87,6 +109,13 @@ SDK versions.
   data-only compatibility kit. Nothing builds or starts an application. See
   [application environments](docs/app-environments.md) (#153).
 
+- Experimental: `9l env approve`, `prepare`, `start`, `status`, `stop`,
+  `reconcile` and `discard` run an approved application recipe in local Docker
+  (Engine 28 or later, macOS and Linux). Any change after the review needs a
+  new approval. Each environment has its own closed network, in-memory storage
+  and loopback endpoints; a recipe that needs external traffic is refused.
+  Tests borrow the environment and only `stop` or `reconcile` deletes it. See
+  [run it locally](docs/app-environments.md#run-it-locally) (#155).
 - Experimental: `9l env inspect [DIR]` reads a checkout's Compose file or
   Dockerfile and related files, and drafts a recipe for review. It names the
   evidence and confidence of each field, and leaves ambiguous or missing ones
@@ -124,6 +153,15 @@ SDK versions.
   `--out`. An unusable `--baseline` file is refused with exit 2 before a
   browser starts, instead of exit 3 after the page load. A scan with
   incomplete coverage never overwrites its own baseline (#81).
+- `9l scan --baseline` checks that both scans looked at the same page in the
+  same way. A baseline from another page, viewport, weight budget, session or
+  rule version, or one that ran other checks, is `INCOMPLETE` (exit 3) instead
+  of being compared. **Baselines saved by an earlier version record none of
+  this:** new findings on the same address still exit 1, but any other scan
+  now exits 3 until you save a new baseline once. An address that leads to
+  another page than in the baseline, such as a sign-in page, is `INCOMPLETE`
+  too, and a missing link finding is fixed only if every link gave an answer. A page with a query or fragment needs `--map`
+  and `--route`, and a scan with a session needs `--auth-context` (#92).
 - `9l scan` lists up to 20 distinct failed requests. When others are
   summarized, the console check is incomplete because their individual
   identities cannot be compared. Baseline findings of a check that did not fully run are listed
@@ -142,6 +180,11 @@ SDK versions.
   (#477).
 - The Android agent source changed. Run `9l driver install android` after
   upgrading.
+- A native driver whose factory rejects its options, such as an invalid
+  button label, is recorded as setup `mismatch` with the new reason
+  `driver-configuration`. Before, the receipt showed only an `other` failure
+  in the `fixture` step. Update the CLI and `@9l/playwright` together. An
+  older CLI rejects the new reason and the run ends incomplete (#392).
 - The iOS agent source changed. Run `9l driver install ios` after upgrading.
 - `9l assess` tells the step of a bounded polling loop from a sleep. A
   `waitForTimeout` that leads to another iteration of a loop ended by a finite
@@ -167,6 +210,32 @@ SDK versions.
   GO-2026-6859, GO-2026-7038, GO-2026-7049, GO-2026-7051 and GO-2026-7052.
   Released binaries keep the Go version they were built with, so 0.12.1 and
   earlier are not fixed.
+- With `--sdk`, a declared `test.fail('title', ...)`, a suite-level
+  `test.fail()` and `test.fail(true)` are no longer counted in
+  `runtimeExpectedFailures`. Playwright keeps them as annotations until the
+  test starts, so the reporter took them for a `test.fail()` that ran during
+  the test. A condition function and a call in the body or a hook still count.
+- With `--sdk`, a spec in which Playwright finds no test, such as one no
+  `--grep` title matches, says so and names the selection. It was reported as
+  an incompatible CLI and SDK pair. The run stays incomplete.
+- `--keep-attachments` applies its limits of 32 MiB per file and 128 MiB per
+  attempt to the redacted copy too. Redaction can lengthen text, so a copy
+  could exceed them. Such an attachment stays a reference.
+- The line for `skippedAfterAssertions` no longer says that the test body ran.
+  A passed assertion step can come from a hook or fixture.
+- On Windows, a directory junction inside the project could lead
+  `generate_playwright_repro` to write outside it. `output_path`,
+  `storage_state_path` and `baseline` now follow junctions before the check and
+  refuse drive-relative, rooted and network paths without contacting a server.
+  On every platform, a refused `output_path` no longer creates directories
+  behind a link, and a link that appears during the write cannot redirect it
+  (#105).
+- On Windows, `9l mcp` follows directory junctions when it checks that a spec,
+  config or assessed path is inside its working directory, and refuses network
+  paths there without contacting a server. `NINELIVES_MCP_UNRESTRICTED=1` is
+  unchanged (#105).
+- A stopped `9l scan` or `9l inspect` page check no longer leaves its browser
+  profile in the temporary directory when the helper is killed (#105).
 - `generate_playwright_repro` no longer writes TypeScript annotations into a
   `.js`, `.mjs` or `.cjs` file, and creates no directories outside the project
   when `output_path` crosses a symbolic link (#103).
@@ -200,6 +269,21 @@ SDK versions.
 - A native iOS restart whose agent is frozen or gone is reported as
   `restart_observer_unavailable`, not `restart_launch_failed` (#432).
 
+- A call that a native driver refuses without asking the device now stops as
+  `unsupported_operation`, `unsupported_state` or `invalid_value`. Examples
+  include tapping a substring label and passing a line break to `fill`.
+  Previously a layer probe of the healthy screen could blame the app.
+  Unsupported assertions now fail immediately. See
+  [which layer failed](docs/targets.md#which-layer-failed) (#392).
+- `toHaveState` reports `unsupported_state` when the native agent refuses to
+  read the state, such as the checked state of a control that has none.
+  Before, it was `operation_failed`, or `assertion_failed` if the control
+  appeared late. A custom driver's answer that is not a boolean is now
+  `invalid_property`; it could count as a failed comparison before (#392).
+- When an assertion, tap or fill shares its deadline with a native device
+  request, it now reports `deadline` or `operation_timeout` even if the request
+  timer fires a tick early. This used to look like a lost connection and give
+  `operation_failed`. The time limits are unchanged (#392).
 - Agent provenance starts Git once per capture instead of three times, so a
   heavily loaded machine is less likely to use up the capture's five seconds
   and report a valid checkout as unavailable (#232).
@@ -2748,7 +2832,7 @@ Policy `assessment-source-v10` covers all of the changes below; report version
   the same missing element, instead of spending a verification run on it.
   `9l tier1` still reports it.
 - Tier 2 no longer asks a provider when the spec has no source shape a
-  proposal could be admitted for, such as `page.fill('#id', …)` shorthand,
+  proposal could be admitted for, such as a locator stored in a variable,
   a locator used twice or an action sharing its line. Those sessions end
   `unverified` with a reason naming the boundary and make no provider call;
   before, the call was made and its answer always discarded.

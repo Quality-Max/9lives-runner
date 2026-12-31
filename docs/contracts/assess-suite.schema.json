@@ -533,7 +533,6 @@
         "files",
         "assessed",
         "failed",
-        "unrecognized",
         "noTests",
         "tests",
         "findings",

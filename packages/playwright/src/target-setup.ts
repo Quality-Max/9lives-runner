@@ -12,7 +12,9 @@ export const setupReasons: Record<SetupClassification, readonly string[]> = {
   mismatch: ['posture', 'display-width', 'build-digest', 'build-version', 'build-signer', 'biometrics-unavailable', 'build-sdk', 'build-abi',
     /** The app was rejected: its installed tree, its tree's shape or limits,
      * its platform or bundle, or its runtime metadata. */
-    'build-installed', 'build-tree', 'build-platform', 'runtime-metadata'],
+    'build-installed', 'build-tree', 'build-platform', 'runtime-metadata',
+    /** The driver's factory rejected its options, before any device work. */
+    'driver-configuration'],
   /** The accessibility snapshot still reported an element whose window the
    * window manager no longer lists: observer staleness, not the app. */
   observer: ['window-gone-element-displayed'],
@@ -47,6 +49,7 @@ export function validTargetSetup(value: unknown): value is TargetSetupRecord {
   if (r.reason.startsWith('launch-') && r.phase !== 'launch') return false;
   if (r.reason.startsWith('gateway-') && r.phase !== 'gateway') return false;
   if (r.reason === 'host-gateway-unreachable' && (r.stage !== 'open' || (r.phase !== 'gateway' && r.phase !== 'boot'))) return false;
+  if (r.reason === 'driver-configuration' && (r.stage !== 'open' || r.phase !== undefined)) return false;
   if (r.classification === 'observer' && r.stage !== 'recheck') return false;
   if (r.phase !== undefined && (r.stage !== 'open' || r.recovery !== undefined || !setupPhases.includes(r.phase as SetupPhase))) return false;
   if (r.recovery === undefined) return true;

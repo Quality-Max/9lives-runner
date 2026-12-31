@@ -1,11 +1,66 @@
 {
   "$defs": {
+    "AuthContext": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "state"
+      ],
+      "type": "object"
+    },
+    "BaselineComparison": {
+      "additionalProperties": false,
+      "properties": {
+        "limits": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "matchedBy": {
+          "enum": [
+            "instance",
+            "wording",
+            "none"
+          ],
+          "type": "string"
+        },
+        "reasons": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "status": {
+          "enum": [
+            "compared",
+            "incomplete"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "status",
+        "matchedBy"
+      ],
+      "type": "object"
+    },
     "BaselineFinding": {
       "properties": {
         "category": {
           "type": "string"
         },
         "id": {
+          "type": "string"
+        },
+        "instance": {
           "type": "string"
         },
         "message": {
@@ -36,6 +91,52 @@
         "severity",
         "category",
         "message"
+      ],
+      "type": "object"
+    },
+    "Change": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "instance": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "previousMessage": {
+          "type": "string"
+        },
+        "previousSeverity": {
+          "enum": [
+            "critical",
+            "high",
+            "medium",
+            "low",
+            "info"
+          ],
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "critical",
+            "high",
+            "medium",
+            "low",
+            "info"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "instance",
+        "severity",
+        "message",
+        "previousSeverity",
+        "previousMessage"
       ],
       "type": "object"
     },
@@ -99,6 +200,78 @@
       ],
       "type": "object"
     },
+    "Comparison": {
+      "additionalProperties": false,
+      "properties": {
+        "baseline": {
+          "$ref": "#/$defs/BaselineComparison"
+        },
+        "context": {
+          "$ref": "#/$defs/ComparisonContext"
+        }
+      },
+      "required": [
+        "context"
+      ],
+      "type": "object"
+    },
+    "ComparisonContext": {
+      "additionalProperties": false,
+      "properties": {
+        "auth": {
+          "$ref": "#/$defs/AuthContext"
+        },
+        "mapped": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "page": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        },
+        "route": {
+          "type": "string"
+        },
+        "rules": {
+          "type": "integer"
+        },
+        "scanner": {
+          "type": "string"
+        },
+        "scheme": {
+          "type": "string"
+        },
+        "settings": {
+          "$ref": "#/$defs/MeasurementSettings"
+        },
+        "unnamed": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "version": {
+          "type": "integer"
+        },
+        "viewport": {
+          "$ref": "#/$defs/Viewport"
+        }
+      },
+      "required": [
+        "version",
+        "rules",
+        "scanner",
+        "scheme",
+        "auth",
+        "viewport",
+        "settings"
+      ],
+      "type": "object"
+    },
     "Coverage": {
       "additionalProperties": false,
       "properties": {
@@ -125,6 +298,12 @@
     "Delta": {
       "additionalProperties": false,
       "properties": {
+        "changed": {
+          "items": {
+            "$ref": "#/$defs/Change"
+          },
+          "type": "array"
+        },
         "fixed": {
           "items": {
             "$ref": "#/$defs/BaselineFinding"
@@ -171,6 +350,9 @@
         "id": {
           "type": "string"
         },
+        "instance": {
+          "type": "string"
+        },
         "message": {
           "type": "string"
         },
@@ -213,6 +395,7 @@
         }
       },
       "required": [
+        "instance",
         "id",
         "rule",
         "severity",
@@ -225,6 +408,9 @@
       "additionalProperties": false,
       "properties": {
         "accepted": {
+          "type": "integer"
+        },
+        "changed": {
           "type": "integer"
         },
         "fixed": {
@@ -245,9 +431,54 @@
       ],
       "type": "object"
     },
+    "MeasuredDocument": {
+      "additionalProperties": false,
+      "properties": {
+        "moved": {
+          "type": "boolean"
+        },
+        "page": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        },
+        "route": {
+          "type": "string"
+        },
+        "scheme": {
+          "type": "string"
+        },
+        "unnamed": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "MeasurementSettings": {
+      "additionalProperties": false,
+      "properties": {
+        "maxLinks": {
+          "type": "integer"
+        },
+        "weightBudget": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "type": "object"
+        }
+      },
+      "type": "object"
+    },
     "Page": {
       "additionalProperties": false,
       "properties": {
+        "document": {
+          "$ref": "#/$defs/MeasuredDocument"
+        },
         "httpStatus": {
           "type": "integer"
         },
@@ -413,6 +644,17 @@
           ]
         },
         "properties": {
+          "comparison": {
+            "properties": {
+              "baseline": {
+                "properties": {
+                  "status": {
+                    "const": "compared"
+                  }
+                }
+              }
+            }
+          },
           "coverage": {
             "properties": {
               "complete": {
@@ -477,6 +719,11 @@
               "required": [
                 "delta"
               ]
+            },
+            {
+              "required": [
+                "comparison"
+              ]
             }
           ]
         }
@@ -496,8 +743,173 @@
         },
         "required": [
           "findingCount",
-          "score"
+          "score",
+          "comparison"
         ]
+      }
+    },
+    {
+      "else": {
+        "not": {
+          "required": [
+            "delta"
+          ]
+        }
+      },
+      "if": {
+        "properties": {
+          "comparison": {
+            "properties": {
+              "baseline": {
+                "properties": {
+                  "matchedBy": {
+                    "enum": [
+                      "instance",
+                      "wording"
+                    ]
+                  }
+                }
+              }
+            },
+            "required": [
+              "baseline"
+            ]
+          }
+        },
+        "required": [
+          "comparison"
+        ]
+      },
+      "then": {
+        "required": [
+          "delta"
+        ]
+      }
+    },
+    {
+      "else": {
+        "properties": {
+          "comparison": {
+            "not": {
+              "required": [
+                "baseline"
+              ]
+            }
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "scope": {
+            "properties": {
+              "baselineProvided": {
+                "const": true
+              }
+            }
+          }
+        },
+        "required": [
+          "findings"
+        ]
+      },
+      "then": {
+        "properties": {
+          "comparison": {
+            "required": [
+              "baseline"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "else": {
+        "properties": {
+          "comparison": {
+            "properties": {
+              "baseline": {
+                "properties": {
+                  "matchedBy": {
+                    "const": "instance"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "comparison": {
+            "properties": {
+              "baseline": {
+                "properties": {
+                  "status": {
+                    "const": "incomplete"
+                  }
+                }
+              }
+            },
+            "required": [
+              "baseline"
+            ]
+          }
+        },
+        "required": [
+          "comparison"
+        ]
+      },
+      "then": {
+        "properties": {
+          "comparison": {
+            "properties": {
+              "baseline": {
+                "properties": {
+                  "reasons": {
+                    "minItems": 1
+                  }
+                },
+                "required": [
+                  "reasons"
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "comparison": {
+            "properties": {
+              "baseline": {
+                "properties": {
+                  "matchedBy": {
+                    "const": "wording"
+                  }
+                }
+              }
+            },
+            "required": [
+              "baseline"
+            ]
+          }
+        },
+        "required": [
+          "comparison"
+        ]
+      },
+      "then": {
+        "properties": {
+          "delta": {
+            "properties": {
+              "fixed": {
+                "maxItems": 0
+              }
+            }
+          }
+        }
       }
     }
   ],
@@ -508,6 +920,9 @@
         "type": "string"
       },
       "type": "array"
+    },
+    "comparison": {
+      "$ref": "#/$defs/Comparison"
     },
     "coverage": {
       "$ref": "#/$defs/Coverage"

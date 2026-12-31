@@ -25,6 +25,7 @@ import (
 	"github.com/Quality-Max/9lives-runner/internal/healing/tier2"
 	"github.com/Quality-Max/9lives-runner/internal/meter"
 	"github.com/Quality-Max/9lives-runner/internal/prove/wrongtarget"
+	"github.com/Quality-Max/9lives-runner/internal/realpath"
 	"github.com/Quality-Max/9lives-runner/internal/runner"
 )
 
@@ -157,15 +158,18 @@ var mcpTools = []map[string]any{
 	{
 		"name":        "scan_url",
 		"title":       "Scan a URL",
-		"description": "Load a URL once in Chromium and report graded findings from the selected checks, with a 0-100 score, reproduction steps and suggested fixes. coverage.complete false means a check did not finish. performance is Core Web Vitals without INP; cookies includes trackers. Makes outbound requests.",
+		"description": "Scan a page in Chromium for findings, score (0-100), repro steps and fixes. coverage.complete=false means unfinished checks. Vitals exclude INP. Cookies include trackers. Makes outbound requests.",
 		"annotations": map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": true},
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": mergeProperties(pageProperties, map[string]any{
-				"checks":     map[string]any{"type": "array", "minItems": 1, "items": map[string]any{"type": "string", "enum": browsercheck.Checks}, "description": "Checks to run (default: all)"},
-				"baseline":   map[string]any{"type": []string{"string", "object"}, "description": "A previous JSON result or a path to one; adds a delta of new, fixed and unchanged findings"},
-				"max_links":  map[string]any{"type": "integer", "minimum": 0, "maximum": 250, "description": "Links to check (default 50)"},
-				"screenshot": map[string]any{"type": "boolean", "description": "Write a screenshot to a temporary file"},
+				"checks":       map[string]any{"type": "array", "minItems": 1, "items": map[string]any{"type": "string", "enum": browsercheck.Checks}, "description": "Defaults to all"},
+				"baseline":     map[string]any{"type": []string{"string", "object"}, "description": "Prior JSON or path for delta or mismatch reasons"},
+				"environment":  map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}, "description": "Map app names to preview URLs"},
+				"route":        map[string]any{"type": "string", "description": "Logical path for query or fragment"},
+				"auth_context": map[string]any{"type": "string", "description": "Role label, never a credential"},
+				"max_links":    map[string]any{"type": "integer", "minimum": 0, "maximum": 250, "description": "Links to check (default 50)"},
+				"screenshot":   map[string]any{"type": "boolean", "description": "Save a temporary screenshot"},
 				"weight_budget": map[string]any{
 					"type": "object",
 					"properties": map[string]any{
@@ -177,8 +181,8 @@ var mcpTools = []map[string]any{
 					},
 					"additionalProperties": false,
 				},
-				"format":       map[string]any{"type": "string", "enum": []string{"json", "markdown", "issue"}, "description": "markdown is a graded report, issue one tracker-ready block per finding (default json)"},
-				"min_severity": map[string]any{"type": "string", "enum": severities, "description": "With format issue, the lowest severity to include"},
+				"format":       map[string]any{"type": "string", "enum": []string{"json", "markdown", "issue"}, "description": "JSON by default, graded Markdown or one issue per finding"},
+				"min_severity": map[string]any{"type": "string", "enum": severities, "description": "Lowest severity for issue"},
 			}),
 			"required":             []string{"url"},
 			"additionalProperties": false,
@@ -421,10 +425,7 @@ func mcpCommand(args []string, in io.Reader, out, errOut io.Writer) int {
 	server := &mcpServer{approval: approval, allowedOrigins: originFlags.origins, passEnv: passEnv, allowEnv: allowEnv, provider: provider, model: *model, runTimeout: nativeRunTimeout(),
 		receiptDir: *receiptDir, healReceipt: *healReceipts, out: out, log: errOut, meter: meterServer(errOut), calls: map[string]context.CancelFunc{}, healSlot: make(chan struct{}, 1)}
 	{
-		cwd, err := os.Getwd()
-		if err == nil {
-			cwd, err = filepath.EvalSymlinks(cwd)
-		}
+		cwd, err := workingRoot()
 		if err != nil {
 			fmt.Fprintln(errOut, "9l: mcp cannot resolve its working directory")
 			return exitUsage
@@ -831,9 +832,16 @@ func (s *mcpServer) contained(raw string, allowDir bool) (string, error) {
 	if strings.TrimSpace(raw) == "" {
 		return "", toolError{"a path is required"}
 	}
+	outside := toolError{"path is outside the server's working directory: " + raw + "; start `9l mcp` in the project root or set NINELIVES_MCP_UNRESTRICTED=1"}
 	absolute, err := filepath.Abs(raw)
+	if err == nil && s.root != "" {
+		// Refuse a Windows network path before looking it up.
+		if _, err := realpath.Join(s.root, absolute); err != nil {
+			return "", outside
+		}
+	}
 	if err == nil {
-		absolute, err = filepath.EvalSymlinks(absolute)
+		absolute, err = realpath.Resolve(absolute)
 	}
 	if err != nil {
 		return "", toolError{"path not found: " + raw}
@@ -842,11 +850,8 @@ func (s *mcpServer) contained(raw string, allowDir bool) (string, error) {
 	if err != nil || !(info.Mode().IsRegular() || (allowDir && info.IsDir())) {
 		return "", toolError{"not a regular file: " + raw}
 	}
-	if s.root != "" {
-		relative, err := filepath.Rel(s.root, absolute)
-		if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
-			return "", toolError{"path is outside the server's working directory: " + raw + "; start `9l mcp` in the project root or set NINELIVES_MCP_UNRESTRICTED=1"}
-		}
+	if s.root != "" && !realpath.Within(s.root, absolute) {
+		return "", outside
 	}
 	return absolute, nil
 }

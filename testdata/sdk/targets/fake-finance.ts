@@ -2,10 +2,17 @@ import {appendFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import {targetCapabilities, TargetSetupError, type TargetDriver, type TargetHandle, type TargetIdentity, type TargetContext, type TargetSetupRecord} from '@9l/playwright';
-import {androidVersions} from '@9l/playwright/android';
+import {androidVersions, nativeAndroidTargetDriver} from '@9l/playwright/android';
 
 // Protocol fixture only. This does not communicate with an Android device.
 export function fakeFinance(target: TargetIdentity, mode: string): TargetDriver {
+  // The real native factory with one label it must reject. It throws before it
+  // reads the agent, an SDK or a device.
+  if (mode === 'configuration') {
+    return nativeAndroidTargetDriver({appId: target.appId, avd: 'synthetic', apk: '/synthetic/app.apk', apkSHA256: 'a'.repeat(64),
+      appPackage: 'dev.ninelives.fixture', activity: '.MainActivity', agentAPK: '/synthetic/agent.apk', agentSHA256: 'b'.repeat(64),
+      buttonLabels: {library: 'synthetic-private-label\r'}});
+  }
   let amount = '', status = '', closed = false, keyboard = false, running = true;
   // Deterministic geometry for the operations fixture: a 400x800 screen, a
   // button at (40,40)-(240,120) and a scrollable list below it.

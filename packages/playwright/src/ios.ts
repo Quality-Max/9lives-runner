@@ -9,7 +9,7 @@ import {homedir} from 'node:os';
 import {createServer} from 'node:net';
 import {setTimeout as delay} from 'node:timers/promises';
 import {targetVersion} from './protocol';
-import {failureCaptureLimits, TargetSetupError, targetCapabilities, type SetupPhase, controlPattern, type TargetContext, type TargetDriver, type TargetHandle, type BiometricOutcome, type TargetLayerEvidence} from './targets';
+import {failureCaptureLimits, TargetSetupError, targetCapabilities, type SetupPhase, controlPattern, refused, type TargetContext, type TargetDriver, type TargetHandle, type BiometricOutcome, type TargetLayerEvidence} from './targets';
 import {vmServiceAddress, flutterHasIdentifier} from './flutter-semantics';
 import {deviceProtocol, deviceRequestContext, DeviceReplyError, type DeviceChannel} from './device-protocol';
 import {AgentStartup, connectIOSAgent} from './ios-agent';
@@ -865,7 +865,7 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
           await endpoint(`${ref}/click`, c, 'POST', {});
         },
         async fill(value, c) {
-          if (typeof value !== 'string' || Buffer.byteLength(value) > 4096) throw fail('invalid_value');
+          if (typeof value !== 'string' || Buffer.byteLength(value) > 4096) throw refused('invalid_value');
           await endpoint(`${await element(id, c)}/clear`, c, 'POST', {});
           await endpoint(`${await element(id, c)}/value`, c, 'POST', {text: value});
         },
@@ -878,7 +878,7 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
           return text;
         },
         async state(name, c) {
-          if (name !== 'enabled') throw fail('unsupported_state');
+          if (name !== 'enabled') throw refused('unsupported_state');
           return bool(await endpoint(`${await element(id, c)}/enabled`, c));
         },
       }));
@@ -903,7 +903,7 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
     // bound for an alert, requires the button among its buttons exactly,
     // taps it once and waits for the alert to close. Never another button.
     async answerAlert(button: string, c: TargetContext) {
-      if (typeof button !== 'string' || !button || button.length > 64 || /[\u0000-\u001f]/.test(button)) throw fail('invalid_value');
+      if (typeof button !== 'string' || !button || button.length > 64 || /[\u0000-\u001f]/.test(button)) throw refused('invalid_value');
       while (await alertText(c) === undefined) {
         if (Date.now() + 250 >= c.deadlineMs) throw fail('missing_alert');
         await delay(200, undefined, {signal: c.signal});
@@ -1000,7 +1000,7 @@ function createIOSDriver(options: IOSTargetOptions, agentProducts?: string, inst
     // device type has responds. Sent once, never repeated.
     ...(options.biometrics ? {biometric: async (outcome: BiometricOutcome, c: TargetContext) => {
       check(c);
-      if (outcome !== 'match' && outcome !== 'nomatch') throw fail('invalid_value');
+      if (outcome !== 'match' && outcome !== 'nomatch') throw refused('invalid_value');
       if (!session) throw fail('session_unavailable');
       for (let previous = ''; ;) {
         if (Date.now() + 1500 >= c.deadlineMs) throw fail('display_not_settled');

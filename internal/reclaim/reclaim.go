@@ -30,11 +30,14 @@ const (
 	NativeSocket Kind = "native-socket"
 	Provider     Kind = "provider"
 	Decision     Kind = "decision"
+	// Environment holds a build context and the Docker client's own
+	// configuration while a local application environment is worked on.
+	Environment Kind = "environment"
 )
 
 func (kind Kind) valid() bool {
 	switch kind {
-	case Parser, Analyzer, Browser, Screenshot, Proof, Evidence, GoalSocket, NativeSocket, Provider, Decision:
+	case Parser, Analyzer, Browser, Screenshot, Proof, Evidence, GoalSocket, NativeSocket, Provider, Decision, Environment:
 		return true
 	}
 	return false
@@ -83,8 +86,13 @@ func fallbackScratch(kind Kind) (*Scratch, error) {
 	var once sync.Once
 	return &Scratch{Path: path, release: func(retain bool) error {
 		once.Do(func() {
-			if !retain {
-				_ = os.RemoveAll(path)
+			if retain {
+				return
+			}
+			// Windows refuses to remove a file until the last handle to it
+			// closes, which can be shortly after its process was stopped.
+			for deadline := time.Now().Add(3 * time.Second); os.RemoveAll(path) != nil && time.Now().Before(deadline); {
+				time.Sleep(50 * time.Millisecond)
 			}
 		})
 		return nil

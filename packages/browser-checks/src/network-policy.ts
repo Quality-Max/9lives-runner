@@ -137,10 +137,31 @@ export function safeUrlForDisplay(input: string | URL): string {
     url.password = '';
     url.search = '';
     url.hash = '';
+    // Keep the familiar redacted config URL in request evidence. A measured
+    // document uses the coarser path below so it cannot identify a page.
+    const masked = redactTelemetryPath(url.pathname);
+    url.pathname = masked !== url.pathname ? stripParameters(masked) : displayPath(url.pathname);
     return redactTelemetryPath(url.toString());
   } catch {
     return 'unavailable URL';
   }
+}
+
+function stripParameters(path: string): string {
+  return path.replace(/(?:;|%3b)[^/]*/gi, '') || '/';
+}
+
+/** Strip path parameters before recording an address. A telemetry config
+ * path can carry the identifier even when the query is empty. */
+export function displayPath(path: string): string {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(path);
+  } catch {
+    decoded = path;
+  }
+  if (/\/array\/[^/]+\/config\b/i.test(decoded)) return '/';
+  return stripParameters(path);
 }
 
 export type SafeRequestInit = { method?: string; headers?: Record<string, string> };
