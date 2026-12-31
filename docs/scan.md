@@ -229,11 +229,58 @@ A row or wrapper with no name of its own that holds other controls is not
 counted; the controls inside it are. Hidden elements and keyboard keys are
 skipped, and a field is named by its label or placeholder, never its value.
 
+## Reproduce a finding
+
+Over MCP, `generate_playwright_repro` turns one finding into a Playwright spec
+that applies the scan's rule to a fresh page load:
+
+| Category | The spec asserts | Refused |
+| --- | --- | --- |
+| `console` | The reported message is not logged. Numbers and long hexadecimal IDs outside URLs may differ, and URLs may carry the credentials, query or fragment the scan removed | Text that is only a redaction |
+| `console` for a failed resource, `network`, `telemetry` | No request with the reported URL and method fails or answers 400 or above. `telemetry` covers every method | Superseded prefetches; the count of unlisted requests; a redacted URL; requests that differ only in a hidden query or credential |
+| `links` | The page's links to the reported URL answer below 400 | Links the scan did not request |
+| `accessibility` | The element at the reported selector has its alt text, label, name or keyboard access; exactly one `h1` | |
+| `seo` | Title of 10 and description of 50 characters or more | |
+| `security_headers` | The response has the missing header | HSTS on an HTTP page |
+| `cookies` | No cookie breaks the reported `Secure` or `HttpOnly` rule; no cookie from the reported third parties; no request to the reported trackers before any click | Both `SameSite` findings: Chromium and Playwright hide what they report |
+| `mixed_content` | No active, passive or form URL over HTTP | HTTP pages |
+| `performance` | CLS is 0.1 or less | LCP, FCP and TTFB: a time depends on the machine, so compare scans |
+| `weight` | The reported budget, compression or third-party share holds | |
+
+Pass the finding object unchanged. Its `id` marks the message as the scan's
+own text; without one, a `console` finding is not matched literally and any
+console message of that level fails the spec, and a `links` finding becomes one
+GET request to its `url`.
+
+A finding's URLs have no credentials, query or fragment, and a spec does not
+add them: URLs in a message are reduced the same way. A failing spec reports
+how many console messages matched, not their text. The `url` argument is
+different. It is the page to open and is written as given, so do not pass one
+with a secret in its query.
+
+To take a finding from scan to confirmed fix:
+
+1. `scan_url` the running page and pick one finding.
+2. `generate_playwright_repro` with that `finding`, the same `url` and
+   `sdk: true`. Review the spec; the scan's rule is a heuristic, and the spec
+   repeats it.
+3. `run_test` the returned `filePath`. It must fail on the finding's assertion.
+4. Fix the page without committing, then `confirm_finding` with that spec and
+   `unfixed: "HEAD"`. Each side runs in its own checkout, so the project must
+   start the page itself, for example with Playwright's `webServer`.
+
+The spec opens the page as a new visitor. A finding behind a login needs the
+project's own `storageState`. The page has ten seconds to become idle, and a
+finding that appears later is not seen. Because the scan hides queries, a
+request to the same URL and method with another query that still fails keeps
+the spec red.
+
 ## Agents
 
 Coding agents get the same checks from `9l mcp` as `scan_url`,
-`inspect_page` and `inspect_screen` (`platform: "android"` or `"ios"`), plus `generate_playwright_repro`, which writes a spec for a
-finding that `run_test` executes and `confirm_finding` checks across a fix.
+`inspect_page` and `inspect_screen` (`platform: "android"` or `"ios"`), plus `generate_playwright_repro`, which writes a [spec for a
+finding](#reproduce-a-finding) that `run_test` executes and `confirm_finding`
+checks across a fix.
 The standalone qmax-mcp npm server offered these checks.
 See [Move from qmax-mcp](migrate-from-qmax-mcp.md) to switch.
 
