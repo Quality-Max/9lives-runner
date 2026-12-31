@@ -318,6 +318,22 @@ func TestPreviewsOfOneApplicationCompareWithoutChurn(t *testing.T) {
 			t.Errorf("%s: exit %d, %+v: %s", name, code, delta, stderr)
 		}
 	}
+	t.Run("a change of role cannot fix a finding", func(t *testing.T) {
+		write(t, "state.json", emptyState)
+		clean := previewServer(t, map[string]string{"/orders": scanPageHead + `</body></html>`})
+		session := func(server, label string) []string {
+			return append(declared(server, "shop", "/orders"), "--storage-state", "state.json", "--acknowledge-private-content", "--auth-context", label)
+		}
+		admin := session(first, "admin")
+		code, delta, stderr := scanPreviews(t, admin, session(clean, "member"), "console")
+		if code != exitIncomplete || delta != nil || !strings.Contains(stderr, "different authentication contexts") {
+			t.Fatalf("different labels: exit %d, delta present %t", code, delta != nil)
+		}
+		code, delta, _ = scanPreviews(t, admin, session(clean, "admin"), "console")
+		if code != exitPassed || delta == nil || !slices.ContainsFunc(delta.Fixed, func(f scanFinding) bool { return f.Rule == "console/error" }) {
+			t.Fatal("the matching role did not see the repaired console error")
+		}
+	})
 }
 
 func TestCountTextAndSeverityDriftIsReportedAsChanged(t *testing.T) {
@@ -426,4 +442,28 @@ func TestScanURLToolComparesPreviews(t *testing.T) {
 	if isError || refused["delta"] != nil || !strings.Contains(string(encoded), "another application") {
 		t.Fatalf("%v", refused)
 	}
+	t.Run("a change of role cannot fix a finding", func(t *testing.T) {
+		write(t, "state.json", emptyState)
+		session := func(host, label string, baseline any) map[string]any {
+			args := arguments(host, baseline)
+			args["checks"] = []string{"console"}
+			args["storage_state_path"], args["acknowledge_private_content"], args["auth_context"] = "state.json", true, label
+			return args
+		}
+		broken := previewServer(t, map[string]string{"/orders": scanPageHead + `<script>console.error("cart")</script></body></html>`})
+		admin, failed := h.toolCall(t, 4, "scan_url", session(broken, "admin", nil))
+		if findings, _ := admin["findings"].([]any); failed || len(findings) != 1 {
+			t.Fatal("expected a single console finding in the admin baseline")
+		}
+		member, failed := h.toolCall(t, 5, "scan_url", session(second, "member", admin))
+		encoded, _ := json.Marshal(member["comparison"])
+		if failed || member["delta"] != nil || !strings.Contains(string(encoded), "different authentication contexts") {
+			t.Fatal("a different role must leave the baseline uncompared")
+		}
+		repaired, failed := h.toolCall(t, 6, "scan_url", session(second, "admin", admin))
+		delta, _ := repaired["delta"].(map[string]any)
+		if fixed, _ := delta["fixed"].([]any); failed || len(fixed) != 1 {
+			t.Fatal("the matching role did not see the repair")
+		}
+	})
 }

@@ -91,8 +91,9 @@ type MeasuredDocument struct {
 // Named reports whether the record says which page was measured.
 func (m *MeasuredDocument) Named() bool { return m == nil || (!m.Moved && len(m.Unnamed) == 0) }
 
-// Same reports whether two scans measured one page. nil is the requested
-// address. A part that was not recorded leaves the question open.
+// Same compares only the measured addresses. Before the browser receives
+// a baseline, the caller checks the requested context, including Auth.
+// nil means the requested address. An unnamed part prevents a match.
 func (m *MeasuredDocument) Same(other *MeasuredDocument) bool {
 	if m == nil || other == nil {
 		return m == other

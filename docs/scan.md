@@ -168,7 +168,10 @@ then `INCOMPLETE`, with or without `--fail-on-new`, unless a policy is violated.
 | Fewer links examined in the baseline than on the page | Compared; `limits` says so |
 
 `--auth-context admin` labels who is signed in. It is a name you choose, never
-a credential, and applies only with `--storage-state`.
+a credential, and applies only with `--storage-state`. Both the CLI and
+`scan_url` check the labels before giving the browser a baseline. Use a
+different label for each role. The scanner cannot tell that two sessions
+have different permissions if you give them the same label.
 
 Each finding has a [`rule`](#reports-for-ci), such as `links/http-error`, and
 an `instance`: the element, request or message it is about. Severity, counts,
