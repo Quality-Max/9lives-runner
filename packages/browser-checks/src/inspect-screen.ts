@@ -33,6 +33,15 @@ export const shortLabel = (value: string) => {
   return flat.length > maxLabel ? `${flat.slice(0, maxLabel - 1)}…` : flat;
 };
 
+/** A device inspection's time limit within its bounds. The value crosses a JSON
+ * boundary, where a wrong type would become NaN: a timer that fires at once and
+ * a deadline that never passes. */
+export function boundedTimeout(value: unknown, fallback: number, min: number, max: number): number {
+  if (value === undefined) return fallback;
+  if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error('timeoutMs must be a finite number of milliseconds');
+  return Math.min(Math.max(value, min), max);
+}
+
 export function testabilityOf(controls: Array<{ stability: NativeStability }>, copyMeans: string): ScreenTestability {
   const tally = (value: NativeStability) => controls.filter((control) => control.stability === value).length;
   const testability: ScreenTestability = {

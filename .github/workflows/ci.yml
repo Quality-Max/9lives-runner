@@ -12,6 +12,7 @@ permissions:
 jobs:
   benchmark:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -28,6 +29,7 @@ jobs:
       matrix:
         runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-15-intel, macos-15]
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
     env:
       # Offline contract tests skip locally without Python or the pinned
       # upstream sources; CI must fail instead of skipping.
@@ -59,7 +61,12 @@ jobs:
           node-version: '24'
       - name: Install offline contract validator
         run: python -m pip install 'pydantic==2.11.7' 'jsonschema==4.26.0'
+      # On Intel macOS, concurrent packages and parallel subtests compete
+      # for process slots and CPU during Git capture and live output drains.
+      # Keep the same suite, race detector and timeouts on every runner.
       - run: go test -race ./...
+        env:
+          GOFLAGS: ${{ matrix.runner == 'macos-15-intel' && '-p=2 -parallel=2' || '' }}
       - name: Native Tier 1 pinned Python differential
         run: go test ./internal/healing ./internal/contracttest -run 'TestPinnedPython(Differential|ClassifierAndStrategyCorpus|OracleIdentityAndCaches)' -count=1
       - run: go vet ./...
@@ -88,6 +95,7 @@ jobs:
 
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       matrix:
         goos: [darwin, linux, windows]
@@ -107,6 +115,7 @@ jobs:
 
   sdk:
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
@@ -143,6 +152,7 @@ jobs:
         run: sudo grep -rls packages.microsoft.com /etc/apt/sources.list.d/ | xargs -r sudo rm -f
       - run: npm exec -- playwright install --with-deps chromium
       - run: npm run smoke:demo
+        timeout-minutes: 5
       - run: npm run smoke
       - run: npm run smoke:targets
       - name: Verify embedded browser checks and run them in real Chromium
@@ -150,7 +160,7 @@ jobs:
       - name: Compare mapped previews and verify migration in Chromium
         env:
           NINELIVES_REQUIRE_BROWSER: '1'
-        run: go test ./cmd/9l -run '^(TestCountTextAndSeverityDriftIsReportedAsChanged|TestPreviewsOfOneApplicationCompareWithoutChurn|TestScanAgainstALegacyBaseline|TestScanCallsOnlyAnExaminedLinkFixed|TestScanComparesTheMeasuredPage|TestScanDoesNotCompareDistinctPreviewPaths|TestScanPreviewDiscoveryCases|TestScanURLToolComparesPreviews)$' -count=1
+        run: go test ./cmd/9l -run '^(TestCountTextAndSeverityDriftIsReportedAsChanged|TestPreviewsOfOneApplicationCompareWithoutChurn|TestScanAgainstALegacyBaseline|TestScanCallsOnlyAnExaminedLinkFixed|TestScanComparesTheMeasuredPage|TestScanDoesNotCompareDistinctPreviewPaths|TestScanPreviewDiscoveryCases|TestScanURLToolComparesPreviews|TestSessionLinksNeedConsent)$' -count=1
       - name: Verify accepted baseline discovery, expiry and severity in Chromium
         env:
           NINELIVES_REQUIRE_BROWSER: '1'
@@ -189,6 +199,26 @@ jobs:
           if-no-files-found: error
           include-hidden-files: true
 
+  # Real containers on a clean host: build, migrate, seed, smoke, failures,
+  # process death and cleanup of an approved application recipe.
+  env-docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NINELIVES_DOCKER_TESTS: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: 1.27.3
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npm exec -- playwright install --with-deps chromium
+      - run: go test ./internal/localenv -run '^TestDocker' -count=1 -v
+      - run: go test ./cmd/9l -run '^TestEnvLocalPlaywrightLifecycle$' -count=1 -v
+
   windows:
     strategy:
       fail-fast: false
@@ -198,6 +228,7 @@ jobs:
           # Go's race detector supports Windows amd64, not Windows arm64.
           - {runner: windows-11-arm, arch: arm64, race: ''}
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
     env:
       NINELIVES_REQUIRE_CONTRACT: '1'
       NINELIVES_REQUIRE_ASSESSMENT: '1'
@@ -268,6 +299,7 @@ jobs:
   # pin and alone produces the publishable tarball.
   playwright-compat:
     runs-on: ubuntu-24.04
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:

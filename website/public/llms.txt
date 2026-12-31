@@ -318,6 +318,8 @@ Healing runs the failing spec, verifies a selector-only candidate in an isolated
   --storage-state playwright/.auth/user.json --acknowledge-private-content
 ```
 
+With `--storage-state`, links are checked only when `--checks` names `links`, because they are requested as the signed-in user.
+
 `scan` checks console errors and failed requests, broken links, accessibility, LCP and CLS, SEO, security headers, cookies and trackers, mixed content and page weight, with a 0–100 score. It exits 0 (PASS), 1 (FAIL: a finding at or above `--fail-on`, or a new one under `--fail-on-new`), 2 (invalid arguments) or 3 (INCOMPLETE: a requested check did not finish, or the baseline is about another page, viewport or session). `--map NAME=URL` in both scans declares that two addresses serve one application. `9l baseline` accepts a reviewed PASS result, or one finding with a reason and a date; no scan or MCP tool does. `inspect` ranks each control's locators (test id, role and label before text and position) and gives a page testability verdict. Both observe one cold page load on your machine; they are not field data or a full accessibility audit. Private and loopback addresses are refused unless `--allow-private-network` permits a loopback target.
 
 ### Connect a coding agent through MCP

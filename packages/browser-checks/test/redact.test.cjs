@@ -26,10 +26,12 @@ test('ordinary text is left alone', () => {
 });
 
 test('links that sign out or change data are recognised', () => {
-  for (const href of ['/logout', '/users/sign_out', '/account/log-off', '/auth/signout?next=/', '/items/7/delete', '/api?action=remove&id=3', '/newsletter/unsubscribe', '/%6Cogout']) {
+  for (const href of ['/logout', '/users/sign_out', '/account/log-off', '/auth/signout?next=/', '/items/7/delete', '/api?action=remove&id=3', '/newsletter/unsubscribe', '/%6Cogout',
+    '/api/user/update', '/settings/delete-account', '/api/deleteAccount', '/session/logoutUser?id=1', '/connect/endsession', '/orders/7/cancel', '/api?do=reset', '/user/update.php']) {
     assert.equal(looksStateChanging(new URL(href, 'https://example.com')), true, href);
   }
-  for (const href of ['/', '/docs/logging', '/blog/deleted-scenes-review', '/settings', '/catalog?q=removals']) {
+  for (const href of ['/', '/docs/logging', '/blog/deleted-scenes-review', '/settings', '/catalog?q=removals',
+    '/blog/product-update', '/updates', '/help/reset-your-password', '/docs/cancellation', '/blog/deletedScenes', '/orders/7/edit']) {
     assert.equal(looksStateChanging(new URL(href, 'https://example.com')), false, href);
   }
 });

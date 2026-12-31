@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "name": "shop",
+  "platforms": ["linux/amd64", "linux/arm64"],
+  "services": [
+    {
+      "name": "db",
+      "image": "docker.io/library/postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94",
+      "environment": [
+        {"name": "POSTGRES_DB", "value": "shop"},
+        {"name": "POSTGRES_PASSWORD", "secret": "db-password"}
+      ],
+      "ports": [{"name": "sql", "port": 5432}],
+      "dependsOn": [],
+      "health": {"command": {"args": ["pg_isready", "-h", "127.0.0.1", "-d", "shop"]}, "intervalSeconds": 1, "timeoutSeconds": 60},
+      "volumes": [{"name": "db-data", "path": "/var/lib/postgresql/data"}],
+      "resources": {"cpuMillis": 1000, "memoryMiB": 256, "diskMiB": 256}
+    },
+    {
+      "name": "app",
+      "build": {"context": "app", "dockerfile": "app/Dockerfile", "args": [], "lockfiles": []},
+      "environment": [
+        {"name": "DATABASE_HOST", "value": "db"},
+        {"name": "PUBLIC_ORIGIN", "endpoint": "web"}
+      ],
+      "ports": [{"name": "http", "port": 3000}],
+      "dependsOn": ["db", "seed"],
+      "health": {"http": {"port": "http", "path": "/healthz", "status": 200}, "intervalSeconds": 1, "timeoutSeconds": 60},
+      "volumes": [{"name": "app-data", "path": "/data"}],
+      "resources": {"cpuMillis": 500, "memoryMiB": 128, "diskMiB": 32}
+    }
+  ],
+  "steps": [
+    {
+      "name": "migrate-db", "kind": "migrate", "service": "db",
+      "command": {"args": ["psql", "-h", "db", "-U", "postgres", "-d", "shop", "-c", "CREATE TABLE orders (id integer)"]},
+      "environment": [{"name": "PGPASSWORD", "secret": "db-password"}],
+      "dependsOn": ["db"], "fixtures": [], "timeoutSeconds": 60
+    },
+    {
+      "name": "migrate-app", "kind": "migrate", "service": "app",
+      "command": {"args": ["python", "migrate.py"]},
+      "environment": [], "dependsOn": [], "fixtures": [], "timeoutSeconds": 60
+    },
+    {
+      "name": "seed", "kind": "seed", "service": "app",
+      "command": {"args": ["python", "seed.py", "fixtures/seed.json"]},
+      "environment": [{"name": "SHOPPER_PASSWORD", "secret": "shopper-password"}],
+      "dependsOn": ["migrate-db", "migrate-app"], "fixtures": ["shoppers"], "timeoutSeconds": 60
+    }
+  ],
+  "fixtures": [{"name": "shoppers", "revision": "1", "files": ["app/fixtures/seed.json"], "synthetic": true}],
+  "secrets": [
+    {"name": "db-password", "purpose": "Password of the disposable database", "reference": "env:SHOP_DB_PASSWORD", "consumers": ["db", "migrate-db"]},
+    {"name": "shopper-password", "purpose": "Password of the synthetic shopper", "reference": "env:SHOP_SHOPPER_PASSWORD", "consumers": ["seed", "smoke"]}
+  ],
+  "endpoints": [{"name": "web", "service": "app", "port": "http"}],
+  "smoke": {
+    "endpoint": "web", "spec": "tests/signed-in.spec.ts", "config": "playwright.config.ts",
+    "environment": [{"name": "BASE_URL", "endpoint": "web"}, {"name": "SHOPPER_PASSWORD", "secret": "shopper-password"}],
+    "timeoutSeconds": 60
+  },
+  "egress": {"build": [], "runtime": []},
+  "limits": {"buildSeconds": 300, "startSeconds": 180, "stopSeconds": 60, "lifetimeSeconds": 900, "diagnosticBytes": 16384}
+}

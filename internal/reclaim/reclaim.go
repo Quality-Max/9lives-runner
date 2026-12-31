@@ -30,11 +30,14 @@ const (
 	NativeSocket Kind = "native-socket"
 	Provider     Kind = "provider"
 	Decision     Kind = "decision"
+	// Environment holds a build context and the Docker client's own
+	// configuration while a local application environment is worked on.
+	Environment Kind = "environment"
 )
 
 func (kind Kind) valid() bool {
 	switch kind {
-	case Parser, Analyzer, Browser, Screenshot, Proof, Evidence, GoalSocket, NativeSocket, Provider, Decision:
+	case Parser, Analyzer, Browser, Screenshot, Proof, Evidence, GoalSocket, NativeSocket, Provider, Decision, Environment:
 		return true
 	}
 	return false

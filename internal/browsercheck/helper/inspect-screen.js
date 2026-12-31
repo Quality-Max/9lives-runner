@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.shortLabel = exports.maxControls = void 0;
+exports.boundedTimeout = boundedTimeout;
 exports.testabilityOf = testabilityOf;
 exports.rankControls = rankControls;
 exports.countTestIds = countTestIds;
@@ -17,6 +18,16 @@ const shortLabel = (value) => {
     return flat.length > maxLabel ? `${flat.slice(0, maxLabel - 1)}…` : flat;
 };
 exports.shortLabel = shortLabel;
+/** A device inspection's time limit within its bounds. The value crosses a JSON
+ * boundary, where a wrong type would become NaN: a timer that fires at once and
+ * a deadline that never passes. */
+function boundedTimeout(value, fallback, min, max) {
+    if (value === undefined)
+        return fallback;
+    if (typeof value !== 'number' || !Number.isFinite(value))
+        throw new Error('timeoutMs must be a finite number of milliseconds');
+    return Math.min(Math.max(value, min), max);
+}
 function testabilityOf(controls, copyMeans) {
     const tally = (value) => controls.filter((control) => control.stability === value).length;
     const testability = {

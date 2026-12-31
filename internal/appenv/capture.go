@@ -1,6 +1,7 @@
 package appenv
 
 import (
+	"archive/tar"
 	"bytes"
 	"context"
 	"crypto/sha1" // Git object names, never an identity of our own
@@ -323,7 +324,7 @@ func (c *capture) inputs(recipe Recipe, inputs *Inputs) error {
 				return err
 			}
 		}
-		identity, err := c.context(service.Name, service.Build.Context)
+		identity, err := c.context(service.Name, service.Build.Context, nil)
 		if err != nil {
 			return err
 		}
@@ -360,8 +361,9 @@ func (c *capture) inputs(recipe Recipe, inputs *Inputs) error {
 }
 
 // context digests every listed file below a build context. The digest covers
-// "mode size sha256 path" lines in byte order of the path.
-func (c *capture) context(service, directory string) (ContextIdentity, error) {
+// "mode size sha256 path" lines in byte order of the path. archive, when set,
+// receives the same bytes that were hashed.
+func (c *capture) context(service, directory string, archive *tar.Writer) (ContextIdentity, error) {
 	identity := ContextIdentity{Service: service, Path: directory}
 	sum := sha256.New()
 	fmt.Fprintln(sum, contextDomain)
@@ -376,7 +378,12 @@ func (c *capture) context(service, directory string) (ContextIdentity, error) {
 		if sensitivePath(name) {
 			return identity, reject("sensitive-path", name)
 		}
-		file, err := c.file(name, nil)
+		var content bytes.Buffer
+		var observe io.Writer
+		if archive != nil {
+			observe = &content
+		}
+		file, err := c.file(name, observe)
 		if err != nil {
 			return identity, err
 		}
@@ -388,6 +395,11 @@ func (c *capture) context(service, directory string) (ContextIdentity, error) {
 		}
 		identity.Bytes += file.size
 		fmt.Fprintf(sum, "%s %d %s %s\n", file.mode, file.size, file.sha256, name)
+		if archive != nil {
+			if err := archiveFile(archive, directory, name, file, content.Bytes()); err != nil {
+				return identity, err
+			}
+		}
 	}
 	if identity.Files == 0 {
 		return identity, reject("input-unavailable", directory)
