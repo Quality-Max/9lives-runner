@@ -10,6 +10,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/Quality-Max/9lives-runner/internal/report/scanresult"
 )
 
 const scanPageHead = `<!doctype html><html lang="en"><head><title>Order overview page</title>` +
@@ -172,6 +174,20 @@ func TestScanStatesTheVerdictInEveryFormat(t *testing.T) {
 		_, stdout, stderr := runScan(t, append([]string{server + tc.page, "--allow-private-network"}, strings.Fields(tc.args)...)...)
 		if !strings.Contains(stdout, tc.want) {
 			t.Fatalf("%s %s: %s\n%s", tc.page, tc.args, stdout, stderr)
+		}
+	}
+}
+
+func TestScanIssueVerdictStaysInsideOneComment(t *testing.T) {
+	for _, decision := range []scanDecision{
+		{Decision: scanresult.Decision{Verdict: scanPass}},
+		{Decision: scanresult.Decision{Verdict: scanIncomplete, Reasons: []string{"example > limit\r\n---> <next> & text"}}},
+	} {
+		line := decision.commentLine()
+		body, ok := strings.CutPrefix(line, "<!-- 9lives: result "+string(decision.Verdict)+": ")
+		body, closed := strings.CutSuffix(body, " -->\n")
+		if !ok || !closed || body == "" || strings.ContainsAny(body, "<>\r\n") || strings.Contains(body, "--") {
+			t.Errorf("expected a single verdict comment, got %q", line)
 		}
 	}
 }

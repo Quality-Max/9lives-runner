@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net/url"
 	"os"
@@ -217,7 +218,10 @@ func (d scanDecision) markdownLine() string {
 }
 
 func (d scanDecision) commentLine() string {
-	return "<!-- 9lives: result " + strings.ReplaceAll(d.summary(), "--", "- -") + " -->\n"
+	// Keep the marker on one line. End each matched pair with a non-hyphen
+	// so a third hyphen cannot form another pair at the replacement boundary.
+	summary := html.EscapeString(strings.Join(strings.Fields(d.summary()), " "))
+	return "<!-- 9lives: result " + strings.ReplaceAll(summary, "--", "-&#45;") + " -->\n"
 }
 
 // displayURL drops the parts of a URL that can carry a credential.
