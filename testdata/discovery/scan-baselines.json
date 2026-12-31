@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "about": "How a developer or coding agent accepts a page's findings, gates on what is new and accepts one finding for a while. The documented commands run in this order; the host stands for a local server that serves the named page, and the finding for the one the scan before it reported as new.",
+  "steps": [
+    {"intent": "Scan a page to review what it has today", "document": "docs/scan.md", "command": "9l scan https://pr-2.example.test/orders --map shop=https://pr-2.example.test --json scan.json", "page": "clean", "exit": 0, "verdict": "**Result: PASS**"},
+    {"intent": "Accept the reviewed result", "document": "docs/scan.md", "command": "9l baseline create scan.json", "exit": 0, "verdict": "Accepted"},
+    {"intent": "Fail only on what is not accepted", "document": "docs/scan.md", "command": "9l scan https://pr-2.example.test/orders --map shop=https://pr-2.example.test --accepted-baseline --fail-on-new --json scan.json", "page": "broken", "exit": 1, "verdict": "**Result: FAIL**"},
+    {"intent": "Notice that a failing result is not promoted", "document": "docs/scan.md", "command": "9l baseline promote scan.json", "exit": 2, "verdict": ""},
+    {"intent": "Accept one finding for a while", "document": "docs/scan.md", "command": "9l baseline suppress scan.json --finding 0123456789abcdef --reason 'Vendor fix is due in March' --until 2030-03-31", "exit": 0, "verdict": "Suppressed"},
+    {"intent": "Pass with the accepted debt disclosed", "document": "docs/scan.md", "command": "9l scan https://pr-2.example.test/orders --map shop=https://pr-2.example.test --accepted-baseline --fail-on-new --json scan.json", "page": "broken", "exit": 0, "verdict": "**Accepted debt:** 1 on the page, 1 of them exempt"},
+    {"intent": "See what is accepted", "document": "docs/scan.md", "command": "9l baseline list", "exit": 0, "verdict": "1 debt, 0 of it expired"}
+  ]
+}

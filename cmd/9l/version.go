@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/Quality-Max/9lives-runner/internal/acceptedbaseline"
 	"github.com/Quality-Max/9lives-runner/internal/adapters/playwrightsdk"
 	"github.com/Quality-Max/9lives-runner/internal/appenv"
 	"github.com/Quality-Max/9lives-runner/internal/assessment"
@@ -58,12 +59,13 @@ type Contracts struct {
 	MCPRunResult int `json:"mcpRunResult,omitempty"`
 	// BrowserCheckProtocol joins the binary and its embedded browser helper.
 	BrowserCheckProtocol int    `json:"browserCheckProtocol,omitempty"`
+	AcceptedBaseline     int    `json:"acceptedBaseline,omitempty"`
 	EnvInspect           int    `json:"envInspect,omitempty"`
 	ExecutionReceipt     string `json:"executionReceipt"`
 	Engine               string `json:"engine"`
 }
 
-var commands = []string{"plan", "run", "status", "result", "cancel", "assess", "provenance", "prove", "confirm", "tier1", "heal-native", "heal", "mcp", "scan", "inspect", "faults", "env", "doctor", "driver", "version", "update", "star", "meter"}
+var commands = []string{"plan", "run", "status", "result", "cancel", "assess", "provenance", "prove", "confirm", "tier1", "heal-native", "heal", "mcp", "scan", "baseline", "inspect", "faults", "env", "doctor", "driver", "version", "update", "star", "meter"}
 
 func versionInfo() VersionInfo {
 	return VersionInfo{
@@ -77,6 +79,7 @@ func versionInfo() VersionInfo {
 			ScanResult:  scanresult.Version, ScanObservation: scanresult.ObservationVersion,
 			InspectResult: inspectresult.PageVersion, InspectScreenResult: inspectresult.ScreenVersion,
 			MCPResult: MCPToolResultVersion, MCPRunResult: MCPRunResultVersion, BrowserCheckProtocol: browsercheck.ProtocolVersion,
+			AcceptedBaseline: acceptedbaseline.Version,
 			EnvInspect:       appenv.InspectionVersion,
 			ExecutionReceipt: runner.CanonicalReceiptSchema, Engine: playwrightsdk.Version,
 		},

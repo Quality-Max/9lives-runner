@@ -149,7 +149,7 @@ func TestMCPProtocolFraming(t *testing.T) {
 		t.Fatalf("tools %v", names)
 	}
 	for line, code := range map[string]float64{
-		`{"jsonrpc":"2.0","id":4,"method":"resources/list"}`:                    -32601,
+		`{"jsonrpc":"2.0","id":4,"method":"prompts/list"}`:                      -32601,
 		`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"rm"}}`: -32602,
 		`not json`: -32700,
 		`[{"jsonrpc":"2.0","id":6,"method":"ping"}]`:                                          -32600,

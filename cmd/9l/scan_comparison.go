@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Quality-Max/9lives-runner/internal/acceptedbaseline"
 	"github.com/Quality-Max/9lives-runner/internal/browsercheck"
 	"github.com/Quality-Max/9lives-runner/internal/report/scanresult"
 )
@@ -39,6 +40,10 @@ type scanComparison struct {
 	scanresult.Comparison
 	// measured is the page the baseline's findings describe.
 	measured *scanresult.MeasuredDocument
+	// accepted is the baseline when it comes from the project's memory.
+	accepted *acceptedbaseline.Baseline
+	// was holds what the metrics of the baseline can be compared by.
+	was measuredScan
 }
 
 var (
@@ -141,6 +146,15 @@ func (a scanArguments) comparison(mappings []map[string]string, checks []string,
 	case len(mappings) == 0:
 		context.Page = target.String()
 	}
+	if a.MeasuredOn != "" {
+		if !contextLabel.MatchString(a.MeasuredOn) {
+			return nil, toolError{"the measurement label must be " + labelRule}
+		}
+		if !slices.Contains(checks, "performance") && !slices.Contains(checks, "weight") {
+			return nil, toolError{"a measurement label needs the performance or weight check"}
+		}
+		context.Settings.MeasuredOn = a.MeasuredOn
+	}
 	if a.Route != "" {
 		if len(mappings) == 0 {
 			return nil, toolError{"a route names a page of a mapped address; map the address too"}
@@ -229,6 +243,9 @@ func validContext(c comparisonContext) bool {
 	if (c.Auth.State != "anonymous" && c.Auth.State != "session") || (c.Auth.Label != "" && (c.Auth.State != "session" || !contextLabel.MatchString(c.Auth.Label))) {
 		return false
 	}
+	if c.Settings.MeasuredOn != "" && !contextLabel.MatchString(c.Settings.MeasuredOn) {
+		return false
+	}
 	return validUnnamed(c.Unnamed) && c.Viewport.Width > 0 && c.Viewport.Height > 0
 }
 
@@ -270,6 +287,7 @@ type baselineScan struct {
 	Coverage   *scanCoverage   `json:"coverage"`
 	Comparison *scanComparison `json:"comparison"`
 	Findings   json.RawMessage `json:"findings"`
+	Metrics    json.RawMessage `json:"metrics,omitempty"`
 }
 
 // against records whether baseline can be compared with this scan. checks are
@@ -281,6 +299,7 @@ func (c *scanComparison) against(baseline baselineScan, checks []string) {
 	if baseline.Coverage != nil {
 		c.measured = baseline.Coverage.Page.Document
 	}
+	c.was = measuredBy(baseline)
 	refuse := func(format string, args ...any) {
 		result.Reasons = append(result.Reasons, fmt.Sprintf(format, args...))
 	}
@@ -416,6 +435,8 @@ func (c *scanComparison) observe(result json.RawMessage) {
 // withComparison adds what the scan looked at to the helper's result.
 func (c *scanComparison) withComparison(result json.RawMessage) json.RawMessage {
 	c.observe(result)
+	c.addDebt(result)
+	c.addMetrics(result)
 	encoded, err := json.Marshal(c.Comparison)
 	trimmed := strings.TrimSpace(string(result))
 	if err != nil || len(trimmed) <= 2 || trimmed[0] != '{' {
@@ -433,6 +454,10 @@ func (c *scanComparison) unlabelled() bool {
 // withLine puts an incomplete comparison under the title of a rendered
 // report. The scan command states it in its verdict instead.
 func (c *scanComparison) withLine(text, format string) string {
+	if more := acceptedText(c.Baseline); more != "" && format != "issue" {
+		title, rest, _ := strings.Cut(text, "\n\n")
+		text = title + more + "\n\n" + rest
+	}
 	var line string
 	switch {
 	case c.Baseline != nil && c.Baseline.Status == scanresult.ComparisonIncomplete:

@@ -85,6 +85,7 @@ var scanFieldNames = []string{
 	"version", "tool", "verdict", "verdictReasons", "policy", "violations", "summary", "limitations", "scope", "url", "score", "checks", "coverage", "complete", "page", "served", "httpStatus", "loaded", "networkIdle",
 	"check", "status", "reason", "limits", "total", "examined", "findingCount", "findings", "id", "severity", "category", "message", "delta", "new", "unchanged", "fixed", "notCompared",
 	"rule", "instance", "changed", "previousSeverity", "previousMessage", "comparison", "context", "rules", "project", "route", "mapped", "unnamed", "scheme", "auth", "state", "label", "viewport", "width", "height", "settings", "maxLinks", "weightBudget", "baseline", "matchedBy", "document", "moved",
+	"accepted", "debt", "expires", "observed", "metrics", "measuredOn", "compared", "values", "note", "name", "current", "exempted",
 }
 
 // unambiguousJSON returns the top-level fields of the one object in data. It
@@ -266,18 +267,7 @@ func (e scanEvidence) deltaAgrees(current map[string]*scanFinding) bool {
 	for _, finding := range current {
 		compared["id "+*finding.ID] = true
 	}
-	// A baseline item absent from this scan can only be fixed if its
-	// check ran to completion and examined the entire set.
-	covered := map[string]bool{}
-	for _, entry := range e.Coverage.Checks {
-		covered[entry.Check] = entry.Status == "completed" && (entry.Total == nil || *entry.Total == *entry.Examined)
-	}
-	// A link that gave no answer may still be broken.
-	for _, finding := range *e.Findings {
-		if finding.Rule == "links/no-answer" {
-			covered["links"] = false
-		}
-	}
+	covered := e.covered()
 	// A baseline from before the comparison context cannot show a fix.
 	if comparison := e.comparison(); comparison != nil && comparison.MatchedBy == scanresult.ByWording {
 		clear(covered)
@@ -294,6 +284,22 @@ func (e scanEvidence) deltaAgrees(current map[string]*scanFinding) bool {
 		}
 	}
 	return true
+}
+
+// covered names the checks of which an absent finding is really gone: they ran
+// to completion and examined the entire set.
+func (e scanEvidence) covered() map[string]bool {
+	covered := map[string]bool{}
+	for _, entry := range e.Coverage.Checks {
+		covered[entry.Check] = entry.Status == "completed" && (entry.Total == nil || *entry.Total == *entry.Examined)
+	}
+	// A link that gave no answer may still be broken.
+	for _, finding := range *e.Findings {
+		if finding.Rule == "links/no-answer" {
+			covered["links"] = false
+		}
+	}
+	return covered
 }
 
 // comparison is how the result was compared with a baseline, or nil.

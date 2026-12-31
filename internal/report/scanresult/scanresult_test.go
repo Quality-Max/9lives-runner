@@ -1,6 +1,7 @@
 package scanresult
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -43,6 +44,35 @@ const document = `{"version":1,"tool":{"name":"9l","version":"1.0.0","browserChe
 	`"findingCount":1,"findings":[{"severity":"low","category":"seo","rule":"seo/title","message":"m","id":"a1","instance":"00000000000000a1"}],` +
 	`"delta":{"fixed":[{"severity":"low","category":"seo","message":"old","id":"b2","writtenByAnOlderRelease":1}],` +
 	`"new":[{"severity":"low","category":"seo","rule":"seo/title","message":"m","id":"a1","instance":"00000000000000a1"}],"unchanged":[],"verdict":"v"}}`
+
+func TestObservationChecksDebtAgainstTheObservedFindings(t *testing.T) {
+	// Use just the observation fields of the compared fixture.
+	var o Observation
+	if err := json.Unmarshal([]byte(document), &o); err != nil {
+		t.Fatal(err)
+	}
+	check := func(wantOK bool) {
+		t.Helper()
+		raw, err := json.Marshal(o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := DecodeObservation(raw); (err == nil) != wantOK {
+			t.Fatalf("want valid=%v, got %v", wantOK, err)
+		}
+	}
+	check(true)
+	f := o.Findings[0]
+	b := o.Comparison.Baseline
+	b.Accepted = true
+	b.Debt = []Debt{{
+		Instance: f.Instance, Rule: f.Rule, Severity: f.Severity,
+		Reason: "pending fix", Expires: "2020-01-01", State: DebtExpired, Observed: Present,
+	}}
+	check(true)
+	b.Debt[0].Observed = Absent
+	check(false)
+}
 
 func TestDecodeRefusesADocumentWithoutTheDocumentedShape(t *testing.T) {
 	read, err := Decode([]byte(document))

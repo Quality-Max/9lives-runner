@@ -90,6 +90,9 @@ type Policy struct {
 	NewFindings *int `json:"newFindings,omitempty"`
 	// Violations are the instances of the findings that violate a rule.
 	Violations []string `json:"violations,omitempty"`
+	// Exempted are the instances a rule did not judge because they are accepted
+	// debt. The counts above leave them out; the score does not.
+	Exempted []string `json:"exempted,omitempty"`
 }
 
 // Tool identifies what produced the document.
@@ -291,6 +294,11 @@ func (d Document) valid() bool {
 	}
 	for _, violation := range d.Policy.Violations {
 		if !instances[violation] {
+			return false
+		}
+	}
+	for _, exempted := range d.Policy.Exempted {
+		if debt := d.Debt(exempted); debt == nil || !debt.Exempts() || slices.Contains(d.Policy.Violations, exempted) {
 			return false
 		}
 	}

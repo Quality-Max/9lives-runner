@@ -310,6 +310,7 @@ Healing runs the failing spec, verifies a selector-only candidate in an isolated
 9l scan http://localhost:3000/ --allow-private-network --fail-on high
 9l scan http://localhost:3000/ --allow-private-network --baseline scan.json --fail-on-new
 9l scan https://pr-2.example.test/orders --map shop=https://pr-2.example.test --baseline baseline.json --fail-on-new
+9l scan https://pr-2.example.test/orders --map shop=https://pr-2.example.test --accepted-baseline --fail-on-new  # against what `9l baseline create scan.json` accepted
 9l scan http://localhost:3000/ --allow-private-network --json scan.json --junit scan.xml --sarif scan.sarif  # one page load, every report
 9l scan https://example.com --weight-budget total_bytes=500000,request_count=40
 9l inspect http://localhost:3000/login --allow-private-network
@@ -319,7 +320,7 @@ Healing runs the failing spec, verifies a selector-only candidate in an isolated
 
 With `--storage-state`, links are checked only when `--checks` names `links`, because they are requested as the signed-in user.
 
-`scan` checks console errors and failed requests, broken links, accessibility, LCP and CLS, SEO, security headers, cookies and trackers, mixed content and page weight, with a 0–100 score. It exits 0 (PASS), 1 (FAIL: a finding at or above `--fail-on`, or a new one under `--fail-on-new`), 2 (invalid arguments) or 3 (INCOMPLETE: a requested check did not finish, or the baseline is about another page, viewport or session). `--map NAME=URL` in both scans declares that two addresses serve one application. `inspect` ranks each control's locators (test id, role and label before text and position) and gives a page testability verdict. Both observe one cold page load on your machine; they are not field data or a full accessibility audit. Private and loopback addresses are refused unless `--allow-private-network` permits a loopback target.
+`scan` checks console errors and failed requests, broken links, accessibility, LCP and CLS, SEO, security headers, cookies and trackers, mixed content and page weight, with a 0–100 score. It exits 0 (PASS), 1 (FAIL: a finding at or above `--fail-on`, or a new one under `--fail-on-new`), 2 (invalid arguments) or 3 (INCOMPLETE: a requested check did not finish, or the baseline is about another page, viewport or session). `--map NAME=URL` in both scans declares that two addresses serve one application. `9l baseline` accepts a reviewed PASS result, or one finding with a reason and a date; no scan or MCP tool does. `inspect` ranks each control's locators (test id, role and label before text and position) and gives a page testability verdict. Both observe one cold page load on your machine; they are not field data or a full accessibility audit. Private and loopback addresses are refused unless `--allow-private-network` permits a loopback target.
 
 ### Check that an application recovers from a failed request
 
