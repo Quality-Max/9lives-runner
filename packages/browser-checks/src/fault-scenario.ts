@@ -81,7 +81,9 @@ const RESOURCE_TYPES: ReadonlySet<string> = new Set([
  * testdata/faults/sample-urls.json holds both to it.
  */
 export function sampleUrl(raw: string): string {
-  const url = safeUrlForDisplay(raw).replace(/(\/array\/)[^/\s'"`<>]+(?=\/config\b)/g, '$1[REDACTED]');
+  // safeUrlForDisplay treats a placeholder token such as "stub" differently. With
+  // the prefix no token is one, so all are redacted alike.
+  const url = safeUrlForDisplay(raw.replace(/(\/array\/)(?=[^/\s'"`<>]+\/config\b)/g, '$1-'));
   return redactSensitiveText(url).slice(0, MAX_URL_LENGTH);
 }
 

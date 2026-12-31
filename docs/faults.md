@@ -136,6 +136,10 @@ Playwright or [`9l run`](cli.md).
 - `steps` act on the application for real, and requests without a fault reach
   its server. Use an environment whose data you may change.
 - There is no option for a signed-in session.
+- Reported request addresses omit the query and path parameters (`;name=value`),
+  and may hide tokens. An address of the form `/array/<token>/config` written
+  with other capitals or an encoded slash is reported as `/`; declare its exact
+  path, because a `path` ending in `*` is then `INCOMPLETE`.
 - After the fault is lifted, any matching request counts as the recovery's. Use
   a path that the page does not also poll in the background.
 - A change shorter than the time between two reads can go unnoticed.

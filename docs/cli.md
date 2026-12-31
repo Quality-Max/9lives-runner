@@ -644,6 +644,11 @@
   or not, is at or above that severity. The two policies are independent.
   Each report states `PASS`, `FAIL` or `INCOMPLETE` and what each check
   covered; see [gate a pipeline](scan.md#gate-a-pipeline).
+  `--map NAME=URL` (repeatable) says which application a base address serves,
+  so that scans of two previews can be compared; `--route` names a page its
+  path does not identify and `--auth-context` labels a `--storage-state`
+  session. A baseline from another page, viewport, session or rule version is
+  `INCOMPLETE`; see [compare previews](scan.md#compare-previews).
   `--weight-budget total_bytes=500000,request_count=40` scans against your
   own page-weight budget (also `render_blocking`, `image_bytes`,
   `script_bytes`).

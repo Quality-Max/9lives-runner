@@ -22,7 +22,7 @@ SDK versions.
   [published schema](docs/contracts/scan-result.schema.json): it adds
   `version`, `tool`, `scope`, `summary`, `limitations`, `policy.violations`
   and a stable `rule` for every finding, also in `scan_url`. Finding IDs do not
-  change. The Markdown report leads with new, fixed, accepted and not compared
+  change; `policy.violations` and JUnit test names use the `instance`. The Markdown report leads with new, fixed, accepted and not compared
   findings and unfinished checks, and escapes page text. Both `scan` and
   `inspect` protect the `--storage-state` file from report writes.
   Only a JSON result may replace the baseline, and
@@ -34,6 +34,16 @@ SDK versions.
   `INCOMPLETE`, and scan results, including `scan_url`, carry `coverage`:
   what happened to each requested check. See
   [gate a pipeline](docs/scan.md#gate-a-pipeline) (#81).
+- `9l scan --map NAME=URL` declares which application an address serves, so
+  scans of two preview deployments compare without reporting every finding as
+  fixed and new. `--route` names a page its path does not identify and
+  `--auth-context` labels a session; `scan_url` takes `environment`, `route`
+  and `auth_context`. Findings have a `rule` and an `instance` that do not
+  depend on wording, counts, severity or the mapped host, and
+  `delta.changed` lists unchanged findings that now read differently. The
+  comparison is stated in the JSON, Markdown, JUnit and SARIF reports, and
+  `coverage.page.document` names the page when the address led to another one. See
+  [compare previews](docs/scan.md#compare-previews) (#92).
 - The opt-in `save-password` smoke checks the sheet iOS presents after login.
   The native agent's `declineSavePassword()` and Appium's
   `answerAlert('Not Now')` both declined it on an iOS 27.2 Simulator
@@ -126,6 +136,15 @@ SDK versions.
   `--out`. An unusable `--baseline` file is refused with exit 2 before a
   browser starts, instead of exit 3 after the page load. A scan with
   incomplete coverage never overwrites its own baseline (#81).
+- `9l scan --baseline` checks that both scans looked at the same page in the
+  same way. A baseline from another page, viewport, weight budget, session or
+  rule version, or one that ran other checks, is `INCOMPLETE` (exit 3) instead
+  of being compared. **Baselines saved by an earlier version record none of
+  this:** new findings on the same address still exit 1, but any other scan
+  now exits 3 until you save a new baseline once. An address that leads to
+  another page than in the baseline, such as a sign-in page, is `INCOMPLETE`
+  too, and a missing link finding is fixed only if every link gave an answer. A page with a query or fragment needs `--map`
+  and `--route`, and a scan with a session needs `--auth-context` (#92).
 - `9l scan` lists up to 20 distinct failed requests. When others are
   summarized, the console check is incomplete because their individual
   identities cannot be compared. Baseline findings of a check that did not fully run are listed

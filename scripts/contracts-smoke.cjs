@@ -43,6 +43,10 @@ function scan(origin, page, args, code, verdict) {
   assert.equal(junit.includes('<failure '), verdict === 'FAIL');
   assert.equal(result.stdout.includes(`**Result: ${verdict}**`), true);
   assert.deepEqual(log.runs[0].results.map(item => item.partialFingerprints['9livesFinding/v1']), (document.findings ?? []).map(item => item.id));
+  assert.deepEqual(log.runs[0].results.map(item => item.partialFingerprints['9livesInstance/v1']), (document.findings ?? []).map(item => item.instance));
+  const gap = document.comparison?.baseline?.status === 'incomplete';
+  assert.equal(junit.includes('9l scan baseline'), gap);
+  assert.equal(log.runs[0].invocations[0].executionSuccessful, document.coverage.complete && !gap && verdict !== 'INCOMPLETE');
   samples.push({schema: 'scan-result', document, valid: true}, {schema: 'sarif', document: log, valid: true});
   return {document, log};
 }
@@ -152,18 +156,24 @@ try {
     site.stdout.once('data', data => resolve(String(data).trim()));
     site.once('exit', () => reject(new Error('fixture server exited')));
   })}`;
+  // The pages are builds of one page, which only a declared route says.
+  const build = ['--map', `app=${origin}`, '--route', '/orders'];
   // Scans use the project's Playwright and read a baseline from their own directory.
   fs.symlinkSync(path.join(root, 'node_modules'), path.join(work, 'node_modules'), 'junction');
-  assert.equal(command(engine, ['scan', `${origin}/`, '--allow-private-network', '--checks', 'console,seo', '--json', 'baseline.json'], {cwd: work}).status, 0);
+  assert.equal(command(engine, ['scan', `${origin}/`, '--allow-private-network', '--checks', 'console,seo', '--json', 'baseline.json', ...build], {cwd: work}).status, 0);
   scan(origin, '/', ['--fail-on', 'high'], 0, 'PASS');
   scan(origin, '/down', ['--checks', 'seo'], 3, 'INCOMPLETE');
-  const {document, log} = scan(origin, '/broken', ['--checks', 'console,seo', '--baseline', 'baseline.json', '--fail-on-new'], 1, 'FAIL');
+  scan(origin, '/broken', ['--checks', 'console,seo', '--baseline', 'baseline.json', '--fail-on-new'], 3, 'INCOMPLETE');
+  const {document, log} = scan(origin, '/broken', ['--checks', 'console,seo', '--baseline', 'baseline.json', '--fail-on-new', ...build], 1, 'FAIL');
   for (const mutate of [
     doc => { doc.version = 99; },
     doc => { delete doc.version; },
     doc => { doc.verdict = 'PASS'; },
     doc => { delete doc.coverage; },
     doc => { delete doc.findings[0].rule; },
+    doc => { delete doc.findings[0].instance; },
+    doc => { delete doc.comparison; },
+    doc => { doc.comparison.baseline.status = 'incomplete'; },
     doc => { doc.findings[0].severity = 'blocker'; },
     doc => { doc.unknown = true; },
   ]) {

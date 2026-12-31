@@ -15,7 +15,7 @@ exports.deniedAccessError = deniedAccessError;
 exports.browserContextOptions = browserContextOptions;
 exports.withPage = withPage;
 exports.resolveWorkspaceStorageStatePath = resolveWorkspaceStorageStatePath;
-exports.loadBaselineFindings = loadBaselineFindings;
+exports.loadBaseline = loadBaseline;
 exports.enforceBrowserNetworkPolicy = enforceBrowserNetworkPolicy;
 exports.writeTempFile = writeTempFile;
 exports.dedupeFindings = dedupeFindings;
@@ -431,14 +431,7 @@ async function resolveWorkspaceStorageStatePath(requestedPath) {
     return await resolveWorkspaceFile(requestedPath, 'storageStatePath', MAX_STORAGE_STATE_BYTES);
 }
 const MAX_BASELINE_BYTES = 10 * 1024 * 1024;
-/**
- * Load a previous scan result to compare against.
- *
- * A baseline is just an earlier result, so it can be handed over inline by a
- * caller that still holds one or named as a workspace file by a pipeline that
- * persisted one. The file path is confined exactly as the auth state is.
- */
-async function loadBaselineFindings(baseline) {
+async function loadBaseline(baseline) {
     let parsed = baseline;
     if (typeof baseline === 'string') {
         const resolved = await resolveWorkspaceFile(baseline, 'baseline', MAX_BASELINE_BYTES);
@@ -453,7 +446,8 @@ async function loadBaselineFindings(baseline) {
     if (!Array.isArray(findings)) {
         throw new Error('baseline must contain the JSON result of a previous scan, including its findings array.');
     }
-    return findings;
+    const { coverage, unrecorded } = parsed;
+    return { findings: findings, document: coverage?.page?.document, unrecorded: unrecorded === true };
 }
 async function enforceBrowserNetworkPolicy(context, options, intercept) {
     await context.route('**/*', async (route) => {
@@ -594,21 +588,44 @@ function withFingerprints(findings) {
  * `covered` says whether this scan fully ran the check behind a baseline
  * finding. Without that, a check that was skipped or stopped would report all
  * of its earlier findings as fixed.
+ *
+ * Findings are matched by `instance`. A baseline saved before that existed is
+ * matched by `id`, which lowercases paths and changes with a finding's wording.
  */
-function diffFindings(current, baseline, covered = () => true) {
-    const currentById = new Map(withFingerprints(current).map((finding) => [finding.id, finding]));
-    const baselineById = new Map(withFingerprints(baseline).map((finding) => [finding.id, finding]));
-    const fresh = [...currentById].filter(([id]) => !baselineById.has(id)).map(([, finding]) => finding);
-    const unchanged = [...currentById].filter(([id]) => baselineById.has(id)).map(([, finding]) => finding);
-    const absent = [...baselineById].filter(([id]) => !currentById.has(id)).map(([, finding]) => finding);
+function diffFindings(current, baseline, covered = () => true, gap = 'the check did not fully run') {
+    const byInstance = [...current, ...baseline].every((finding) => finding.instance);
+    const keyOf = (finding) => (byInstance ? finding.instance : finding.id);
+    const now = withFingerprints(current);
+    const nowKeys = new Set(now.map(keyOf));
+    const before = new Map(withFingerprints(baseline).map((finding) => [keyOf(finding), finding]));
+    const fresh = now.filter((finding) => !before.has(keyOf(finding)));
+    const unchanged = now.filter((finding) => before.has(keyOf(finding)));
+    const absent = [...before].filter(([key]) => !nowKeys.has(key)).map(([, finding]) => finding);
     const fixed = absent.filter(covered);
     const notCompared = absent.filter((finding) => !covered(finding));
+    // An address in the text differs between two previews without being a change.
+    const wording = (finding) => finding.message.replace(/\b(?:https?|wss?):\/\/\S+/gi, '<url>');
+    const changed = unchanged.flatMap((finding) => {
+        const previous = before.get(keyOf(finding));
+        if (previous.severity === finding.severity && wording(previous) === wording(finding))
+            return [];
+        return [{
+                id: finding.id,
+                ...(finding.instance ? { instance: finding.instance } : {}),
+                severity: finding.severity,
+                message: finding.message,
+                previousSeverity: previous.severity,
+                previousMessage: previous.message,
+            }];
+    });
+    const worse = changed.filter((change) => exports.SEVERITY_RANK[change.severity] < exports.SEVERITY_RANK[change.previousSeverity]).length;
     const count = (items, noun) => `${items.length} ${noun}${items.length === 1 ? '' : 's'}`;
-    const unknown = notCompared.length > 0 ? ` ${count(notCompared, 'baseline finding')} not compared: the check did not fully run.` : '';
+    const unknown = notCompared.length > 0 ? ` ${count(notCompared, 'baseline finding')} not compared: ${gap}.` : '';
+    const escalated = worse > 0 ? ` ${worse} unchanged finding${worse === 1 ? ' is' : 's are'} more severe than in the baseline.` : '';
     const verdict = (fresh.length === 0
         ? `No new findings since baseline${fixed.length > 0 ? `; ${count(fixed, 'finding')} fixed` : ''}.`
-        : `${count(fresh, 'new finding')} since baseline${fixed.length > 0 ? `, ${count(fixed, 'finding')} fixed` : ''}.`) + unknown;
-    return { fixed, new: fresh, unchanged, ...(notCompared.length > 0 ? { notCompared } : {}), verdict };
+        : `${count(fresh, 'new finding')} since baseline${fixed.length > 0 ? `, ${count(fixed, 'finding')} fixed` : ''}.`) + escalated + unknown;
+    return { fixed, new: fresh, unchanged, ...(notCompared.length > 0 ? { notCompared } : {}), ...(changed.length > 0 ? { changed } : {}), verdict };
 }
 function scoreFromFindings(findings) {
     const penalty = findings.reduce((sum, finding) => sum + exports.SEVERITY_WEIGHTS[finding.severity], 0);

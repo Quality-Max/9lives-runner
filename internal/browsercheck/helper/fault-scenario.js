@@ -21,7 +21,9 @@ const RESOURCE_TYPES = new Set([
  * testdata/faults/sample-urls.json holds both to it.
  */
 function sampleUrl(raw) {
-    const url = (0, network_policy_1.safeUrlForDisplay)(raw).replace(/(\/array\/)[^/\s'"`<>]+(?=\/config\b)/g, '$1[REDACTED]');
+    // safeUrlForDisplay treats a placeholder token such as "stub" differently. With
+    // the prefix no token is one, so all are redacted alike.
+    const url = (0, network_policy_1.safeUrlForDisplay)(raw.replace(/(\/array\/)(?=[^/\s'"`<>]+\/config\b)/g, '$1-'));
     return (0, redact_1.redactSensitiveText)(url).slice(0, MAX_URL_LENGTH);
 }
 /** Injects one fault into the requests that match it, after the network policy permitted them. */

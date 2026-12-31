@@ -1,9 +1,11 @@
 package faults
 
 import (
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 const (
@@ -21,6 +23,11 @@ var (
 	assignment     = regexp.MustCompile(`(?i)\b(` + secretName + `[A-Za-z0-9_-]*=)[^\s&]+`)
 	webToken       = regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{5,}\.eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]*`)
 
+	// The path parameters of a segment. A sample never shows them.
+	pathParameters = regexp.MustCompile(`(?i)(?:;|%3b)[^/]*`)
+	// A telemetry address the helper hides whole unless telemetryToken fits it.
+	hiddenPath = regexp.MustCompile(`(?i)/array/[^/]+/config\b`)
+
 	// What precedes a redacted value, for a prefix that ends inside it.
 	beforeValue = regexp.MustCompile(`(?i)\b` + secretName + `[A-Za-z0-9_-]*=$`)
 	// The characters a browser leaves in a path. No query, fragment, space,
@@ -31,13 +38,36 @@ var (
 // sampleURL is the text the helper reports for a URL without a query: sampleUrl
 // in packages/browser-checks/src/fault-scenario.ts. Both are held to
 // testdata/faults/sample-urls.json.
-func sampleURL(url string) string {
-	url = telemetryToken.ReplaceAllString(url, "${1}"+redacted+"${2}")
-	url = urlUserinfo.ReplaceAllString(url, "${1}"+redacted+"@")
-	url = parameter.ReplaceAllString(url, "${1}"+redacted)
-	url = assignment.ReplaceAllString(url, "${1}"+redacted)
-	url = webToken.ReplaceAllString(url, redacted)
-	return url[:min(len(url), maxURLBytes)]
+func sampleURL(address string) string {
+	masked := telemetryToken.ReplaceAllString(address, "${1}"+redacted+"${2}")
+	if masked == address && !strings.Contains(address, "/array/"+redacted+"/config") {
+		if origin, path := splitOrigin(address); hiddenPath.MatchString(decoded(path)) {
+			masked = origin + "/"
+		}
+	}
+	origin, path := splitOrigin(masked)
+	address = origin + pathParameters.ReplaceAllString(path, "")
+	address = urlUserinfo.ReplaceAllString(address, "${1}"+redacted+"@")
+	address = parameter.ReplaceAllString(address, "${1}"+redacted)
+	address = assignment.ReplaceAllString(address, "${1}"+redacted)
+	address = webToken.ReplaceAllString(address, redacted)
+	return address[:min(len(address), maxURLBytes)]
+}
+
+func splitOrigin(address string) (origin, path string) {
+	start := strings.Index(address, "://") + len("://")
+	if slash := strings.IndexByte(address[start:], '/'); slash >= 0 {
+		return address[:start+slash], address[start+slash:]
+	}
+	return address, ""
+}
+
+// decoded is decodeURIComponent, or the path itself when that would throw.
+func decoded(path string) string {
+	if text, err := url.PathUnescape(path); err == nil && utf8.ValidString(text) {
+		return text
+	}
+	return path
 }
 
 // permits reports whether a sample's URL is one the fault can match, as the
@@ -55,13 +85,16 @@ func (s Check) permits(url string) bool {
 	if !open {
 		return url == sampleURL(origin+prefix)
 	}
-	return startsWith(path, prefix, len(url) == maxURLBytes)
+	// The parameters of the prefix are hidden in the sample too. When its last
+	// segment has some, that segment ends there.
+	last := prefix[strings.LastIndexByte(prefix, '/')+1:]
+	return startsWith(path, pathParameters.ReplaceAllString(prefix, ""), pathParameters.MatchString(last), len(url) == maxURLBytes)
 }
 
 // startsWith reports whether a redacted path can come from one that starts
 // with prefix. A marker stands for text only where the redaction puts one, and
-// a path that was cut may end early.
-func startsWith(path, prefix string, cut bool) bool {
+// a path that was cut may end early. With closed, the prefix ends its segment.
+func startsWith(path, prefix string, closed, cut bool) bool {
 	done := ""
 	for prefix != "" {
 		switch {
@@ -95,7 +128,7 @@ func startsWith(path, prefix string, cut bool) bool {
 		done += redacted
 		path, prefix = path[len(redacted):], prefix[hidden:]
 	}
-	return true
+	return !closed || path == "" || path[0] == '/'
 }
 
 // accounted reports whether the samples are the first matching requests of the

@@ -4,7 +4,8 @@ import {
   dedupeFindings,
   describeScoring,
   diffFindings,
-  loadBaselineFindings,
+  loadBaseline,
+  type Baseline,
   withFingerprints,
   type FindingDelta,
   scoreFromFindings,
@@ -14,10 +15,11 @@ import {
   type Finding,
   type Viewport,
 } from './common';
-import { type CheckCoverage, CoverageRecorder, type ScanCoverage } from './coverage';
+import { type CheckCoverage, CoverageRecorder, type MeasuredDocument, type ScanCoverage } from './coverage';
 import { analyzeCookies, toCookieSignal } from './checks/cookies';
 import {
   consoleText,
+  fullConsoleText,
   correlateFailedRequests,
   failedRequestFindings,
   MAX_FAILED_REQUEST_FINDINGS,
@@ -34,6 +36,7 @@ import {
 } from './checks/signals';
 import { analyzeVitals, installVitalsObservers, readVitals, unavailableVitals, type VitalsMetrics } from './checks/vitals';
 import { analyzeWeight, type WeightBudget, type WeightMetrics } from './checks/weight';
+import { EnvironmentMap, type EnvironmentMapping, sameDocument, withInstances } from './identity';
 import { safeFetch, safeUrlForDisplay } from './network-policy';
 import { redactSensitiveData } from './redact';
 
@@ -173,7 +176,9 @@ export type ScanUrlArgs = {
    * fixed, and unchanged, which is the question the scan-change-rescan workflow
    * actually asks.
    */
-  baseline?: string | { findings?: unknown };
+  baseline?: string | Baseline;
+  /** Declared addresses whose URLs count as the same application in every scan that names it. */
+  environment?: EnvironmentMapping[];
 };
 
 export type ScanMetrics = {
@@ -201,6 +206,8 @@ export async function scanUrl(args: ScanUrlArgs, screenshotFile?: string) {
   let screenshotPath: string | undefined;
   const metrics: ScanMetrics = {};
   const recorder = new CoverageRecorder(checks);
+  const environment = new EnvironmentMap(args.environment);
+  let measured: MeasuredDocument | undefined;
   const wantsInventory = PAGE_INVENTORY_CHECKS.some((check) => checks.has(check));
 
   await withPage(
@@ -316,6 +323,7 @@ export async function scanUrl(args: ScanUrlArgs, screenshotFile?: string) {
     const response = reloaded ?? (documentResponse as Response | null);
     mainHeaders = response?.headers() ?? {};
     recorder.page(response?.status(), loaded, networkIdle);
+    const loadedAddress = page.url();
 
     await recorder.run('console', () => {
       const { failed, unrelated } = correlateFailedRequests(consoleMessages, Array.from(requests.values()));
@@ -332,6 +340,7 @@ export async function scanUrl(args: ScanUrlArgs, screenshotFile?: string) {
           severity: message.type === 'error' ? 'high' : 'medium',
           category: 'console',
           rule: message.type === 'error' ? 'console/error' : 'console/warning',
+          key: [fullConsoleText(message)],
           message: `${message.type}: ${text}`,
           evidence: locationUrl ? { ...message.location, url: safeUrlForDisplay(locationUrl) } : message.location,
           repro: `1. Open ${displayUrl}\n2. Open DevTools → Console\n3. Observe: ${text}`,
@@ -348,6 +357,7 @@ export async function scanUrl(args: ScanUrlArgs, screenshotFile?: string) {
           severity: 'info',
           category: 'network',
           rule: 'network/aborted-by-page',
+          key: [],
           message: BENIGN_ABORT_MESSAGE,
           url: safeUrlForDisplay(aborted.url),
           repro: `1. Open ${displayUrl}\n2. Open DevTools → Network\n3. Observe prefetch and RSC requests end with net::ERR_ABORTED when a navigation supersedes them`,
@@ -651,6 +661,7 @@ export async function scanUrl(args: ScanUrlArgs, screenshotFile?: string) {
         const { inventory, resources } = await reading;
         const weight = analyzeWeight({
           pageUrl: displayUrl,
+          environment,
           resources,
           renderBlocking: inventory.renderBlocking.map((item) => ({ ...item, url: safeUrlForDisplay(item.url) })),
           budget: args.weightBudget,
@@ -661,6 +672,9 @@ export async function scanUrl(args: ScanUrlArgs, screenshotFile?: string) {
       });
     }
 
+    measured = environment.measured(url, loadedAddress, page.url());
+    recorder.document(measured);
+
     if (args.screenshot) {
       const file = screenshotFile ?? await writeTempFile('scan', 'png', '');
       await page.screenshot({ path: file, fullPage: true });
@@ -670,7 +684,10 @@ export async function scanUrl(args: ScanUrlArgs, screenshotFile?: string) {
 
   // Deduplicate before scoring so a problem observed N times is penalised once,
   // then fingerprint so the survivors can be compared against another run.
-  const deduped = withFingerprints(dedupeFindings(findings, { acrossUrls: isPageWideFinding }));
+  const deduped = withInstances(
+    withFingerprints(dedupeFindings(findings, { acrossUrls: isPageWideFinding })),
+    environment
+  );
   const redacted = redactSensitiveData(deduped) as Finding[];
 
   // Diff the redacted findings, not the raw ones: the baseline was written from
@@ -678,7 +695,16 @@ export async function scanUrl(args: ScanUrlArgs, screenshotFile?: string) {
   // boundary would report every redacted finding as both fixed and new.
   let delta: FindingDelta | undefined;
   if (args.baseline !== undefined) {
-    delta = diffFindings(redacted, await loadBaselineFindings(args.baseline), (finding) => recorder.covers(checkForCategory(finding.category)));
+    const baseline = await loadBaseline(args.baseline);
+    // A link that gave no answer may still be broken, and a baseline's address
+    // for it can be another preview's, so no absent link then counts as fixed.
+    const unanswered = redacted.some((finding) => finding.rule === 'links/no-answer');
+    const covered = (finding: Finding) =>
+      !baseline.unrecorded && !(unanswered && finding.category === 'links') && recorder.covers(checkForCategory(finding.category));
+    // Findings of another document say nothing about this one.
+    if (sameDocument(measured, baseline.document) && !(baseline.unrecorded && measured)) {
+      delta = diffFindings(redacted, baseline.findings, covered, baseline.unrecorded ? 'the baseline does not record how the page was looked at' : undefined);
+    }
   }
   const coverage: ScanCoverage = recorder.result();
 
@@ -838,6 +864,7 @@ async function checkLinks(
           severity: status >= 500 ? 'high' : 'medium',
           category: 'links',
           rule: 'links/http-error',
+          key: [safeUrlForDisplay(url), String(status)],
           message: `Link returned HTTP ${status}.`,
           url: safeUrlForDisplay(url),
           suggestion: 'Update, redirect, or remove the broken link.',
@@ -923,6 +950,7 @@ export function checkSecurityHeaders(headers: Record<string, string>, url: strin
       severity,
       category: 'security_headers',
       rule: `security_headers/${header}`,
+      key: [header],
       message: `Missing ${header} header.`,
       repro: `curl -sI ${url} | grep -i ${header}`,
       suggestion,

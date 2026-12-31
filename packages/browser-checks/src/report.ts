@@ -103,12 +103,20 @@ function deltaLines(delta: FindingDelta | undefined): string[] {
     ['Accepted', delta.unchanged],
     ['Not compared', delta.notCompared ?? []],
   ];
+  const changed = delta.changed ?? [];
   for (const [label, items] of groups) {
     for (const item of items.slice(0, MAX_DELTA_ITEMS)) {
       lines.push(`- ${label}: ${inlineText(item.message)}${item.url ? ` (${codeSpan(item.url)})` : ''}`);
     }
     if (items.length > MAX_DELTA_ITEMS) lines.push(`- ${label}: …and ${items.length - MAX_DELTA_ITEMS} more`);
   }
+  // Changed findings are accepted ones that read differently now.
+  for (const item of changed.slice(0, MAX_DELTA_ITEMS)) {
+    const severity = item.severity === item.previousSeverity ? '' : ` (${item.previousSeverity} → ${item.severity})`;
+    const before = item.message === item.previousMessage ? '' : ` Before: ${inlineText(item.previousMessage)}`;
+    lines.push(`- Changed${severity}: ${inlineText(item.message)}${before}`);
+  }
+  if (changed.length > MAX_DELTA_ITEMS) lines.push(`- Changed: …and ${changed.length - MAX_DELTA_ITEMS} more`);
   if (groups.some(([, items]) => items.length > 0)) lines.push('');
   return lines;
 }

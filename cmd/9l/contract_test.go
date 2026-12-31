@@ -18,30 +18,32 @@ import (
 )
 
 var contractEnums = map[reflect.Type][]string{
-	reflect.TypeFor[runner.ReceiptStatus]():      {"passed", "failed", "canceled", "timed_out", "error", "partial", "not_selected"},
-	reflect.TypeFor[runner.RunOutcome]():         {"passed", "failed", "incomplete", "empty"},
-	reflect.TypeFor[runner.VerificationResult](): {"verified", "contradicted", "unreachable", "not_run"},
-	reflect.TypeFor[scanresult.Verdict]():        {scanPass, scanFail, scanIncomplete},
-	reflect.TypeFor[scanresult.CheckStatus]():    {"completed", "incomplete", "not_run"},
-	reflect.TypeFor[scanresult.Severity]():       severities,
-	reflect.TypeFor[faults.Kind]():               enumValues(faults.Kinds),
-	reflect.TypeFor[faults.Action]():             enumValues(faults.Actions),
-	reflect.TypeFor[faults.State]():              enumValues(faults.States),
-	reflect.TypeFor[faults.Observed]():           enumValues(faults.AllObserved),
-	reflect.TypeFor[faults.ExpectationStatus]():  enumValues(faults.ExpectationStatuses),
-	reflect.TypeFor[faults.ResourceType]():       enumValues(faults.ResourceTypes),
-	reflect.TypeFor[faults.RequestOutcome]():     enumValues(faults.RequestOutcomes),
-	reflect.TypeFor[appenv.Platform]():           {"linux/amd64", "linux/arm64"},
-	reflect.TypeFor[appenv.StepKind]():           {"migrate", "seed"},
-	reflect.TypeFor[appenv.FileKind]():           {"dockerfile", "lockfile", "fixture", "smoke", "smoke-input"},
-	reflect.TypeFor[appenv.ImageRole]():          {"service", "base"},
-	reflect.TypeFor[appenv.ChangeKind]():         {"modified", "added", "deleted"},
-	reflect.TypeFor[appenv.State]():              {"requested", "provisioning", "ready", "failed", "stopped", "cleanup_unknown"},
-	reflect.TypeFor[appenv.Reason]():             {"provider_failed", "resource_limit", "service_unhealthy", "step_failed", "smoke_failed", "deadline_exceeded", "canceled", "interrupted"},
-	reflect.TypeFor[appenv.InspectionStatus]():   {"needs_review", "blocked", "consistent"},
-	reflect.TypeFor[appenv.Confidence]():         {"high", "medium", "low", "default"},
-	reflect.TypeFor[appenv.ChangeOp]():           {"add", "replace"},
-	reflect.TypeFor[appenv.ResourceKind]():       {"container", "network", "volume", "image", "sandbox"},
+	reflect.TypeFor[runner.ReceiptStatus]():        {"passed", "failed", "canceled", "timed_out", "error", "partial", "not_selected"},
+	reflect.TypeFor[runner.RunOutcome]():           {"passed", "failed", "incomplete", "empty"},
+	reflect.TypeFor[runner.VerificationResult]():   {"verified", "contradicted", "unreachable", "not_run"},
+	reflect.TypeFor[scanresult.Verdict]():          {scanPass, scanFail, scanIncomplete},
+	reflect.TypeFor[scanresult.CheckStatus]():      {"completed", "incomplete", "not_run"},
+	reflect.TypeFor[scanresult.Severity]():         severities,
+	reflect.TypeFor[scanresult.ComparisonStatus](): {"compared", "incomplete"},
+	reflect.TypeFor[scanresult.Matching]():         {"instance", "wording", "none"},
+	reflect.TypeFor[faults.Kind]():                 enumValues(faults.Kinds),
+	reflect.TypeFor[faults.Action]():               enumValues(faults.Actions),
+	reflect.TypeFor[faults.State]():                enumValues(faults.States),
+	reflect.TypeFor[faults.Observed]():             enumValues(faults.AllObserved),
+	reflect.TypeFor[faults.ExpectationStatus]():    enumValues(faults.ExpectationStatuses),
+	reflect.TypeFor[faults.ResourceType]():         enumValues(faults.ResourceTypes),
+	reflect.TypeFor[faults.RequestOutcome]():       enumValues(faults.RequestOutcomes),
+	reflect.TypeFor[appenv.Platform]():             {"linux/amd64", "linux/arm64"},
+	reflect.TypeFor[appenv.StepKind]():             {"migrate", "seed"},
+	reflect.TypeFor[appenv.FileKind]():             {"dockerfile", "lockfile", "fixture", "smoke", "smoke-input"},
+	reflect.TypeFor[appenv.ImageRole]():            {"service", "base"},
+	reflect.TypeFor[appenv.ChangeKind]():           {"modified", "added", "deleted"},
+	reflect.TypeFor[appenv.State]():                {"requested", "provisioning", "ready", "failed", "stopped", "cleanup_unknown"},
+	reflect.TypeFor[appenv.Reason]():               {"provider_failed", "resource_limit", "service_unhealthy", "step_failed", "smoke_failed", "deadline_exceeded", "canceled", "interrupted"},
+	reflect.TypeFor[appenv.InspectionStatus]():     {"needs_review", "blocked", "consistent"},
+	reflect.TypeFor[appenv.Confidence]():           {"high", "medium", "low", "default"},
+	reflect.TypeFor[appenv.ChangeOp]():             {"add", "replace"},
+	reflect.TypeFor[appenv.ResourceKind]():         {"container", "network", "volume", "image", "sandbox"},
 }
 
 var publishedContracts = []struct {
@@ -113,6 +115,11 @@ func faultRules() []any {
 	}
 }
 
+// comparisonIs is the schema of a comparison whose baseline, if any, has this value.
+func comparisonIs(member, value string) object {
+	return object{"properties": object{"baseline": object{"properties": object{member: object{"const": value}}}}}
+}
+
 // contractRules tie the members of a scan result to its verdict.
 var contractRules = map[string][]any{"fault-result": faultRules(), "scan-result": {
 	object{
@@ -123,6 +130,8 @@ var contractRules = map[string][]any{"fault-result": faultRules(), "scan-result"
 			"properties": object{
 				"policy":   object{"not": object{"required": []string{"violations"}}},
 				"coverage": object{"properties": object{"complete": object{"const": true}}},
+				// A pass never rests on an incomplete comparison.
+				"comparison": comparisonIs("status", "compared"),
 			},
 		},
 		"else": object{"required": []string{"verdictReasons"}, "properties": object{"verdictReasons": object{"minItems": 1}}},
@@ -137,8 +146,31 @@ var contractRules = map[string][]any{"fault-result": faultRules(), "scan-result"
 	// The members of a usable result come together or not at all.
 	object{
 		"if":   object{"required": []string{"findings"}},
-		"then": object{"required": []string{"findingCount", "score"}, "properties": object{"summary": object{"required": []string{"findings"}}}},
-		"else": object{"not": object{"anyOf": []any{object{"required": []string{"findingCount"}}, object{"required": []string{"score"}}, object{"required": []string{"delta"}}}}},
+		"then": object{"required": []string{"findingCount", "score", "comparison"}, "properties": object{"summary": object{"required": []string{"findings"}}}},
+		"else": object{"not": object{"anyOf": []any{object{"required": []string{"findingCount"}}, object{"required": []string{"score"}}, object{"required": []string{"delta"}}, object{"required": []string{"comparison"}}}}},
+	},
+	// Findings are compared exactly when they could be matched.
+	object{
+		"if": object{"required": []string{"comparison"}, "properties": object{"comparison": object{"required": []string{"baseline"},
+			"properties": object{"baseline": object{"properties": object{"matchedBy": object{"enum": []string{"instance", "wording"}}}}}}}},
+		"then": object{"required": []string{"delta"}},
+		"else": object{"not": object{"required": []string{"delta"}}},
+	},
+	object{
+		"if":   object{"required": []string{"findings"}, "properties": object{"scope": object{"properties": object{"baselineProvided": object{"const": true}}}}},
+		"then": object{"properties": object{"comparison": object{"required": []string{"baseline"}}}},
+		"else": object{"properties": object{"comparison": object{"not": object{"required": []string{"baseline"}}}}},
+	},
+	// An incomplete comparison says why.
+	object{
+		"if":   object{"required": []string{"comparison"}, "properties": object{"comparison": object{"required": []string{"baseline"}, "properties": object{"baseline": object{"properties": object{"status": object{"const": "incomplete"}}}}}}},
+		"then": object{"properties": object{"comparison": object{"properties": object{"baseline": object{"required": []string{"reasons"}, "properties": object{"reasons": object{"minItems": 1}}}}}}},
+		"else": object{"properties": object{"comparison": comparisonIs("matchedBy", "instance")}},
+	},
+	// A baseline without a comparison context cannot show that anything was fixed.
+	object{
+		"if":   object{"required": []string{"comparison"}, "properties": object{"comparison": object{"required": []string{"baseline"}, "properties": object{"baseline": object{"properties": object{"matchedBy": object{"const": "wording"}}}}}}},
+		"then": object{"properties": object{"delta": object{"properties": object{"fixed": object{"maxItems": 0}}}}},
 	},
 }}
 
