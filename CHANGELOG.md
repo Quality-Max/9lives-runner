@@ -166,6 +166,9 @@ SDK versions.
   `runtimeExpectedFailures`. Playwright keeps them as annotations until the
   test starts, so the reporter took them for a `test.fail()` that ran during
   the test. A condition function and a call in the body or a hook still count.
+- With `--sdk`, a spec in which Playwright finds no test, such as one no
+  `--grep` title matches, says so and names the selection. It was reported as
+  an incompatible CLI and SDK pair. The run stays incomplete.
 - On Windows, a directory junction inside the project could lead
   `generate_playwright_repro` to write outside it. `output_path`,
   `storage_state_path` and `baseline` now follow junctions before the check and

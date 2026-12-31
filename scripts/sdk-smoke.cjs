@@ -460,6 +460,15 @@ async function main() {
   const declaredFrames = readEvents(declaredReceipt);
   assert.deepEqual(declaredFrames.filter(frame => frame.type === 'test_begin').map(frame => frame.expectedStatus).sort(), ['failed', 'failed', 'failed', 'passed', 'passed', 'skipped']);
   assert.deepEqual(declaredFrames.filter(frame => frame.type === 'test_end').map(frame => frame.expectedStatus).sort(), ['failed', 'failed', 'failed', 'failed', 'failed', 'skipped']);
+  // A selection that matches nothing names itself; a selected test that was
+  // skipped was matched, so that reason must not blame the selection.
+  const unmatched = invoke('testdata/sdk/tests/checkout.spec.ts', ['--grep', 'matches no test title']);
+  assert.equal(unmatched.code, 3);
+  assert.match(unmatched.summary.receipts[0].error, /Playwright found no tests in this spec.*the test selection \(--grep "matches no test title"\) may match none of its tests/);
+  const selectedSkip = invoke('testdata/sdk/tests/skipped.spec.ts', ['--grep', 'selected test has no execution evidence']);
+  assert.equal(selectedSkip.code, 3);
+  assert.match(selectedSkip.summary.receipts[0].error, /no completed tests/);
+  assert.doesNotMatch(selectedSkip.summary.receipts[0].error, /test selection/);
   // microsoft/playwright#43676: test.skip() in an afterEach reports a passed
   // test as skipped. Unpinned, the attempt stays incomplete as for any skip;
   // pinned, it counts as skipped and the receipt says the body had asserted.

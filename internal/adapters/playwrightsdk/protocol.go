@@ -215,8 +215,15 @@ func validate(raw []byte, identity runner.AttemptIdentity, skipPins map[string]b
 			} else if frame.TargetVersion != "" {
 				return invalid("unexpected target contract")
 			}
-			if frame.Type != "hello" || frame.TotalTests < 1 || frame.TotalTests > maxEvents || !equalCapabilities(caps) {
-				return invalid("missing handshake, unsupported capabilities or zero tests; update the CLI and @9l/playwright together")
+			if frame.Type != "hello" || frame.TotalTests < 0 || frame.TotalTests > maxEvents || !equalCapabilities(caps) {
+				return invalid("missing handshake or unsupported capabilities; update the CLI and @9l/playwright together")
+			}
+			if frame.TotalTests == 0 {
+				// Playwright reports an unmatched filter, a config that excludes
+				// the spec and a file that fails to load alike, and the stream
+				// carries no error text, so this names all of them. It is not a
+				// NoTestsInSpecError, which would claim nothing failed to load.
+				return invalid("Playwright found no tests in this spec: the spec or an import may have failed to load, or the config may not include it (testDir, testMatch, testIgnore)")
 			}
 			total = frame.TotalTests
 			continue

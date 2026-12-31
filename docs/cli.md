@@ -46,7 +46,9 @@
   `--grep-invert <regexp>` pass Playwright's title filters to every job.
   The plan shows each job's `selection`, the receipt's evidence command
   records the filter, and a selection that matches no test leaves the run
-  incomplete with a reason naming the selection, never green.
+  incomplete with a reason naming the selection, never green. With `--sdk`
+  the reason also names a spec that failed to load, because the engine
+  protocol does not tell the two apart.
 - Use `9l plan --changed-since origin/main` or `9l run --changed-since
   origin/main` to select Playwright specs from the Git working tree by
   comparing it with the merge base of the named ref and HEAD. The selection

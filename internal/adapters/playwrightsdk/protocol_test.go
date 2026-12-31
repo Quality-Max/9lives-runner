@@ -260,6 +260,30 @@ func TestPinnedSkipCompletesWithoutCountingAsExecuted(t *testing.T) {
 	}
 }
 
+// A handshake that lists no test is an empty selection or a spec that did not
+// load, not an old SDK. An incompatible SDK keeps the upgrade advice.
+func TestZeroTestsIsNotReportedAsAnIncompatibleSDK(t *testing.T) {
+	for _, target := range []string{"", "web:finance"} {
+		frames, identity := passingFrames(), owner
+		if target != "" {
+			frames, identity.Target = targetFrames(), target
+		}
+		frames = append(frames[:1], map[string]any{"type": "engine_error"}, map[string]any{"type": "end", "status": "failed"})
+		frames[0]["totalTests"] = 0
+		validate := func() error {
+			_, err := New().ValidateAttempt(stream(frames), identity)
+			return err
+		}
+		if err := validate(); err == nil || !strings.Contains(err.Error(), "found no tests in this spec") || strings.Contains(err.Error(), "update the CLI") {
+			t.Fatalf("target %q: zero tests: %v", target, err)
+		}
+		frames[0]["capabilities"] = []string{"steps"}
+		if err := validate(); err == nil || strings.Contains(err.Error(), "found no tests") || !strings.Contains(err.Error(), "update the CLI and @9l/playwright together") {
+			t.Fatalf("target %q: incompatible SDK without tests: %v", target, err)
+		}
+	}
+}
+
 func TestPinnedSkipsAloneAreNotExecution(t *testing.T) {
 	adapter, err := New().WithSkipPins([]string{skipPin})
 	if err != nil {
