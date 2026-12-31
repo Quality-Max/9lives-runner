@@ -8,6 +8,15 @@ SDK versions.
 
 ### Added
 
+- `9l scan --json`, `--junit` and `--sarif <file>` write the JSON result, a
+  JUnit XML report and a SARIF 2.1.0 log of one page load. The JSON result is
+  now a versioned contract with a
+  [published schema](docs/contracts/scan-result.schema.json): it adds
+  `version`, `tool`, `scope`, `summary`, `limitations`, `policy.violations`
+  and a stable `rule` for every finding, also in `scan_url`. Finding IDs do not
+  change. The Markdown report leads with new, fixed, accepted and not compared
+  findings and unfinished checks, and escapes page text. See
+  [reports for CI](docs/scan.md#reports-for-ci) (#82).
 - `9l scan --fail-on <severity>` exits 1 when any finding is at or above the
   severity, with or without a baseline. It is independent of
   `--fail-on-new`. Every scan report now states `PASS`, `FAIL` or

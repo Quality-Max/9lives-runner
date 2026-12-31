@@ -176,7 +176,8 @@ the first check (DNS rebinding) is still refused.
 `storage_state_path` loads a Playwright storage-state file inside the working
 directory into a throwaway browser context; its credentials are not returned,
 but findings and inspected structure may reflect private account data, so
-`acknowledge_private_content: true` is required. A `markdown` or `issue`
+`acknowledge_private_content: true` is required. Each finding has a stable
+`rule` beside its `id` ([reports](scan.md#reports-for-ci)). A `markdown` or `issue`
 `format` returns the report as text instead of the versioned JSON.
 
 `generate_playwright_repro` writes a deterministic spec for a finding, URL or

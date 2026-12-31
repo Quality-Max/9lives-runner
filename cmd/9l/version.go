@@ -9,6 +9,7 @@ import (
 
 	"github.com/Quality-Max/9lives-runner/internal/adapters/playwrightsdk"
 	"github.com/Quality-Max/9lives-runner/internal/assessment"
+	"github.com/Quality-Max/9lives-runner/internal/report/scanresult"
 	"github.com/Quality-Max/9lives-runner/internal/runner"
 )
 
@@ -37,6 +38,7 @@ type Contracts struct {
 	Assess           int    `json:"assess"`
 	AssessSuite      int    `json:"assessSuite"`
 	RunRepeat        int    `json:"runRepeat"`
+	ScanResult       int    `json:"scanResult,omitempty"`
 	ExecutionReceipt string `json:"executionReceipt"`
 	Engine           string `json:"engine"`
 }
@@ -51,6 +53,7 @@ func versionInfo() VersionInfo {
 			Plan:   runner.PlanVersion, RunResult: runner.RunSummaryVersion, RunStatus: runner.RunStatusVersion,
 			Receipt: runner.ReceiptVersion, ProgressEvent: runner.ProgressEventVersion,
 			Assess: assessment.ReportVersion, AssessSuite: assessment.SuiteVersion, RunRepeat: RepeatSummaryVersion,
+			ScanResult:       scanresult.Version,
 			ExecutionReceipt: runner.CanonicalReceiptSchema, Engine: playwrightsdk.Version,
 		},
 		Commands: commands,

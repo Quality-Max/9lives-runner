@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/Quality-Max/9lives-runner/internal/browsercheck"
+	"github.com/Quality-Max/9lives-runner/internal/report/scanresult"
 )
 
 // Reading a scan result, whether the helper just returned it or a baseline
@@ -64,7 +65,7 @@ type scanEvidence struct {
 // names without regard to case and keeps the last of several, so another
 // spelling of one could replace it.
 var scanFieldNames = []string{
-	"version", "verdict", "verdictReasons", "policy", "checks", "coverage", "complete", "page", "served", "httpStatus", "loaded", "networkIdle",
+	"version", "tool", "verdict", "verdictReasons", "policy", "violations", "summary", "limitations", "scope", "url", "score", "rule", "checks", "coverage", "complete", "page", "served", "httpStatus", "loaded", "networkIdle",
 	"check", "status", "reason", "limits", "total", "examined", "findingCount", "findings", "id", "severity", "category", "message", "delta", "new", "unchanged", "fixed", "notCompared",
 }
 
@@ -138,7 +139,7 @@ func readScanEvidence(data []byte) (scanEvidence, error) {
 		if !finding.valid() || finding.ID == nil || ids[*finding.ID] != nil {
 			return evidence, errScanEvidence
 		}
-		if status := statuses[checkForCategory(finding.Category)]; status == "" || status == "not_run" {
+		if status := statuses[scanresult.CheckOf(finding.Category)]; status == "" || status == "not_run" {
 			return evidence, errScanEvidence
 		}
 		ids[*finding.ID] = finding
@@ -234,21 +235,13 @@ func (e scanEvidence) deltaAgrees(current map[string]*scanFinding) bool {
 		fixed bool
 	}{{*e.Delta.Fixed, true}, {e.Delta.NotCompared, false}} {
 		for _, finding := range group.items {
-			if !finding.valid() || finding.ID == nil || compared[*finding.ID] || covered[checkForCategory(finding.Category)] != group.fixed {
+			if !finding.valid() || finding.ID == nil || compared[*finding.ID] || covered[scanresult.CheckOf(finding.Category)] != group.fixed {
 				return false
 			}
 			compared[*finding.ID] = true
 		}
 	}
 	return true
-}
-
-// checkForCategory names the check that produces findings of a category.
-func checkForCategory(category string) string {
-	if category == "network" || category == "telemetry" {
-		return "console"
-	}
-	return category
 }
 
 // coverageReason matches the reasons the helper gives for an unfinished check.
@@ -289,7 +282,7 @@ func checkBaseline(data []byte) error {
 	}
 	if raw, ok := fields["version"]; ok {
 		var version *int
-		if json.Unmarshal(raw, &version) != nil || version == nil || *version != MCPToolResultVersion {
+		if json.Unmarshal(raw, &version) != nil || version == nil || (*version != MCPToolResultVersion && *version != scanresult.Version) {
 			return toolError{"baseline has an unsupported result version; create it again with this 9l"}
 		}
 	}

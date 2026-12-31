@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const {spawnSync} = require('node:child_process');
+const {spawn, spawnSync} = require('node:child_process');
 
 const root = path.resolve(__dirname, '..');
 const work = fs.mkdtempSync(path.join(os.tmpdir(), '9lives-contract-smoke-'));
@@ -11,6 +11,7 @@ const engine = path.join(work, process.platform === 'win32' ? '9l.exe' : '9l');
 const receipts = path.join(work, 'receipts');
 const samples = [];
 let active = 'build';
+let site;
 
 function command(binary, args, options = {}) {
   const result = spawnSync(binary, args, {cwd: root, encoding: 'utf8', timeout: 60000, maxBuffer: 4 << 20, ...options});
@@ -27,6 +28,26 @@ function emit(schema, args, code = 0, options) {
   return document;
 }
 
+// One page load must give a valid scan result and SARIF log, whatever its verdict.
+function scan(origin, page, args, code, verdict) {
+  active = 'scan-result';
+  const files = Object.fromEntries(['json', 'junit', 'sarif'].map(name => [name, path.join(work, `scan.${name}`)]));
+  const result = command(engine, ['scan', `${origin}${page}`, '--allow-private-network', ...args,
+    ...Object.entries(files).flatMap(([name, file]) => [`--${name}`, file])], {cwd: work});
+  assert.equal(result.status, code);
+  const document = JSON.parse(fs.readFileSync(files.json, 'utf8'));
+  const log = JSON.parse(fs.readFileSync(files.sarif, 'utf8'));
+  const junit = fs.readFileSync(files.junit, 'utf8');
+  assert.equal(document.verdict, verdict);
+  assert.equal(log.runs[0].properties.verdict, verdict);
+  assert.equal(junit.includes('<failure '), verdict === 'FAIL');
+  assert.equal(result.stdout.includes(`**Result: ${verdict}**`), true);
+  assert.deepEqual(log.runs[0].results.map(item => item.partialFingerprints['9livesFinding/v1']), (document.findings ?? []).map(item => item.id));
+  samples.push({schema: 'scan-result', document, valid: true}, {schema: 'sarif', document: log, valid: true});
+  return {document, log};
+}
+
+(async () => {
 try {
   assert.equal(command('go', ['build', '-o', engine, './cmd/9l']).status, 0);
   emit('version', ['version']);
@@ -108,6 +129,39 @@ try {
     mutate(document.goalProviderEgress);
     samples.push({schema: 'run-result', document, valid});
   }
+  // The commands below block this process, so the page is served by another.
+  site = spawn(process.execPath, ['-e', `require('node:http').createServer((request, response) => {
+    response.setHeader('content-type', 'text/html');
+    if (request.url === '/down') response.statusCode = 503;
+    response.end('<!doctype html><html lang="en"><title>Contract fixture</title><h1>Orders</h1>' + (request.url === '/broken' ? '<script>console.error("boom")</script>' : ''));
+  }).listen(0, '127.0.0.1', function () { console.log(this.address().port); })`], {stdio: ['ignore', 'pipe', 'ignore']});
+  active = 'scan-fixture';
+  const origin = `http://127.0.0.1:${await new Promise((resolve, reject) => {
+    site.stdout.once('data', data => resolve(String(data).trim()));
+    site.once('exit', () => reject(new Error('fixture server exited')));
+  })}`;
+  // Scans use the project's Playwright and read a baseline from their own directory.
+  fs.symlinkSync(path.join(root, 'node_modules'), path.join(work, 'node_modules'), 'junction');
+  assert.equal(command(engine, ['scan', `${origin}/`, '--allow-private-network', '--checks', 'console,seo', '--json', 'baseline.json'], {cwd: work}).status, 0);
+  scan(origin, '/', ['--fail-on', 'high'], 0, 'PASS');
+  scan(origin, '/down', ['--checks', 'seo'], 3, 'INCOMPLETE');
+  const {document, log} = scan(origin, '/broken', ['--checks', 'console,seo', '--baseline', 'baseline.json', '--fail-on-new'], 1, 'FAIL');
+  for (const mutate of [
+    doc => { doc.version = 99; },
+    doc => { delete doc.version; },
+    doc => { doc.verdict = 'PASS'; },
+    doc => { delete doc.coverage; },
+    doc => { delete doc.findings[0].rule; },
+    doc => { doc.findings[0].severity = 'blocker'; },
+    doc => { doc.unknown = true; },
+  ]) {
+    const changed = structuredClone(document);
+    mutate(changed);
+    samples.push({schema: 'scan-result', document: changed, valid: false});
+  }
+  const changed = structuredClone(log);
+  delete changed.runs[0].results[0].message;
+  samples.push({schema: 'sarif', document: changed, valid: false});
   active = 'independent-validator';
   const validation = command(process.env.NINELIVES_CONTRACT_PYTHON || 'python3', ['scripts/validate-cli-contracts.py'], {input: JSON.stringify(samples)});
   assert.equal(validation.status, 0);
@@ -117,5 +171,7 @@ try {
   console.error(`CLI contract smoke failed at ${active} (${error instanceof assert.AssertionError ? 'assertion' : 'execution'})`);
   process.exitCode = 1;
 } finally {
+  site?.kill();
   fs.rmSync(work, {recursive: true, force: true});
 }
+})();

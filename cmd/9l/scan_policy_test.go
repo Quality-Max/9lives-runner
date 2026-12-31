@@ -512,7 +512,7 @@ func TestScanReportsDoNotRepeatHelperPayloads(t *testing.T) {
 	const canary = "canary--><script>"
 	quoted, _ := json.Marshal(canary)
 	answer := func(result string) string {
-		return `{"version":1,"text":"# QA Scan\n\nreport\n","result":` + result + `}`
+		return `{"version":1,"text":"# QA Scan\n\nreport\n","result":` + strings.ReplaceAll(result, `"category":"seo",`, `"category":"seo","rule":"seo/title",`) + `}`
 	}
 	unfinished := scanResult(t, `"complete":true`, `"complete":false`, seoDone, `{"check":"seo","status":"incomplete","reason":`+string(quoted)+`}`)
 	for name, tc := range map[string]struct {

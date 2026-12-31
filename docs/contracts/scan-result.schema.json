@@ -1,0 +1,589 @@
+{
+  "$defs": {
+    "BaselineFinding": {
+      "properties": {
+        "category": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "rule": {
+          "type": "string"
+        },
+        "selector": {
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "critical",
+            "high",
+            "medium",
+            "low",
+            "info"
+          ],
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "severity",
+        "category",
+        "message"
+      ],
+      "type": "object"
+    },
+    "Check": {
+      "additionalProperties": false,
+      "properties": {
+        "check": {
+          "type": "string"
+        },
+        "examined": {
+          "type": "integer"
+        },
+        "limits": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "completed",
+            "incomplete",
+            "not_run"
+          ],
+          "type": "string"
+        },
+        "total": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "check",
+        "status"
+      ],
+      "type": "object"
+    },
+    "CheckCounts": {
+      "additionalProperties": false,
+      "properties": {
+        "completed": {
+          "type": "integer"
+        },
+        "incomplete": {
+          "type": "integer"
+        },
+        "notRun": {
+          "type": "integer"
+        },
+        "requested": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "requested",
+        "completed",
+        "incomplete",
+        "notRun"
+      ],
+      "type": "object"
+    },
+    "Coverage": {
+      "additionalProperties": false,
+      "properties": {
+        "checks": {
+          "items": {
+            "$ref": "#/$defs/Check"
+          },
+          "type": "array"
+        },
+        "complete": {
+          "type": "boolean"
+        },
+        "page": {
+          "$ref": "#/$defs/Page"
+        }
+      },
+      "required": [
+        "complete",
+        "page",
+        "checks"
+      ],
+      "type": "object"
+    },
+    "Delta": {
+      "additionalProperties": false,
+      "properties": {
+        "fixed": {
+          "items": {
+            "$ref": "#/$defs/BaselineFinding"
+          },
+          "type": "array"
+        },
+        "new": {
+          "items": {
+            "$ref": "#/$defs/Finding"
+          },
+          "type": "array"
+        },
+        "notCompared": {
+          "items": {
+            "$ref": "#/$defs/BaselineFinding"
+          },
+          "type": "array"
+        },
+        "unchanged": {
+          "items": {
+            "$ref": "#/$defs/Finding"
+          },
+          "type": "array"
+        },
+        "verdict": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "new",
+        "unchanged",
+        "fixed",
+        "verdict"
+      ],
+      "type": "object"
+    },
+    "Finding": {
+      "additionalProperties": false,
+      "properties": {
+        "category": {
+          "type": "string"
+        },
+        "evidence": {},
+        "id": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "occurrences": {
+          "type": "integer"
+        },
+        "omittedUrls": {
+          "type": "integer"
+        },
+        "repro": {
+          "type": "string"
+        },
+        "rule": {
+          "type": "string"
+        },
+        "selector": {
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "critical",
+            "high",
+            "medium",
+            "low",
+            "info"
+          ],
+          "type": "string"
+        },
+        "suggestion": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "urls": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "rule",
+        "severity",
+        "category",
+        "message"
+      ],
+      "type": "object"
+    },
+    "FindingCounts": {
+      "additionalProperties": false,
+      "properties": {
+        "accepted": {
+          "type": "integer"
+        },
+        "fixed": {
+          "type": "integer"
+        },
+        "new": {
+          "type": "integer"
+        },
+        "notCompared": {
+          "type": "integer"
+        },
+        "total": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "total"
+      ],
+      "type": "object"
+    },
+    "Page": {
+      "additionalProperties": false,
+      "properties": {
+        "httpStatus": {
+          "type": "integer"
+        },
+        "loaded": {
+          "type": "boolean"
+        },
+        "networkIdle": {
+          "type": "boolean"
+        },
+        "served": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "served",
+        "loaded",
+        "networkIdle"
+      ],
+      "type": "object"
+    },
+    "Policy": {
+      "additionalProperties": false,
+      "properties": {
+        "atOrAboveThreshold": {
+          "type": "integer"
+        },
+        "failOn": {
+          "enum": [
+            "critical",
+            "high",
+            "medium",
+            "low",
+            "info"
+          ],
+          "type": "string"
+        },
+        "failOnNew": {
+          "type": "boolean"
+        },
+        "newFindings": {
+          "type": "integer"
+        },
+        "violations": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "failOnNew"
+      ],
+      "type": "object"
+    },
+    "Scope": {
+      "additionalProperties": false,
+      "properties": {
+        "authenticated": {
+          "type": "boolean"
+        },
+        "compared": {
+          "type": "boolean"
+        },
+        "maxLinks": {
+          "type": "integer"
+        },
+        "viewport": {
+          "$ref": "#/$defs/Viewport"
+        },
+        "weightBudget": {
+          "additionalProperties": {
+            "type": "integer"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "viewport",
+        "maxLinks",
+        "authenticated",
+        "compared"
+      ],
+      "type": "object"
+    },
+    "Summary": {
+      "additionalProperties": false,
+      "properties": {
+        "checks": {
+          "$ref": "#/$defs/CheckCounts"
+        },
+        "findings": {
+          "$ref": "#/$defs/FindingCounts"
+        }
+      },
+      "required": [
+        "checks"
+      ],
+      "type": "object"
+    },
+    "Tool": {
+      "additionalProperties": false,
+      "properties": {
+        "browserCheckProtocol": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version",
+        "browserCheckProtocol"
+      ],
+      "type": "object"
+    },
+    "Viewport": {
+      "additionalProperties": false,
+      "properties": {
+        "height": {
+          "type": "integer"
+        },
+        "width": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "width",
+        "height"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://github.com/Quality-Max/9lives-runner/blob/main/docs/contracts/scan-result.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "else": {
+        "properties": {
+          "verdictReasons": {
+            "minItems": 1
+          }
+        },
+        "required": [
+          "verdictReasons"
+        ]
+      },
+      "if": {
+        "properties": {
+          "verdict": {
+            "const": "PASS"
+          }
+        }
+      },
+      "then": {
+        "not": {
+          "required": [
+            "verdictReasons"
+          ]
+        },
+        "properties": {
+          "coverage": {
+            "properties": {
+              "complete": {
+                "const": true
+              }
+            }
+          },
+          "policy": {
+            "not": {
+              "required": [
+                "violations"
+              ]
+            }
+          }
+        },
+        "required": [
+          "findings"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "verdict": {
+            "const": "FAIL"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "policy": {
+            "properties": {
+              "violations": {
+                "minItems": 1
+              }
+            },
+            "required": [
+              "violations"
+            ]
+          }
+        },
+        "required": [
+          "findings"
+        ]
+      }
+    },
+    {
+      "else": {
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "findingCount"
+              ]
+            },
+            {
+              "required": [
+                "score"
+              ]
+            },
+            {
+              "required": [
+                "delta"
+              ]
+            }
+          ]
+        }
+      },
+      "if": {
+        "required": [
+          "findings"
+        ]
+      },
+      "then": {
+        "properties": {
+          "summary": {
+            "required": [
+              "findings"
+            ]
+          }
+        },
+        "required": [
+          "findingCount",
+          "score"
+        ]
+      }
+    }
+  ],
+  "description": "One page scan: verdict, coverage, findings and their movement since a baseline. Validate a document with the schema of the release named in tool.version.",
+  "properties": {
+    "checks": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "coverage": {
+      "$ref": "#/$defs/Coverage"
+    },
+    "delta": {
+      "$ref": "#/$defs/Delta"
+    },
+    "findingCount": {
+      "type": "integer"
+    },
+    "findings": {
+      "items": {
+        "$ref": "#/$defs/Finding"
+      },
+      "type": "array"
+    },
+    "limitations": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "metrics": {},
+    "policy": {
+      "$ref": "#/$defs/Policy"
+    },
+    "scope": {
+      "$ref": "#/$defs/Scope"
+    },
+    "score": {
+      "type": "integer"
+    },
+    "scoring": {},
+    "screenshotPath": {
+      "type": "string"
+    },
+    "summary": {
+      "$ref": "#/$defs/Summary"
+    },
+    "tool": {
+      "$ref": "#/$defs/Tool"
+    },
+    "url": {
+      "type": "string"
+    },
+    "verdict": {
+      "enum": [
+        "PASS",
+        "FAIL",
+        "INCOMPLETE"
+      ],
+      "type": "string"
+    },
+    "verdictReasons": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "version": {
+      "const": 1,
+      "type": "integer"
+    }
+  },
+  "required": [
+    "version",
+    "tool",
+    "verdict",
+    "policy",
+    "summary",
+    "limitations",
+    "scope",
+    "url",
+    "checks",
+    "coverage"
+  ],
+  "title": "9l scan --format json",
+  "type": "object"
+}

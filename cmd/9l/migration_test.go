@@ -217,7 +217,7 @@ func TestScanComparesAgainstARetiredServerBaseline(t *testing.T) {
 		t.Fatalf("exit %d, delta %v", code, delta)
 	}
 	// The gate still fails when the old baseline lacks a finding.
-	baseline["findings"] = findings[1:]
+	baseline["findings"], baseline["findingCount"] = findings[1:], len(findings)-1
 	shorter, _ := json.Marshal(baseline)
 	if code, delta := scan(shorter); code != exitFailed || len(delta["new"]) != 1 {
 		t.Fatalf("exit %d, delta %v", code, delta)

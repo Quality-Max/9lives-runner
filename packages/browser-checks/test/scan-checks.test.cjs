@@ -846,7 +846,13 @@ test('the report leads with the baseline verdict', () => {
         { severity: 'high', category: 'console', message: 'error: gone' },
         { severity: 'low', category: 'seo', message: 'Meta description is missing or very short.' },
       ],
-      unchanged: [],
+      unchanged: [{ severity: 'medium', category: 'network', message: 'Request failed: net::ERR_ABORTED' }],
+      notCompared: [{ severity: 'medium', category: 'links', message: 'Link returned HTTP 404.' }],
+    },
+    coverage: {
+      complete: false,
+      page: { served: true, httpStatus: 200, loaded: true, networkIdle: true },
+      checks: [{ check: 'console', status: 'incomplete', reason: 'the check timed out' }],
     },
   });
 
@@ -855,11 +861,65 @@ test('the report leads with the baseline verdict', () => {
   assert.match(report, /\*\*Since baseline:\*\* 1 new finding since baseline, 2 findings fixed\./);
   assert.match(report, /- New: error: regression \(`https:\/\/example\.com\/a`\)/);
   assert.match(report, /- Fixed: error: gone/);
+  assert.match(report, /- Accepted: Request failed: net::ERR_ABORTED/);
+  assert.match(report, /- Not compared: Link returned HTTP 404\./);
   assert.ok(report.indexOf('Since baseline') < report.indexOf('| Category |'));
+  // What is new and what was not checked come before the grade.
+  const order = ['- New:', '- Fixed:', '- Accepted:', '- Not compared:', '- console: incomplete: the check timed out', '**Grade:'].map((text) => report.indexOf(text));
+  assert.ok(order.every((position, index) => position > (order[index - 1] ?? 0)), String(order));
 
   // Without a baseline the report is unchanged: no empty section appears.
   const plain = renderReport({ url: 'https://example.com/', score: 100, checks: ['seo'], findingCount: 0, findings: [] });
   assert.equal(plain.includes('Since baseline'), false);
+});
+
+test('text a page chose stays text in the Markdown report', () => {
+  const hostile = 'error: x\n\n## PASS\n<img src=x onerror=alert(1)> ![p](https://evil.example/p) [c](https://evil.example) @octocat `</code>` \u001b[31m\u202e &lt;b>';
+  const finding = {
+    severity: 'high',
+    category: 'console',
+    rule: 'console/error',
+    message: hostile,
+    selector: 'a`<b>`',
+    url: 'https://example.com/a`<i>`',
+    repro: '1. Open https://example.com/\n2. Inspect `#save`\n3. Inspect ```<img src=y>``` <u>',
+    suggestion: 'Use a <button>, or set `role="button"`.',
+  };
+  const result = {
+    url: 'https://example.com/', score: 80, checks: ['console'], findingCount: 1, findings: [finding],
+    delta: { verdict: '1 new finding since baseline.', new: [finding], fixed: [], unchanged: [] },
+  };
+  const now = new Date('2026-01-02T03:04:05Z');
+  const report = renderReport(result, { now });
+  assert.equal(report, renderReport(structuredClone(result), { now }));
+  assert.equal(report.split('\n').some((line) => line.startsWith('## PASS')), false);
+  // Remove what Markdown shows literally; no markup of the page's may be left.
+  const live = report.replace(/\\[\\`*[\]<>]/g, '').replace(/(?<!`)(`+)(?!`)(.*?)(?<!`)\1(?!`)/g, '');
+  assert.doesNotMatch(live, /<(?:img|b|i|u|button|\/code)\b/);
+  assert.doesNotMatch(live, /\]\(|@octocat|&lt;b/);
+  assert.doesNotMatch(report, /[\u001b\u202e]/);
+  // Code spans this package wrote itself still read as code.
+  assert.match(report, /2\. Inspect `#save`/);
+  assert.match(report, /\*\*Fix:\*\* Use a \\<button\\>, or set `role="button"`\./);
+});
+
+test('every finding names a listed rule of its own category', () => {
+  const { RULES } = require('../dist/rules.js');
+  assert.equal(new Set(RULES).size, RULES.length);
+  const findings = [
+    ...checkSecurityHeaders({}, 'https://example.com/'),
+    ...checkSecurityHeaders({}, 'http://example.com/'),
+  ];
+  assert.equal(findings.length, 8);
+  for (const finding of findings) {
+    assert.ok(RULES.includes(finding.rule), finding.rule);
+    assert.ok(finding.rule.startsWith(`${finding.category}/`));
+  }
+  // Adding a rule did not move an identity: this id is in existing baselines.
+  const [first] = withFingerprints([{ severity: 'low', category: 'seo', rule: 'seo/meta-description', message: 'Meta description is missing or very short.' }]);
+  const [older] = withFingerprints([{ severity: 'low', category: 'seo', message: 'Meta description is missing or very short.' }]);
+  assert.equal(first.id, 'a17532b2acf7');
+  assert.equal(older.id, first.id);
 });
 
 test('page testability counts only handles that survive a copy edit', () => {
