@@ -86,6 +86,12 @@ func statProvenanceInput(root *os.Root, path string) (os.FileInfo, error) {
 }
 
 func hashProvenanceInput(root *os.Root, path string, limit int64) (string, int64, error) {
+	return hashInputFile(root, path, limit, nil)
+}
+
+// hashInputFile also copies the bytes it hashes to the writer observe
+// returns for the file's size, when observe is set.
+func hashInputFile(root *os.Root, path string, limit int64, observe func(size int64) io.Writer) (string, int64, error) {
 	info, err := statProvenanceInput(root, path)
 	if err != nil {
 		return "", 0, err
@@ -105,7 +111,11 @@ func hashProvenanceInput(root *os.Root, path string, limit int64) (string, int64
 		return "", 0, changed
 	}
 	hash := sha256.New()
-	n, err := io.Copy(hash, io.LimitReader(file, limit+1))
+	sink := io.Writer(hash)
+	if observe != nil {
+		sink = io.MultiWriter(hash, observe(opened.Size()))
+	}
+	n, err := io.Copy(sink, io.LimitReader(file, limit+1))
 	if err != nil {
 		return "", 0, errors.New("agent provenance input unavailable")
 	}

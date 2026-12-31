@@ -52,6 +52,12 @@ SDK versions.
   to `9l`. It covers the different default for execution approval. Tests check
   it against the tools and a scan recorded from qmax-mcp 0.9.2 (#100).
 
+- Contract only: a versioned recipe for preparing an application under test,
+  with approval, preparation and lifecycle records, published schemas and a
+  data-only compatibility kit. No `9l` command uses it yet, and nothing
+  builds or starts an application. See
+  [application environments](docs/app-environments.md) (#153).
+
 ### Changed
 
 - The `@9l/cli` launcher source and its MCP client examples now pin 0.12.1

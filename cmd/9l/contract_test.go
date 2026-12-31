@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Quality-Max/9lives-runner/internal/appenv"
 	"github.com/Quality-Max/9lives-runner/internal/assessment"
 	"github.com/Quality-Max/9lives-runner/internal/contracttest"
 	"github.com/Quality-Max/9lives-runner/internal/runner"
@@ -18,23 +19,36 @@ var contractEnums = map[reflect.Type][]string{
 	reflect.TypeFor[runner.ReceiptStatus]():      {"passed", "failed", "canceled", "timed_out", "error", "partial", "not_selected"},
 	reflect.TypeFor[runner.RunOutcome]():         {"passed", "failed", "incomplete", "empty"},
 	reflect.TypeFor[runner.VerificationResult](): {"verified", "contradicted", "unreachable", "not_run"},
+	reflect.TypeFor[appenv.Platform]():           {"linux/amd64", "linux/arm64"},
+	reflect.TypeFor[appenv.StepKind]():           {"migrate", "seed"},
+	reflect.TypeFor[appenv.FileKind]():           {"dockerfile", "lockfile", "fixture", "smoke", "smoke-input"},
+	reflect.TypeFor[appenv.ImageRole]():          {"service", "base"},
+	reflect.TypeFor[appenv.ChangeKind]():         {"modified", "added", "deleted"},
+	reflect.TypeFor[appenv.State]():              {"requested", "provisioning", "ready", "failed", "stopped", "cleanup_unknown"},
+	reflect.TypeFor[appenv.Reason]():             {"provider_failed", "resource_limit", "service_unhealthy", "step_failed", "smoke_failed", "deadline_exceeded", "canceled", "interrupted"},
+	reflect.TypeFor[appenv.ResourceKind]():       {"container", "network", "volume", "image", "sandbox"},
 }
 
 var publishedContracts = []struct {
 	file, title, description string
 	root                     reflect.Type
 	version                  int
+	closed                   bool
 }{
-	{"driver", "9l driver --format json", "Native agent cache state and local prerequisite checks.", reflect.TypeFor[driverReport](), driverReportVersion},
-	{"version", "9l version --format json", "Implementation, CLI version and the version of every machine-readable output.", reflect.TypeFor[VersionInfo](), VersionInfoVersion},
-	{"plan", "9l plan --format json", "Resolved jobs and explained skipped inputs, before any process starts.", reflect.TypeFor[runner.Plan](), runner.PlanVersion},
-	{"run-result", "9l run / 9l result --format json", "Terminal run result. outcome is the normative classification; the run exit code is derived from it.", reflect.TypeFor[runner.RunSummary](), runner.RunSummaryVersion},
-	{"run-status", "9l status --format json", "Run state from persisted plan, result and events.", reflect.TypeFor[runner.RunStatus](), runner.RunStatusVersion},
-	{"receipt", "receipt.json", "One attempt's execution receipt, also embedded in the run result.", reflect.TypeFor[runner.Receipt](), runner.ReceiptVersion},
-	{"progress-event", "9l run --events ndjson / events.jsonl line", "One progress event shared by the live stream and the persisted run log.", reflect.TypeFor[runner.ProgressEvent](), runner.ProgressEventVersion},
-	{"assess", "9l assess <one spec> --format json", "Advisory single-file source assessment. Static findings do not establish executed assertion coverage.", reflect.TypeFor[assessment.Report](), assessment.ReportVersion},
-	{"run-repeat", "9l run --repeat N --format json", "Aggregate of a repeated run: pass rate, failure categories and the member run IDs. Each member is an ordinary run with its own result and receipts; outcome is passed only when every requested member ran and passed.", reflect.TypeFor[RepeatSummary](), RepeatSummaryVersion},
-	{"assess-suite", "9l assess <several specs|dir|glob> --format json", "Advisory combined assessment of several files.", reflect.TypeFor[assessment.SuiteReport](), assessment.SuiteVersion},
+	{"driver", "9l driver --format json", "Native agent cache state and local prerequisite checks.", reflect.TypeFor[driverReport](), driverReportVersion, false},
+	{"version", "9l version --format json", "Implementation, CLI version and the version of every machine-readable output.", reflect.TypeFor[VersionInfo](), VersionInfoVersion, false},
+	{"plan", "9l plan --format json", "Resolved jobs and explained skipped inputs, before any process starts.", reflect.TypeFor[runner.Plan](), runner.PlanVersion, false},
+	{"run-result", "9l run / 9l result --format json", "Terminal run result. outcome is the normative classification; the run exit code is derived from it.", reflect.TypeFor[runner.RunSummary](), runner.RunSummaryVersion, false},
+	{"run-status", "9l status --format json", "Run state from persisted plan, result and events.", reflect.TypeFor[runner.RunStatus](), runner.RunStatusVersion, false},
+	{"receipt", "receipt.json", "One attempt's execution receipt, also embedded in the run result.", reflect.TypeFor[runner.Receipt](), runner.ReceiptVersion, false},
+	{"progress-event", "9l run --events ndjson / events.jsonl line", "One progress event shared by the live stream and the persisted run log.", reflect.TypeFor[runner.ProgressEvent](), runner.ProgressEventVersion, false},
+	{"assess", "9l assess <one spec> --format json", "Advisory single-file source assessment. Static findings do not establish executed assertion coverage.", reflect.TypeFor[assessment.Report](), assessment.ReportVersion, false},
+	{"run-repeat", "9l run --repeat N --format json", "Aggregate of a repeated run: pass rate, failure categories and the member run IDs. Each member is an ordinary run with its own result and receipts; outcome is passed only when every requested member ran and passed.", reflect.TypeFor[RepeatSummary](), RepeatSummaryVersion, false},
+	{"assess-suite", "9l assess <several specs|dir|glob> --format json", "Advisory combined assessment of several files.", reflect.TypeFor[assessment.SuiteReport](), assessment.SuiteVersion, false},
+	{"app-environment-recipe", "Application environment recipe", "How to prepare one application under test. A document this schema accepts must still pass the rules in docs/app-environments.md.", reflect.TypeFor[appenv.Recipe](), appenv.RecipeVersion, true},
+	{"app-environment-approval", "Application environment approval", "The exact inputs a reviewer accepted for one provider and tenant. The record is not signed.", reflect.TypeFor[appenv.Approval](), appenv.ApprovalVersion, true},
+	{"app-environment-preparation", "Application environment preparation", "Immutable artifacts built under one approval.", reflect.TypeFor[appenv.Preparation](), appenv.PreparationVersion, true},
+	{"app-environment", "Application environment lifecycle record", "State, ownership and readiness evidence of one environment generation.", reflect.TypeFor[appenv.Environment](), appenv.EnvironmentVersion, true},
 }
 
 // TestPublishedContractSchemasMatchOutputTypes regenerates every schema under
@@ -47,7 +61,7 @@ func TestPublishedContractSchemasMatchOutputTypes(t *testing.T) {
 		t.Run(contract.file, func(t *testing.T) {
 			want, err := contracttest.Schema(contract.root, contracttest.SchemaOptions{
 				ID:    "https://github.com/Quality-Max/9lives-runner/blob/main/docs/contracts/" + contract.file + ".schema.json",
-				Title: contract.title, Description: contract.description, Version: contract.version, Enums: contractEnums,
+				Title: contract.title, Description: contract.description, Version: contract.version, Enums: contractEnums, Closed: contract.closed,
 			})
 			if err != nil {
 				t.Fatal(err)
