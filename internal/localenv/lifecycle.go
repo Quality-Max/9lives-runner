@@ -16,7 +16,8 @@ import (
 const (
 	stopPoll = 500 * time.Millisecond
 	// keepStopped is how long a stopped record can still show, and let
-	// Reconcile delete, a resource that appeared late.
+	// Reconcile delete, a resource that appeared late. An interrupted build
+	// is tracked as long, from the first attempt to clean it up.
 	keepStopped = 7 * 24 * time.Hour
 )
 
@@ -191,12 +192,17 @@ func (s *session) watch(ctx context.Context, cancel context.CancelCauseFunc) {
 // record applies one event to the stored record.
 func (e *Engine) record(entry *entry, recipe appenv.Recipe, event appenv.Event) (appenv.Environment, error) {
 	return entry.update(func(current appenv.Environment) (appenv.Environment, error) {
-		event.Environment, event.Generation, event.At = current.ID, current.Generation, e.time()
-		if event.At.Before(current.UpdatedAt) {
-			event.At = current.UpdatedAt // the clock was set back
-		}
-		return current.Apply(recipe, event)
+		return current.Apply(recipe, e.observed(current, event))
 	})
+}
+
+// observed binds an event to the current generation and time.
+func (e *Engine) observed(current appenv.Environment, event appenv.Event) appenv.Event {
+	event.Environment, event.Generation, event.At = current.ID, current.Generation, e.time()
+	if event.At.Before(current.UpdatedAt) {
+		event.At = current.UpdatedAt // the clock was set back
+	}
+	return event
 }
 
 // owned lists every resource that a generation of this environment up to last
@@ -316,12 +322,22 @@ func (e *Engine) cleanup(ctx context.Context, docker docker, entry *entry, recip
 // idempotent. While another process starts the environment, Stop asks it to
 // end and waits for it.
 func (e *Engine) Stop(ctx context.Context, id string) (appenv.Environment, error) {
-	entry, recipe, current, err := e.open(id)
+	entry, err := e.store.open(environmentsDir, id)
 	if err != nil {
-		return current, err
+		return appenv.Environment{}, err
 	}
 	defer entry.close()
-	if current, err = e.record(entry, recipe, appenv.Event{Type: appenv.EventStopRequested}); err != nil {
+	// Another process can publish a generation with another recipe at any
+	// time, so the recipe is read under the lock that orders the records.
+	var recipe appenv.Recipe
+	current, err := entry.update(func(current appenv.Environment) (appenv.Environment, error) {
+		var err error
+		if recipe, err = entry.recipe(current); err != nil {
+			return current, err
+		}
+		return current.Apply(recipe, e.observed(current, appenv.Event{Type: appenv.EventStopRequested}))
+	})
+	if err != nil {
 		return current, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(recipe.Limits.StopSeconds)*time.Second)
@@ -331,7 +347,7 @@ func (e *Engine) Stop(ctx context.Context, id string) (appenv.Environment, error
 		return current, err
 	}
 	defer lease.Close()
-	return e.settle(ctx, entry, recipe)
+	return e.settle(ctx, entry)
 }
 
 func (e *Engine) open(id string) (*entry, appenv.Recipe, appenv.Environment, error) {
@@ -350,9 +366,15 @@ func (e *Engine) open(id string) (*entry, appenv.Recipe, appenv.Environment, err
 	return nil, appenv.Recipe{}, current, err
 }
 
-// settle stops an environment whose lease the caller holds.
-func (e *Engine) settle(ctx context.Context, entry *entry, recipe appenv.Recipe) (appenv.Environment, error) {
+// settle stops an environment whose lease the caller holds. It reads the
+// record and its recipe itself: the generation can have changed while the
+// caller waited for the lease, and cannot change any more.
+func (e *Engine) settle(ctx context.Context, entry *entry) (appenv.Environment, error) {
 	current, err := entry.environment()
+	if err != nil {
+		return current, err
+	}
+	recipe, err := entry.recipe(current)
 	if err != nil {
 		return current, err
 	}
@@ -543,10 +565,11 @@ func (e *Engine) reconcile(ctx context.Context, id string) (appenv.Environment, 
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(recipe.Limits.StopSeconds)*time.Second)
 	defer cancel()
-	return e.settle(ctx, entry, recipe)
+	return e.settle(ctx, entry)
 }
 
-// unfinished removes the images and the entry of a build that was cut off.
+// unfinished removes the images of a build that was cut off, and its entry
+// once no image can be expected any more.
 func (e *Engine) unfinished(ctx context.Context, id string) error {
 	entry, err := e.store.open(preparationsDir, id)
 	if err != nil {
@@ -561,12 +584,5 @@ func (e *Engine) unfinished(ctx context.Context, id string) error {
 	if _, err := e.preparation(id); err == nil {
 		return nil // finished meanwhile
 	}
-	docker, err := e.connect(ctx)
-	if err != nil {
-		return err
-	}
-	if !docker.removeImages(ctx, id) {
-		return problem("cleanup-unknown", "deletion of an unfinished build's images is not confirmed")
-	}
-	return entry.remove()
+	return e.forget(ctx, entry)
 }

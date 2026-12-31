@@ -230,7 +230,7 @@ func (summary RunSummary) ProvesPass(plan Plan) bool {
 	for _, receipt := range summary.Receipts {
 		job := jobs[receipt.JobID]
 		if receipt.Version != ReceiptVersion || receipt.Status != StatusPassed || receipt.Adapter != job.Adapter || receipt.Target != job.Target ||
-			receipt.Attempt < 1 || receipt.AttemptID != fmt.Sprintf("%s-attempt-%03d", job.ID, receipt.Attempt) ||
+			receipt.Attempt < 1 || (plan.Limits.MaxAttempts > 0 && receipt.Attempt > plan.Limits.MaxAttempts) || receipt.AttemptID != fmt.Sprintf("%s-attempt-%03d", job.ID, receipt.Attempt) ||
 			receipt.Error != "" || receipt.ApprovalRefused {
 			return false
 		}

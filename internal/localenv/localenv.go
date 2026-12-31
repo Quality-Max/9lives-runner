@@ -14,6 +14,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -322,6 +323,10 @@ func (e *Engine) Prepare(ctx context.Context, source Source) (Preparation, error
 	if docker.removeImages(ctx, id) && !uncertain {
 		return Preparation{}, errors.Join(err, entry.remove())
 	}
+	if !uncertain {
+		// Without this note, recovery only waits longer than it needs to.
+		_ = writeRecord(entry.root, recoveryFile, recovery{Since: e.time(), Settled: true})
+	}
 	return Preparation{}, errors.Join(err, problem("cleanup-unknown", "a stopped build may still leave an image; run 9l env reconcile"))
 }
 
@@ -543,12 +548,52 @@ func (e *Engine) Discard(ctx context.Context, id string) error {
 		return err
 	}
 	defer lease.Close()
+	return e.forget(ctx, entry)
+}
+
+// recoveryFile exists once somebody tried to clean up a build that has no
+// preparation record.
+const recoveryFile = "recovery.json"
+
+// recovery says how long to look for an image the daemon may still finish.
+type recovery struct {
+	Since time.Time `json:"since"`
+	// Settled means that every build ended with a known result, and only the
+	// deletion of an image was not confirmed.
+	Settled bool `json:"settled,omitempty"`
+}
+
+// forget deletes a preparation's images and then its entry, whose lease the
+// caller holds. After an interrupted build an empty listing proves nothing:
+// the daemon may publish the image later. The entry then stays, and the
+// cleanup unknown, for keepStopped from the first call.
+func (e *Engine) forget(ctx context.Context, entry *entry) error {
 	docker, err := e.connect(ctx)
 	if err != nil {
 		return err
 	}
-	if !docker.removeImages(ctx, id) {
+	var until time.Time
+	if _, err := readRecord(entry.root, preparationFile); errors.Is(err, os.ErrNotExist) {
+		found := recovery{}
+		raw, err := readRecord(entry.root, recoveryFile)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		if err != nil || json.Unmarshal(raw, &found) != nil || found.Since.IsZero() {
+			found = recovery{Since: e.time()}
+			if err := writeRecord(entry.root, recoveryFile, found); err != nil {
+				return err
+			}
+		}
+		if !found.Settled {
+			until = found.Since.Add(keepStopped)
+		}
+	}
+	if !docker.removeImages(ctx, entry.id) {
 		return problem("cleanup-unknown", "an image of this preparation is in use or its deletion is not confirmed")
+	}
+	if !until.IsZero() && !e.now().After(until) {
+		return problem("cleanup-unknown", "the interrupted build may still leave an image; run 9l env reconcile again, also after "+until.UTC().Format(time.RFC3339))
 	}
 	return entry.remove()
 }

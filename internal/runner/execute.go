@@ -54,8 +54,8 @@ type ExecuteOptions struct {
 	// PassEnvValues supplies a resolved, read-only snapshot for PassEnv. A nil
 	// map keeps the CLI lookup behavior. Missing keys remain unset.
 	PassEnvValues map[string]string `json:"-"`
-	// OmitWorkerDiagnostics keeps test messages, attachments, startup errors
-	// and observed browser origins out of receipts. The adapter still validates
+	// OmitWorkerDiagnostics keeps test titles, messages, attachments, startup
+	// errors and observed browser origins out of receipts. The adapter still validates
 	// its private protocol and controls whether any of that protocol is persisted.
 	OmitWorkerDiagnostics bool
 	// OmitWorkerStartupErrors suppresses process and stderr text in receipt
@@ -74,6 +74,10 @@ type ExecuteOptions struct {
 	// when the rest are abandoned with a note. It applies only to the default
 	// executor.
 	LiveOutput io.Writer
+	// LiveSecrets are exact values, of at most 32 KiB and one line each, that
+	// LiveOutput must not show. With any, a line is held back until it is
+	// complete, and one longer than 64 KiB is withheld.
+	LiveSecrets []string `json:"-"`
 	// ProgressOutput mirrors persisted progress events, in order, through
 	// the default store. The writer must be drained while the run executes.
 	ProgressOutput io.Writer
@@ -184,7 +188,7 @@ func Execute(ctx context.Context, plan Plan, opts ExecuteOptions) (RunSummary, e
 	if executor == nil {
 		local := localProcessExecutor{}
 		if opts.LiveOutput != nil {
-			local.live = newLiveSink(opts.LiveOutput)
+			local.live = newLiveSink(opts.LiveOutput, opts.LiveSecrets...)
 		}
 		executor = local
 	}
@@ -900,6 +904,9 @@ func executeAttempt(parent context.Context, runID string, job Job, attempt int, 
 		receipt.Status = StatusPartial
 	}
 	receipt.FailureSummary = summarizeFailure(receipt, failedTests)
+	if opts.OmitWorkerDiagnostics {
+		receipt = receipt.WithoutDiagnostics()
+	}
 	receipt = persistAttempt(receipt, store, output.Stdout, output.Stderr)
 	if isolationPath != "" {
 		opts.isolation.record(isolationPath, opts.MaxOutputBytes, receipt)
@@ -1064,6 +1071,19 @@ func validateValidation(validation Validation) error {
 		}
 	}
 	return nil
+}
+
+// WithoutDiagnostics returns the receipt without the text its tests chose:
+// titles, annotations, failure messages and visited origins. Outcomes, counts
+// and test digests stay. The receipt itself is not changed.
+func (receipt Receipt) WithoutDiagnostics() Receipt {
+	receipt.Tests = slices.Clone(receipt.Tests)
+	for index := range receipt.Tests {
+		receipt.Tests[index].Title = ""
+	}
+	receipt.Annotations, receipt.AnnotationsTruncated = nil, false
+	receipt.Failures, receipt.BrowserOrigins = nil, nil
+	return receipt
 }
 
 // withTestDetails attaches diagnostics by digest, preserving the validated

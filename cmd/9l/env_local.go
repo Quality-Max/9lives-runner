@@ -81,7 +81,11 @@ func envLocalCommand(ctx context.Context, name string, args []string, out, errOu
 			return envLocalExit(err)
 		}
 		if f.format == "json" {
-			return envJSON(out, preparation.Preparation)
+			// The contract does not name the local entry that discard needs.
+			return envJSON(out, struct {
+				ID          string             `json:"id"`
+				Preparation appenv.Preparation `json:"preparation"`
+			}{preparation.ID, preparation.Preparation})
 		}
 		fmt.Fprintf(out, "Prepared %s. Nothing was started.\nDelete its images with: 9l env discard %s\n", preparation.ID, preparation.ID)
 		return 0

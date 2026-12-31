@@ -23,6 +23,7 @@ type smokeRequest struct {
 	timeout      time.Duration
 	receipts     string // scratch directory
 	output       io.Writer
+	secrets      []string // values that output must not show
 	plan         runner.Plan
 	// recheck fails once the approved inputs differ from the checkout. A
 	// runner calls it immediately before it launches the smoke.
@@ -51,14 +52,14 @@ func playwrightSmoke(ctx context.Context, request smokeRequest) (runner.RunSumma
 	names := slices.Sorted(maps.Keys(request.values))
 	return runner.Execute(ctx, request.plan, runner.ExecuteOptions{
 		Workers: 1, Timeout: request.timeout, MaxAttempts: 1, MaxOutputBytes: smokeOutputBytes, Adapters: []runner.Adapter{playwright.New()},
-		PassEnv: names, PassEnvValues: request.values, ReceiptDir: request.receipts, LiveOutput: request.output,
+		PassEnv: names, PassEnvValues: request.values, ReceiptDir: request.receipts, LiveOutput: request.output, LiveSecrets: request.secrets,
 		BeforeLaunch: func(ctx context.Context, _ runner.Job, _ map[string]string) error { return request.recheck(ctx) },
-		// Test messages can hold page content or a filled-in password.
+		// Test titles and messages can hold page content or a filled-in password.
 		OmitWorkerDiagnostics: true, OmitWorkerStartupErrors: true,
 	})
 }
 
-// runSmoke keeps the run result, without worker diagnostics, beside the
+// runSmoke keeps the run result, without titles and diagnostics, beside the
 // record and returns the evidence that points at it.
 func (s *session) runSmoke(ctx context.Context) (appenv.SmokeEvidence, error) {
 	smoke := s.source.recipe.Smoke
@@ -70,9 +71,7 @@ func (s *session) runSmoke(ctx context.Context) (appenv.SmokeEvidence, error) {
 	request := smokeRequest{
 		spec: absolute(smoke.Spec), config: absolute(smoke.Config), values: s.values(smoke.Environment),
 		timeout: time.Duration(smoke.TimeoutSeconds) * time.Second, receipts: filepath.Join(scratch, "smoke"),
-	}
-	if s.engine.options.Output != nil {
-		request.output = &secretWriter{s.engine.options.Output, s.secretValues()}
+		output: s.engine.options.Output, secrets: s.secretValues(),
 	}
 	if request.plan, err = s.engine.plan(request); err != nil {
 		return appenv.SmokeEvidence{}, failure{appenv.ReasonSmokeFailed, "the smoke spec is not in an installed Playwright project"}
@@ -109,6 +108,11 @@ func (s *session) runSmoke(ctx context.Context) (appenv.SmokeEvidence, error) {
 	if err != nil || current.inputs.Commit != s.source.inputs.Commit || current.inputs.Recipe != s.source.inputs.Recipe || !slices.Equal(current.inputs.Files, s.source.inputs.Files) {
 		return appenv.SmokeEvidence{}, failure{appenv.ReasonSmokeFailed, "the approved smoke files changed while it ran"}
 	}
+	// Whichever runner made it, the kept result has no text that a test chose.
+	summary.Receipts = slices.Clone(summary.Receipts)
+	for index := range summary.Receipts {
+		summary.Receipts[index] = summary.Receipts[index].WithoutDiagnostics()
+	}
 	raw, err := json.Marshal(summary)
 	if err != nil {
 		return appenv.SmokeEvidence{}, err
@@ -121,19 +125,4 @@ func (s *session) runSmoke(ctx context.Context) (appenv.SmokeEvidence, error) {
 	return appenv.SmokeEvidence{
 		RunID: summary.RunID, ReceiptSHA256: hex.EncodeToString(digest[:]), Outcome: string(summary.Outcome), ExecutedTests: summary.Receipts[0].ExecutedTests,
 	}, nil
-}
-
-// secretWriter removes exact secret values from the runner's live lines,
-// which the runner already redacts by shape and writes whole.
-type secretWriter struct {
-	out     io.Writer
-	secrets []string
-}
-
-func (w *secretWriter) Write(p []byte) (int, error) {
-	line := &tail{limit: len(p) + 1, data: p}
-	if _, err := io.WriteString(w.out, line.redacted(w.secrets)); err != nil {
-		return 0, err
-	}
-	return len(p), nil
 }

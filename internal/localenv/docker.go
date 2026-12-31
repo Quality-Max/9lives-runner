@@ -226,9 +226,7 @@ func (t *tail) redacted(secrets []string) string {
 	if t.cut {
 		_, data, _ = strings.Cut(data, "\n")
 	}
-	data = runner.StripTerminalEscapes(data)
-	for _, secret := range secrets {
-		data = strings.ReplaceAll(data, secret, "[REDACTED]")
-	}
-	return runner.RedactText(data)
+	unfinished := !strings.HasSuffix(data, "\n")
+	data = runner.StripTerminalEscapes(runner.RedactValues(data, secrets, unfinished))
+	return runner.RedactText(runner.RedactValues(data, secrets, unfinished))
 }

@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -150,5 +151,74 @@ func TestEnvLocalPlaywrightLifecycle(t *testing.T) {
 	}
 	if code, _, errOut := env("reconcile"); code != 0 {
 		t.Errorf("reconcile: code=%d err=%s", code, errOut)
+	}
+}
+
+// fakeDocker answers what prepare and discard ask, from a script.
+func fakeDocker(t *testing.T) (image string) {
+	t.Helper()
+	bin := t.TempDir()
+	image = filepath.Join(bin, "image")
+	script := strings.NewReplacer("IMAGE", image, "ARCH", runtime.GOARCH, "DIGEST", "sha256:"+strings.Repeat("a", 64)).Replace(`#!/bin/sh
+for last; do :; done
+case "$1 $2" in
+"info --format") echo "linux ARCH 8 17179869184 29.0.0 true true true true" ;;
+"buildx build")
+	cat > /dev/null
+	while [ $# -gt 1 ]; do
+		if [ "$1" = --iidfile ]; then printf %s DIGEST > "$2"; fi
+		shift
+	done
+	: > 'IMAGE' ;;
+"image inspect")
+	case "$last" in
+	*@*) echo "${last#*@} linux/ARCH {\"/var/lib/postgresql/data\":{}}" ;;
+	*) echo "DIGEST linux/ARCH {\"/data\":{}}" ;;
+	esac ;;
+"image ls") if [ -f 'IMAGE' ]; then echo "9l-env:app DIGEST"; fi ;;
+"image rm") rm 'IMAGE' ;;
+*) exit 1 ;;
+esac
+`)
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("DOCKER_HOST", "unix:///nonexistent/9l-test.sock")
+	return image
+}
+
+// A JSON client gets the handle that discard needs beside the contract.
+func TestEnvPrepareJSONCanBeDiscarded(t *testing.T) {
+	dir := envShop(t)
+	image := fakeDocker(t)
+	approveShop(t, dir)
+	code, out, errOut := env("prepare", "--recipe", "app-environment.json", "--directory", dir, "--format", "json")
+	var envelope map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(out), &envelope); code != 0 || err != nil || len(envelope) != 2 {
+		t.Fatalf("code=%d err=%v out=%s %s", code, err, out, errOut)
+	}
+	var id string
+	if err := json.Unmarshal(envelope["id"], &id); err != nil {
+		t.Fatal(err)
+	}
+	preparation, err := appenv.ParsePreparation(envelope["preparation"])
+	if err != nil || len(preparation.Artifacts) != 2 {
+		t.Fatalf("%+v %v", preparation, err)
+	}
+	if again, err := json.Marshal(preparation); err != nil || string(again) != string(envelope["preparation"]) {
+		t.Fatalf("the contract does not round trip: %s %v", again, err)
+	}
+	if _, err := os.Stat(image); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errOut := env("discard", id); code != 0 {
+		t.Fatalf("discard: code=%d %s", code, errOut)
+	}
+	if _, err := os.Stat(image); !os.IsNotExist(err) {
+		t.Fatalf("the image is left: %v", err)
+	}
+	if code, out, _ := env("status"); code != 0 || !strings.Contains(out, "No local environments or preparations") {
+		t.Fatalf("code=%d %s", code, out)
 	}
 }

@@ -3,6 +3,7 @@ package localenv
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -10,6 +11,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -417,13 +419,92 @@ func TestEnvironmentsAreIndependentAndRestartIsFresh(t *testing.T) {
 	}
 }
 
-func TestInterruptedBuildLeavesNothingUnknown(t *testing.T) {
+func TestRefusedBuildLeavesNoRecord(t *testing.T) {
 	t.Parallel()
 	needsHost(t)
 	d := newDaemon(t)
 	engine := openEngine(t, filepath.Join(t.TempDir(), "state"), d.run)
 	source := approve(t, engine, shop(t))
+	d.intercept = on(refuse, "buildx build")
+	if _, err := engine.Prepare(context.Background(), source); code(err) != "build-failed" {
+		t.Fatal(err)
+	}
+	if results, _ := engine.Reconcile(context.Background(), ""); len(results) != 0 {
+		t.Fatalf("%+v", results)
+	}
+}
+
+// A restart holds the lease and publishes a newly approved recipe after the
+// stop recorded its request. The stop then ends the new generation.
+func TestStopDuringARestartWithAnotherRecipe(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	engine, d, source := prepared(t)
+	first := started(t, engine, source)
+	stopped(t, engine, first.ID)
+	replace(t, filepath.Join(source.Workspace, recipeFile), `"lifetimeSeconds": 900`, `"lifetimeSeconds": 901`)
+	source = approve(t, engine, source.Workspace)
+	if _, err := engine.Prepare(ctx, source); err != nil {
+		t.Fatal(err)
+	}
+	// Later than the first stop, so that the request changes the record.
+	requested := time.Now().Add(5 * time.Second)
+	engine.now = func() time.Time { return requested.Add(time.Second) }
+	other := openEngine(t, engine.store.path, d.run)
+	other.now = func() time.Time { return requested }
+
+	leased, publish := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	d.mu.Lock()
+	d.intercept = func(_ context.Context, args []string) (bool, string, error) {
+		if args[0]+args[1] == "containerls" {
+			once.Do(func() { close(leased); <-publish })
+		}
+		return false, "", nil
+	}
+	d.mu.Unlock()
+	type result struct {
+		environment appenv.Environment
+		err         error
+	}
+	restarting, stopping := make(chan result, 1), make(chan result, 1)
+	go func() {
+		environment, err := engine.Start(ctx, source, first.ID)
+		restarting <- result{environment, err}
+	}()
+	<-leased
+	go func() {
+		environment, err := other.Stop(ctx, first.ID)
+		stopping <- result{environment, err}
+	}()
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		all, err := other.Environments()
+		if err == nil && len(all) == 1 && all[0].UpdatedAt.Equal(requested.UTC().Truncate(time.Second)) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Error("the stop request was not recorded")
+			break
+		}
+	}
+	close(publish)
+	if second := <-restarting; second.err != nil || second.environment.Generation != 2 || second.environment.RecipeSHA256 == first.RecipeSHA256 {
+		t.Errorf("generation=%d err=%v", second.environment.Generation, second.err)
+	}
+	if last := <-stopping; last.err != nil || last.environment.Generation != 2 || last.environment.State != appenv.StateStopped || ownedCount(d) != 0 {
+		t.Fatalf("generation=%d state=%s left=%d err=%v", last.environment.Generation, last.environment.State, ownedCount(d), last.err)
+	}
+}
+
+// interrupted cuts a build off before the daemon shows an image.
+func interrupted(t *testing.T) (*Engine, *daemon, string) {
+	t.Helper()
+	needsHost(t)
+	d := newDaemon(t)
+	engine := openEngine(t, filepath.Join(t.TempDir(), "state"), d.run)
+	source := approve(t, engine, shop(t))
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	var id string
 	d.intercept = func(ctx context.Context, args []string) (bool, string, error) {
 		if args[0] != "buildx" {
@@ -434,45 +515,101 @@ func TestInterruptedBuildLeavesNothingUnknown(t *testing.T) {
 		_, err := block(ctx)
 		return true, "", err
 	}
-	if _, err := engine.Prepare(ctx, source); !strings.Contains(err.Error(), "cleanup-unknown") {
+	if _, err := engine.Prepare(ctx, source); err == nil || !strings.Contains(err.Error(), "cleanup-unknown") {
 		t.Fatal(err)
 	}
 	d.intercept = nil
-	d.add("image", "late", map[string]string{preparationLabel: id})
-	results, err := engine.Reconcile(context.Background(), "")
-	if err != nil || len(results) != 1 || !results[0].Preparation || results[0].Err != nil || len(d.left()) != 0 {
-		t.Fatalf("%+v %v %v", results, err, d.left())
-	}
-	// A refused build is certain and leaves no record.
-	d.intercept = on(refuse, "buildx build")
-	if _, err := engine.Prepare(context.Background(), source); code(err) != "build-failed" {
-		t.Fatal(err)
-	}
-	if results, _ := engine.Reconcile(context.Background(), ""); len(results) != 0 {
-		t.Fatalf("%+v", results)
+	return engine, d, id
+}
+
+func TestInterruptedBuildIsTrackedUntilTheWindowEnds(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	for name, recover := range map[string]func(*Engine, string) error{
+		"discard": func(engine *Engine, id string) error { return engine.Discard(ctx, id) },
+		"reconcile": func(engine *Engine, id string) error {
+			results, err := engine.Reconcile(ctx, "")
+			if err != nil || len(results) != 1 || results[0].ID != id || !results[0].Preparation {
+				return fmt.Errorf("unexpected results %+v %v", results, err)
+			}
+			return results[0].Err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			engine, d, id := interrupted(t)
+			begin := time.Now()
+			late := func() {
+				d.mu.Lock()
+				defer d.mu.Unlock()
+				d.add("image", "late", map[string]string{preparationLabel: id})
+			}
+			tracked := func(after time.Duration) {
+				t.Helper()
+				engine.now = func() time.Time { return begin.Add(after) }
+				if err := recover(engine, id); code(err) != "cleanup-unknown" {
+					t.Fatalf("after %s: %v", after, err)
+				}
+				if ids, err := engine.store.list(preparationsDir); err != nil || len(ids) != 1 {
+					t.Fatalf("after %s the build is forgotten: %v %v", after, ids, err)
+				}
+			}
+			tracked(0) // nothing is visible yet
+			late()
+			tracked(time.Hour)
+			if left := d.left(); len(left) != 0 {
+				t.Fatalf("left %v", left)
+			}
+			tracked(keepStopped - time.Hour)
+			// After the window, an answer is still needed.
+			d.intercept = on(refuse, "image ls")
+			tracked(keepStopped + time.Hour)
+			d.intercept = on(refuse, "image rm")
+			late()
+			tracked(keepStopped + time.Hour)
+			d.intercept = nil
+			if err := recover(engine, id); err != nil || len(d.left()) != 0 {
+				t.Fatalf("%v %v", err, d.left())
+			}
+			if ids, err := engine.store.list(preparationsDir); err != nil || len(ids) != 0 {
+				t.Fatalf("%v %v", ids, err)
+			}
+		})
 	}
 }
 
-func TestPreparationIsReusedAndDiscarded(t *testing.T) {
+// The outcome of these builds is known, so an empty listing is enough.
+func TestSettledBuildsAreForgottenAtOnce(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	engine, d, source := prepared(t)
-	again, err := engine.Prepare(ctx, source)
-	if err != nil || d.count("buildx build") != 1 {
-		t.Fatal(err)
-	}
-	d.intercept = on(refuse, "image rm") // a container uses it
-	if err := engine.Discard(ctx, again.ID); code(err) != "cleanup-unknown" {
-		t.Fatal(err)
-	}
-	d.intercept = nil
-	if err := engine.Discard(ctx, again.ID); err != nil || len(d.left()) != 0 {
-		t.Fatal(err)
-	}
-	if _, err := engine.Start(ctx, source, ""); code(err) != "not-prepared" {
-		t.Fatal(err)
-	}
-	if err := engine.Discard(ctx, "../"+again.ID); code(err) != "unknown-record" {
-		t.Fatal(err)
-	}
+	t.Run("completed", func(t *testing.T) {
+		t.Parallel()
+		engine, d, _ := prepared(t)
+		all, err := engine.Preparations()
+		if err != nil || len(all) != 1 {
+			t.Fatal(all, err)
+		}
+		if err := engine.Discard(ctx, all[0].ID); err != nil || len(d.left()) != 0 {
+			t.Fatal(err, d.left())
+		}
+	})
+	t.Run("refused with an image left", func(t *testing.T) {
+		t.Parallel()
+		needsHost(t)
+		d := newDaemon(t)
+		d.volumes = `{"/cache":{}}`
+		engine := openEngine(t, filepath.Join(t.TempDir(), "state"), d.run)
+		d.intercept = on(refuse, "image rm")
+		if _, err := engine.Prepare(ctx, approve(t, engine, shop(t))); err == nil || !strings.Contains(err.Error(), "undeclared-volume") || !strings.Contains(err.Error(), "cleanup-unknown") {
+			t.Fatal(err)
+		}
+		d.intercept = nil
+		results, err := engine.Reconcile(ctx, "")
+		if err != nil || len(results) != 1 || results[0].Err != nil || len(d.left()) != 0 {
+			t.Fatalf("%+v %v %v", results, err, d.left())
+		}
+		if ids, _ := engine.store.list(preparationsDir); len(ids) != 0 {
+			t.Fatal(ids)
+		}
+	})
 }

@@ -324,6 +324,13 @@ interrupted or passes `startSeconds` deletes what it created before it
 returns. `--show-output` prints the redacted end of the failed output; without
 it nothing is read or kept.
 
+`--show-output` also streams the smoke's output. The exact values of the
+recipe's secrets are removed from each whole line before it is prefixed or
+split. For that, a line appears once it is complete, and one longer than
+64 KiB is withheld with a note. The stream never holds the smoke back: output
+that does not fit is dropped and counted, together with the rest of a line
+that lost a part. An encoded or reformatted secret is not recognized.
+
 **The smoke** runs like `9l run`, on your machine with your account. The
 approved inputs are captured again before it is handed to the runner, again
 immediately before Playwright starts, and once more after it ended. A changed
@@ -331,7 +338,9 @@ spec, configuration, static local import, recipe or build context therefore
 stops `start` before the changed code runs. The result counts only if it is
 complete evidence for the run that was planned: matching run, job, attempt,
 spec and adapter, consistent times and counts, and a validated receipt with an
-executed test. It is kept without test messages or attachments.
+executed test. It is kept without test titles, messages, annotations or
+attachments: a parameterized title can hold a secret. A test's digest stays
+where the runner has one, and would confirm a correct guess of its title.
 
 This still relies on a checkout you trust. The checks do not cover:
 
@@ -366,11 +375,19 @@ environments go a week later, with the next `reconcile`.
 
 `stop` waits for another process that is still starting the environment. If a
 process was killed, `reconcile` marks its environment `failed` with
-`interrupted` and deletes it. It also cleans up expired environments, those
+`interrupted` and deletes it. If a restart publishes the next generation while
+`stop` waits, `stop` ends that one. `reconcile` also cleans up expired environments, those
 whose services died, unfinished builds, and anything Docker created late. It
 leaves usable environments alone. **Nothing cleans up by itself**: after the
 lifetime the endpoints are closed, but services keep running until `stop` or
 `reconcile`.
+
+An interrupted build may still finish inside Docker, so an empty listing does
+not prove that no image will appear. `reconcile` and `discard` delete what
+they find, keep the ID and report `cleanup-unknown` with exit 3 for seven days
+from the first of these calls. The first call after that forgets the build, if
+Docker confirms that no image is left. A finished preparation, or a build that
+was refused or failed, is forgotten as soon as its images are gone.
 
 | Exit | Meaning |
 | --- | --- |
@@ -380,8 +397,16 @@ lifetime the endpoints are closed, but services keep running until `stop` or
 | 3 | No result: only reviewed, not usable, `cleanup_unknown`, stopped build, Docker unavailable or in use by another process |
 
 `start`, `stop`, `status` and `reconcile` print lifecycle records with
-`--format json`, `prepare` prints a preparation and `approve --inputs` an
-approval. A list is one record per line.
+`--format json`, and `approve --inputs` prints an approval. A list is one
+record per line. `prepare` prints an envelope with the ID that `discard` takes
+and the [preparation](contracts/app-environment-preparation.schema.json):
+
+```json
+{"id": "0f2c…32 hexadecimal digits", "preparation": {"version": 1, "…": "…"}}
+```
+
+Validate the `preparation` member with the schema, not the envelope. Ignore
+envelope members you do not know.
 
 ## Compose subset
 

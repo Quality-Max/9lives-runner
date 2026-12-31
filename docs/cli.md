@@ -236,7 +236,8 @@
   longer than 16 KiB is split, which can also split a secret past redaction.
   The stream never holds a run back: when the terminal or pipe reading 9l's
   stderr falls behind, 9l drops output and prints
-  `[job-001] [9l: N bytes of output dropped]`. When an attempt ends and its
+  `[job-001] [9l: N bytes of output dropped]`. A line that lost a part is
+  dropped as a whole. When an attempt ends and its
   queued lines have not reached stderr within two seconds, the rest of that
   attempt's lines are skipped with
   `[job-001] [9l: the rest of this attempt's output was not shown in time]`,
