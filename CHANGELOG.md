@@ -79,6 +79,12 @@ SDK versions.
   [polling loops](docs/test-assessment.md#polling-loops). Policy is
   `assessment-source-v24` and the analyzer helper version is 21. Save a new
   assessment baseline after upgrading (#382).
+- `9l scan` and `scan_url` list every distinct failed request. Resources that
+  answered with an HTTP error used to share one console finding without a
+  URL, and requests that differ only in the query string shared another. Such
+  pages can score lower. Old baselines report these findings, console messages
+  with a URL query and telemetry findings with a credential as new once:
+  save a new scan baseline after upgrading (#88).
 
 ### Fixed
 
@@ -86,6 +92,14 @@ SDK versions.
   failed per error code, such as `timeout: 2`, when an incomplete assessment
   stops it. It printed no cause before. Exit codes, budgets and retries are
   unchanged (#232).
+- `9l scan` and `scan_url` report one failed request as one finding, one score
+  penalty and one exported issue. The failed-request event, the console
+  entries and a CORS or content security policy message about it are joined
+  and kept in `evidence.observations`. Absolute URLs in console messages and
+  page errors lose their query, fragment and userinfo, and a real telemetry
+  key is no longer shown, also when it is part of the path. Failures left over
+  from the first of the two loads a scan makes are no longer counted. See
+  [failed requests](docs/scan.md#failed-requests) (#88).
 - Native iOS `browserState()` no longer keeps answering `other` after the app
   was relaunched outside the agent, or `app` after it was terminated there.
   The agent never let XCTest deliver the change while it waited for requests

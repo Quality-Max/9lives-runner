@@ -13,6 +13,7 @@ const node_http_1 = __importDefault(require("node:http"));
 const node_https_1 = __importDefault(require("node:https"));
 const node_net_1 = __importDefault(require("node:net"));
 const node_stream_1 = require("node:stream");
+const telemetry_1 = require("./checks/telemetry");
 const SAFE_REJECTION = 'The requested network destination is not permitted by the local safety policy.';
 /** Validate a network target immediately before a browser or fetch request. */
 async function assertSafeNetworkUrl(input, options = {}) {
@@ -129,7 +130,7 @@ function safeUrlForDisplay(input) {
         url.password = '';
         url.search = '';
         url.hash = '';
-        return url.toString();
+        return (0, telemetry_1.redactTelemetryPath)(url.toString());
     }
     catch {
         return 'unavailable URL';
