@@ -29,10 +29,12 @@ function command(binary, args, options = {}) {
 
 // A release directory holding this source built to report `version`.
 function packRelease(directory, version) {
+  active = 'fixture-build';
   const source = path.join(directory, bundle);
   fs.mkdirSync(source, {recursive: true});
   assert.equal(command('go', ['build', '-ldflags', `-X main.version=${version}`, '-o', path.join(source, windows ? '9l.exe' : '9l'), './cmd/9l']).status, 0);
   for (const name of ['LICENSE', 'NOTICE', 'THIRD-PARTY-NOTICES.txt']) fs.copyFileSync(path.join(root, name), path.join(source, name));
+  active = 'fixture-archive';
   assert.equal(command(tar, [windows ? '-acf' : '-czf', archive, bundle], {cwd: directory, env: {...process.env, COPYFILE_DISABLE: '1'}}).status, 0);
   const digest = crypto.createHash('sha256').update(fs.readFileSync(path.join(directory, archive))).digest('hex');
   fs.writeFileSync(path.join(directory, 'SHA256SUMS'), `${digest}  ${archive}\n`);
@@ -84,15 +86,23 @@ try {
     refused(invalid, /^CLI schema validation failed\r?\n$/);
   }
 
-  active = 'launch';
+  active = 'registry-command';
   const [runtime, yes, pin, ...args] = invocation(entry);
   assert.deepEqual([runtime, yes, pin, args], ['npx', '-y', `@9l/cli@${version}`, ['mcp']]);
   const release = packRelease(path.join(work, 'release'), version);
   const tools = [...releasedTools, ...unreleasedTools];
   for (const [assets, downloads] of [[release, true], ['', false]]) {
+    // Keep diagnostics independent of executable paths, MCP replies and stderr.
+    const source = downloads ? 'fresh' : 'cached';
+    active = `${source}-launch`;
     const result = launch(args, assets, 'cache');
+    if (result.status !== 0 && result.stderr?.includes('9l: mcp cannot resolve its working directory')) {
+      active = `${source}-workspace`;
+    }
     assert.equal(result.status, 0);
+    active = `${source}-replies`;
     checkReplies(result.stdout, version, tools);
+    active = `${source}-download-check`;
     assert.equal(/downloading and verifying/.test(result.stderr), downloads);
   }
 
