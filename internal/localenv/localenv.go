@@ -144,19 +144,18 @@ func (e *Engine) capture(ctx context.Context, source Source) (captured, error) {
 	if err != nil {
 		return c, err
 	}
-	unavailable := problem("source-unavailable", "the checkout cannot be read")
 	if c.top, _, err = runner.GitCheckout(ctx, source.Workspace); err != nil {
-		return c, unavailable
+		return c, problem("source-unavailable", "Git could not confirm the checkout after input capture")
 	}
 	if c.top, err = filepath.EvalSymlinks(c.top); err != nil {
-		return c, unavailable
+		return c, problem("source-unavailable", "the checkout path could not be resolved")
 	}
 	if err := e.store.outside(c.top); err != nil {
 		return c, err
 	}
 	root, err := os.OpenRoot(c.top)
 	if err != nil {
-		return c, unavailable
+		return c, problem("source-unavailable", "the checkout root could not be opened")
 	}
 	defer root.Close()
 	var raw bytes.Buffer

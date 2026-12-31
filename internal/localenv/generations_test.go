@@ -60,7 +60,8 @@ func reconciled(t *testing.T, engine *Engine, id string, state appenv.State) {
 }
 
 func TestEarlierGenerationsStayRemovable(t *testing.T) {
-	t.Parallel()
+	// Each of the three starts recaptures a real Git checkout several times.
+	// Run this sequence apart from the parallel provision and failure cases.
 	engine, d, source := prepared(t)
 	first := started(t, engine, source)
 	stopped(t, engine, first.ID)

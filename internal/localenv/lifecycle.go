@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -91,7 +92,7 @@ func (e *Engine) Start(ctx context.Context, source Source, restart string) (appe
 	s := &session{
 		engine: e, docker: docker, entry: entry, source: c, environment: environment,
 		images: references(c.recipe, preparation.Preparation), secrets: secrets,
-		origins: map[string]string{}, probes: map[string]string{},
+		origins: map[string]string{}, probes: map[string]netip.AddrPort{},
 	}
 	return s.start(ctx)
 }

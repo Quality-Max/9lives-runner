@@ -82,7 +82,7 @@ func (s *store) close() { _ = s.root.Close() }
 func (s *store) outside(checkout string) error {
 	top, err := os.Stat(checkout)
 	if err != nil || !top.IsDir() {
-		return problem("source-unavailable", "the checkout cannot be read")
+		return problem("source-unavailable", "the checkout directory identity could not be checked")
 	}
 	state, err := filepath.EvalSymlinks(s.path)
 	if err != nil {

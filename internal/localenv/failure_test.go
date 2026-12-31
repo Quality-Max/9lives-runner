@@ -3,10 +3,14 @@ package localenv
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,6 +19,34 @@ import (
 )
 
 func appPlatform() string { return "linux/" + runtime.GOARCH }
+
+func TestHealthProbeUsesOnlyItsAssignedLoopbackPort(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.RequestURI == "/check%2Fready" {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		http.Redirect(w, r, "/check%2Fready", http.StatusFound)
+	}))
+	defer server.Close()
+	port := netip.MustParseAddrPort(server.Listener.Addr().String())
+	if !probe(t.Context(), port, "/check%2Fready", http.StatusNoContent) {
+		t.Fatal("the escaped readiness path was not preserved")
+	}
+	if probe(t.Context(), port, "/redirect", http.StatusNoContent) {
+		t.Fatal("followed a redirect")
+	}
+	for _, path := range []string{"", "@localhost/check", "//localhost/check", server.URL, "/bad%zz", "/check?x", "/check#x"} {
+		if probe(t.Context(), port, path, http.StatusFound) {
+			t.Error("accepted a non-path")
+		}
+	}
+	if calls.Load() != 2 {
+		t.Fatal("a refused path or redirect made an extra request")
+	}
+}
 
 // on answers calls whose arguments contain every word.
 func on(answer func(ctx context.Context) (string, error), words ...string) func(context.Context, []string) (bool, string, error) {

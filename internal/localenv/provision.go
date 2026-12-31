@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -43,13 +44,13 @@ type session struct {
 	entry       *entry
 	source      captured
 	environment appenv.Environment
-	images      map[string]string // service to immutable reference
-	secrets     map[string]string // secret name to value
-	inner       string            // network without a way out
-	outer       string            // network of the forwarders' published ports
-	origins     map[string]string // endpoint to origin
-	probes      map[string]string // service to the origin of its HTTP health
-	uncertain   bool              // a create did not answer
+	images      map[string]string         // service to immutable reference
+	secrets     map[string]string         // secret name to value
+	inner       string                    // network without a way out
+	outer       string                    // network of the forwarders' published ports
+	origins     map[string]string         // endpoint to origin
+	probes      map[string]netip.AddrPort // service to its loopback health port
+	uncertain   bool                      // a create did not answer
 }
 
 func (s *session) apply(event appenv.Event) (appenv.Environment, error) {
@@ -303,7 +304,7 @@ func (s *session) forward(ctx context.Context, f forward) error {
 		if service.Name == f.service && service.Health.HTTP != nil && slices.ContainsFunc(service.Ports, func(p appenv.Port) bool {
 			return p.Name == service.Health.HTTP.Port && p.Port == f.port
 		}) {
-			s.probes[f.service] = origin
+			s.probes[f.service] = address
 		}
 	}
 	return nil
@@ -420,7 +421,7 @@ func (s *session) service(ctx context.Context, service appenv.Service) error {
 func (s *session) healthy(ctx context.Context, id string, service appenv.Service) bool {
 	health := service.Health
 	if health.HTTP != nil {
-		return probe(ctx, s.probes[service.Name]+health.HTTP.Path, health.HTTP.Status)
+		return probe(ctx, s.probes[service.Name], health.HTTP.Path, health.HTTP.Status)
 	}
 	args := []string{"container", "exec"}
 	if health.Command.Workdir != "" {
@@ -430,11 +431,22 @@ func (s *session) healthy(ctx context.Context, id string, service appenv.Service
 	return err == nil
 }
 
-// probe asks a loopback forwarder directly: no proxy, no redirect.
-func probe(ctx context.Context, address string, status int) bool {
+// probe asks the loopback forwarder directly, without a proxy or redirect.
+// The recipe supplies only a path. Keep it separate from the destination
+// even if a future caller omits recipe validation.
+func probe(ctx context.Context, address netip.AddrPort, path string, status int) bool {
+	if !address.Addr().IsLoopback() || address.Port() == 0 || !strings.HasPrefix(path, "/") ||
+		strings.HasPrefix(path, "//") || strings.ContainsAny(path, "?#\\") {
+		return false
+	}
+	relative, err := url.ParseRequestURI(path)
+	if err != nil {
+		return false
+	}
+	target := url.URL{Scheme: "http", Host: address.String(), Path: relative.Path, RawPath: relative.RawPath}
 	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
 	if err != nil {
 		return false
 	}
