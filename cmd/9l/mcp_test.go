@@ -31,7 +31,8 @@ type mcpHarness struct {
 // startMCP serves from root, which is also the working directory.
 func startMCP(t *testing.T, root string, configure ...func(*mcpServer)) *mcpHarness {
 	t.Helper()
-	root, err := filepath.EvalSymlinks(root)
+	t.Chdir(root)
+	root, err := workingRoot()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,6 +210,53 @@ func TestMCPToolPathsStayInsideTheWorkingDirectory(t *testing.T) {
 		if !isError || !strings.Contains(payload["error"].(string), call.want) {
 			t.Fatalf("%s %q: %v", call.name, call.path, payload)
 		}
+	}
+}
+
+func TestMCPContainedFollowsDirectoryLinks(t *testing.T) {
+	root, outside := t.TempDir(), t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "real"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{filepath.Join(root, "real", "a.spec.ts"), filepath.Join(outside, "a.spec.ts")} {
+		writeTestFile(t, path, "test('x', () => {});\n")
+	}
+	linkDirectory(t, outside, filepath.Join(root, "out"))
+	linkDirectory(t, filepath.Join(root, "real"), filepath.Join(root, "in"))
+	alias := filepath.Join(t.TempDir(), "alias")
+	linkDirectory(t, root, alias)
+	t.Chdir(alias)
+	resolved, err := workingRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	restricted, unrestricted := &mcpServer{root: resolved, workspace: resolved}, &mcpServer{workspace: resolved}
+	inside := filepath.Join(resolved, "real", "a.spec.ts")
+	for _, raw := range []string{"real/a.spec.ts", "in/a.spec.ts", filepath.Join(root, "in", "a.spec.ts"), filepath.Join(alias, "real", "a.spec.ts")} {
+		for _, server := range []*mcpServer{restricted, unrestricted} {
+			if path, err := server.contained(raw, false); err != nil || path != inside {
+				t.Errorf("%q (root %q): %q, %v", raw, server.root, path, err)
+			}
+		}
+	}
+	refused := []string{"out/a.spec.ts", filepath.Join(outside, "a.spec.ts")}
+	for _, raw := range refused {
+		if path, err := unrestricted.contained(raw, false); err != nil || filepath.Base(path) != "a.spec.ts" || path == inside {
+			t.Errorf("unrestricted %q: %q, %v", raw, path, err)
+		}
+	}
+	if runtime.GOOS == "windows" {
+		refused = append(refused, `\\server.invalid\share\a.spec.ts`, `//server.invalid/share/a.spec.ts`)
+	}
+	for _, raw := range refused {
+		if path, err := restricted.contained(raw, false); err == nil || !strings.Contains(err.Error(), "outside the server's working directory") {
+			t.Errorf("restricted %q: %q, %v", raw, path, err)
+		}
+	}
+	// A relative path is taken from the current directory, not the root.
+	t.Chdir(filepath.Join(resolved, "real"))
+	if path, err := restricted.contained("a.spec.ts", false); err != nil || path != inside {
+		t.Errorf("relative to the current directory: %q, %v", path, err)
 	}
 }
 

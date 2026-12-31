@@ -86,8 +86,13 @@ func fallbackScratch(kind Kind) (*Scratch, error) {
 	var once sync.Once
 	return &Scratch{Path: path, release: func(retain bool) error {
 		once.Do(func() {
-			if !retain {
-				_ = os.RemoveAll(path)
+			if retain {
+				return
+			}
+			// Windows refuses to remove a file until the last handle to it
+			// closes, which can be shortly after its process was stopped.
+			for deadline := time.Now().Add(3 * time.Second); os.RemoveAll(path) != nil && time.Now().Before(deadline); {
+				time.Sleep(50 * time.Millisecond)
 			}
 		})
 		return nil
