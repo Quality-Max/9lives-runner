@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -36,15 +35,6 @@ func chromiumProject(t *testing.T) string {
 	}
 	return root
 }
-
-// ownedProcess is one process of a running check. alive reports whether that
-// same process, not a later one that reused its ID, still runs.
-type ownedProcess struct {
-	name  string
-	alive func() bool
-}
-
-var chromiumName = regexp.MustCompile(`(?i)chrom|headless.shell`)
 
 // A check stopped while its page is still loading, and one that finished,
 // leaves no helper process, no browser process and no temporary file.
@@ -101,13 +91,16 @@ func TestBrowserCheckLeavesNoProcessOrTemporaryFile(t *testing.T) {
 				t.Fatalf("the check ended before Chromium requested the page: %v", err)
 			}
 			owned := ownedProcesses(t, temp)
-			var node, chromium bool
+			// The same observation must see the running check, or finding nothing
+			// after it would prove nothing.
+			var helper, browser, marked bool
 			for _, process := range owned {
-				node = node || strings.HasPrefix(strings.ToLower(process.name), "node")
-				chromium = chromium || chromiumName.MatchString(process.name)
+				helper = helper || (process.direct && !process.chromium() && process.alive())
+				browser = browser || (!process.direct && process.chromium() && process.alive())
+				marked = marked || (process.marked && process.chromium())
 			}
-			if !node || !chromium {
-				t.Fatalf("mid-load snapshot lacks the helper or its browser: node %v, chromium %v, %d processes", node, chromium, len(owned))
+			if !helper || !browser || marked != marksProcesses {
+				t.Fatalf("mid-load snapshot: helper %v, browser %v, browser found by marker %v, among %v", helper, browser, marked, owned)
 			}
 			switch tc.name {
 			case "canceled":
@@ -125,11 +118,11 @@ func TestBrowserCheckLeavesNoProcessOrTemporaryFile(t *testing.T) {
 			}
 			for _, process := range owned {
 				if process.alive() {
-					t.Errorf("%s outlived the check", process.name)
+					t.Errorf("%v outlived the check", process)
 				}
 			}
 			for _, process := range ownedProcesses(t, temp) {
-				t.Errorf("%s still runs after the check", process.name)
+				t.Errorf("%v still runs after the check", process)
 			}
 			for _, name := range remaining(t, temp) {
 				t.Errorf("temporary %s outlived the check", name)
