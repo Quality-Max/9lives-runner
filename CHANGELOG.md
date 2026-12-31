@@ -165,6 +165,8 @@ SDK versions.
   start, instead of polling for the full boot limit, and that limit is now
   elapsed time even when a device command hangs. It sends no further command
   to a port whose emulator is gone.
+- Android gesture diagnostics no longer give a failed tap, fill, submit or
+  scroll the coordinates of an earlier `tapAt()`.
 - On Windows, a directory junction inside the project could lead
   `generate_playwright_repro` to write outside it. `output_path`,
   `storage_state_path` and `baseline` now follow junctions before the check and
