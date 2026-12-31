@@ -29,6 +29,7 @@ var contractEnums = map[reflect.Type][]string{
 	reflect.TypeFor[faults.State]():              enumValues(faults.States),
 	reflect.TypeFor[faults.Observed]():           enumValues(faults.AllObserved),
 	reflect.TypeFor[faults.ExpectationStatus]():  enumValues(faults.ExpectationStatuses),
+	reflect.TypeFor[faults.ResourceType]():       enumValues(faults.ResourceTypes),
 	reflect.TypeFor[faults.RequestOutcome]():     enumValues(faults.RequestOutcomes),
 	reflect.TypeFor[appenv.Platform]():           {"linux/amd64", "linux/arm64"},
 	reflect.TypeFor[appenv.StepKind]():           {"migrate", "seed"},

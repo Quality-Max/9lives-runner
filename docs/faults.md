@@ -76,9 +76,22 @@ the target to be visible. Every group needs an expectation other than `hidden`,
 which a blank page or a misspelled target also satisfies.
 
 `timeoutMs` (100 to 30000, default 5000) bounds each step, the wait for a
-matching request and each group of expectations. The expectations of a group
-must hold together for 500 ms, so input that is cleared just after the failure
-does not count as kept. A page that reacts later than that needs an expectation
+matching request (plus `delayMs` for a `delay`) and each group of expectations.
+
+The expectations of a group must hold together for 500 ms within that time, so
+input that is cleared just after the failure does not count as kept. They are
+read about every 50 ms. A read in which one of them is not met starts the hold
+again, and so does a state that went unread for more than 250 ms. A read that
+ends after `timeoutMs` does not count, and the time is never extended. A group
+then ends in one of three ways:
+
+- held for 500 ms: met;
+- not met when the time ran out: a mismatch, which fails the scenario;
+- met too late to hold for 500 ms, or read too slowly to tell: undetermined,
+  which is `INCOMPLETE`. A `timeoutMs` of 500 or less can show a mismatch but
+  never a pass.
+
+A page that reacts later than that needs an expectation
 that is only true once it has reacted, such as its error message.
 
 Do not put real credentials in a scenario. Reports do not repeat the values you
@@ -95,7 +108,8 @@ fill or expect, but a `--repro` spec contains them.
 
 A scenario is `INCOMPLETE` when no request received the fault, the page did not
 answer with a 2xx status, a step could not be performed, a target fits several
-elements or cannot be read, or the command was cancelled or ran out of
+elements or cannot be read, the expectations could not be determined in time,
+or the command was cancelled or ran out of
 `--timeout` (300 s for all scenarios by default). Scenarios that finished before
 that keep their results.
 
@@ -108,7 +122,7 @@ page without text are listed as observations and never change the verdict.
 `--out` puts the report in a file and `--junit` adds a JUnit XML file with a
 `<failure>` for `FAIL` and an `<error>` for `INCOMPLETE`. `--repro` writes an
 ordinary Playwright spec for the failed scenarios: the same fault, steps and
-expectations, one test each. It needs a new `.spec` or `.test` file inside the
+expectations, one test each, with the same rule for how long they must hold. It needs a new `.spec` or `.test` file inside the
 working directory and is written only when a scenario failed. Run it with
 Playwright or [`9l run`](cli.md).
 
@@ -124,5 +138,6 @@ Playwright or [`9l run`](cli.md).
 - There is no option for a signed-in session.
 - After the fault is lifted, any matching request counts as the recovery's. Use
   a path that the page does not also poll in the background.
+- A change shorter than the time between two reads can go unnoticed.
 - One run in Chromium shows one timing. It does not show that recovery is
   reliable.

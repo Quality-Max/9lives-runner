@@ -30,7 +30,7 @@ async function serve(t, script) {
 const out = (value) => ({ target: { testId: 'out' }, state: 'text', value });
 const click = { action: 'click', target: { role: 'button', name: 'Go' } };
 const run = (origin, fault, more = {}) => runFaultScenario({
-  url: `${origin}/page`, allowPrivateNetwork: true, fault: { method: 'GET', path: '/api', ...fault }, steps: [], expect: [out('start')], timeoutMs: 700, ...more,
+  url: `${origin}/page`, allowPrivateNetwork: true, fault: { method: 'GET', path: '/api', ...fault }, steps: [], expect: [out('start')], timeoutMs: 1500, ...more,
 });
 
 test('a status, an empty body and a failed connection reach the page and not the server', async (t) => {
@@ -85,7 +85,7 @@ test('times lets an automatic retry through, and lifting the fault lets a manual
 
   const manual = await serve(t, "go(() => fetch('/api').then((r) => say(r.ok ? 'ok' : 'error')));");
   const again = await run(manual.origin, { kind: 'status', status: 500 }, { steps: [click], expect: [out('error')], recovery: { steps: [click], expect: [out('ok')] } });
-  assert.deepEqual(again.recovery, { stepsCompleted: 1, observed: ['matches'] });
+  assert.deepEqual(again.recovery, { stepsCompleted: 1, observed: ['matches'], stability: 'held' });
   assert.equal(again.requests.afterLift, 1);
 });
 
@@ -93,6 +93,17 @@ test('a state the page leaves shortly after the fault does not count', async (t)
   const { origin } = await serve(t, "go(() => fetch('/api').then(() => setTimeout(() => { input.value = ''; }, 200)));");
   const seen = await run(origin, { kind: 'status', status: 500 }, { steps: [click], expect: [{ target: { testId: 'in' }, state: 'value', value: 'kept' }] });
   assert.deepEqual(seen.observed, ['differs']);
+  assert.equal(seen.stability, 'unmet');
+});
+
+test('a group is held, unmet or undetermined within its timeout', async (t) => {
+  const { origin } = await serve(t, "fetch('/api').catch(() => say('failed'));");
+  const timed = async (timeoutMs, text) => (await run(origin, { kind: 'abort' }, { timeoutMs, expect: [out(text)] })).stability;
+  assert.equal(await timed(2000, 'failed'), 'held');
+  assert.equal(await timed(300, 'failed'), 'undetermined');
+  assert.equal(await timed(300, 'other'), 'unmet');
+  const flaps = await serve(t, "fetch('/api').catch(() => { let on = false; setInterval(() => say((on = !on) ? 'failed' : 'gone'), 150); });");
+  assert.notEqual((await run(flaps.origin, { kind: 'abort' }, { expect: [out('failed')] })).stability, 'held');
 });
 
 test('an unusable page, step or target is reported as such', async (t) => {

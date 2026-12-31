@@ -194,7 +194,8 @@ func runScenarios(parent context.Context, file faults.File, root, origin string,
 			results = append(results, scenario.Incomplete("not run: no time was left within --timeout"))
 			continue
 		}
-		request := browsercheck.Request{Tool: "fault_scenario", Args: scenario.Args(origin, viewport, allowPrivate)}
+		check := scenario.On(origin)
+		request := browsercheck.Request{Tool: "fault_scenario", Args: check.Args(viewport, allowPrivate)}
 		response, err := browsercheck.Run(parent, request, browsercheck.Options{Root: root, Timeout: remaining})
 		if err != nil {
 			reason := scanFailureReason(err)
@@ -208,7 +209,7 @@ func runScenarios(parent context.Context, file faults.File, root, origin string,
 			}
 			continue
 		}
-		results = append(results, scenario.Judge(response.Result))
+		results = append(results, check.Judge(response.Result))
 	}
 	return results
 }

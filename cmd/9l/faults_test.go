@@ -5,10 +5,12 @@ import (
 	"context"
 	"encoding/json"
 	"encoding/xml"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -101,7 +103,7 @@ func TestFaultsWithoutEvidenceNeverPass(t *testing.T) {
 	root := browserProject(t)
 	t.Chdir(root)
 	origin := recoveryApp(t, "healthy")
-	expect := `"expect":[{"target":{"role":"heading"},"state":"visible"}],"timeoutMs":300}`
+	expect := `"expect":[{"target":{"role":"heading"},"state":"visible"}],"timeoutMs":1500}`
 	unmatched := `{"name":"unmatched","page":"/checkout","fault":{"kind":"abort","method":"GET","path":"/api/none"},` + expect
 	missing := `{"name":"missing page","page":"/none","fault":{"kind":"abort","method":"GET","path":"/api/cart"},` + expect
 	matched := `{"name":"matched","page":"/checkout","fault":{"kind":"abort","method":"GET","path":"/api/cart"},` + expect
@@ -131,6 +133,110 @@ func TestFaultsWithoutEvidenceNeverPass(t *testing.T) {
 		document := decodeFaults(t, stdout)
 		if code != exitIncomplete || document.Summary.Incomplete != 3 {
 			t.Errorf("%s: exit %d, %+v: %s", name, code, document.Summary, stderr)
+		}
+	}
+}
+
+// pulsePage answers its failed request with an alert that is gone between the
+// two times, in ms after it appeared; "forever" shows it without a gap.
+const pulsePage = `<!doctype html><title>Pulse</title><h1>Pulse</h1><div role="alert" hidden>Failed</div><script>
+const alert = document.querySelector('[role=alert]'), gap = new URLSearchParams(location.search);
+fetch('/api').catch(() => {
+  alert.hidden = false;
+  if (gap.has('from')) setTimeout(() => { alert.hidden = true; }, Number(gap.get('from')));
+  if (gap.has('to')) setTimeout(() => { alert.hidden = false; }, Number(gap.get('to')));
+});</script>`
+
+// The command and its reproduction agree on a page that shows the expected
+// state at both ends of the hold but not throughout, and on the time they take.
+func TestReproductionChecksTheSameStability(t *testing.T) {
+	root := browserProject(t)
+	t.Chdir(root)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = io.WriteString(w, pulsePage)
+	}))
+	defer server.Close()
+	scenario := func(name, query string, timeoutMS int) string {
+		return fmt.Sprintf(`{"name":%q,"page":"/%s","fault":{"kind":"abort","method":"GET","path":"/api"},"expect":[{"target":{"role":"alert"},"state":"visible"}],"timeoutMs":%d}`, name, query, timeoutMS)
+	}
+	content := `{"version":1,"scenarios":[` + strings.Join([]string{
+		scenario("steady", "", 3000), scenario("dip then steady", "?from=250&to=400", 3000),
+		scenario("too short to hold", "", 300), scenario("dip near the end", "?from=250&to=400", 800),
+		scenario("gone", "?from=200", 1500),
+	}, ",") + `]}`
+	write(t, "pulse.json", content)
+	want := map[string]scanresult.Verdict{"steady": scanPass, "dip then steady": scanPass, "too short to hold": scanIncomplete, "dip near the end": scanIncomplete, "gone": scanFail}
+	_, stdout, stderr := runFaults(t, server.URL, "--scenarios", "pulse.json", "--allow-private-network", "--format", "json")
+	for _, result := range decodeFaults(t, stdout).Scenarios {
+		if result.Verdict != want[result.Name] {
+			t.Errorf("%s: %s %q %s", result.Name, result.Verdict, result.Reasons, stderr)
+		}
+	}
+
+	file, err := faults.Parse([]byte(content))
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, "pulse.spec.ts", faults.Repro(server.URL, scanresult.Viewport{Width: 800, Height: 600}, file.Scenarios))
+	write(t, "playwright.config.ts", "export default { testDir: '.', retries: 0, workers: 1 };\n")
+	command := exec.Command("node", filepath.Join("node_modules", "@playwright", "test", "cli.js"), "test", "--reporter=json")
+	output, _ := command.Output() // It exits 1: some of the tests have to fail.
+	var report struct {
+		Suites []struct {
+			Specs []struct {
+				Title string
+				OK    bool
+				Tests []struct {
+					Results []struct {
+						Error struct{ Message string }
+					}
+				}
+			}
+		}
+	}
+	if err := json.Unmarshal(output, &report); err != nil || len(report.Suites) != 1 || len(report.Suites[0].Specs) != len(want) {
+		t.Fatalf("Playwright report: %v, %d byte(s)", err, len(output))
+	}
+	for _, spec := range report.Suites[0].Specs {
+		message := spec.Tests[0].Results[0].Error.Message
+		if spec.OK != (want[spec.Title] == scanPass) {
+			t.Errorf("%s: reproduction passed %v, the command says %s", spec.Title, spec.OK, want[spec.Title])
+		}
+		if want[spec.Title] != scanPass && strings.Contains(message, "hold together for 500 ms") != (want[spec.Title] == scanIncomplete) {
+			t.Errorf("%s: %s", spec.Title, message)
+		}
+	}
+}
+
+// Real helper output with more matches than samples, and with paths that hold
+// a credential, is complete evidence and still shows no credential.
+func TestFaultsAcceptOverflowAndRedactedPaths(t *testing.T) {
+	root := browserProject(t)
+	t.Chdir(root)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = io.WriteString(w, `<!doctype html><title>Many</title><h1>Many</h1><script>
+			for (let n = 0; n < 25; n++) fetch('/api/token=canary' + n + '?key=canary').catch(() => {});
+			fetch('/array/canary/config.js').catch(() => {});</script>`)
+	}))
+	defer server.Close()
+	scenario := func(name, path, more string) string {
+		return `{"name":"` + name + `","page":"/","fault":{"kind":"status","status":500,"method":"GET","path":"` + path + `"` + more + `},"expect":[{"target":{"role":"heading"},"state":"visible"}]}`
+	}
+	write(t, "many.json", `{"version":1,"scenarios":[`+scenario("all", "/api/*", "")+`,`+scenario("times", "/api/token=*", `,"times":3`)+`,`+scenario("telemetry", "/array/*", "")+`]}`)
+	code, stdout, stderr := runFaults(t, server.URL, "--scenarios", "many.json", "--allow-private-network", "--format", "json")
+	document := decodeFaults(t, stdout)
+	if code != exitPassed || strings.Contains(stdout+stderr, "canary") {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+	for index, want := range []faults.Requests{{Matched: 25, Injected: 25}, {Matched: 25, Injected: 3, PassedThrough: 22}, {Matched: 1, Injected: 1}} {
+		got := document.Scenarios[index].Requests
+		if got.Matched != want.Matched || got.Injected != want.Injected || got.PassedThrough != want.PassedThrough || len(got.Samples) != min(want.Matched, 20) {
+			t.Errorf("%s: %+v", document.Scenarios[index].Name, got)
 		}
 	}
 }
@@ -212,7 +318,8 @@ func TestFaultSchemasBindTheVerdictToItsEvidence(t *testing.T) {
 	}
 	scenario := file.Scenarios[1]
 	judge := func(observed string) faults.Result {
-		return scenario.Judge(json.RawMessage(`{"page":{"httpStatus":200},"stepsCompleted":1,"requests":{"matched":1,"injected":1,"passedThrough":0,"afterLift":0,"samples":[{"method":"POST","url":"http://localhost/api/orders","resourceType":"fetch","outcome":"injected"}]},"observed":["` + observed + `"],"notes":{"pageErrors":1,"noText":false}}`))
+		stability := map[bool]string{true: "held", false: "unmet"}[observed == "visible"]
+		return scenario.On("http://localhost").Judge(json.RawMessage(`{"page":{"httpStatus":200},"stepsCompleted":1,"requests":{"matched":1,"injected":1,"passedThrough":0,"afterLift":0,"samples":[{"method":"POST","url":"http://localhost/api/orders","resourceType":"fetch","outcome":"injected"}]},"observed":["` + observed + `"],"stability":"` + stability + `","notes":{"pageErrors":1,"noText":false}}`))
 	}
 	encode := func(results ...faults.Result) string {
 		raw, err := json.Marshal(faults.NewDocument(scanresult.Tool{Name: "9l", Version: version, BrowserCheckProtocol: 1}, "http://localhost", scanresult.Viewport{Width: 800, Height: 600}, results))

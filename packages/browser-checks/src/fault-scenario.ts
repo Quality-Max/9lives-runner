@@ -2,6 +2,7 @@ import type { Locator, Page, Request, Route } from 'playwright';
 import { browserContextOptions, DEFAULT_VIEWPORT, type RequestInterceptor, type Viewport, withPage } from './common';
 import { safeUrlForDisplay } from './network-policy';
 import { redactSensitiveText } from './redact';
+import { settle, type Settled } from './settle';
 
 /**
  * One declared fault and what the page showed under it. Go validates the
@@ -59,17 +60,30 @@ export type FaultEvidence = {
   };
   /** In the order of the declared expectations; empty when they were not read. */
   observed: Observed[];
-  recovery?: { stepsCompleted: number; observed: Observed[] };
+  /** Whether the group held; absent when it was not read. */
+  stability?: Group['stability'];
+  recovery?: { stepsCompleted: number } & Partial<Group> & { observed: Observed[] };
   notes: { pageErrors: number; noText: boolean };
 };
 
-/** Expectations must hold together this long, so a state the page is about to leave does not count. */
-export const HOLD_MS = 500;
-const POLL_MS = 50;
 const READ_TIMEOUT_MS = 1_000;
 const MAX_SAMPLES = 20;
+const MAX_URL_LENGTH = 512;
 
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+/** What a sample can say about a request; Go accepts no other. A type not listed here is reported as other. */
+const RESOURCE_TYPES: ReadonlySet<string> = new Set([
+  'stylesheet', 'image', 'media', 'font', 'script', 'texttrack', 'xhr', 'fetch', 'eventsource', 'manifest', 'beacon', 'ping', 'cspreport', 'other',
+]);
+
+/**
+ * The URL of a request without its query and credentials. Go derives the same
+ * text from the declared fault (internal/faults/sample.go) and refuses another;
+ * testdata/faults/sample-urls.json holds both to it.
+ */
+export function sampleUrl(raw: string): string {
+  const url = safeUrlForDisplay(raw).replace(/(\/array\/)[^/\s'"`<>]+(?=\/config\b)/g, '$1[REDACTED]');
+  return redactSensitiveText(url).slice(0, MAX_URL_LENGTH);
+}
 
 /** Injects one fault into the requests that match it, after the network policy permitted them. */
 export class FaultInjector {
@@ -89,8 +103,8 @@ export class FaultInjector {
     this.requests.matched += 1;
     const sample = {
       method: request.method(),
-      url: redactSensitiveText(safeUrlForDisplay(request.url())).slice(0, 512),
-      resourceType: request.resourceType(),
+      url: sampleUrl(request.url()),
+      resourceType: RESOURCE_TYPES.has(request.resourceType()) ? request.resourceType() : 'other',
       outcome: 'unfinished' as RequestOutcome,
     };
     if (this.requests.samples.length < MAX_SAMPLES) this.requests.samples.push(sample);
@@ -237,23 +251,16 @@ export function isMet(state: ExpectedState, observed: Observed): boolean {
   return observed === state;
 }
 
-/** Reads until every expectation has held for HOLD_MS, or one does not hold at the deadline. */
-async function settle(page: Page, expectations: Expectation[], timeoutMs: number): Promise<Observed[]> {
-  const deadline = Date.now() + timeoutMs;
-  let metSince: number | undefined;
-  for (;;) {
-    const started = Date.now();
-    const seen: Observed[] = [];
-    for (const expectation of expectations) seen.push(await observe(page, expectation));
-    if (expectations.every((expectation, index) => isMet(expectation.state, seen[index]))) {
-      if (metSince !== undefined && started - metSince >= HOLD_MS) return seen;
-      metSince ??= Date.now();
-    } else {
-      if (Date.now() >= deadline) return seen;
-      metSince = undefined;
-    }
-    await sleep(POLL_MS);
-  }
+type Group = { observed: Observed[]; stability: Settled<unknown>['stability'] };
+
+/** Reads the group together until it held, or its time ran out. */
+async function check(page: Page, expectations: Expectation[], timeoutMs: number): Promise<Group> {
+  const { stability, last } = await settle(
+    () => Promise.all(expectations.map((expectation) => observe(page, expectation))),
+    (seen) => expectations.every((expectation, index) => isMet(expectation.state, seen[index])),
+    timeoutMs
+  );
+  return { stability, observed: last ?? expectations.map(() => 'unreadable') };
 }
 
 /** Performs the steps in order and returns how many completed. */
@@ -269,6 +276,9 @@ async function perform(page: Page, steps: Step[], timeout: number): Promise<numb
   }
   return steps.length;
 }
+
+/** A copy: a held request can still end while the browser closes. */
+const snapshot = (evidence: FaultEvidence): FaultEvidence => structuredClone(evidence);
 
 export async function runFaultScenario(args: FaultScenarioArgs): Promise<FaultEvidence> {
   const injector = new FaultInjector(args.fault, new URL(args.url).origin);
@@ -286,29 +296,28 @@ export async function runFaultScenario(args: FaultScenarioArgs): Promise<FaultEv
       page.on('pageerror', () => (evidence.notes.pageErrors += 1));
       try {
         if (response) evidence.page.httpStatus = response.status();
-        if (!response?.ok()) return { ...evidence, stopped: 'page_not_served' as const };
+        if (!response?.ok()) return snapshot({ ...evidence, stopped: 'page_not_served' as const });
 
         evidence.stepsCompleted = await perform(page, args.steps, args.timeoutMs);
-        if (evidence.stepsCompleted < args.steps.length) return { ...evidence, stopped: 'step_failed' as const };
+        if (evidence.stepsCompleted < args.steps.length) return snapshot({ ...evidence, stopped: 'step_failed' as const });
         if (!(await injector.waitForInjection(args.timeoutMs + (args.fault.delayMs ?? 0)))) {
-          return { ...evidence, stopped: 'no_match' as const };
+          return snapshot({ ...evidence, stopped: 'no_match' as const });
         }
-        evidence.observed = await settle(page, args.expect, args.timeoutMs);
+        Object.assign(evidence, await check(page, args.expect, args.timeoutMs));
         evidence.notes.noText = await page
           .locator('body')
           .innerText({ timeout: READ_TIMEOUT_MS })
           .then((text) => text.trim() === '', () => false);
 
         // Recovering from a state that was not the declared one proves nothing.
-        const met = args.expect.every((expectation, index) => isMet(expectation.state, evidence.observed[index]));
-        if (!args.recovery || !met) return evidence;
+        if (!args.recovery || evidence.stability !== 'held') return snapshot(evidence);
         injector.lift();
         evidence.recovery = { stepsCompleted: await perform(page, args.recovery.steps, args.timeoutMs), observed: [] };
         if (evidence.recovery.stepsCompleted < args.recovery.steps.length) {
-          return { ...evidence, stopped: 'recovery_step_failed' as const };
+          return snapshot({ ...evidence, stopped: 'recovery_step_failed' as const });
         }
-        evidence.recovery.observed = await settle(page, args.recovery.expect, args.timeoutMs);
-        return evidence;
+        Object.assign(evidence.recovery, await check(page, args.recovery.expect, args.timeoutMs));
+        return snapshot(evidence);
       } finally {
         injector.close();
       }

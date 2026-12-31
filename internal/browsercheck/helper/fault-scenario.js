@@ -1,17 +1,29 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.FaultInjector = exports.HOLD_MS = void 0;
+exports.FaultInjector = void 0;
+exports.sampleUrl = sampleUrl;
 exports.isMet = isMet;
 exports.runFaultScenario = runFaultScenario;
 const common_1 = require("./common");
 const network_policy_1 = require("./network-policy");
 const redact_1 = require("./redact");
-/** Expectations must hold together this long, so a state the page is about to leave does not count. */
-exports.HOLD_MS = 500;
-const POLL_MS = 50;
+const settle_1 = require("./settle");
 const READ_TIMEOUT_MS = 1_000;
 const MAX_SAMPLES = 20;
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const MAX_URL_LENGTH = 512;
+/** What a sample can say about a request; Go accepts no other. A type not listed here is reported as other. */
+const RESOURCE_TYPES = new Set([
+    'stylesheet', 'image', 'media', 'font', 'script', 'texttrack', 'xhr', 'fetch', 'eventsource', 'manifest', 'beacon', 'ping', 'cspreport', 'other',
+]);
+/**
+ * The URL of a request without its query and credentials. Go derives the same
+ * text from the declared fault (internal/faults/sample.go) and refuses another;
+ * testdata/faults/sample-urls.json holds both to it.
+ */
+function sampleUrl(raw) {
+    const url = (0, network_policy_1.safeUrlForDisplay)(raw).replace(/(\/array\/)[^/\s'"`<>]+(?=\/config\b)/g, '$1[REDACTED]');
+    return (0, redact_1.redactSensitiveText)(url).slice(0, MAX_URL_LENGTH);
+}
 /** Injects one fault into the requests that match it, after the network policy permitted them. */
 class FaultInjector {
     fault;
@@ -34,8 +46,8 @@ class FaultInjector {
         this.requests.matched += 1;
         const sample = {
             method: request.method(),
-            url: (0, redact_1.redactSensitiveText)((0, network_policy_1.safeUrlForDisplay)(request.url())).slice(0, 512),
-            resourceType: request.resourceType(),
+            url: sampleUrl(request.url()),
+            resourceType: RESOURCE_TYPES.has(request.resourceType()) ? request.resourceType() : 'other',
             outcome: 'unfinished',
         };
         if (this.requests.samples.length < MAX_SAMPLES)
@@ -189,27 +201,10 @@ function isMet(state, observed) {
         return observed === 'matches';
     return observed === state;
 }
-/** Reads until every expectation has held for HOLD_MS, or one does not hold at the deadline. */
-async function settle(page, expectations, timeoutMs) {
-    const deadline = Date.now() + timeoutMs;
-    let metSince;
-    for (;;) {
-        const started = Date.now();
-        const seen = [];
-        for (const expectation of expectations)
-            seen.push(await observe(page, expectation));
-        if (expectations.every((expectation, index) => isMet(expectation.state, seen[index]))) {
-            if (metSince !== undefined && started - metSince >= exports.HOLD_MS)
-                return seen;
-            metSince ??= Date.now();
-        }
-        else {
-            if (Date.now() >= deadline)
-                return seen;
-            metSince = undefined;
-        }
-        await sleep(POLL_MS);
-    }
+/** Reads the group together until it held, or its time ran out. */
+async function check(page, expectations, timeoutMs) {
+    const { stability, last } = await (0, settle_1.settle)(() => Promise.all(expectations.map((expectation) => observe(page, expectation))), (seen) => expectations.every((expectation, index) => isMet(expectation.state, seen[index])), timeoutMs);
+    return { stability, observed: last ?? expectations.map(() => 'unreadable') };
 }
 /** Performs the steps in order and returns how many completed. */
 async function perform(page, steps, timeout) {
@@ -227,6 +222,8 @@ async function perform(page, steps, timeout) {
     }
     return steps.length;
 }
+/** A copy: a held request can still end while the browser closes. */
+const snapshot = (evidence) => structuredClone(evidence);
 async function runFaultScenario(args) {
     const injector = new FaultInjector(args.fault, new URL(args.url).origin);
     const evidence = {
@@ -243,29 +240,28 @@ async function runFaultScenario(args) {
             if (response)
                 evidence.page.httpStatus = response.status();
             if (!response?.ok())
-                return { ...evidence, stopped: 'page_not_served' };
+                return snapshot({ ...evidence, stopped: 'page_not_served' });
             evidence.stepsCompleted = await perform(page, args.steps, args.timeoutMs);
             if (evidence.stepsCompleted < args.steps.length)
-                return { ...evidence, stopped: 'step_failed' };
+                return snapshot({ ...evidence, stopped: 'step_failed' });
             if (!(await injector.waitForInjection(args.timeoutMs + (args.fault.delayMs ?? 0)))) {
-                return { ...evidence, stopped: 'no_match' };
+                return snapshot({ ...evidence, stopped: 'no_match' });
             }
-            evidence.observed = await settle(page, args.expect, args.timeoutMs);
+            Object.assign(evidence, await check(page, args.expect, args.timeoutMs));
             evidence.notes.noText = await page
                 .locator('body')
                 .innerText({ timeout: READ_TIMEOUT_MS })
                 .then((text) => text.trim() === '', () => false);
             // Recovering from a state that was not the declared one proves nothing.
-            const met = args.expect.every((expectation, index) => isMet(expectation.state, evidence.observed[index]));
-            if (!args.recovery || !met)
-                return evidence;
+            if (!args.recovery || evidence.stability !== 'held')
+                return snapshot(evidence);
             injector.lift();
             evidence.recovery = { stepsCompleted: await perform(page, args.recovery.steps, args.timeoutMs), observed: [] };
             if (evidence.recovery.stepsCompleted < args.recovery.steps.length) {
-                return { ...evidence, stopped: 'recovery_step_failed' };
+                return snapshot({ ...evidence, stopped: 'recovery_step_failed' });
             }
-            evidence.recovery.observed = await settle(page, args.recovery.expect, args.timeoutMs);
-            return evidence;
+            Object.assign(evidence.recovery, await check(page, args.recovery.expect, args.timeoutMs));
+            return snapshot(evidence);
         }
         finally {
             injector.close();

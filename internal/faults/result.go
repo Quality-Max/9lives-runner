@@ -6,11 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"reflect"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/Quality-Max/9lives-runner/internal/report/plain"
 	"github.com/Quality-Max/9lives-runner/internal/report/scanresult"
+	"github.com/Quality-Max/9lives-runner/internal/strictjson"
 )
 
 // ResultVersion is the version of the result document.
@@ -72,7 +75,21 @@ type RequestOutcome string
 
 // RequestOutcomes is the closed value set: the fault was applied, "times" was
 // used up, the fault was lifted for the recovery, or the scenario ended first.
-var RequestOutcomes = []RequestOutcome{"injected", "passed_through", "after_lift", "unfinished"}
+var RequestOutcomes = []RequestOutcome{injected, passedThrough, afterLift, unfinished}
+
+const (
+	injected      RequestOutcome = "injected"
+	passedThrough RequestOutcome = "passed_through"
+	afterLift     RequestOutcome = "after_lift"
+	unfinished    RequestOutcome = "unfinished"
+)
+
+// ResourceType is what the browser requested the URL for.
+type ResourceType string
+
+// ResourceTypes is the closed value set. Documents never match a fault, and
+// the helper reports a type that is not listed as "other".
+var ResourceTypes = []ResourceType{"stylesheet", "image", "media", "font", "script", "texttrack", "xhr", "fetch", "eventsource", "manifest", "beacon", "ping", "cspreport", "other"}
 
 // Document is the result of one `9l faults` command.
 type Document struct {
@@ -138,7 +155,7 @@ type Requests struct {
 type Request struct {
 	Method       string         `json:"method"`
 	URL          string         `json:"url"`
-	ResourceType string         `json:"resourceType"`
+	ResourceType ResourceType   `json:"resourceType"`
 	Outcome      RequestOutcome `json:"outcome"`
 }
 
@@ -160,32 +177,73 @@ func (j Judged) describe() string {
 // evidence is what the browser helper reports for one scenario.
 type evidence struct {
 	Page struct {
-		HTTPStatus *int `json:"httpStatus"`
+		HTTPStatus *int `json:"httpStatus,omitempty"`
 	} `json:"page"`
-	Stopped        string     `json:"stopped"`
+	Stopped        string     `json:"stopped,omitempty"`
 	StepsCompleted int        `json:"stepsCompleted"`
 	Requests       Requests   `json:"requests"`
 	Observed       []Observed `json:"observed"`
+	Stability      stability  `json:"stability,omitempty"`
 	Recovery       *struct {
 		StepsCompleted int        `json:"stepsCompleted"`
 		Observed       []Observed `json:"observed"`
-	} `json:"recovery"`
+		Stability      stability  `json:"stability,omitempty"`
+	} `json:"recovery,omitempty"`
 	Notes struct {
 		PageErrors int  `json:"pageErrors"`
 		NoText     bool `json:"noText"`
 	} `json:"notes"`
 }
 
-const maxSamples = 20
+// stability says how reading a group of expectations ended; see settle.ts.
+type stability string
+
+const (
+	held         stability = "held"
+	notMet       stability = "unmet"
+	undetermined stability = "undetermined"
+)
+
+// readEvidence decodes one helper result. It has to be exactly what the type
+// above encodes to: a member that is missing, unknown, repeated, null or
+// spelled in another case is refused, as is anything after the value.
+func readEvidence(raw json.RawMessage) (evidence, error) {
+	var seen evidence
+	strict := json.NewDecoder(bytes.NewReader(raw))
+	if !utf8.Valid(raw) || strictjson.Value(strict) != nil {
+		return evidence{}, errEvidence
+	}
+	if _, err := strict.Token(); err != io.EOF || json.Unmarshal(raw, &seen) != nil {
+		return evidence{}, errEvidence
+	}
+	encoded, err := json.Marshal(seen)
+	if err != nil {
+		return evidence{}, errEvidence
+	}
+	var got, want any
+	if json.Unmarshal(raw, &got) != nil || json.Unmarshal(encoded, &want) != nil || !reflect.DeepEqual(got, want) {
+		return evidence{}, errEvidence
+	}
+	return seen, nil
+}
+
+// Check is a scenario on the application's origin.
+type Check struct {
+	Scenario
+	Origin string
+}
+
+// On ties a scenario to the canonical origin it runs against.
+func (s Scenario) On(origin string) Check { return Check{s, origin} }
 
 // Args are the helper's arguments for one scenario.
-func (s Scenario) Args(origin string, viewport scanresult.Viewport, allowPrivateNetwork bool) map[string]any {
+func (s Check) Args(viewport scanresult.Viewport, allowPrivateNetwork bool) map[string]any {
 	steps := s.Steps
 	if steps == nil {
 		steps = []Step{}
 	}
 	args := map[string]any{
-		"url": origin + s.Page, "viewport": viewport, "allowPrivateNetwork": allowPrivateNetwork,
+		"url": s.Origin + s.Page, "viewport": viewport, "allowPrivateNetwork": allowPrivateNetwork,
 		"fault": s.Fault, "steps": steps, "expect": s.Expect, "timeoutMs": s.timeoutMS(),
 	}
 	if s.Recovery != nil {
@@ -226,14 +284,9 @@ var errEvidence = errors.New("the browser check returned evidence that does not 
 // the fault was applied to and every declared expectation met. FAIL needs the
 // same request and an expectation that was read and not met. Everything else,
 // also evidence that contradicts itself, is INCOMPLETE.
-func (s Scenario) Judge(raw json.RawMessage) Result {
-	var seen evidence
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if decoder.Decode(&seen) != nil {
-		return s.Incomplete(errEvidence.Error())
-	}
-	if _, err := decoder.Token(); err != io.EOF || !s.consistent(seen) {
+func (s Check) Judge(raw json.RawMessage) Result {
+	seen, err := readEvidence(raw)
+	if err != nil || !s.consistent(seen) {
 		return s.Incomplete(errEvidence.Error())
 	}
 
@@ -241,11 +294,8 @@ func (s Scenario) Judge(raw json.RawMessage) Result {
 	result.Coverage.HTTPStatus = seen.Page.HTTPStatus
 	result.Coverage.StepsCompleted = seen.StepsCompleted
 	result.Requests = seen.Requests
-	if result.Requests.Samples == nil {
-		result.Requests.Samples = []Request{}
-	}
 	for index, sample := range result.Requests.Samples {
-		result.Requests.Samples[index].URL = plain.OneLine(sample.URL, 512)
+		result.Requests.Samples[index].URL = plain.OneLine(sample.URL, maxURLBytes)
 	}
 	observed := seen.Observed
 	if seen.Recovery != nil {
@@ -257,6 +307,9 @@ func (s Scenario) Judge(raw json.RawMessage) Result {
 		judged := &result.Expectations[index]
 		judged.Observed = observed[index]
 		met, notMet := judged.State.possible()
+		if judged.Recovery && seen.Recovery.Stability == undetermined || !judged.Recovery && seen.Stability == undetermined {
+			continue // Read, but not long enough to say more.
+		}
 		switch {
 		case slices.Contains(met, judged.Observed):
 			judged.Status = Met
@@ -269,6 +322,12 @@ func (s Scenario) Judge(raw json.RawMessage) Result {
 		if judged.Status != Unknown {
 			result.Coverage.ExpectationsDetermined++
 		}
+	}
+	if seen.Stability == undetermined {
+		unknown = append(unknown, s.unsettled(false))
+	}
+	if seen.Recovery != nil && seen.Recovery.Stability == undetermined {
+		unknown = append(unknown, s.unsettled(true))
 	}
 	if seen.Notes.PageErrors > 0 {
 		result.Observations = append(result.Observations, fmt.Sprintf("the page threw %d uncaught error(s) after it loaded", seen.Notes.PageErrors))
@@ -302,6 +361,10 @@ func (s Scenario) Judge(raw json.RawMessage) Result {
 	return result
 }
 
+func (s Scenario) unsettled(recovery bool) string {
+	return fmt.Sprintf("%sthe expectations could not be determined within %d ms: they were not seen to hold together for %d ms, nor to be unmet at the end", during(recovery), s.timeoutMS(), holdMS)
+}
+
 func during(recovery bool) string {
 	if recovery {
 		return "after the fault was lifted, "
@@ -316,25 +379,17 @@ func stepReason(noun string, steps []Step, completed int) string {
 
 // consistent reports whether the evidence describes this scenario and does not
 // contradict itself. A list that is short, long or absent is not evidence.
-func (s Scenario) consistent(seen evidence) bool {
+func (s Check) consistent(seen evidence) bool {
 	counts := seen.Requests
 	for _, count := range []int{counts.Matched, counts.Injected, counts.PassedThrough, counts.AfterLift, seen.StepsCompleted, seen.Notes.PageErrors} {
 		if count < 0 {
 			return false
 		}
 	}
-	if counts.Injected+counts.PassedThrough+counts.AfterLift > counts.Matched || len(counts.Samples) != min(counts.Matched, maxSamples) {
+	if !s.accounted(counts) || !fits(seen.Observed, seen.Stability, s.Expect) {
 		return false
 	}
-	if s.Fault.Times != nil && counts.Injected > *s.Fault.Times {
-		return false
-	}
-	for _, sample := range counts.Samples {
-		if sample.Method != s.Fault.Method || !slices.Contains(RequestOutcomes, sample.Outcome) {
-			return false
-		}
-	}
-	if !fits(seen.Observed, s.Expect) {
+	if status := seen.Page.HTTPStatus; status != nil && (*status < 100 || *status > 599) {
 		return false
 	}
 	served := seen.Page.HTTPStatus != nil && *seen.Page.HTTPStatus >= 200 && *seen.Page.HTTPStatus < 300
@@ -355,18 +410,13 @@ func (s Scenario) consistent(seen evidence) bool {
 	}
 	// The recovery is tried exactly when it was declared and the page first
 	// showed everything it had to.
-	met := true
-	for index, each := range s.Expect {
-		reached, _ := each.State.possible()
-		met = met && slices.Contains(reached, seen.Observed[index])
-	}
-	if (seen.Recovery != nil) != (s.Recovery != nil && met) || (seen.Recovery == nil && counts.AfterLift > 0) {
+	if (seen.Recovery != nil) != (s.Recovery != nil && seen.Stability == held) || (seen.Recovery == nil && counts.AfterLift > 0) {
 		return false
 	}
 	if seen.Recovery == nil {
 		return seen.Stopped == ""
 	}
-	if !fits(seen.Recovery.Observed, s.Recovery.Expect) || seen.Recovery.StepsCompleted < 0 {
+	if !fits(seen.Recovery.Observed, seen.Recovery.Stability, s.Recovery.Expect) || seen.Recovery.StepsCompleted < 0 {
 		return false
 	}
 	if seen.Stopped == "" {
@@ -375,21 +425,24 @@ func (s Scenario) consistent(seen evidence) bool {
 	return len(seen.Recovery.Observed) == 0 && seen.Recovery.StepsCompleted < len(s.Recovery.Steps)
 }
 
-// fits reports whether every expectation was read, or none was.
-func fits(observed []Observed, expectations []Expectation) bool {
+// fits reports whether every expectation was read, or none was, and the reads
+// agree with how the group ended.
+func fits(observed []Observed, ended stability, expectations []Expectation) bool {
 	if len(observed) == 0 {
-		return true
+		return ended == ""
 	}
 	if len(observed) != len(expectations) {
 		return false
 	}
+	all := true
 	for index, each := range expectations {
 		met, unmet := each.State.possible()
+		all = all && slices.Contains(met, observed[index])
 		if !slices.Contains(slices.Concat(met, unmet, []Observed{Ambiguous, Unreadable}), observed[index]) {
 			return false
 		}
 	}
-	return true
+	return ended == undetermined || ended == held && all || ended == notMet && !all
 }
 
 // NewDocument combines the scenario results. One failed scenario fails the
@@ -399,7 +452,7 @@ func NewDocument(tool scanresult.Tool, origin string, viewport scanresult.Viewpo
 		Summary: Summary{Declared: len(results)},
 		Limitations: []string{
 			"each scenario ran once in Chromium, with the declared fault only; other requests, faults and pages were not tried",
-			"expectations had to hold together for 500 ms; what the page did later was not observed",
+			"expectations had to hold together for 500 ms in reads at most 250 ms apart; shorter changes between reads and later ones were not observed",
 			"document loads, and requests reached through a redirect, never receive a fault",
 		}}
 	for _, result := range results {

@@ -2,6 +2,7 @@ package faults
 
 import (
 	"bytes"
+	_ "embed"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -9,9 +10,35 @@ import (
 	"github.com/Quality-Max/9lives-runner/internal/report/scanresult"
 )
 
-// holdMS is how long expectations must hold together, as HOLD_MS in
-// packages/browser-checks/src/fault-scenario.ts.
+// holdMS is how long expectations must hold together, as HOLD_MS in settle.ts.
 const holdMS = 500
+
+// settleSource is packages/browser-checks/src/settle.ts, copied and compared by
+// scripts/bundle-browser-checks.cjs: a reproduction settles as the helper does.
+//
+//go:embed settle.ts
+var settleSource string
+
+// checkSource fails with the unmet assertion itself. A group that could not be
+// determined fails too, and says so.
+const checkSource = `
+type Expectation = () => Promise<void>;
+
+async function check(expectations: Expectation[], timeoutMs: number) {
+  const { stability, last } = await settle(
+    async () => (await Promise.allSettled(expectations.map((each) => each()))).find((each) => each.status === 'rejected'),
+    (failed) => failed === undefined,
+    timeoutMs
+  );
+  if (stability === 'unmet') throw last?.reason;
+  expect(stability, ` + "`the expectations hold together for ${HOLD_MS} ms within ${timeoutMs} ms`" + `).toBe('held');
+}
+
+const collapse = (text: string | null) => (text ?? '').replace(/\s+/g, ' ').trim();
+`
+
+// loadMS bounds the page load and what Playwright does around a test.
+const loadMS = 60_000
 
 // Repro writes an ordinary Playwright spec with one test per scenario: the same
 // fault, steps and expectations, and the same demand that the fault reached a
@@ -23,8 +50,9 @@ func Repro(origin string, viewport scanresult.Viewport, scenarios []Scenario) st
 // Written by 9l faults from the failed scenarios. Each test passes once the
 // application recovers as declared; do not weaken an expectation to get there.
 test.use({ serviceWorkers: 'block', viewport: { width: %d, height: %d } });
-test.setTimeout(180_000);
+
 `, viewport.Width, viewport.Height)
+	out.WriteString(strings.ReplaceAll(settleSource, "export ", "") + checkSource)
 	for _, scenario := range scenarios {
 		out.WriteString("\n" + scenario.repro(origin))
 	}
@@ -36,6 +64,15 @@ func (s Scenario) repro(origin string) string {
 	var out strings.Builder
 	line := func(format string, args ...any) { fmt.Fprintf(&out, "  "+format+"\n", args...) }
 	fmt.Fprintf(&out, "test(%s, async ({ page }) => {\n", quote(s.Name))
+	wait := timeout
+	if s.Fault.DelayMS != nil {
+		wait += *s.Fault.DelayMS
+	}
+	budget := loadMS + wait + (len(s.Steps)+1)*timeout
+	if s.Recovery != nil {
+		budget += (len(s.Recovery.Steps) + 1) * timeout
+	}
+	line("test.setTimeout(%d);", budget)
 	line("let started = 0;")
 	line("let injected = 0;")
 	if s.Recovery != nil {
@@ -75,7 +112,10 @@ func (s Scenario) repro(origin string) string {
 	case Abort:
 		line("  await route.abort('failed');")
 	case Delay:
-		line("  await new Promise((resolve) => setTimeout(resolve, %d));", *s.Fault.DelayMS)
+		line("  await Promise.race([")
+		line("    new Promise((resolve) => setTimeout(resolve, %d)),", *s.Fault.DelayMS)
+		line("    new Promise<void>((resolve) => page.on('requestfailed', (failed) => failed === request && resolve())),")
+		line("  ]);")
 		line("  await route.continue().catch(() => undefined); // The page may have given up.")
 	}
 	line("  injected += 1;")
@@ -91,32 +131,26 @@ func (s Scenario) repro(origin string) string {
 			}
 		}
 	}
-	// Checked twice: a state the page is about to leave does not count.
-	expectations := func(name string, expectations []Expectation) {
-		line("const %s = async (timeout: number) => {", name)
+	expectations := func(expectations []Expectation) {
+		line("await check([")
 		for _, each := range expectations {
+			line("  async () => {")
 			for _, assertion := range each.assertions() {
-				line("  %s", assertion)
+				line("    %s", assertion)
 			}
+			line("  },")
 		}
-		line("};")
-		line("await %s(%d);", name, timeout)
-		line("await page.waitForTimeout(%d);", holdMS)
-		line("await %s(250);", name)
+		line("], %d);", timeout)
 	}
 	steps(s.Steps)
-	wait := timeout
-	if s.Fault.DelayMS != nil {
-		wait += *s.Fault.DelayMS
-	}
 	line("await expect.poll(() => injected, { message: 'a request received the fault', timeout: %d }).toBeGreaterThan(0);", wait)
 	line("")
-	expectations("showsTheFailure", s.Expect)
+	expectations(s.Expect)
 	if s.Recovery != nil {
 		line("")
 		line("lifted = true;")
 		steps(s.Recovery.Steps)
-		expectations("recovers", s.Recovery.Expect)
+		expectations(s.Recovery.Expect)
 		line("expect(afterLift, 'the recovery sent the request again').toBeGreaterThan(0);")
 	}
 	out.WriteString("});\n")
@@ -137,21 +171,24 @@ func (t Target) locator() string {
 	return fmt.Sprintf("page.getByText(%s, { exact: true })", quote(t.Text))
 }
 
+// assertions read the page once each, as the helper does: a waiting assertion
+// would hide a state that comes and goes. The message never holds a value.
 func (e Expectation) assertions() []string {
 	locator := e.Target.locator()
+	about := func(what string) string { return quote(e.Target.String() + " " + what) }
 	if e.State == Hidden {
-		return []string{fmt.Sprintf("await expect(%s.filter({ visible: true })).toHaveCount(0, { timeout });", locator)}
+		return []string{fmt.Sprintf("expect(await %s.filter({ visible: true }).count(), %s).toBe(0);", locator, about("is hidden"))}
 	}
-	assertions := []string{fmt.Sprintf("await expect(%s).toBeVisible({ timeout });", locator)}
+	assertions := []string{fmt.Sprintf("expect(await %s.isVisible(), %s).toBe(true);", locator, about("is visible"))}
 	switch e.State {
 	case Enabled:
-		assertions = append(assertions, fmt.Sprintf("await expect(%s).toBeEnabled({ timeout });", locator))
+		assertions = append(assertions, fmt.Sprintf("expect(await %s.isEnabled({ timeout: 1000 }), %s).toBe(true);", locator, about("is enabled")))
 	case Disabled:
-		assertions = append(assertions, fmt.Sprintf("await expect(%s).toBeDisabled({ timeout });", locator))
+		assertions = append(assertions, fmt.Sprintf("expect(await %s.isEnabled({ timeout: 1000 }), %s).toBe(false);", locator, about("is disabled")))
 	case Value:
-		assertions = append(assertions, fmt.Sprintf("await expect(%s).toHaveValue(%s, { timeout });", locator, quote(*e.Value)))
+		assertions = append(assertions, fmt.Sprintf("expect(await %s.inputValue({ timeout: 1000 }), %s).toBe(%s);", locator, about("has the declared value"), quote(*e.Value)))
 	case Text:
-		assertions = append(assertions, fmt.Sprintf("await expect(%s).toContainText(%s, { timeout });", locator, quote(*e.Value)))
+		assertions = append(assertions, fmt.Sprintf("expect(collapse(await %s.textContent({ timeout: 1000 })), %s).toContain(collapse(%s));", locator, about("contains the declared text"), quote(*e.Value)))
 	}
 	return assertions
 }

@@ -137,6 +137,22 @@
           "type": "string"
         },
         "resourceType": {
+          "enum": [
+            "stylesheet",
+            "image",
+            "media",
+            "font",
+            "script",
+            "texttrack",
+            "xhr",
+            "fetch",
+            "eventsource",
+            "manifest",
+            "beacon",
+            "ping",
+            "cspreport",
+            "other"
+          ],
           "type": "string"
         },
         "url": {

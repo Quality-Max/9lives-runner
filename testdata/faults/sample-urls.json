@@ -1,0 +1,12 @@
+[
+  {"url": "http://localhost/api/orders?token=abc", "sample": "http://localhost/api/orders", "accepts": ["/api/*", "/api/orders*", "/*"], "refuses": ["/api", "/api/order", "/apis*", "/api/orders/*", "/API/*"]},
+  {"url": "http://localhost/api/@me;v=1/%C3%A9(1)", "sample": "http://localhost/api/@me;v=1/%C3%A9(1)", "accepts": ["/api/@*"], "refuses": ["/api/me*"]},
+  {"url": "http://localhost/array/phc_live/config.js", "sample": "http://localhost/array/[REDACTED]/config.js", "accepts": ["/array/*", "/array/phc*", "/array/phc_live/con*"], "refuses": ["/arr", "/array/phc_live/other*", "/api/*"]},
+  {"url": "http://localhost/array/stub/config", "sample": "http://localhost/array/[REDACTED]/config", "accepts": ["/array/stub/*"], "refuses": []},
+  {"url": "http://localhost/reset/token=abc/next", "sample": "http://localhost/reset/token=[REDACTED]", "accepts": ["/reset/*", "/reset/token=ab*", "/reset/token=abc/n*"], "refuses": ["/reset/tokens*", "/other/*"]},
+  {"url": "http://localhost/a;api_key=k1&page=2", "sample": "http://localhost/a;api_key=[REDACTED]&page=2", "accepts": ["/a;api_key=k1&pa*"], "refuses": ["/a;api_key=k1&size*"]},
+  {"url": "http://localhost/s/eyJhbGciOi.eyJzdWIiOi.c2lnbmF0/x", "sample": "http://localhost/s/[REDACTED]/x", "accepts": ["/s/*", "/s/eyJhbG*", "/s/eyJhbGciOi.eyJzdWIiOi.c2lnbmF0/*"], "refuses": ["/s/abc*", "/s/eyJhbGciOi.eyJzdWIiOi.c2lnbmF0/y*"]},
+  {"url": "http://localhost/proxy/http://user:pw@host/x", "sample": "http://localhost/proxy/http://[REDACTED]@host/x", "accepts": ["/proxy/*", "/proxy/http://us*"], "refuses": ["/proxy/https*"]},
+  {"url": "http://localhost/files/LONG", "sample": "http://localhost/files/LONG", "accepts": ["/files/*", "/files/LONG*"], "refuses": ["/files/b*"]},
+  {"url": "http://localhost/files/token=LONG/LONG", "sample": "http://localhost/files/token=[REDACTED]", "accepts": ["/files/token=LONG*"], "refuses": []}
+]
