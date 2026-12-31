@@ -362,9 +362,13 @@ func TestPublishedSchemasAndDigestsWithPython(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A Windows pipe can default to a legacy code page. Exercise that case
+	// everywhere with the non-ASCII fixture name in kitInputs. The wire
+	// format is UTF-8 regardless of the console's encoding.
+	t.Setenv("PYTHONIOENCODING", "cp1252")
 	command := exec.Command(python, "-c", `import hashlib,json,sys,jsonschema
 from pathlib import Path
-data=json.load(sys.stdin)
+data=json.load(sys.stdin.buffer)
 for s in data["samples"]:
     schema=json.loads((Path(sys.argv[1])/"docs/contracts"/(s["Schema"]+".schema.json")).read_text(encoding="utf-8"))
     jsonschema.Draft202012Validator.check_schema(schema)
