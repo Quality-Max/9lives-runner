@@ -50,7 +50,8 @@ func incompleteScan(policy scanPolicy, required []string, reason string) scanDec
 }
 
 // decideScan judges one helper result. required are the requested checks;
-// linksExcluded says the caller set --max-links 0.
+// linksExcluded says the caller set --max-links 0, or has a session and did
+// not name links.
 //
 // Evidence that contradicts itself or the request is INCOMPLETE and not usable
 // at all. A page that was not served is INCOMPLETE whatever was found, because

@@ -347,3 +347,39 @@ test('the proxy tunnels CONNECT only to a destination the policy permits when it
   assert.equal((await connectViaProxy(t, none.port, 'localhost:443')).status, 502);
   assert.equal((await connectViaProxy(t, none.port, 'localhost')).status, 403);
 });
+
+// Several cookies a browser may hold for one site exceed Node's default 16 KiB.
+test('the proxy forwards many cookies and large response headers, within a bound', async (t) => {
+  const cookies = Array.from({ length: 12 }, (_, index) => `c${index}=${'v'.repeat(3_800)}`);
+  const seen = [];
+  const srv = http.createServer({ maxHeaderSize: 4 << 20 }, (req, res) => {
+    seen.push(req.headers.cookie);
+    res.writeHead(200, { 'set-cookie': cookies });
+    res.end('ok');
+  });
+  await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
+  t.after(() => {
+    srv.closeAllConnections();
+    return new Promise((resolve) => srv.close(resolve));
+  });
+  const origin = `http://localhost:${srv.address().port}`;
+  const { port } = await proxy(t, { allowPrivateNetwork: true, privateNetworkOrigin: origin, lookup: loopbackResolver });
+  const send = (cookie) => new Promise((resolve, reject) => {
+    const request = http.request({ host: '127.0.0.1', port, path: `${origin}/`, headers: { host: new URL(origin).host, cookie }, maxHeaderSize: 4 << 20 }, (response) => {
+      response.resume();
+      response.on('end', () => resolve(response));
+    });
+    request.on('error', reject);
+    request.end();
+  });
+
+  const cookie = cookies.join('; ');
+  const response = await send(cookie);
+  assert.equal(response.statusCode, 200);
+  assert.deepEqual(response.headers['set-cookie'], cookies);
+  assert.deepEqual(seen, [cookie], 'every cookie arrived unchanged');
+
+  // Control: the limit is raised, not removed. The destination would accept this one.
+  await assert.rejects(send('x'.repeat((1 << 20) + 1024)), /socket hang up|ECONNRESET|EPIPE/);
+  assert.equal(seen.length, 1, 'an oversized request never reached the destination');
+});

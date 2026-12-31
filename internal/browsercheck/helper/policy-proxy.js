@@ -8,6 +8,12 @@ const node_http_1 = __importDefault(require("node:http"));
 const node_net_1 = __importDefault(require("node:net"));
 const network_policy_1 = require("./network-policy");
 const CONNECT_TIMEOUT_MS = 30_000;
+// Node refuses more than 16 KiB of headers by default, which several valid
+// cookies together exceed. Chromium keeps up to 180 cookies of 4 KiB for a
+// site, about 720 KiB, and accepts 256 KiB of response headers. HTTPS is
+// tunnelled and not parsed here.
+const MAX_REQUEST_HEADER_BYTES = 1 << 20;
+const MAX_RESPONSE_HEADER_BYTES = 256 << 10;
 // Hop-by-hop headers (RFC 9110 section 7.6.1) and the proxy's own; never forwarded.
 const HOP_BY_HOP = new Set([
     'connection',
@@ -30,7 +36,7 @@ async function startPolicyProxy(policy) {
     // Connections to origins are reused only for the same host and port, which
     // passed the same policy when the socket connected.
     const agent = new node_http_1.default.Agent({ keepAlive: true });
-    const server = node_http_1.default.createServer((request, response) => {
+    const server = node_http_1.default.createServer({ maxHeaderSize: MAX_REQUEST_HEADER_BYTES }, (request, response) => {
         void forward(request, response, policy, agent);
     });
     server.on('connection', (socket) => track(socket));
@@ -89,6 +95,7 @@ async function forward(request, response, policy, agent) {
         method: request.method,
         headers: endToEndRawHeaders(request.headers, request.rawHeaders),
         agent,
+        maxHeaderSize: MAX_RESPONSE_HEADER_BYTES,
         lookup: (0, network_policy_1.pinnedLookup)(url, policy),
     });
     upstream.on('error', fail);

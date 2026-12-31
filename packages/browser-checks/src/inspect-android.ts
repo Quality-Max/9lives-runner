@@ -11,7 +11,7 @@
 // all nodes, not only the tappable ones.
 import { spawn } from 'node:child_process';
 import { androidDefaults, androidToolPaths } from './android-env';
-import { countTestIds, rankControls, renderScreenInspectReport, shortLabel, testabilityOf, type ScreenControl, type ScreenResult } from './inspect-screen';
+import { boundedTimeout, countTestIds, rankControls, renderScreenInspectReport, shortLabel, testabilityOf, type ScreenControl, type ScreenResult } from './inspect-screen';
 export type { NativeStability } from './inspect-screen';
 
 export type InspectAndroidArgs = {
@@ -108,8 +108,23 @@ export function inspectAndroidHierarchy(xml: string, options: { package?: string
   const all = parseUiHierarchy(xml);
   const nodes = options.package ? all.filter((node) => node.package === options.package) : all;
   const packages = [...new Set(all.map((node) => node.package).filter(Boolean))].sort();
-  const count = (predicate: (node: AndroidNode) => boolean, pkg: string) =>
-    nodes.reduce((total, node) => total + (node.package === pkg && predicate(node) ? 1 : 0), 0);
+  // How many nodes carry each handle, counted once: a scan per control would
+  // grow with the square of the screen.
+  const tally = new Map<string, number>();
+  const count = (pkg: string, matcher: string, value: string, className?: string) =>
+    tally.get(JSON.stringify([pkg, matcher, value, className])) ?? 0;
+  for (const node of nodes) {
+    const add = (matcher: string, value: string | undefined, className?: string) => {
+      if (!value || value.length > maxAliasValue) return;
+      const key = JSON.stringify([node.package, matcher, value, className]);
+      tally.set(key, (tally.get(key) ?? 0) + 1);
+    };
+    add('testId', testIdOf(node));
+    for (const [matcher, value] of [['text', node.text], ['accessibilityId', node.description], ['hint', node.hint]]) {
+      add(matcher, value);
+      add(matcher, value, node.className);
+    }
+  }
 
   const children = all.map(() => [] as number[]);
   all.forEach((node, index) => { if (node.parent >= 0) children[node.parent].push(index); });
@@ -136,7 +151,7 @@ export function inspectAndroidHierarchy(xml: string, options: { package?: string
     const base = { className: node.className, package: node.package, label, bounds: node.bounds };
     const id = testIdOf(node);
     if (id) {
-      const shared = count((other) => testIdOf(other) === id, node.package);
+      const shared = count(node.package, 'testId', id);
       controls.push(shared === 1
         ? { ...base, resourceId: id, stability: 'stable', locator: `app.getByTestId(${literal(id)})` }
         : { ...base, resourceId: id, stability: 'repeated', locator: `app.getByTestId(${literal(id)})`,
@@ -145,20 +160,20 @@ export function inspectAndroidHierarchy(xml: string, options: { package?: string
     }
     // The aliases the driver accepts, most specific value first; a backslash
     // is refused in text and description aliases.
-    const candidates: Array<[string, string, (other: AndroidNode) => string, string?]> = [];
-    if (ownText && !ownText.includes('\\')) candidates.push(['text', ownText, (other) => other.text]);
-    if (node.description && !node.description.includes('\\')) candidates.push(['accessibilityId', node.description, (other) => other.description]);
-    if (node.hint) candidates.push(['hint', node.hint, (other) => other.hint]);
+    const candidates: Array<[matcher: string, value: string, className?: string]> = [];
+    if (ownText && !ownText.includes('\\')) candidates.push(['text', ownText]);
+    if (node.description && !node.description.includes('\\')) candidates.push(['accessibilityId', node.description]);
+    if (node.hint) candidates.push(['hint', node.hint]);
     for (const child of inner) {
-      if (child.text && !child.text.includes('\\')) candidates.push(['text', child.text, (other) => other.text, child.className]);
-      if (child.description && !child.description.includes('\\')) candidates.push(['accessibilityId', child.description, (other) => other.description, child.className]);
+      if (child.text && !child.text.includes('\\')) candidates.push(['text', child.text, child.className]);
+      if (child.description && !child.description.includes('\\')) candidates.push(['accessibilityId', child.description, child.className]);
     }
     let alias: string | undefined;
-    for (const [matcher, value, read, className = node.className] of candidates) {
+    for (const [matcher, value, className = node.className] of candidates) {
       // An alias must quote the whole value; a long merged label is not a useful handle to print.
       if (value.length > maxAliasValue) continue;
-      if (count((other) => read(other) === value, node.package) === 1) { alias = `{${matcher}: ${literal(value)}}`; break; }
-      if (count((other) => read(other) === value && other.className === className, node.package) === 1) {
+      if (count(node.package, matcher, value) === 1) { alias = `{${matcher}: ${literal(value)}}`; break; }
+      if (count(node.package, matcher, value, className) === 1) {
         alias = `{${matcher}: ${literal(value)}, className: ${literal(className)}}`; break;
       }
     }
@@ -201,12 +216,19 @@ const exec: Exec = (file, args, timeoutMs) => new Promise((settle, reject) => {
   child.on('close', (status) => { clearTimeout(timer); settle({ status, stdout: Buffer.concat(out).toString('utf8'), stderr: Buffer.concat(err).toString('utf8') }); });
 });
 
+/** The last line adb wrote to stderr, bounded and without control characters.
+ * Lines starting with `*` only report its server starting. */
+function adbReason(stderr: string): string {
+  const line = stderr.split('\n').map((text) => text.replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ').trim()).filter((text) => text && !text.startsWith('*')).at(-1);
+  return line ? `: ${line.slice(0, 200)}` : '';
+}
+
 /** Dump the attached device's active window and rank its controls. */
 export async function inspectAndroid(args: InspectAndroidArgs, deps: { exec?: Exec; adb?: string } = {}): Promise<InspectAndroidResult> {
   if (args.serial !== undefined && !serialPattern.test(args.serial)) throw new Error('serial is not an adb serial');
   if (args.package !== undefined && !packagePattern.test(args.package)) throw new Error('package is not an Android package name');
   const run = deps.exec ?? exec;
-  const timeoutMs = Math.min(Math.max(args.timeoutMs ?? 30_000, 1_000), 120_000);
+  const timeoutMs = boundedTimeout(args.timeoutMs, 30_000, 1_000, 120_000);
   let adb = deps.adb;
   if (!adb) {
     const sdk = androidDefaults().sdkRoot;
@@ -216,13 +238,15 @@ export async function inspectAndroid(args: InspectAndroidArgs, deps: { exec?: Ex
   let serial = args.serial;
   if (!serial) {
     const listed = await run(adb, ['devices'], timeoutMs);
+    // A failed listing says nothing about what is attached.
+    if (listed.status !== 0) throw new Error(`adb devices failed${adbReason(listed.stderr)}; run adb kill-server, then adb devices, and retry`);
     const ready = listed.stdout.split('\n').map((line) => /^(\S+)\tdevice$/.exec(line.trim())?.[1]).filter((value): value is string => !!value);
     if (ready.length !== 1) throw new Error(ready.length ? `${ready.length} devices are attached; choose one with --serial (adb devices lists them)` : 'no device is attached and ready; start an emulator or connect a device');
     serial = ready[0];
   }
   // exec-out keeps the XML byte-exact; /dev/tty writes nothing to the device.
   const dumped = await run(adb, ['-s', serial, 'exec-out', 'uiautomator', 'dump', '/dev/tty'], timeoutMs);
-  // uiautomator appends "UI hierchary dumped to: /dev/tty" after the document.
+  // uiautomator appends "UI hierchary (sic) dumped to: /dev/tty" after the document.
   const end = dumped.stdout.lastIndexOf('</hierarchy>');
   const xml = end < 0 ? dumped.stdout : dumped.stdout.slice(0, end + '</hierarchy>'.length);
   if (dumped.status !== 0 || !xml.includes('<hierarchy')) {
