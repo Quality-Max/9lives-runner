@@ -906,7 +906,7 @@ single code.
 | `browser-link package` | Android only. Read one HTTP(S) link shown in a non-editable TextView by the named test browser. |
 | `notification-visible title`, `notification-tap title` | Android only. Exact notification title in the open system shade. |
 | `allow-notifications` | Android only. Answer a matching English notification permission prompt. Return false when no matching prompt is ready. |
-| `fill-submit id value` | iOS only. Verify the fill before pressing Return once. |
+| `fill-submit id value` | iOS only. Verify the fill before pressing Return once. Every iOS fill first deletes the old text, with at most 64 deletions between two reads, and may tap the field again to reach what is behind the caret. It types the new text once, then reads the field for up to two seconds until it shows exactly that text. |
 | `answer-alert-if-shown label waitMs` | Native iOS only. Return a boolean after checking for an optional dialog and verifying any dismissal. |
 | `decline-save-password [waitMs]` | Native iOS only. Return `true` after declining the matching sheet or `false` when absent. |
 | `answer-alert label` | iOS only. Answer an alert or sheet by exact button label (up to 64 UTF-16 units) and verify dismissal. |
@@ -926,7 +926,7 @@ interrupted frame closes the channel. The worker closes an in-flight call
 on cancellation or deadline. Each agent checks the deadline and peer before
 each input. Input already delivered to the app cannot be undone.
 
-For count, visibility, enabled and checked state only, a `changed` reply or an Android `missing`
+For count, visibility, enabled and checked state and `elements` only, a `changed` reply or an Android `missing`
 reply allows up to three further reads, 100 ms apart, within the original
 deadline. On Android, `changed` allows further reads for up to two seconds,
 the same limit as a tap. No input, ambiguity or transport failure is retried.

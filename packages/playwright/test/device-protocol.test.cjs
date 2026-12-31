@@ -291,6 +291,29 @@ test('native screen projection rejects incomplete nodes, invalid bounds and inva
   }
 });
 
+test('a screen that changes during its projection is read again within the bound of every other read', async () => {
+  const node = ['Button', 'add', 'Add', '10', '-12', '80', '24', 'true', 'false', 'true'];
+  for (const platform of ['android', 'ios']) {
+    const {channel, peer} = await connected();
+    const actions = deviceAgentActions(() => channel, async () => 'running', platform);
+    const replies = [['error', 'changed'], ['ok', ...node], ['error', 'unsupported']];
+    peer.write = line => {
+      Peer.prototype.write.call(peer, line);
+      peer.answer(...(replies.shift() ?? ['error', 'changed']));
+    };
+    assert.deepEqual((await actions.screenElements(context())).map(e => e.id), ['add']);
+    // Another code stops at once.
+    await assert.rejects(actions.screenElements(context()), {code: 'unsupported'});
+    assert.deepEqual(peer.sent.slice(1).map(r => r[2]), Array(3).fill('elements'));
+    const started = Date.now(), from = peer.sent.length;
+    await assert.rejects(actions.screenElements(context()), {code: 'changed'});
+    const took = Date.now() - started, reads = peer.sent.length - from;
+    if (platform === 'ios') assert.equal(reads, 4);
+    else assert.ok(reads > 4 && took >= 1950 && took < 4000, `${reads} reads in ${took} ms`);
+    channel.close();
+  }
+});
+
 test('single-field writes, checkbox reads and gestures stay explicit and bounded', async () => {
   const {channel, peer} = await connected();
   const actions = deviceAgentActions(() => channel, async () => 'running', 'ios');

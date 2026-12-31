@@ -21,6 +21,7 @@ enum Thread {
     }
 }
 
+enum XCUIKeyboardKey: String { case delete = "\u{8}" }
 typealias XCUIElementSnapshot = XCUIElement
 final class XCUICoordinate {
     var target = CGVector.zero
@@ -35,16 +36,19 @@ final class XCUIElement: NSObject {
     enum Kind: UInt { case any, textField, secureTextField, textView, searchField, button, image, keyboard, scrollView, staticText, `switch` }
     typealias ElementType = Kind
     enum Modifier { case command }
-    enum Key { case delete }
     var elementType = Kind.button
     var identifier = "moving"
     @objc var label = "Button"
     var isHittable = true, isEnabled = true
     var present: (() -> Bool)?
     var exists: Bool { present?() ?? true }
-    var onTap: (() -> Void)?
-    let placeholderValue: String? = nil
-    var value: Any?
+    var onTap: (() -> Void)?, onDelete: (() -> Void)?
+    var placeholderValue: String?
+    var value: Any? { didSet { valueAt = ProcessInfo.processInfo.systemUptime } }
+    var valueAt = 0.0
+    // What a snapshot shows of the typed text, by seconds since it was typed.
+    var shown: ((Double) -> Any?)?
+    var typed = 0
     var settles = false
     var taps = [Double]()
     var toolbar: CGRect?
@@ -53,11 +57,48 @@ final class XCUIElement: NSObject {
         let now = ProcessInfo.processInfo.systemUptime
         return CGRect(x: 10 + (settles ? min(now, 0.6) : now) * 50, y: 0, width: 40, height: 40)
     }
-    func snapshot() throws -> XCUIElement { self }
-    func tap() { taps.append(ProcessInfo.processInfo.systemUptime); onTap?() }
-    func typeKey(_ key: String, modifierFlags: Modifier) { precondition(taps.count == 1) }
-    func typeKey(_ key: Key, modifierFlags: [Modifier]) { fatalError() }
-    func typeText(_ text: String) { precondition(taps.count == 1); value = text }
+    func snapshot() throws -> XCUIElement {
+        guard [.textField, .secureTextField].contains(elementType) else { return self }
+        // A field's snapshot keeps what it showed. An empty field shows its hint.
+        let item = XCUIElement()
+        (item.elementType, item.identifier, item.isEnabled) = (elementType, identifier, isEnabled)
+        (item.settles, item.toolbar, item.placeholderValue) = (settles, toolbar, placeholderValue)
+        let text = shown.map { value == nil ? nil : $0(ProcessInfo.processInfo.systemUptime - valueAt) } ?? value
+        item.value = (text as? String)?.isEmpty == false ? text : placeholderValue ?? ""
+        if elementType == .secureTextField, let text = text as? String, !text.isEmpty { item.value = String(repeating: "•", count: text.count) }
+        return item
+    }
+    func tap() {
+        taps.append(ProcessInfo.processInfo.systemUptime)
+        caret = characters.count > 12 ? 8 : characters.count
+        onTap?()
+    }
+    // Command-A can select, be ignored or, without Command, type its letter.
+    // A tap puts the caret behind the text, or inside one that reaches the middle.
+    enum Command { case selects, ignored, lost }
+    var command = Command.selects, selected = false, caret = 0, deletes = 0
+    private var characters: [Character] { get { Array(value as? String ?? "") } set { value = String(newValue) } }
+    private func insert(_ text: String) {
+        if selected { (characters, caret, selected) = ([], 0, false) }
+        var all = characters
+        all.insert(contentsOf: text, at: caret)
+        (characters, caret) = (all, caret + text.count)
+    }
+    func typeKey(_ key: String, modifierFlags: Modifier) {
+        precondition(taps.count == 1 && key == "a" && !characters.isEmpty || placeholderValue != nil)
+        if command == .lost { insert(key) } else { selected = command == .selects && !characters.isEmpty }
+    }
+    func typeText(_ text: String) {
+        precondition(!taps.isEmpty)
+        if text == "\n" { returns += 1; return }
+        guard text.allSatisfy({ $0 == "\u{8}" }) else { typed += 1; insert(text); return }
+        onDelete?()
+        for _ in text {
+            deletes += 1
+            if selected { insert("") } else if caret > 0 { var all = characters; all.remove(at: caret - 1); caret -= 1; characters = all }
+        }
+    }
+    var returns = 0
     var buttons: XCUIElementQuery { XCUIElementQuery { self.children.filter { $0.elementType == .button } } }
 }
 // A query is either one fixed element, or live like XCTest's: every read
@@ -162,6 +203,89 @@ extension Agent {
             _ = try agent.perform(op, args, app, "device", "fixture", {}, { .infinity })
             let value = try agent.perform("text", [field.identifier], app, "device", "fixture", {}, { .infinity })
             precondition(field.taps.count == 1 && field.label != "sample" && value == ["sample"])
+        }
+    }
+
+    // The app may report typed text late. Wait for all of it before Return,
+    // never type again, and still refuse a field that never shows it.
+    @MainActor static func exerciseLateText() throws {
+        let cases: [(String, (Double) -> Any?, Failure?)] = [
+            ("late", { $0 < 0.6 ? "" : $0 < 1.5 ? "sampl" : "sample" }, nil),
+            ("never", { _ in "sampl" }, .changed),
+            ("too late", { $0 < 3 ? "sampl" : "sample" }, .changed),
+        ]
+        for op in ["fill", "fill-submit", "fill-only"] {
+            for (name, shown, expected) in cases {
+                ProcessInfo.processInfo.systemUptime = 0
+                Thread.limit = 5
+                defer { Thread.limit = 3 }
+                let app = XCUIApplication(bundleIdentifier: "fixture")
+                let field = app.query.element
+                (field.elementType, field.settles, field.shown) = (.textField, true, shown)
+                var failure: Failure?
+                do {
+                    _ = try Agent().perform(op, op == "fill-only" ? ["sample"] : ["moving", "sample"], app, "device", "fixture", {}, { .infinity })
+                } catch let refused as Failure { failure = refused }
+                precondition(failure == expected && field.typed == 1 && field.taps.count == 1, "\(op) \(name)")
+                precondition(field.returns == (expected == nil && op == "fill-submit" ? 1 : 0), "Return needs the whole text")
+                precondition(ProcessInfo.processInfo.systemUptime - field.valueAt < 2.2)
+            }
+            // The caller's deadline ends the wait, as it ends every other one.
+            ProcessInfo.processInfo.systemUptime = 0
+            let app = XCUIApplication(bundleIdentifier: "fixture")
+            let field = app.query.element
+            (field.elementType, field.settles, field.shown) = (.textField, true, { _ in "sampl" })
+            do {
+                _ = try Agent().perform(op, op == "fill-only" ? ["sample"] : ["moving", "sample"], app, "device", "fixture",
+                    { if field.typed > 0, ProcessInfo.processInfo.systemUptime - field.valueAt > 0.5 { throw Failure.expired } }, { .infinity })
+                preconditionFailure("an expired fill cannot succeed")
+            } catch Failure.expired { precondition(field.typed == 1 && field.returns == 0) }
+        }
+    }
+
+    // Old text goes whatever Command-A does with it, and wherever a tap puts
+    // the caret. Text that cannot be deleted must never pass as the new one.
+    @MainActor static func exerciseOldText() throws {
+        let long = String(repeating: "An old text. ", count: 20)
+        for kind in [XCUIElement.Kind.textField, .secureTextField] {
+            for (old, hint) in [(nil, nil), (nil, "Name"), ("a", nil), ("banana", "Name"), (long, nil), (long, "Name")] as [(String?, String?)] {
+                for command in [XCUIElement.Command.selects, .ignored, .lost] {
+                    for (op, value) in [("fill-submit", "sample"), ("fill", "")] where value != "" || hint == nil || kind == .secureTextField {
+                        ProcessInfo.processInfo.systemUptime = 0
+                        let app = XCUIApplication(bundleIdentifier: "fixture")
+                        let field = app.query.element
+                        (field.elementType, field.settles, field.placeholderValue) = (kind, true, hint)
+                        (field.value, field.command) = (old, command)
+                        _ = try Agent().perform(op, ["moving", value], app, "device", "fixture", {}, { .infinity })
+                        precondition(field.value as? String ?? "" == value && field.typed == (value.isEmpty ? 0 : 1))
+                        precondition(field.returns == (op == "fill-submit" ? 1 : 0) && (old != nil || hint != nil || field.deletes == 0))
+                    }
+                }
+            }
+        }
+        // The field ignores every key: it still shows the old text.
+        ProcessInfo.processInfo.systemUptime = 0
+        Thread.limit = 6
+        defer { Thread.limit = 3 }
+        let app = XCUIApplication(bundleIdentifier: "fixture")
+        let field = app.query.element
+        (field.elementType, field.settles, field.value, field.shown) = (.textField, true, "old", { _ in "old" })
+        do {
+            _ = try Agent().perform("fill-submit", ["moving", "sample"], app, "device", "fixture", {}, { .infinity })
+            preconditionFailure("a field that keeps its old text was not filled")
+        } catch Failure.changed { precondition(field.returns == 0 && field.typed == 1 && field.taps.count == 1) }
+        // A password field that turns plain while it is cleared gets no text,
+        // and one that something covers is not tapped again.
+        for covered in [false, true] {
+            ProcessInfo.processInfo.systemUptime = 0
+            let app = XCUIApplication(bundleIdentifier: "fixture")
+            let field = app.query.element
+            (field.elementType, field.settles, field.value, field.command) = (.secureTextField, true, long, .ignored)
+            field.onDelete = { if covered { field.isHittable = false } else { field.elementType = .textField } }
+            do {
+                _ = try Agent().perform("fill-submit", ["moving", "sample"], app, "device", "fixture", {}, { .infinity })
+                preconditionFailure("a field that was not cleared was not filled")
+            } catch Failure.changed { precondition(field.returns == 0 && field.typed == (covered ? 1 : 0) && field.taps.count == 1) }
         }
     }
 
@@ -433,6 +557,8 @@ extension Agent {
         try Agent.exerciseMotion()
         try Agent.exerciseToolbar()
         try Agent.exerciseSearchField()
+        try Agent.exerciseLateText()
+        try Agent.exerciseOldText()
         try Agent.exerciseViewport()
         try Agent.exerciseSavePassword()
         try Agent.exerciseStateDelivery()

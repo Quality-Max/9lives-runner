@@ -248,6 +248,19 @@ SDK versions.
   was relaunched outside the agent, or `app` after it was terminated there.
   The agent never let XCTest deliver the change while it waited for requests
   (#432).
+- A native iOS `fill` replaces the old text in apps that ignore Command-A,
+  such as Flutter apps, where it appended the new text and failed. The agent
+  now also deletes what the field still shows. `fill('')`, which left the text
+  of a field in place, clears it.
+- A native iOS `fill` no longer fails when the Simulator loses Command and
+  types the letter "a" before the text. An empty field without a hint value
+  gets no Command-A at all. In another field the letter is deleted first.
+- A native iOS `fill` accepts text that the app reports to accessibility up to
+  two seconds late. The agent compared the field once, right after typing. It
+  still types the text only once and presses Return only after all of it shows.
+- `screenElements()` on the native drivers reads again when the screen changes
+  during the read, within the same bounds as every other read. It failed with
+  `changed` at once before.
 - A native iOS restart whose agent is frozen or gone is reported as
   `restart_observer_unavailable`, not `restart_launch_failed` (#432).
 
