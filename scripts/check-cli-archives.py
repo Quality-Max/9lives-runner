@@ -42,7 +42,9 @@ def check(directory: Path) -> None:
                     member = by_name[f"{bundle}/{file}"]
                     assert member.isfile() and member.size > 0, "Invalid archive file"
                     if file == "9l":
-                        assert member.mode & 0o111, "Executable permission missing"
+                        # The extracting user owns the file, so only the owner
+                        # bit makes it executable for them.
+                        assert member.mode & 0o100, "Owner execute permission missing"
                     else:
                         assert tar.extractfile(member).read() == (root / file).read_bytes(), "Legal file mismatch"
         checksums.append(f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {name}\n")
