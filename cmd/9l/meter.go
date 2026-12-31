@@ -238,7 +238,16 @@ func meterServer(errOut io.Writer) *meter.MCP {
 func startMetered(command *exec.Cmd, errOut io.Writer) (stop func(), ok bool) {
 	command.Env = append(os.Environ(), meterEnv+"=")
 	command.WaitDelay = meterWaitDelay
+	// Listen before the command starts: a request that arrives in between
+	// would end the wrapper and leave the command running. An interrupt that
+	// is ignored here is added later, so that the command still inherits that.
+	signals := make(chan os.Signal, 2)
+	signal.Notify(signals, syscall.SIGTERM)
+	if !signal.Ignored(os.Interrupt) {
+		signal.Notify(signals, os.Interrupt)
+	}
 	if err := command.Start(); err != nil {
+		signal.Stop(signals)
 		fmt.Fprintf(errOut, "9l: meter: cannot start %s\n", commandName(command.Path))
 		return nil, false
 	}
@@ -246,8 +255,7 @@ func startMetered(command *exec.Cmd, errOut io.Writer) (stop func(), ok bool) {
 	// foreground process group. Without a terminal it is passed on. Standard
 	// input from /dev/null is a character device and not a terminal.
 	interactive := isTerminal(os.Stdin)
-	signals := make(chan os.Signal, 2)
-	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	signal.Notify(signals, os.Interrupt)
 	done := make(chan struct{})
 	go func() {
 		for {
