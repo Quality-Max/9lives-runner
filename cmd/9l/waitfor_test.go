@@ -166,16 +166,19 @@ func TestNetReasonNamesErrnoCodes(t *testing.T) {
 		}
 	}
 	for _, dns := range []struct {
+		name string
 		err  *net.DNSError
 		want string
 	}{
-		{&net.DNSError{Err: "no such host", Name: "fixture-name.invalid", IsNotFound: true}, "no such host"},
-		{&net.DNSError{Err: "i/o timeout", Name: "fixture-name.invalid", IsTimeout: true}, "dns lookup timed out"},
-		{&net.DNSError{Err: "server misbehaving", Name: "fixture-name.invalid", IsTemporary: true}, "dns lookup failed"},
+		{"not found", &net.DNSError{Err: "no such host", Name: "fixture-name.invalid", IsNotFound: true}, "no such host"},
+		{"timeout", &net.DNSError{Err: "i/o timeout", Name: "fixture-name.invalid", IsTimeout: true}, "dns lookup timed out"},
+		{"server failure", &net.DNSError{Err: "server misbehaving", Name: "fixture-name.invalid", IsTemporary: true}, "dns lookup failed"},
 	} {
-		if got := netReason(&net.OpError{Op: "dial", Net: "tcp", Err: dns.err}); got != dns.want {
-			t.Fatalf("%v: %q, want %q", dns.err, got, dns.want)
-		}
+		t.Run(dns.name, func(t *testing.T) {
+			if got := netReason(&net.OpError{Op: "dial", Net: "tcp", Err: dns.err}); got != dns.want {
+				t.Fatalf("%v: %q, want %q", dns.err, got, dns.want)
+			}
+		})
 	}
 	if got := netReason(errors.New("fixture-secret text")); got != "unreachable" {
 		t.Fatalf("unknown error: %q", got)
