@@ -78,7 +78,7 @@ installing. The resulting binaries run directly from PATH without the installer.
 
 ## CLI from source
 
-With Go 1.27.3 or newer:
+With Go 1.27.5 or newer:
 
 ```sh
 go install github.com/Quality-Max/9lives-runner/cmd/9l@latest

@@ -15,7 +15,7 @@ The SDK is published as `@9l/playwright` 0.5.1.
 ## 1. Install the CLI and get the example
 
 Install the executable using the [CLI installation guide](install.md). With
-Go 1.27.3 or newer, `go install github.com/Quality-Max/9lives-runner/cmd/9l@latest`
+Go 1.27.5 or newer, `go install github.com/Quality-Max/9lives-runner/cmd/9l@latest`
 installs it from public source. Clone the repository for the example harness:
 
 ```sh

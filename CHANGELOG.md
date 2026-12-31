@@ -162,6 +162,11 @@ SDK versions.
 
 ### Fixed
 
+- Builds use Go 1.27.5, and building from source now requires it. It fixes
+  five standard library advisories whose affected code `9l` can reach:
+  GO-2026-6859, GO-2026-7038, GO-2026-7049, GO-2026-7051 and GO-2026-7052.
+  Released binaries keep the Go version they were built with, so 0.12.1 and
+  earlier are not fixed.
 - `generate_playwright_repro` no longer writes TypeScript annotations into a
   `.js`, `.mjs` or `.cjs` file, and creates no directories outside the project
   when `output_path` crosses a symbolic link (#103).

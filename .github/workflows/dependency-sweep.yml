@@ -36,7 +36,7 @@ jobs:
       # checked too. No dependency cache: see docs/repository-canaries.md.
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
-          go-version: 1.27.3
+          go-version: 1.27.5
           cache: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
