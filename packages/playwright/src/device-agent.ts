@@ -3,7 +3,7 @@ import type {ChildProcess} from 'node:child_process';
 import {createServer} from 'node:net';
 import {once} from 'node:events';
 import {DeviceChannel, DeviceDisconnectedError, DeviceReplyError, deviceRequestContext, type DeviceRequest} from './device-protocol';
-import {controlPattern, validAlertWait, type TargetContext, type ControlState, type TargetDriver, type TargetHandle, type TargetLayerEvidence} from './targets';
+import {controlPattern, refused, validAlertWait, type TargetContext, type ControlState, type TargetDriver, type TargetHandle, type TargetLayerEvidence} from './targets';
 
 /** @internal */
 export type ProcessProbe = (c: TargetContext) => Promise<TargetLayerEvidence['appProcess']>;
@@ -11,7 +11,7 @@ const fail = (code: string) => new Error(`9lives device: ${code}`);
 
 function validateButton(button: string) {
   if (typeof button !== 'string' || !button.trim() || button.length > 64 ||
-      /[\x00-\x1f\x7f-\x9f\ud800-\udfff]/u.test(button)) throw fail('invalid_value');
+      /[\x00-\x1f\x7f-\x9f\ud800-\udfff]/u.test(button)) throw refused('invalid_value');
 }
 
 // A host process sampler can take longer to exit than its command timeout.
@@ -124,7 +124,7 @@ export function deviceAgentActions(current: () => DeviceChannel, appProcess: Pro
     }
   };
   const validateInput = (value: string) => {
-    if (typeof value !== 'string' || Buffer.byteLength(value) > 4096 || /[\x00-\x1f\x7f-\x9f\ud800-\udfff]/u.test(value)) throw fail('invalid_value');
+    if (typeof value !== 'string' || Buffer.byteLength(value) > 4096 || /[\x00-\x1f\x7f-\x9f\ud800-\udfff]/u.test(value)) throw refused('invalid_value');
   };
   const fill = async (op: 'fill' | 'fill-submit', id: string, value: string, ctx: TargetContext) => {
     validateInput(value);
@@ -164,7 +164,7 @@ export function deviceAgentActions(current: () => DeviceChannel, appProcess: Pro
         await call(c, 'notification-tap', title);
       },
       async browserAddress(c: TargetContext, pkg?: string) {
-        if (!pkg || pkg.length > 200 || !/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$/.test(pkg)) throw fail('invalid_value');
+        if (!pkg || pkg.length > 200 || !/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$/.test(pkg)) throw refused('invalid_value');
         const value = await call(c, 'browser-link', pkg);
         return value ? {id: '', value} : undefined;
       },
@@ -189,13 +189,13 @@ export function deviceAgentActions(current: () => DeviceChannel, appProcess: Pro
     },
     async fillOnlyField(value, c, submit = false) {
       validateInput(value);
-      if (typeof submit !== 'boolean' || (submit && platform !== 'ios')) throw fail('unsupported_operation');
+      if (typeof submit !== 'boolean' || (submit && platform !== 'ios')) throw refused('unsupported_operation');
       await call(c, submit ? 'fill-only-submit' : 'fill-only', value);
     },
     ...(platform === 'ios' ? {
       async touch(point: {x: number; y: number}, c: TargetContext, to?: {x: number; y: number}) {
         const encode = ({x, y}: typeof point) => {
-          if (![x, y].every(n => Number.isInteger(n) && n >= 0 && n < 100000)) throw fail('invalid_value');
+          if (![x, y].every(n => Number.isInteger(n) && n >= 0 && n < 100000)) throw refused('invalid_value');
           return [x, y].join(',');
         };
         if (to !== undefined) await call(c, 'drag', encode(point), encode(to));
@@ -203,14 +203,14 @@ export function deviceAgentActions(current: () => DeviceChannel, appProcess: Pro
       },
       async declineSavePassword(c: TargetContext, waitMs?: number) {
         if (waitMs !== undefined) {
-          if (!validAlertWait(waitMs)) throw fail('invalid_value');
+          if (!validAlertWait(waitMs)) throw refused('invalid_value');
           return await call(c, 'decline-save-password', String(waitMs)) === 'true';
         }
         return await call(c, 'decline-save-password') === 'true';
       },
       async answerAlertIfShown(button: string, c: TargetContext, waitMs: number) {
         validateButton(button);
-        if (!validAlertWait(waitMs)) throw fail('invalid_value');
+        if (!validAlertWait(waitMs)) throw refused('invalid_value');
         return await call(c, 'answer-alert-if-shown', button, String(waitMs)) === 'true';
       },
       async answerAlert(button: string, c: TargetContext) {
@@ -250,16 +250,16 @@ export function deviceAgentActions(current: () => DeviceChannel, appProcess: Pro
       if (label !== undefined) return Array.from({length: Number(n)}, (): TargetHandle => ({
         ...(label.kind === 'button' || label.kind === 'text' ? guarded(label.value, `${label.kind}-`) : {}),
         async tap(ctx) {
-          if ((label.kind === 'contains' || label.kind === 'prefix')) throw fail('unsupported_operation');
+          if ((label.kind === 'contains' || label.kind === 'prefix')) throw refused('unsupported_operation');
           await call(ctx, `${label.kind}-tap`, label.value);
         },
         async visible(ctx) { return await read(ctx, `${label.kind}-visible`, label.value) === 'true'; },
         async state(name, ctx) {
-          if (name !== 'enabled' || (label.kind === 'contains' || label.kind === 'prefix')) throw fail('unsupported_state');
+          if (name !== 'enabled' || (label.kind === 'contains' || label.kind === 'prefix')) throw refused('unsupported_state');
           return await read(ctx, `${label.kind}-enabled`, label.value) === 'true';
         },
-        async text() { throw fail('unsupported_operation'); },
-        async fill() { throw fail('unsupported_operation'); },
+        async text() { throw refused('unsupported_operation'); },
+        async fill() { throw refused('unsupported_operation'); },
       }));
       return Array.from({length: Number(n)}, (): TargetHandle => ({
         ...guarded(id, ''),
@@ -271,7 +271,7 @@ export function deviceAgentActions(current: () => DeviceChannel, appProcess: Pro
         async visible(ctx) { return await read(ctx, 'visible', id) === 'true'; },
         async text(ctx) { return call(ctx, 'text', id); },
         async state(name, ctx) {
-          if (name !== 'enabled' && name !== 'checked') throw fail('unsupported_state');
+          if (name !== 'enabled' && name !== 'checked') throw refused('unsupported_state');
           return await read(ctx, name, id) === 'true';
         },
       }));

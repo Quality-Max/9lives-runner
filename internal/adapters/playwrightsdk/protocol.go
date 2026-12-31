@@ -899,7 +899,7 @@ var setupReasons = map[string][]string{
 	runner.SetupBlocked: {"device-locked", "screen-off", "host-gateway-unreachable"},
 	runner.SetupDirty:   {"extra-window", "foreign-focus", "ime-showing"},
 	runner.SetupMismatch: {"posture", "display-width", "build-digest", "build-version", "build-signer", "biometrics-unavailable", "build-sdk", "build-abi",
-		"build-installed", "build-tree", "build-platform", "runtime-metadata"},
+		"build-installed", "build-tree", "build-platform", "runtime-metadata", "driver-configuration"},
 	runner.SetupObserver: {"window-gone-element-displayed"},
 	runner.SetupUnknown: {"device-state-unknown", "launch-command-failed", "launch-rejected", "launch-invalid-report",
 		"launch-activity-mismatch", "launch-am-timeout", "launch-activity-unverified", "launch-window-unverified", "launch-configuration-unsettled",
@@ -955,6 +955,10 @@ func validTargetSetup(s runner.TargetSetup) bool {
 		return false
 	}
 	if s.Reason == "host-gateway-unreachable" && (s.Stage != runner.SetupStageOpen || (s.Phase != "gateway" && s.Phase != "boot")) {
+		return false
+	}
+	// Construction precedes open: there is no phase and nothing to recheck.
+	if s.Reason == "driver-configuration" && (s.Stage != runner.SetupStageOpen || s.Phase != "") {
 		return false
 	}
 	if s.Classification == runner.SetupObserver && s.Stage != runner.SetupStageRecheck {

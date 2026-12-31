@@ -136,6 +136,11 @@ SDK versions.
   (#477).
 - The Android agent source changed. Run `9l driver install android` after
   upgrading.
+- A native driver whose factory rejects its options, such as an invalid
+  button label, is recorded as setup `mismatch` with the new reason
+  `driver-configuration`. Before, the receipt showed only an `other` failure
+  in the `fixture` step. Update the CLI and `@9l/playwright` together. An
+  older CLI rejects the new reason and the run ends incomplete (#392).
 - The iOS agent source changed. Run `9l driver install ios` after upgrading.
 - `9l assess` tells the step of a bounded polling loop from a sleep. A
   `waitForTimeout` that leads to another iteration of a loop ended by a finite
@@ -189,6 +194,21 @@ SDK versions.
 - A native iOS restart whose agent is frozen or gone is reported as
   `restart_observer_unavailable`, not `restart_launch_failed` (#432).
 
+- A call that a native driver refuses without asking the device now stops as
+  `unsupported_operation`, `unsupported_state` or `invalid_value`. Examples
+  include tapping a substring label and passing a line break to `fill`.
+  Previously a layer probe of the healthy screen could blame the app.
+  Unsupported assertions now fail immediately. See
+  [which layer failed](docs/targets.md#which-layer-failed) (#392).
+- `toHaveState` reports `unsupported_state` when the native agent refuses to
+  read the state, such as the checked state of a control that has none.
+  Before, it was `operation_failed`, or `assertion_failed` if the control
+  appeared late. A custom driver's answer that is not a boolean is now
+  `invalid_property`; it could count as a failed comparison before (#392).
+- When an assertion, tap or fill shares its deadline with a native device
+  request, it now reports `deadline` or `operation_timeout` even if the request
+  timer fires a tick early. This used to look like a lost connection and give
+  `operation_failed`. The time limits are unchanged (#392).
 - Agent provenance starts Git once per capture instead of three times, so a
   heavily loaded machine is less likely to use up the capture's five seconds
   and report a valid checkout as unavailable (#232).
