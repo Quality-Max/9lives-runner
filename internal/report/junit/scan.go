@@ -105,6 +105,9 @@ func checkSuite(scan scanresult.Document, check scanresult.Check) suite {
 		if change := scan.Changed(finding.Instance); change != nil {
 			state += ", changed from " + string(change.PreviousSeverity)
 		}
+		if debt := scan.Debt(finding.Instance); debt != nil {
+			state += ", " + debtFact(debt)
+		}
 		listed = append(listed, fmt.Sprintf("%s: %s %s %s: %s", state, finding.Severity, finding.Rule, finding.Instance, oneLine(finding.Message, maxMessageBytes)))
 		if rule := scanresult.RuleIndex(finding.Rule); rule >= 0 && scanresult.Rules[rule].Inapplicable() {
 			inapplicable = finding.Message
@@ -132,6 +135,9 @@ func findingCase(scan scanresult.Document, finding scanresult.Finding, classname
 	if movement := scan.Movement(finding.Instance); movement != scanresult.NoBaseline {
 		own = append(own, property{"sinceBaseline", string(movement)})
 	}
+	if debt := scan.Debt(finding.Instance); debt != nil {
+		own = append(own, property{"acceptedDebt", debtFact(debt)})
+	}
 	body := []string{finding.Message}
 	if change := scan.Changed(finding.Instance); change != nil {
 		own = append(own, property{"previousSeverity", string(change.PreviousSeverity)})
@@ -157,6 +163,11 @@ func findingCase(scan scanresult.Document, finding scanresult.Finding, classname
 		Name: finding.Rule + " [" + finding.Instance + "]", Classname: classname, Properties: cleanProperties(own),
 		Failure: &problem{Type: finding.Rule, Message: string(finding.Severity) + ": " + oneLine(finding.Message, maxMessageBytes-16), Body: text(strings.Join(body, "\n"), maxBodyBytes)},
 	}
+}
+
+// debtFact says whether a finding is accepted debt that still applies.
+func debtFact(debt *scanresult.Debt) string {
+	return "accepted debt " + string(debt.State) + ", until " + debt.Expires + ": " + oneLine(debt.Reason, maxMessageBytes)
 }
 
 // maxListedBytes bounds a check's list of findings that do not fail the scan.

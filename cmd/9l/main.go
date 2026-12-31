@@ -87,6 +87,8 @@ func run(args []string, out, errOut io.Writer) int {
 		return confirmCommand(args[1:], out, errOut)
 	case "scan":
 		return scanCommand(args[1:], out, errOut)
+	case "baseline":
+		return baselineCommand(args[1:], out, errOut)
 	case "inspect":
 		return inspectCommand(args[1:], out, errOut)
 	case "env":
@@ -143,9 +145,12 @@ Usage:
   9l mcp [--pass-env NAME]... [--allow-env NAME]... [--allow-origin ORIGIN]... [--execution-approval MODE [--approval-reuse inputs]] [--provider NAME|none] [--hosted-qualitymax]  # MCP server on stdio: run_test, heal_test, assess_test, confirm_finding, prove_wrong_target,
           # scan_url, inspect_page, inspect_screen, generate_playwright_repro, list_failures, get_failure
           # --hosted-qualitymax adds two tools that send data to your QualityMax account; no local tool needs one
-  9l scan <url> [--checks LIST] [--format markdown|json|issue] [--fail-on SEVERITY] [--baseline FILE [--fail-on-new]] [--map NAME=URL [--route PATH]] [--auth-context LABEL] [--allow-private-network]
+  9l scan <url> [--checks LIST] [--format markdown|json|issue] [--fail-on SEVERITY] [--baseline FILE | --accepted-baseline] [--fail-on-new] [--map NAME=URL [--route PATH]] [--auth-context LABEL] [--allow-private-network]
           # one Chromium page load: console, links, accessibility, vitals, SEO, headers, cookies, mixed content, weight
           # exit 0 PASS, 1 FAIL (a policy was violated), 2 invalid arguments, 3 INCOMPLETE (a requested check did not finish)
+  9l baseline create|promote [--accept-new] <scan.json>  # accept a reviewed scan --json result for its page, in .9lives/memory
+  9l baseline suppress <scan.json> --finding INSTANCE --reason TEXT --until YYYY-MM-DD  # accept one finding until a date
+  9l baseline list | show <key> | remove <key> [--finding INSTANCE]
   9l inspect <url> [--format markdown|json] [--allow-private-network]  # ranked locators and testability
   9l inspect --android [--serial SERIAL] [--package PKG] | --ios [--udid UDID] [--wda-products DIR]  # test IDs on a device screen
           # scan and inspect: [--viewport WxH] [--storage-state FILE --acknowledge-private-content]

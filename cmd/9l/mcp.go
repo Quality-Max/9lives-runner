@@ -164,13 +164,14 @@ var mcpTools = []map[string]any{
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": mergeProperties(pageProperties, map[string]any{
-				"checks":       map[string]any{"type": "array", "minItems": 1, "items": map[string]any{"type": "string", "enum": browsercheck.Checks}, "description": "Defaults to all"},
-				"baseline":     map[string]any{"type": []string{"string", "object"}, "description": "Prior JSON or path for delta or mismatch reasons"},
-				"environment":  map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}, "description": "Map app names to preview URLs"},
-				"route":        map[string]any{"type": "string", "description": "Logical path for query or fragment"},
-				"auth_context": map[string]any{"type": "string", "description": "Role label, never a credential"},
-				"max_links":    map[string]any{"type": "integer", "minimum": 0, "maximum": 250, "description": "Links to check (default 50)"},
-				"screenshot":   map[string]any{"type": "boolean", "description": "Save a temporary screenshot"},
+				"checks":            map[string]any{"type": "array", "minItems": 1, "items": map[string]any{"type": "string", "enum": browsercheck.Checks}, "description": "Defaults to all"},
+				"baseline":          map[string]any{"type": []string{"string", "object"}, "description": "Prior JSON or path for delta or mismatch reasons"},
+				"accepted_baseline": map[string]any{"type": "boolean", "description": "Use the accepted one instead"},
+				"environment":       map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}, "description": "Map app names to preview URLs"},
+				"route":             map[string]any{"type": "string", "description": "Logical path for query or fragment"},
+				"auth_context":      map[string]any{"type": "string", "description": "Role label, never a credential"},
+				"max_links":         map[string]any{"type": "integer", "minimum": 0, "maximum": 250, "description": "Links to check (default 50)"},
+				"screenshot":        map[string]any{"type": "boolean", "description": "Save a temporary screenshot"},
 				"weight_budget": map[string]any{
 					"type": "object",
 					"properties": map[string]any{
@@ -232,11 +233,11 @@ var mcpTools = []map[string]any{
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"url":         map[string]any{"type": "string", "format": "uri", "description": "Page the reproduction opens"},
+				"url":         map[string]any{"type": "string", "format": "uri"},
 				"goal":        map[string]any{"type": "string", "description": "Test title when test_name is absent"},
 				"finding":     map[string]any{"type": "object", "description": "A complete finding from scan_url"},
-				"test_name":   map[string]any{"type": "string", "description": "Test title"},
-				"output_path": map[string]any{"type": "string", "description": "A .spec or .test path relative to the working directory (default: a new file in the Playwright testDir)"},
+				"test_name":   map[string]any{"type": "string"},
+				"output_path": map[string]any{"type": "string", "description": "A .spec or .test path (default: a new file in the Playwright testDir)"},
 				"overwrite":   map[string]any{"type": "boolean", "description": "Replace an existing file"},
 				"sdk":         map[string]any{"type": "boolean", "description": "Import from @9l/playwright, as confirm_finding requires"},
 			},
@@ -258,9 +259,9 @@ var mcpTools = []map[string]any{
 
 // pageProperties are the scan_url and inspect_page arguments that choose and load the page.
 var pageProperties = map[string]any{
-	"url":                         map[string]any{"type": "string", "format": "uri", "description": "http or https URL"},
+	"url":                         map[string]any{"type": "string", "format": "uri"},
 	"allow_private_network":       map[string]any{"type": "boolean", "description": "Permit a loopback target; other private addresses stay blocked"},
-	"storage_state_path":          map[string]any{"type": "string", "description": "Playwright storage-state file for an authenticated page; its credentials are never returned"},
+	"storage_state_path":          map[string]any{"type": "string", "description": "Playwright storage-state file; its credentials are never returned"},
 	"acknowledge_private_content": map[string]any{"type": "boolean", "const": true, "description": "Required with storage_state_path: the result may contain private page content"},
 	"viewport": map[string]any{
 		"type": "object",
@@ -562,7 +563,7 @@ func (s *mcpServer) handle(ctx context.Context, line []byte) {
 		}
 		s.result(message.ID, map[string]any{
 			"protocolVersion": protocol,
-			"capabilities":    map[string]any{"tools": map[string]any{}},
+			"capabilities":    map[string]any{"tools": map[string]any{}, "resources": map[string]any{}},
 			"serverInfo":      map[string]any{"name": "9lives", "title": "9lives Go runner", "version": version},
 			"instructions":    mcpInstructions + " heal_test provider: " + tier2.Describe(s.provider) + "." + s.approval.instructions() + s.hostedInstructions(),
 		})
@@ -570,6 +571,16 @@ func (s *mcpServer) handle(ctx context.Context, line []byte) {
 		s.result(message.ID, map[string]any{})
 	case "tools/list":
 		s.result(message.ID, map[string]any{"tools": s.tools()})
+	case "resources/list", "resources/templates/list", "resources/read":
+		switch {
+		case notification:
+		case message.Method == "resources/list":
+			s.listResources(message.ID)
+		case message.Method == "resources/read":
+			s.readResource(message.ID, message.Params)
+		default:
+			s.result(message.ID, map[string]any{"resourceTemplates": []any{}})
+		}
 	case "tools/call":
 		if notification {
 			return

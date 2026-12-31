@@ -656,9 +656,18 @@
   path does not identify and `--auth-context` labels a `--storage-state`
   session. A baseline from another page, viewport, session or rule version is
   `INCOMPLETE`; see [compare previews](scan.md#compare-previews).
+  `--accepted-baseline` compares with what `9l baseline` accepted for the page
+  instead of a file, and `--measured-on LABEL` compares metrics between scans
+  with an equal label.
   `--weight-budget total_bytes=500000,request_count=40` scans against your
   own page-weight budget (also `render_blocking`, `image_bytes`,
   `script_bytes`).
+- `9l baseline create|promote [--accept-new] <scan.json>`,
+  `9l baseline suppress <scan.json> --finding INSTANCE --reason TEXT --until
+  YYYY-MM-DD` and `9l baseline list|show|remove`: keep the findings a project
+  accepted for a page in `.9lives/memory/baselines/`. Only a complete `PASS`
+  result can be accepted, and only by these commands. They exit 0, or 2 when
+  refused. See [accept a baseline](scan.md#accept-a-baseline).
 - `9l inspect <url>`: the page's ranked locators (test id, role and label
   before text and position), each control's locator stability and a page
   testability verdict, as Markdown or `--format json`;

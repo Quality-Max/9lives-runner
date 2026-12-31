@@ -42,7 +42,7 @@ func (a scanArguments) scope() scanresult.Scope {
 		Viewport:             scanresult.Viewport{Width: defaultViewportWidth, Height: defaultViewportHeight},
 		MaxLinks:             50,
 		StorageStateProvided: a.StorageStatePath != "",
-		BaselineProvided:     len(a.Baseline) > 0,
+		BaselineProvided:     len(a.Baseline) > 0 || a.AcceptedBaseline,
 	}
 	if a.Viewport != nil {
 		scope.Viewport = scanresult.Viewport{Width: a.Viewport.Width, Height: a.Viewport.Height}
@@ -108,6 +108,7 @@ func (d scanDecision) limitations(scope scanresult.Scope, coverage scanresult.Co
 			lines = append(lines, "comparison: "+limit)
 		}
 	}
+	lines = append(lines, acceptedLimitations(d.comparison)...)
 	if d.Policy.FailOn == "" && !d.Policy.FailOnNew {
 		lines = append(lines, "no policy was set, so findings were not judged")
 	}

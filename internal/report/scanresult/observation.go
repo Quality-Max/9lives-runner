@@ -51,7 +51,7 @@ func DecodeObservation(data []byte) (Observation, error) {
 		}
 	}
 	// The comparison follows the same rules as in a document without a verdict.
-	judged := Document{Decision: Decision{Verdict: Incomplete}, Comparison: &o.Comparison, Delta: o.Delta,
+	judged := Document{Decision: Decision{Verdict: Incomplete}, Comparison: &o.Comparison, Delta: o.Delta, Findings: &o.Findings,
 		Scope: Scope{BaselineProvided: o.Comparison.Baseline != nil}}
 	if !judged.comparisonAgrees() {
 		return Observation{}, errDocument
