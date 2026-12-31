@@ -4,6 +4,7 @@ exports.OMITTED_REQUESTS_MESSAGE = exports.MAX_FAILED_REQUEST_FINDINGS = void 0;
 exports.normalizeRequestUrl = normalizeRequestUrl;
 exports.stripUrlQueries = stripUrlQueries;
 exports.consoleText = consoleText;
+exports.fullConsoleText = fullConsoleText;
 exports.correlateFailedRequests = correlateFailedRequests;
 exports.failedRequestFindings = failedRequestFindings;
 const common_1 = require("../common");
@@ -52,7 +53,11 @@ function stripUrlRest(rest, depth) {
 }
 /** Console text as a finding may carry it, whether the browser or the page wrote it. */
 function consoleText(message) {
-    return (0, telemetry_1.redactTelemetryPath)(stripUrlQueries(message.text)).slice(0, 1000);
+    return fullConsoleText(message).slice(0, 1000);
+}
+/** The same before it is shortened: where the cut falls depends on the length of the host. */
+function fullConsoleText(message) {
+    return (0, telemetry_1.redactTelemetryPath)(stripUrlQueries(message.text));
 }
 const SERVED_ERROR = /^Failed to load resource: the server responded with a status of (\d{3})\b/;
 const TRANSPORT_ERROR = /^Failed to load resource: (net::\S+)$/;
@@ -213,6 +218,8 @@ function describe(request, pageUrl) {
             severity: texts.length > 0 ? 'high' : 'medium',
             category: served ? 'console' : 'network',
             rule: served ? 'console/http-error' : 'network/request-failed',
+            // The status, not the console's sentence: its reason phrase is missing over HTTP/2.
+            key: [url, served ? String(request.status) : (request.failure ?? 'unknown error')],
             message,
             url,
             evidence,
@@ -254,12 +261,15 @@ function failedRequestFindings(failed, pageUrl) {
         const plain = (0, common_1.findingFingerprint)(finding);
         const base = variant === undefined ? plain : (0, common_1.findingFingerprint)({ category: finding.category, message: `${plain} ${variant}` });
         const siblings = bySibling.get(base) ?? [];
-        siblings.push(finding);
+        siblings.push({ finding, variant });
         bySibling.set(base, siblings);
     }
     const findings = [];
     for (const [base, siblings] of bySibling) {
-        siblings.forEach((finding, index) => {
+        siblings.forEach(({ finding, variant }, index) => {
+            // Only the legacy ID needs the arrival index. Instance keys retain
+            // case, and withInstances numbers otherwise indistinguishable keys.
+            finding.key = [...(finding.key ?? []), variant];
             finding.id = index === 0 ? base : (0, common_1.findingFingerprint)({ category: finding.category, message: `${base} request ${index + 1}` });
             if (siblings.length > 1) {
                 const step = (finding.repro ?? '').split('\n').length + 1;

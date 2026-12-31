@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "about": "How a developer or coding agent compares two preview deployments: the documented commands that accept a scan and compare another with it, and the exit the second must give. The two hosts stand for local servers.",
+  "cases": [
+    {"intent": "Fail only on regressions between two previews of one application", "document": "docs/scan.md", "baseline": "9l scan https://pr-1.example.test/orders --map shop=https://pr-1.example.test --format json --out baseline.json", "command": "9l scan https://pr-2.example.test/orders --map shop=https://pr-2.example.test --baseline baseline.json --fail-on-new", "exit": 0, "verdict": "PASS"},
+    {"intent": "Compare a page that its query selects", "document": "docs/scan.md", "baseline": "9l scan https://pr-1.example.test/orders --map shop=https://pr-1.example.test --format json --out baseline.json", "command": "9l scan 'https://pr-2.example.test/?view=orders' --map shop=https://pr-2.example.test --route /orders --baseline baseline.json --fail-on-new", "exit": 0, "verdict": "PASS"},
+    {"intent": "Notice that two hosts were not declared to be one application", "document": "docs/scan.md", "baseline": "9l scan https://pr-1.example.test/orders --map shop=https://pr-1.example.test --format json --out baseline.json", "command": "9l scan https://pr-2.example.test/orders --baseline baseline.json --fail-on-new", "exit": 3, "verdict": "INCOMPLETE"}
+  ]
+}

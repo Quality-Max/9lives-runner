@@ -16,7 +16,8 @@ import (
 // <error> when it did not finish. Every finding that violates the policy adds
 // a <failure>. The other findings are listed in the check's output, so a
 // document has a failure exactly when the verdict is FAIL and only an
-// INCOMPLETE scan, or a FAIL with an unfinished check, has an error.
+// INCOMPLETE scan, or a FAIL with an unfinished check or comparison, has an
+// error. An incomplete comparison with a baseline is a suite of its own.
 func RenderScan(scan scanresult.Document) ([]byte, error) {
 	target := oneLine(scan.URL, maxNameBytes)
 	doc := document{Name: "9l scan " + target, Time: seconds(0)}
@@ -29,6 +30,13 @@ func RenderScan(scan scanresult.Document) ([]byte, error) {
 	}
 	for index := range doc.Suites {
 		add(&doc.Suites[index])
+	}
+	if scan.ComparisonGap() {
+		const name = "9l scan baseline"
+		gap := suite{Name: name, Time: seconds(0), Cases: []testcase{{Name: "baseline comparison", Classname: name, Properties: cleanProperties(comparisonFacts(scan)),
+			Error: &problem{Type: "incomplete", Message: oneLine("the comparison is incomplete: "+strings.Join(scan.BaselineComparison().Reasons, "; "), maxMessageBytes)}}}}
+		add(&gap)
+		doc.Suites = append(doc.Suites, gap)
 	}
 	if scan.Verdict == scanresult.Incomplete && doc.Errors == 0 {
 		// No check says why, for example when every check was excluded: the
@@ -49,12 +57,26 @@ func RenderScan(scan scanresult.Document) ([]byte, error) {
 	return out.Bytes(), nil
 }
 
+// comparisonFacts say how the scan was compared with its baseline.
+func comparisonFacts(scan scanresult.Document) []property {
+	baseline := scan.BaselineComparison()
+	if baseline == nil {
+		return nil
+	}
+	facts := []property{{"comparison", string(baseline.Status)}, {"matchedBy", string(baseline.MatchedBy)}}
+	for _, limit := range baseline.Limits {
+		facts = append(facts, property{"comparisonLimit", limit})
+	}
+	return facts
+}
+
 func checkSuite(scan scanresult.Document, check scanresult.Check) suite {
 	name := "9l scan " + oneLine(check.Check, 64)
 	facts := []property{{"target", scan.URL}, {"verdict", string(scan.Verdict)}, {"cliVersion", scan.Tool.Version}, {"failOnNew", strconv.FormatBool(scan.Policy.FailOnNew)}}
 	if scan.Policy.FailOn != "" {
 		facts = append(facts, property{"failOn", string(scan.Policy.FailOn)})
 	}
+	facts = append(facts, comparisonFacts(scan)...)
 	result := suite{Name: name, Time: seconds(0), Properties: cleanProperties(facts)}
 	ran := testcase{Name: check.Check + " check", Classname: name}
 	own := []property{{"status", string(check.Status)}}
@@ -72,15 +94,18 @@ func checkSuite(scan scanresult.Document, check scanresult.Check) suite {
 		if scanresult.CheckOf(finding.Category) != check.Check {
 			continue
 		}
-		if scan.Violates(finding.ID) {
+		if scan.Violates(finding.Instance) {
 			failed = append(failed, findingCase(scan, finding, name))
 			continue
 		}
 		state := "not judged"
-		if movement := scan.Movement(finding.ID); movement != scanresult.NoBaseline {
+		if movement := scan.Movement(finding.Instance); movement != scanresult.NoBaseline {
 			state = string(movement)
 		}
-		listed = append(listed, fmt.Sprintf("%s: %s %s %s: %s", state, finding.Severity, finding.Rule, finding.ID, oneLine(finding.Message, maxMessageBytes)))
+		if change := scan.Changed(finding.Instance); change != nil {
+			state += ", changed from " + string(change.PreviousSeverity)
+		}
+		listed = append(listed, fmt.Sprintf("%s: %s %s %s: %s", state, finding.Severity, finding.Rule, finding.Instance, oneLine(finding.Message, maxMessageBytes)))
 		if rule := scanresult.RuleIndex(finding.Rule); rule >= 0 && scanresult.Rules[rule].Inapplicable() {
 			inapplicable = finding.Message
 		}
@@ -103,11 +128,15 @@ func checkSuite(scan scanresult.Document, check scanresult.Check) suite {
 }
 
 func findingCase(scan scanresult.Document, finding scanresult.Finding, classname string) testcase {
-	own := []property{{"id", finding.ID}, {"rule", finding.Rule}, {"severity", string(finding.Severity)}}
-	if movement := scan.Movement(finding.ID); movement != scanresult.NoBaseline {
+	own := []property{{"instance", finding.Instance}, {"id", finding.ID}, {"rule", finding.Rule}, {"severity", string(finding.Severity)}}
+	if movement := scan.Movement(finding.Instance); movement != scanresult.NoBaseline {
 		own = append(own, property{"sinceBaseline", string(movement)})
 	}
 	body := []string{finding.Message}
+	if change := scan.Changed(finding.Instance); change != nil {
+		own = append(own, property{"previousSeverity", string(change.PreviousSeverity)})
+		body = append(body, "Before: "+string(change.PreviousSeverity)+": "+oneLine(change.PreviousMessage, maxMessageBytes))
+	}
 	for _, url := range append([]string{finding.URL}, finding.URLs...) {
 		if url != "" {
 			body = append(body, "URL: "+url)
@@ -122,10 +151,10 @@ func findingCase(scan scanresult.Document, finding scanresult.Finding, classname
 	if finding.Suggestion != "" {
 		body = append(body, "Fix: "+finding.Suggestion)
 	}
-	// The ID keeps two findings with one message apart. It comes last, after a
-	// bounded message, so it is never cut.
+	// CI uses the full name for history. Keep hostnames, counts and other
+	// mutable wording in the failure details.
 	return testcase{
-		Name: oneLine(finding.Message, maxNameBytes-64) + " [" + oneLine(finding.ID, 48) + "]", Classname: classname, Properties: cleanProperties(own),
+		Name: finding.Rule + " [" + finding.Instance + "]", Classname: classname, Properties: cleanProperties(own),
 		Failure: &problem{Type: finding.Rule, Message: string(finding.Severity) + ": " + oneLine(finding.Message, maxMessageBytes-16), Body: text(strings.Join(body, "\n"), maxBodyBytes)},
 	}
 }

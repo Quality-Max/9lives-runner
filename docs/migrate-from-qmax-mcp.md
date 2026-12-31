@@ -137,8 +137,10 @@ gives `incomplete`. See [the run_test result](mcp.md#the-run_test-result).
 | `qmax-mcp proxy` | None in `9l`. Connect to [hosted QualityMax MCP](https://docs.qualitymax.io/quickstart-mcp/) directly |
 
 The `scan` and `inspect` options keep their names. A JSON scan saved by
-qmax-mcp 0.9.2 still works as a `--baseline` for the same URL, because the
-finding IDs are the same.
+qmax-mcp 0.9.2 can still be read as a `--baseline` for the same URL, because
+the finding IDs are the same, and a new finding still exits 1. It does not
+record the viewport or session, so a comparison without new findings is
+`INCOMPLETE` (exit 3). Save a new baseline with `9l scan` once.
 
 Check any script that tests the exit code.
 

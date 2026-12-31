@@ -62,7 +62,10 @@ type Document struct {
 	Scoring      any        `json:"scoring,omitempty"`
 	FindingCount *int       `json:"findingCount,omitempty"`
 	Findings     *[]Finding `json:"findings,omitempty"`
-	// Delta compares the findings with a baseline; absent without one.
+	// Comparison says what was looked at and how it compares with a baseline.
+	Comparison *Comparison `json:"comparison,omitempty"`
+	// Delta compares the findings with a baseline. It is absent without one, and
+	// when Comparison says that the baseline is about something else.
 	Delta *Delta `json:"delta,omitempty"`
 	// Metrics are measurements, not findings. Their members are not part of the contract.
 	Metrics        any    `json:"metrics,omitempty"`
@@ -85,7 +88,7 @@ type Policy struct {
 	// Counts of violating findings, present only for a rule that was judged.
 	AtOrAbove   *int `json:"atOrAboveThreshold,omitempty"`
 	NewFindings *int `json:"newFindings,omitempty"`
-	// Violations are the IDs of the findings that violate a rule.
+	// Violations are the instances of the findings that violate a rule.
 	Violations []string `json:"violations,omitempty"`
 }
 
@@ -139,7 +142,10 @@ type FindingCounts struct {
 	New      *int `json:"new,omitempty"`
 	Accepted *int `json:"accepted,omitempty"`
 	Fixed    *int `json:"fixed,omitempty"`
-	// NotCompared baseline findings belong to a check that did not fully run.
+	// Changed counts the accepted findings that read differently now.
+	Changed *int `json:"changed,omitempty"`
+	// NotCompared baseline findings are not on the page, but this scan cannot
+	// show that they are fixed, for example because their check did not fully run.
 	NotCompared *int `json:"notCompared,omitempty"`
 }
 
@@ -154,6 +160,8 @@ type Page struct {
 	HTTPStatus  *int `json:"httpStatus,omitempty"`
 	Loaded      bool `json:"loaded"`
 	NetworkIdle bool `json:"networkIdle"`
+	// Document is present when the measured page is not the requested address.
+	Document *MeasuredDocument `json:"document,omitempty"`
 }
 
 type Check struct {
@@ -168,7 +176,10 @@ type Check struct {
 }
 
 type Finding struct {
-	// ID identifies this instance across scans; Rule is the kind of problem.
+	// Instance identifies this finding across scans of the same page, also at
+	// another preview's address. Rule is the kind of problem. ID follows the
+	// wording and ignores case, so two findings of one scan can share it.
+	Instance string   `json:"instance"`
 	ID       string   `json:"id"`
 	Rule     string   `json:"rule"`
 	Severity Severity `json:"severity"`
@@ -192,13 +203,16 @@ type Delta struct {
 	Unchanged   []Finding         `json:"unchanged"`
 	Fixed       []BaselineFinding `json:"fixed"`
 	NotCompared []BaselineFinding `json:"notCompared,omitempty"`
-	Verdict     string            `json:"verdict"`
+	// Changed describes the findings of Unchanged that read differently now.
+	Changed []Change `json:"changed,omitempty"`
+	Verdict string   `json:"verdict"`
 }
 
-// BaselineFinding is a finding read from the baseline file. It has no rule
-// when an earlier release wrote that file, and any member that release wrote.
+// BaselineFinding is a finding read from the baseline file. It has no rule or
+// instance when an earlier release wrote that file, and any member that release wrote.
 type BaselineFinding struct {
 	ID       string   `json:"id"`
+	Instance string   `json:"instance,omitempty"`
 	Rule     string   `json:"rule,omitempty"`
 	Severity Severity `json:"severity"`
 	Category string   `json:"category"`
@@ -262,18 +276,21 @@ func (d Document) valid() bool {
 		return false
 	}
 	if !usable {
-		return d.Delta == nil && len(d.Policy.Violations) == 0
+		return d.Comparison == nil && d.Delta == nil && len(d.Policy.Violations) == 0
 	}
-	ids := map[string]bool{}
+	if !d.comparisonAgrees() {
+		return false
+	}
+	instances := map[string]bool{}
 	for _, finding := range *d.Findings {
-		if finding.ID == "" || ids[finding.ID] || !KnownRule(finding.Rule) || !strings.HasPrefix(finding.Rule, finding.Category+"/") ||
+		if finding.ID == "" || !ValidInstance(finding.Instance) || instances[finding.Instance] || !KnownRule(finding.Rule) || !strings.HasPrefix(finding.Rule, finding.Category+"/") ||
 			!slices.Contains(Severities, finding.Severity) {
 			return false
 		}
-		ids[finding.ID] = true
+		instances[finding.Instance] = true
 	}
-	for _, id := range d.Policy.Violations {
-		if !ids[id] {
+	for _, violation := range d.Policy.Violations {
+		if !instances[violation] {
 			return false
 		}
 	}
@@ -306,21 +323,21 @@ const (
 	Accepted   Movement = "accepted"
 )
 
-// Movement returns how the finding with this ID relates to the baseline.
-func (d Document) Movement(id string) Movement {
+// Movement returns how the finding of this instance relates to the baseline.
+func (d Document) Movement(instance string) Movement {
 	if d.Delta == nil {
 		return NoBaseline
 	}
-	if slices.ContainsFunc(d.Delta.New, func(finding Finding) bool { return finding.ID == id }) {
+	if slices.ContainsFunc(d.Delta.New, func(finding Finding) bool { return finding.Instance == instance }) {
 		return New
 	}
 	return Accepted
 }
 
-// Violates reports whether the finding with this ID is a reason for FAIL. It
+// Violates reports whether the finding of this instance is a reason for FAIL. It
 // is false for every finding of an INCOMPLETE scan, whose findings are not judged.
-func (d Document) Violates(id string) bool {
-	return d.Verdict == Fail && slices.Contains(d.Policy.Violations, id)
+func (d Document) Violates(instance string) bool {
+	return d.Verdict == Fail && slices.Contains(d.Policy.Violations, instance)
 }
 
 // CheckOf names the check that produces findings of a category.

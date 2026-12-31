@@ -11,6 +11,10 @@ class CoverageRecorder {
     page(httpStatus, loaded, networkIdle) {
         this.pageState = { served: httpStatus !== undefined && httpStatus < 400, ...(httpStatus === undefined ? {} : { httpStatus }), loaded, networkIdle };
     }
+    document(measured) {
+        if (measured)
+            this.pageState = { ...this.pageState, document: measured };
+    }
     /**
      * Run one check if it was requested. A check that throws is incomplete and
      * the others still run; a returned `reason` marks it incomplete as well.

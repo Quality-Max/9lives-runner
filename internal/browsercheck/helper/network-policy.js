@@ -8,6 +8,7 @@ exports.assertSafeNetworkUrl = assertSafeNetworkUrl;
 exports.bareHostname = bareHostname;
 exports.pinnedLookup = pinnedLookup;
 exports.safeUrlForDisplay = safeUrlForDisplay;
+exports.displayPath = displayPath;
 exports.safeFetch = safeFetch;
 const promises_1 = require("node:dns/promises");
 const node_http_1 = __importDefault(require("node:http"));
@@ -131,11 +132,32 @@ function safeUrlForDisplay(input) {
         url.password = '';
         url.search = '';
         url.hash = '';
+        // Keep the familiar redacted config URL in request evidence. A measured
+        // document uses the coarser path below so it cannot identify a page.
+        const masked = (0, telemetry_1.redactTelemetryPath)(url.pathname);
+        url.pathname = masked !== url.pathname ? stripParameters(masked) : displayPath(url.pathname);
         return (0, telemetry_1.redactTelemetryPath)(url.toString());
     }
     catch {
         return 'unavailable URL';
     }
+}
+function stripParameters(path) {
+    return path.replace(/(?:;|%3b)[^/]*/gi, '') || '/';
+}
+/** Strip path parameters before recording an address. A telemetry config
+ * path can carry the identifier even when the query is empty. */
+function displayPath(path) {
+    let decoded;
+    try {
+        decoded = decodeURIComponent(path);
+    }
+    catch {
+        decoded = path;
+    }
+    if (/\/array\/[^/]+\/config\b/i.test(decoded))
+        return '/';
+    return stripParameters(path);
 }
 /**
  * Request a URL under the network policy, for checks that run in Node rather

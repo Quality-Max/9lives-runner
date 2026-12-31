@@ -31,30 +31,33 @@ func TestRulesMatchTheBrowserChecks(t *testing.T) {
 	}
 }
 
+const comparedContext = `"comparison":{"context":{"version":1,"rules":1,"scanner":"1.0.0","page":"https://example.com/","scheme":"https","auth":{"state":"anonymous"},"viewport":{"width":1366,"height":900},"settings":{}},`
+
 const document = `{"version":1,"tool":{"name":"9l","version":"1.0.0","browserCheckProtocol":1},` +
-	`"verdict":"FAIL","policy":{"failOnNew":true,"newFindings":1,"violations":["a1"]},"verdictReasons":["1 new finding(s) since baseline"],` +
+	`"verdict":"FAIL","policy":{"failOnNew":true,"newFindings":1,"violations":["00000000000000a1"]},"verdictReasons":["1 new finding(s) since baseline"],` +
 	`"summary":{"checks":{"requested":1,"completed":1,"incomplete":0,"notRun":0},"findings":{"total":1,"new":1,"accepted":0,"fixed":1,"notCompared":0}},` +
 	`"limitations":["one page load"],"scope":{"viewport":{"width":1366,"height":900},"maxLinks":50,"storageStateProvided":false,"baselineProvided":true},` +
 	`"url":"https://example.com/","score":96,"checks":["seo"],` +
 	`"coverage":{"complete":true,"page":{"served":true,"httpStatus":200,"loaded":true,"networkIdle":true},"checks":[{"check":"seo","status":"completed"}]},` +
-	`"findingCount":1,"findings":[{"severity":"low","category":"seo","rule":"seo/title","message":"m","id":"a1"}],` +
+	comparedContext + `"baseline":{"status":"compared","matchedBy":"instance"}},` +
+	`"findingCount":1,"findings":[{"severity":"low","category":"seo","rule":"seo/title","message":"m","id":"a1","instance":"00000000000000a1"}],` +
 	`"delta":{"fixed":[{"severity":"low","category":"seo","message":"old","id":"b2","writtenByAnOlderRelease":1}],` +
-	`"new":[{"severity":"low","category":"seo","rule":"seo/title","message":"m","id":"a1"}],"unchanged":[],"verdict":"v"}}`
+	`"new":[{"severity":"low","category":"seo","rule":"seo/title","message":"m","id":"a1","instance":"00000000000000a1"}],"unchanged":[],"verdict":"v"}}`
 
 func TestDecodeRefusesADocumentWithoutTheDocumentedShape(t *testing.T) {
 	read, err := Decode([]byte(document))
-	if err != nil || read.Movement("a1") != New || !read.Violates("a1") || read.Delta.Fixed[0].ID != "b2" {
+	if err != nil || read.Movement("00000000000000a1") != New || !read.Violates("00000000000000a1") || read.Delta.Fixed[0].ID != "b2" {
 		t.Fatalf("%v: %+v", err, read)
 	}
 	for name, edit := range map[string][2]string{
 		"another version":           {`"version":1,`, `"version":2,`},
 		"no version":                {`"version":1,`, ``},
 		"unknown member":            {`"version":1,`, `"version":1,"extra":true,`},
-		"unknown finding member":    {`"message":"m","id":"a1"}],"delta"`, `"message":"m","id":"a1","line":3}],"delta"`},
+		"unknown finding member":    {`"message":"m","id":"a1","instance":"00000000000000a1"}],"delta"`, `"message":"m","id":"a1","instance":"00000000000000a1","line":3}],"delta"`},
 		"unknown verdict":           {`"verdict":"FAIL"`, `"verdict":"MAYBE"`},
 		"PASS with a violation":     {`"verdict":"FAIL"`, `"verdict":"PASS"`},
-		"FAIL without a violation":  {`,"violations":["a1"]`, ``},
-		"violation of no finding":   {`"violations":["a1"]`, `"violations":["zz"]`},
+		"FAIL without a violation":  {`,"violations":["00000000000000a1"]`, ``},
+		"violation of no finding":   {`"violations":["00000000000000a1"]`, `"violations":["a1"]`},
 		"no reasons":                {`"verdictReasons":["1 new finding(s) since baseline"],`, ``},
 		"no limitations":            {`"limitations":["one page load"]`, `"limitations":[]`},
 		"wrong check count":         {`"completed":1`, `"completed":2`},
@@ -64,8 +67,18 @@ func TestDecodeRefusesADocumentWithoutTheDocumentedShape(t *testing.T) {
 		"finding without a rule":    {`"rule":"seo/title",`, ``},
 		"unlisted rule":             {`"rule":"seo/title"`, `"rule":"seo/invented"`},
 		"rule of another category":  {`"rule":"seo/title"`, `"rule":"console/error"`},
+		"finding without instance":  {`"id":"a1","instance":"00000000000000a1"}],"delta"`, `"id":"a1"}],"delta"`},
+		"no comparison":             {comparedContext + `"baseline":{"status":"compared","matchedBy":"instance"}},`, ``},
+		"unstated baseline":         {`,"baseline":{"status":"compared","matchedBy":"instance"}`, ``},
+		"incomplete without reason": {`"status":"compared"`, `"status":"incomplete"`},
+		"compared with reasons":     {`"matchedBy":"instance"`, `"matchedBy":"instance","reasons":["r"]`},
+		"delta of nothing matched":  {`"status":"compared","matchedBy":"instance"`, `"status":"incomplete","matchedBy":"none","reasons":["r"]`},
+		"compared by wording":       {`"matchedBy":"instance"`, `"matchedBy":"wording"`},
+		"fixed by wording":          {`"status":"compared","matchedBy":"instance"`, `"status":"incomplete","matchedBy":"wording","reasons":["r"]`},
+		"change of no finding":      {`"unchanged":[]`, `"unchanged":[],"changed":[{"id":"a1","instance":"00000000000000a1","severity":"low","message":"m","previousSeverity":"info","previousMessage":"m"}]`},
+		"unknown context member":    {`"scanner":"1.0.0"`, `"scanner":"1.0.0","host":"x"`},
 		"second document":           {`"verdict":"v"}}`, `"verdict":"v"}}{}`},
-		"findings of a failed scan": {`"findingCount":1,"findings":[{"severity":"low","category":"seo","rule":"seo/title","message":"m","id":"a1"}],`, ``},
+		"findings of a failed scan": {`"findingCount":1,"findings":[{"severity":"low","category":"seo","rule":"seo/title","message":"m","id":"a1","instance":"00000000000000a1"}],`, ``},
 	} {
 		if !strings.Contains(document, edit[0]) {
 			t.Fatalf("%s: %q is not in the document", name, edit[0])
