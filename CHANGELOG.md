@@ -161,6 +161,11 @@ SDK versions.
 
 ### Fixed
 
+- With `--sdk`, a declared `test.fail('title', ...)`, a suite-level
+  `test.fail()` and `test.fail(true)` are no longer counted in
+  `runtimeExpectedFailures`. Playwright keeps them as annotations until the
+  test starts, so the reporter took them for a `test.fail()` that ran during
+  the test. A condition function and a call in the body or a hook still count.
 - On Windows, a directory junction inside the project could lead
   `generate_playwright_repro` to write outside it. `output_path`,
   `storage_state_path` and `baseline` now follow junctions before the check and

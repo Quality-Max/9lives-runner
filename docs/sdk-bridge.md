@@ -89,8 +89,10 @@ status, so `9l run` without `--sdk` cannot either.
 The engine stream can, within the limits of what the reporter observes.
 `test_begin` carries the expected status Playwright knew before any attempt
 ran: `passed`, or `failed`/`skipped` from a `test.fail('title', ...)` or
-`test.skip('title', ...)` declaration or an unconditional suite-level
-modifier. It is the same on every retry. `test_end` carries the status the
+`test.skip('title', ...)` declaration or a suite-level modifier that is
+unconditional or has a static condition (`test.fail(true)`). Playwright keeps a
+declared `fail` as an annotation until the test starts, so the reporter reads
+it from there. The status is the same on every retry. `test_end` carries the status the
 attempt ended with. Go rejects a declaration that changes between attempts
 and derives two counts from the rest:
 
