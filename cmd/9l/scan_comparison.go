@@ -24,7 +24,7 @@ const comparisonVersion = 1
 // scanRules is the version of the rule names and instance keys in
 // packages/browser-checks/src, and of the default weight budget. Raise it when
 // one of them changes, so that older baselines are refused and not misread.
-const scanRules = 1
+const scanRules = 2
 
 // The recorded shape is part of the scan result contract.
 type (
@@ -42,9 +42,18 @@ type scanComparison struct {
 }
 
 var (
-	contextLabel = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
-	dotSegment   = regexp.MustCompile(`(?i)(?:^|/)(?:\.|%2e){1,2}(?:/|$)`)
+	contextLabel  = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
+	dotSegment    = regexp.MustCompile(`(?i)(?:^|/)(?:\.|%2e){1,2}(?:/|$)`)
+	telemetryPath = regexp.MustCompile(`(?i)/array/[^/]+/config\b`)
 )
+
+// privatePath covers path parameters and the project identifier embedded
+// in telemetry configuration URLs. Discard the path as a whole if a value
+// would otherwise be copied into a report or used to identify a page.
+func privatePath(path string) bool {
+	decoded, err := url.PathUnescape(path)
+	return err != nil || strings.Contains(decoded, ";") || telemetryPath.MatchString(decoded)
+}
 
 const labelRule = "1 to 32 lowercase letters, digits and hyphens"
 
@@ -79,7 +88,7 @@ func environmentMappings(declared map[string]string) ([]map[string]string, error
 			return nil, toolError{"a mapped name must be " + labelRule}
 		}
 		base, parsed, ok := parseAddress(declared[name])
-		if !ok || parsed.RawQuery != "" || parsed.ForceQuery || strings.Contains(declared[name], "#") || ambiguousPath(declared[name], base.path) {
+		if !ok || parsed.RawQuery != "" || parsed.ForceQuery || strings.Contains(declared[name], "#") || ambiguousPath(declared[name], base.path) || privatePath(base.path) {
 			return nil, toolError{"the address mapped to " + name + " must be an absolute http or https URL without credentials, query, fragment or dot segments"}
 		}
 		base.path = strings.TrimSuffix(base.path, "/") + "/"
@@ -137,7 +146,7 @@ func (a scanArguments) comparison(mappings []map[string]string, checks []string,
 			return nil, toolError{"a route names a page of a mapped address; map the address too"}
 		}
 		if !validRoute(a.Route) {
-			return nil, toolError{"route must start with / and have no query, fragment, spaces or dot segments"}
+			return nil, toolError{"route must start with / and have no query, fragment, spaces or dot segments, credentials or path parameters"}
 		}
 		context.Route = a.Route
 	} else {
@@ -146,6 +155,15 @@ func (a scanArguments) comparison(mappings []map[string]string, checks []string,
 		}
 		if parsed.Fragment != "" {
 			context.Unnamed = append(context.Unnamed, "fragment")
+		}
+		if privatePath(target.path) {
+			context.Unnamed = append(context.Unnamed, "path parameter")
+			if context.Project == "" {
+				target.path = "/"
+				context.Page = target.String()
+			} else {
+				context.Route = "/"
+			}
 		}
 	}
 	if slices.Contains(checks, "links") {
@@ -181,7 +199,7 @@ func (c *scanComparison) UnmarshalJSON(data []byte) error {
 }
 
 func validRoute(route string) bool {
-	return strings.HasPrefix(route, "/") && len(route) <= 512 && !strings.ContainsAny(route, "?#\\") && !dotSegment.MatchString(route) &&
+	return strings.HasPrefix(route, "/") && len(route) <= 512 && !privatePath(route) && !strings.ContainsAny(route, "?#\\") && !dotSegment.MatchString(route) &&
 		!strings.ContainsFunc(route, func(r rune) bool { return r <= ' ' || r == 0x7f })
 }
 
@@ -196,7 +214,7 @@ func validContext(c comparisonContext) bool {
 	}
 	if !declared {
 		page, parsed, ok := parseAddress(c.Page)
-		if len(c.Mapped) > 0 || !ok || page.String() != c.Page || page.scheme != c.Scheme || parsed.RawQuery != "" || parsed.Fragment != "" {
+		if len(c.Mapped) > 0 || !ok || privatePath(page.path) || page.String() != c.Page || page.scheme != c.Scheme || parsed.RawQuery != "" || parsed.Fragment != "" {
 			return false
 		}
 	}
@@ -211,7 +229,17 @@ func validContext(c comparisonContext) bool {
 	if (c.Auth.State != "anonymous" && c.Auth.State != "session") || (c.Auth.Label != "" && (c.Auth.State != "session" || !contextLabel.MatchString(c.Auth.Label))) {
 		return false
 	}
-	return c.Viewport.Width > 0 && c.Viewport.Height > 0
+	return validUnnamed(c.Unnamed) && c.Viewport.Width > 0 && c.Viewport.Height > 0
+}
+
+// These tags can appear in reasons in Markdown and MCP output.
+func validUnnamed(parts []string) bool {
+	for index, part := range parts {
+		if !slices.Contains([]string{"query", "fragment", "path parameter"}, part) || slices.Contains(parts[:index], part) {
+			return false
+		}
+	}
+	return true
 }
 
 // validDocument reports whether 9l can have recorded this measured page.
@@ -219,10 +247,8 @@ func validDocument(m *scanresult.MeasuredDocument) bool {
 	if m == nil {
 		return true
 	}
-	for index, part := range m.Unnamed {
-		if !slices.Contains([]string{"query", "fragment", "path parameter"}, part) || slices.Contains(m.Unnamed[:index], part) {
-			return false
-		}
+	if !validUnnamed(m.Unnamed) {
+		return false
 	}
 	if m.Project == "" && m.Page == "" {
 		return m.Moved && m.Route == "" && m.Scheme == ""
@@ -231,10 +257,10 @@ func validDocument(m *scanresult.MeasuredDocument) bool {
 		return false
 	}
 	if m.Project != "" {
-		return m.Page == "" && contextLabel.MatchString(m.Project) && strings.HasPrefix(m.Route, "/") && !strings.ContainsAny(m.Route, "?#")
+		return m.Page == "" && contextLabel.MatchString(m.Project) && strings.HasPrefix(m.Route, "/") && !privatePath(m.Route) && !strings.ContainsAny(m.Route, "?#")
 	}
 	page, parsed, ok := parseAddress(m.Page)
-	return ok && m.Route == "" && page.scheme == m.Scheme && parsed.RawQuery == "" && parsed.Fragment == ""
+	return ok && m.Route == "" && !privatePath(page.path) && page.scheme == m.Scheme && parsed.RawQuery == "" && parsed.Fragment == ""
 }
 
 // baselineScan is the part of an accepted baseline that a comparison needs.
@@ -398,13 +424,24 @@ func (c *scanComparison) withComparison(result json.RawMessage) json.RawMessage 
 	return json.RawMessage(`{"comparison":` + string(encoded) + "," + trimmed[1:])
 }
 
+const unlabelledSession = "this session has no authentication context label and cannot be compared"
+
+func (c *scanComparison) unlabelled() bool {
+	return c.Context.Auth.State == "session" && c.Context.Auth.Label == ""
+}
+
 // withLine puts an incomplete comparison under the title of a rendered
 // report. The scan command states it in its verdict instead.
 func (c *scanComparison) withLine(text, format string) string {
-	if c.Baseline == nil || c.Baseline.Status != scanresult.ComparisonIncomplete {
+	var line string
+	switch {
+	case c.Baseline != nil && c.Baseline.Status == scanresult.ComparisonIncomplete:
+		line = "baseline comparison incomplete: " + strings.Join(c.Baseline.Reasons, "; ")
+	case c.unlabelled():
+		line = unlabelledSession
+	default:
 		return text
 	}
-	line := "baseline comparison incomplete: " + strings.Join(c.Baseline.Reasons, "; ")
 	if format == "issue" {
 		return "<!-- 9lives: " + line + " -->\n" + text
 	}

@@ -17,7 +17,7 @@
 import { createHash } from 'node:crypto';
 import { SEVERITY_RANK, type Finding } from './common';
 import type { MeasuredDocument } from './coverage';
-import { safeUrlForDisplay } from './network-policy';
+import { displayPath, safeUrlForDisplay } from './network-policy';
 import { redactSensitiveText } from './redact';
 
 /** An application or service, and the address this scan reaches it at. */
@@ -64,6 +64,13 @@ export class EnvironmentMap {
     return undefined;
   }
 
+  /** Group a resource by service only if the specific resource is mapped. */
+  resourceGroup(raw: string): string {
+    const url = new URL(raw);
+    const mapped = this.locate(url.origin, url.pathname);
+    return mapped ? `{${mapped.project}}` : url.origin;
+  }
+
   /**
    * What was measured, given the page's address after it loaded and again after
    * the last check. Undefined when both are the requested address.
@@ -80,7 +87,7 @@ export class EnvironmentMap {
     const url = new URL(last);
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return { moved: true };
     // A session can be in the path as well: /login;jsessionid=...
-    const pathname = url.pathname.replace(/;[^/]*/g, '');
+    const pathname = displayPath(url.pathname);
     const unnamed: NonNullable<MeasuredDocument['unnamed']> = [];
     if (url.search) unnamed.push('query');
     if (url.hash) unnamed.push('fragment');

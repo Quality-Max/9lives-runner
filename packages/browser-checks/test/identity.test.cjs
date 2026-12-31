@@ -7,6 +7,7 @@ const { renderReport } = require('../dist/report.js');
 const { analyzeCookies } = require('../dist/checks/cookies.js');
 const { analyzeVitals } = require('../dist/checks/vitals.js');
 const { failedRequestFindings } = require('../dist/checks/request-failures.js');
+const { analyzeWeight } = require('../dist/checks/weight.js');
 
 const at = (base, name = 'shop') => new EnvironmentMap([{ name, base }]);
 const identify = (findings, environment = new EnvironmentMap()) => withInstances(withFingerprints(findings), environment);
@@ -144,6 +145,42 @@ test('a failed request is identified by method, path and status, not by the cons
     assert.notEqual(ids([other], 'https://pr-1.example.test/')[0], first);
   }
   assert.equal(new Set(ids([failed('https://pr-1.example.test/API?q=1'), failed('https://pr-1.example.test/API?q=2')], 'https://pr-1.example.test/')).size, 2);
+});
+
+test('a failed request keeps its instance when a differently cased sibling moves or disappears', () => {
+  const base = 'https://shop.example.test';
+  const byPath = (paths) => {
+    const requests = paths.map((path) => ({ url: base + path, method: 'GET', status: 404, console: [] }));
+    return Object.fromEntries(identify(failedRequestFindings(requests, base)).map((f) => [new URL(f.url).pathname, f.instance]));
+  };
+  const both = byPath(['/Docs', '/docs']);
+  assert.notEqual(both['/Docs'], both['/docs']);
+  assert.deepEqual(byPath(['/docs', '/Docs']), both);
+  assert.equal(byPath(['/docs'])['/docs'], both['/docs']);
+});
+
+test('a weight group follows its mapped service only for resources under the mapping', () => {
+  function group(host, paths, mapped = true) {
+    const base = 'https://' + host;
+    const environment = mapped ? at(base + '/dist/', 'cdn') : new EnvironmentMap();
+    const resources = paths.map((path) => ({ url: base + path, resourceType: 'script', contentLength: 1024 }));
+    const { findings } = analyzeWeight({ pageUrl: 'https://shop.example.test/', resources, renderBlocking: [], environment });
+    return instanceOf(findings.find((f) => f.rule === 'weight/third-party-origin'), environment);
+  }
+  const a = 'static.one.test', b = 'static.two.test';
+  assert.equal(group(a, ['/dist/a.js']), group(b, ['/dist/b.js', '/dist/c.js']));
+  assert.notEqual(group(a, ['/dist/a.js'], false), group(b, ['/dist/a.js'], false));
+  assert.notEqual(group(a, ['/dist/a.js', '/other']), group(b, ['/dist/a.js', '/other']));
+  assert.notEqual(group(a, ['/other']), group(b, ['/other']));
+});
+
+test('a measured redirect drops path values inside a mapped application too', () => {
+  const base = 'https://shop.example.test';
+  for (const suffix of ['/array/canary/config.js', '/cart%3Btoken=canary']) {
+    const doc = at(base).measured(base, base + suffix, base + suffix);
+    assert.ok(!JSON.stringify(doc).includes('canary'));
+    assert.equal(sameDocument(doc, doc), false);
+  }
 });
 
 test('a baseline from before instances is matched by id, also when paths differ only in case', () => {

@@ -134,7 +134,7 @@ func TestBaselinesOfAnotherComparisonVersionAreIncomplete(t *testing.T) {
 	for name, edit := range map[string][2]string{
 		"newer context":                {`"version":1`, `"version":2`},
 		"newer context, other shape":   {`"version":1,`, `"version":2,"viewport":"wide",`},
-		"another version of the rules": {`"rules":1`, `"rules":2`},
+		"another version of the rules": {`"rules":2`, `"rules":1`},
 	} {
 		context := strings.Replace(string(recorded), edit[0], edit[1], 1)
 		if name == "newer context, other shape" {
@@ -157,6 +157,33 @@ func TestBaselinesOfAnotherComparisonVersionAreIncomplete(t *testing.T) {
 	}
 }
 
+func TestComparisonDoesNotPersistPrivatePathValues(t *testing.T) {
+	const origin = "https://preview.example.test"
+	for _, path := range []string{"/cart;token=canary", "/cart%3Btoken=canary", "/array/canary/config.js", "/prefix/array/canary/config"} {
+		for _, declared := range []map[string]string{nil, {"shop": origin}} {
+			scan := previewScan(origin+path, declared)
+			ctx := contextOf(t, scan).Context
+			record, err := json.Marshal(ctx)
+			if err != nil || strings.Contains(string(record)+displayURL(scan.URL), "canary") || !slices.Contains(ctx.Unnamed, "path parameter") {
+				t.Fatal("a private path was recorded or treated as a named page")
+			}
+			if result := compareScans(t, scan, scan); result.MatchedBy != scanresult.NotMatched {
+				t.Fatal("a removed path value identified a page")
+			}
+			if declared != nil {
+				scan.Route = "/cart"
+				if result := compareScans(t, scan, scan); result.Status != scanresult.Compared {
+					t.Fatal("a safe declared route could not identify the page")
+				}
+				scan.Route = path
+				if _, _, err := scan.request(t.TempDir()); err == nil {
+					t.Fatal("private path accepted as a route label")
+				}
+			}
+		}
+	}
+}
+
 // A context that no scan writes makes the baseline unusable.
 func TestImpossibleComparisonContextsAreRefused(t *testing.T) {
 	declared, _ := json.Marshal(contextOf(t, previewScan("https://pr-1.example.test/orders", map[string]string{"shop": "https://pr-1.example.test"})))
@@ -168,9 +195,17 @@ func TestImpossibleComparisonContextsAreRefused(t *testing.T) {
 	if err := checkBaseline([]byte(valid)); err != nil {
 		t.Fatal(err)
 	}
+	for _, parts := range []string{`["unknown"]`, `["query","query"]`, `["fragment","-->"]`} {
+		altered := strings.Replace(string(declared), `"project":"shop"`, `"unnamed":`+parts+`,"project":"shop"`, 1)
+		for _, data := range []string{result(altered), `{"findings":[],"comparison":` + altered + `}`} {
+			if checkBaseline([]byte(data)) == nil {
+				t.Error("untrusted context tags reached a baseline comparison")
+			}
+		}
+	}
 	for name, edit := range map[string][2]string{
 		"no version":                  {`"version":1,`, ``},
-		"no rules":                    {`"rules":1,`, ``},
+		"no rules":                    {`"rules":2,`, ``},
 		"version 0":                   {`"version":1`, `"version":0`},
 		"no page":                     {`"project":"shop","route":"/orders",`, ``},
 		"project without route":       {`"route":"/orders",`, ``},
@@ -332,6 +367,31 @@ func TestPreviewsOfOneApplicationCompareWithoutChurn(t *testing.T) {
 		code, delta, _ = scanPreviews(t, admin, session(clean, "admin"), "console")
 		if code != exitPassed || delta == nil || !slices.ContainsFunc(delta.Fixed, func(f scanFinding) bool { return f.Rule == "console/error" }) {
 			t.Fatal("the matching role did not see the repaired console error")
+		}
+		code, _, stderr = runScan(t, clean+"/orders", "--allow-private-network", "--checks", "seo", "--storage-state", "state.json", "--acknowledge-private-content", "--json", "unlabelled.json")
+		doc, _ := readScan(t, "unlabelled.json")
+		if code != exitPassed || !strings.Contains(stderr, unlabelledSession) || !slices.Contains(doc.Limitations, unlabelledSession) {
+			t.Fatal("a standalone scan must disclose that its session cannot be compared")
+		}
+	})
+	t.Run("private paths are omitted from every report", func(t *testing.T) {
+		pages := map[string]string{"/cart;token=canary": scanPageHead, "/array/canary/config.js": scanPageHead}
+		base := previewServer(t, pages)
+		for path := range pages {
+			args := []string{base + path, "--checks", "seo", "--allow-private-network", "--json", "result.json", "--junit", "result.xml", "--sarif", "result.sarif"}
+			if strings.Contains(path, "array") {
+				args = append(args, "--map", "shop="+base)
+			}
+			code, stdout, stderr := runScan(t, args...)
+			if code != exitPassed || strings.Contains(stdout+stderr, "canary") {
+				t.Fatal("private address was repeated or scan failed")
+			}
+			for _, name := range []string{"result.json", "result.xml", "result.sarif"} {
+				data, err := os.ReadFile(name)
+				if err != nil || len(data) == 0 || strings.Contains(string(data), "canary") {
+					t.Errorf("%s was absent or repeated a private path value", name)
+				}
+			}
 		}
 	})
 }

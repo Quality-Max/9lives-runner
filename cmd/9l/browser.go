@@ -451,6 +451,9 @@ func scanCommand(args []string, out, errOut io.Writer) int {
 		fmt.Fprintln(errOut, "9l:", err)
 		return exitUsage
 	}
+	if comparison.unlabelled() {
+		fmt.Fprintln(errOut, "9l:", unlabelledSession+"; use --auth-context with a non-sensitive role name")
+	}
 	required := scan.Checks
 	if len(required) == 0 {
 		required = browsercheck.Checks

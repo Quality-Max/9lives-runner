@@ -488,7 +488,7 @@ func TestScanReportsSanitizePageText(t *testing.T) {
 		t.Fatal(err)
 	}
 	var cases junitFile
-	if err := xml.Unmarshal(xmlText, &cases); err != nil || cases.Tests != 3 || cases.Failures != 1 || !strings.HasSuffix(cases.Suites[0].Cases[1].Name, "["+seoInstance+"]") {
+	if err := xml.Unmarshal(xmlText, &cases); err != nil || cases.Tests != 3 || cases.Failures != 1 || cases.Suites[0].Cases[1].Name != "seo/title ["+seoInstance+"]" {
 		t.Fatalf("%v: %+v", err, cases)
 	}
 	for name, output := range map[string][]byte{"JUnit": xmlText, "SARIF": log} {

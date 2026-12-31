@@ -39,6 +39,7 @@ type scanDecision struct {
 	complete bool
 	// comparison is how the scan was compared with a baseline, or nil.
 	comparison *baselineComparison
+	unlabelled bool
 	// escalated counts unchanged findings that are more severe than in the baseline.
 	escalated int
 }
@@ -70,6 +71,7 @@ func decideScan(policy scanPolicy, required []string, linksExcluded bool, raw js
 		evidence, err = readScanEvidence(raw)
 	}
 	comparison := evidence.comparison()
+	d.unlabelled = evidence.Comparison != nil && evidence.Comparison.unlabelled()
 	compared := comparison == nil && policy.FailOnNew || comparison != nil && comparison.MatchedBy != scanresult.NotMatched
 	if err == nil && (len(evidence.Checks) != len(d.required) || (compared && evidence.Delta == nil) || (!compared && comparison != nil && evidence.Delta != nil)) {
 		err = errScanEvidence
@@ -274,6 +276,9 @@ func displayURL(raw string) string {
 		return "unavailable URL"
 	}
 	parsed.User, parsed.RawQuery, parsed.ForceQuery, parsed.Fragment, parsed.RawFragment = nil, "", false, "", ""
+	if privatePath(parsed.EscapedPath()) {
+		parsed.Path, parsed.RawPath = "/", ""
+	}
 	return parsed.String()
 }
 

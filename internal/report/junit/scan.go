@@ -151,11 +151,10 @@ func findingCase(scan scanresult.Document, finding scanresult.Finding, classname
 	if finding.Suggestion != "" {
 		body = append(body, "Fix: "+finding.Suggestion)
 	}
-	// The instance keeps two findings with one message apart, and is the same
-	// for another preview's address. It comes last, after a
-	// bounded message, so it is never cut.
+	// CI uses the full name for history. Keep hostnames, counts and other
+	// mutable wording in the failure details.
 	return testcase{
-		Name: oneLine(finding.Message, maxNameBytes-64) + " [" + finding.Instance + "]", Classname: classname, Properties: cleanProperties(own),
+		Name: finding.Rule + " [" + finding.Instance + "]", Classname: classname, Properties: cleanProperties(own),
 		Failure: &problem{Type: finding.Rule, Message: string(finding.Severity) + ": " + oneLine(finding.Message, maxMessageBytes-16), Body: text(strings.Join(body, "\n"), maxBodyBytes)},
 	}
 }

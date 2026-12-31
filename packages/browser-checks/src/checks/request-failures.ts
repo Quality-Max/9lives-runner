@@ -331,7 +331,9 @@ export function failedRequestFindings(failed: readonly FailedRequest[], pageUrl:
   const findings: Finding[] = [];
   for (const [base, siblings] of bySibling) {
     siblings.forEach(({ finding, variant }, index) => {
-      finding.key = [...(finding.key ?? []), variant, String(index + 1)];
+      // Only the legacy ID needs the arrival index. Instance keys retain
+      // case, and withInstances numbers otherwise indistinguishable keys.
+      finding.key = [...(finding.key ?? []), variant];
       finding.id = index === 0 ? base : findingFingerprint({ category: finding.category, message: `${base} request ${index + 1}` });
       if (siblings.length > 1) {
         const step = (finding.repro ?? '').split('\n').length + 1;

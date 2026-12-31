@@ -64,6 +64,12 @@ class EnvironmentMap {
         }
         return undefined;
     }
+    /** Group a resource by service only if the specific resource is mapped. */
+    resourceGroup(raw) {
+        const url = new URL(raw);
+        const mapped = this.locate(url.origin, url.pathname);
+        return mapped ? `{${mapped.project}}` : url.origin;
+    }
     /**
      * What was measured, given the page's address after it loaded and again after
      * the last check. Undefined when both are the requested address.
@@ -82,7 +88,7 @@ class EnvironmentMap {
         if (url.protocol !== 'http:' && url.protocol !== 'https:')
             return { moved: true };
         // A session can be in the path as well: /login;jsessionid=...
-        const pathname = url.pathname.replace(/;[^/]*/g, '');
+        const pathname = (0, network_policy_1.displayPath)(url.pathname);
         const unnamed = [];
         if (url.search)
             unnamed.push('query');

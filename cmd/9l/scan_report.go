@@ -87,6 +87,9 @@ func (d scanDecision) limitations(scope scanresult.Scope, coverage scanresult.Co
 	}
 	if scope.StorageStateProvided {
 		lines = append(lines, "a storage state was provided; the scan does not check whether it signed in")
+		if d.unlabelled {
+			lines = append(lines, unlabelledSession)
+		}
 	}
 	if scope.BaselineProvided && (findings == nil || findings.New == nil) {
 		lines = append(lines, "a baseline was provided, but nothing was compared with it")

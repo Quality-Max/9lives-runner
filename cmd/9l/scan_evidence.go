@@ -460,6 +460,11 @@ func checkBaseline(data []byte) error {
 		}
 	}
 	_, covered := fields["coverage"]
+	// Legacy results predate both coverage and comparison contexts. A
+	// supplied context must go through the full evidence checks below.
+	if _, hasContext := fields["comparison"]; hasContext && !covered {
+		return toolError{contradictory}
+	}
 	if raw, ok := fields["verdict"]; ok {
 		var verdict string
 		_ = json.Unmarshal(raw, &verdict)

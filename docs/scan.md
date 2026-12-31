@@ -171,7 +171,13 @@ then `INCOMPLETE`, with or without `--fail-on-new`, unless a policy is violated.
 a credential, and applies only with `--storage-state`. Both the CLI and
 `scan_url` check the labels before giving the browser a baseline. Use a
 different label for each role. The scanner cannot tell that two sessions
-have different permissions if you give them the same label.
+have different permissions if you give them the same label. You can still
+scan once without a label. The CLI warns that the session cannot be
+compared. In MCP JSON, `auth.state` is `session` with no label.
+
+The comparison also omits path parameters and telemetry configuration
+identifiers. To compare a page selected by such a value, declare a mapped
+application and a safe route label. A label must not contain the value.
 
 Each finding has a [`rule`](#reports-for-ci), such as `links/http-error`, and
 an `instance`: the element, request or message it is about. Severity, counts,
@@ -292,8 +298,9 @@ original in `properties.severity`. `ruleId` is the rule,
 `partialFingerprints["9livesInstance/v1"]` the finding's `instance`,
 `partialFingerprints["9livesFinding/v1"]` its `id`, and `baselineState` is
 `new`, `unchanged` or `updated` with a baseline. An `updated` result has the
-earlier severity and message in `properties`. JUnit names each failure by its
-`instance`, so it keeps its name on another preview.
+earlier severity and message in `properties`. JUnit uses the rule and
+`instance` as the test name. Changes to the host, count or message appear
+in the failure details and keep the same test history.
 
 SARIF results have only logical locations, the URL and the element, because a
 scan does not know the source file or line. GitHub code scanning

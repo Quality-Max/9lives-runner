@@ -139,11 +139,19 @@ function analyzeWeight(input) {
     }
     const heaviestThirdParty = thirdPartyOrigins[0];
     if (heaviestThirdParty && totalBytes > 0 && heaviestThirdParty.bytes > totalBytes * 0.25) {
+        // A single host can serve both a mapped subtree and unrelated files.
+        // Keep every contributing service or unmapped origin in the group key.
+        const groups = new Set();
+        for (const resource of input.resources) {
+            if ((0, trackers_1.hostOf)(resource.url) !== heaviestThirdParty.host)
+                continue;
+            groups.add(input.environment?.resourceGroup(resource.url) ?? new URL(resource.url).origin);
+        }
         findings.push({
             severity: 'medium',
             category: 'weight',
             rule: 'weight/third-party-origin',
-            key: [heaviestThirdParty.host],
+            key: [...groups].sort(),
             message: `Third-party origin ${heaviestThirdParty.host} accounts for ${(0, signals_1.formatBytes)(heaviestThirdParty.bytes)} of page weight.`,
             evidence: thirdPartyOrigins,
             repro: `1. Open ${input.pageUrl}\n2. Open DevTools → Network\n3. Sort by size and filter to ${heaviestThirdParty.host}`,

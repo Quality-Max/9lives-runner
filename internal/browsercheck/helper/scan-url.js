@@ -578,6 +578,7 @@ async function scanUrl(args, screenshotFile) {
                 const { inventory, resources } = await reading;
                 const weight = (0, weight_1.analyzeWeight)({
                     pageUrl: displayUrl,
+                    environment,
                     resources,
                     renderBlocking: inventory.renderBlocking.map((item) => ({ ...item, url: (0, network_policy_1.safeUrlForDisplay)(item.url) })),
                     budget: args.weightBudget,
