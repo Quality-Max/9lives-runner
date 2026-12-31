@@ -49,10 +49,11 @@ rerun the failed jobs of the same run: published GitHub assets are not
 overwritten, and the `npm` job skips when npm already holds the identical
 tarball (it fails if npm has that version with different contents).
 
-Before publishing a missing SDK version, the npm job reads the registry's
-dist-tags and rejects
-publication if it would move its channel backwards. Registry lookup failures
-or unsupported channel versions fail closed. An older unpublished tag then
+The npm job first reads the package's published versions, then, for a missing
+version, its dist-tags, and rejects publication if it would move its channel
+backwards. A failed or malformed registry lookup and an unsupported channel
+version fail closed: an unreachable registry never counts as an unpublished
+version. An older unpublished tag then
 requires a new release version; do not remove the guard to rerun it. This
 check is serialized with publication: the `npm` job of every tag shares one
 concurrency group (`npm-publication`), so two release runs cannot read the

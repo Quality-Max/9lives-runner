@@ -25,7 +25,8 @@ try {
     {spec: 'ordinary', adapter: 'ordinary', status: 'passed', validated: true, executedTests: 1},
   ]);
   // A rerun after a successful publication skips, but only when npm holds
-  // exactly these bytes: the same version from other source is an error.
+  // exactly these bytes: the same version from other source is an error. A
+  // failed lookup stops here instead of counting as an unpublished version.
   if (registryHas(manifest.version)) {
     const integrity = `sha512-${crypto.createHash('sha512').update(fs.readFileSync(tarball)).digest('base64')}`;
     const view = spawnSync('npm', ['view', `${name}@${manifest.version}`, 'dist.integrity'], {cwd: root, encoding: 'utf8', timeout: 60000});
@@ -48,7 +49,7 @@ try {
 } catch (error) {
   // Only this script's own fixed reasons are named; anything else (a
   // subprocess failure, an unexpected value) keeps the generic message.
-  const reasons = ['cannot read npm channels', 'invalid npm channels', 'publication would roll back npm channel', 'npm already has this version with different contents'];
+  const reasons = ['cannot read npm versions', 'invalid npm versions', 'cannot read npm channels', 'invalid npm channels', 'publication would roll back npm channel', 'npm already has this version with different contents'];
   const reason = error instanceof assert.AssertionError && reasons.includes(error.message) ? `: ${error.message}` : ' or qualified artifact was rejected';
   console.error(`SDK publication failed${reason}`);
   process.exitCode = 1;
