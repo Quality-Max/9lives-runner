@@ -761,6 +761,8 @@ read-only and discards when the test closes, the policy is:
   driver never sees, sets or enters a PIN. Use an AVD only for this: its
   data is erased and its PIN is unrecoverable by design. When the snapshot
   stops loading (an emulator or image update), run the script again.
+  The script gives the AVD five minutes to boot and fails at once when its
+  emulator exits.
 - **Checked before the test.** After boot the driver reads the keyguard and
   `dumpsys fingerprint`; a snapshot that resumes locked or without an
   enrolled fingerprint stops the test as `setup mismatch`

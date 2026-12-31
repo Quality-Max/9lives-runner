@@ -344,7 +344,7 @@ func TestScanKeepsKnownReasonsAndLimits(t *testing.T) {
 			t.Errorf("reason %q is withheld", reason)
 		}
 	}
-	if !strings.Contains(scan, "'"+excludedReason+"'") {
+	if !strings.Contains(scan, "'"+excludedReason+"'") || !strings.Contains(scan, "'"+sessionLinksReason+"'") {
 		t.Error("the helper gives another reason for an excluded check")
 	}
 	quoted, _ := json.Marshal(limits)

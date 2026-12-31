@@ -17,7 +17,7 @@ import { createServer } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { countTestIds, rankControls, renderScreenInspectReport, shortLabel, testabilityOf, type ScreenControl, type ScreenResult } from './inspect-screen';
+import { boundedTimeout, countTestIds, rankControls, renderScreenInspectReport, shortLabel, testabilityOf, type ScreenControl, type ScreenResult } from './inspect-screen';
 
 /** The Appium and XCUITest driver releases the iOS driver is qualified with;
  * packages/playwright/src/ios-runtime.ts is the source, a test keeps them equal. */
@@ -97,6 +97,13 @@ export function inspectIosSource(xml: string): InspectIosResult {
   const isControl = (index: number) => interactiveTypes.has(all[index].type) && all[index].visible && !inKeyboard(index);
   const holdsControl = (index: number): boolean => children[index].some((child) => isControl(child) || holdsControl(child));
 
+  // Counted once: a scan per control would grow with the square of the screen.
+  const identifiers = new Map<string, number>();
+  for (const element of all) {
+    const id = identifierOf(element);
+    if (id) identifiers.set(id, (identifiers.get(id) ?? 0) + 1);
+  }
+
   const controls: IosControlReport[] = [];
   for (const [index, element] of all.entries()) {
     if (!isControl(index)) continue;
@@ -110,7 +117,7 @@ export function inspectIosSource(xml: string): InspectIosResult {
     const base = { className: element.type, label, bounds: element.bounds };
     const id = identifierOf(element);
     if (id && testIdPattern.test(id)) {
-      const shared = all.filter((other) => identifierOf(other) === id).length;
+      const shared = identifiers.get(id);
       controls.push(shared === 1
         ? { ...base, identifier: id, stability: 'stable', locator: `app.getByTestId(${JSON.stringify(id)})` }
         : { ...base, identifier: id, stability: 'repeated', locator: `app.getByTestId(${JSON.stringify(id)})`,
@@ -261,7 +268,7 @@ export async function inspectIos(args: InspectIosArgs, deps: IosDeps = {}): Prom
   if (wdaProducts !== undefined && (!isAbsolute(wdaProducts) || !existsSync(join(wdaProducts, 'Debug-iphonesimulator/WebDriverAgentRunner-Runner.app')))) {
     throw new Error('wda products must be the absolute Build/Products directory that scripts/build-ios-wda.cjs produced');
   }
-  const timeoutMs = Math.min(Math.max(args.timeoutMs ?? 300_000, 5_000), 600_000);
+  const timeoutMs = boundedTimeout(args.timeoutMs, 300_000, 5_000, 600_000);
   const deadline = Date.now() + timeoutMs;
   const exec = deps.run ?? run;
   const listed = exec('/usr/bin/xcrun', ['simctl', 'list', 'devices', 'booted', '-j'], 30_000);

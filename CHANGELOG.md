@@ -8,13 +8,12 @@ SDK versions.
 
 ### Added
 
-- `9l mcp --hosted-qualitymax` (experimental, off by default) adds two tools,
-  `qualitymax_hosted_list_tools` and `qualitymax_hosted_call_tool`, for people
-  with a QualityMax account. They read `QUALITYMAX_API_KEY` in Go and send
-  requests only to `https://app.qualitymax.io/api/mcp/`, only when called.
-  Without the flag nothing is sent, and the local tools are the same either
-  way. With `--execution-approval=elicit` every hosted call asks for consent.
-  See [what is sent](docs/mcp.md#what-is-sent) (#106).
+- Repository checks: CodeQL, a daily sweep of the committed lockfiles and Go
+  module for published vulnerabilities, and a daily canary that installs the
+  newest Playwright and Chromium with the published CLI and SDK and with this
+  source. Browser and demo jobs have explicit time limits. See
+  [repository canaries](docs/repository-canaries.md) (#90). The CLI and SDK
+  are unchanged.
 - `9l scan --json`, `--junit` and `--sarif <file>` write the JSON result, a
   JUnit XML report and a SARIF 2.1.0 log of one page load. The JSON result is
   now a versioned contract with a
@@ -72,6 +71,13 @@ SDK versions.
   server that answers `initialize` and `tools/list`. Neither the entry nor the
   launcher is published. See
   [MCP Registry entry](docs/releases.md#mcp-registry-entry) (#114).
+- `9l mcp --hosted-qualitymax` (experimental, off by default) adds two tools,
+  `qualitymax_hosted_list_tools` and `qualitymax_hosted_call_tool`, for people
+  with a QualityMax account. They read `QUALITYMAX_API_KEY` in Go and send
+  requests only to `https://app.qualitymax.io/api/mcp/`, only when called.
+  Without the flag nothing is sent, and the local tools are the same either
+  way. With `--execution-approval=elicit` every hosted call asks for consent.
+  See [what is sent](docs/mcp.md#what-is-sent) (#106).
 - A manual, opt-in [adoption scorecard](docs/adoption-scorecard.md) for
   maintainers defines cohort denominators and consent, proposes draft retention
   limits for approval, and counts useful scans apart from useful runs.
@@ -110,6 +116,13 @@ SDK versions.
   data-only compatibility kit. Nothing builds or starts an application. See
   [application environments](docs/app-environments.md) (#153).
 
+- Experimental: `9l env approve`, `prepare`, `start`, `status`, `stop`,
+  `reconcile` and `discard` run an approved application recipe in local Docker
+  (Engine 28 or later, macOS and Linux). Any change after the review needs a
+  new approval. Each environment has its own closed network, in-memory storage
+  and loopback endpoints; a recipe that needs external traffic is refused.
+  Tests borrow the environment and only `stop` or `reconcile` deletes it. See
+  [run it locally](docs/app-environments.md#run-it-locally) (#155).
 - Experimental: `9l env inspect [DIR]` reads a checkout's Compose file or
   Dockerfile and related files, and drafts a recipe for review. It names the
   evidence and confidence of each field, and leaves ambiguous or missing ones
@@ -121,6 +134,13 @@ SDK versions.
 
 ### Changed
 
+- `9l scan --storage-state` and `scan_url` with `storage_state_path` no longer
+  check links by default. A link is requested as the signed-in user, which can
+  sign them out or change their data. Name `links` in `--checks` or `checks` to
+  allow it. Otherwise the check is `not_run` with that reason, and link findings
+  of a baseline are listed as not compared, so the scan is `INCOMPLETE` until
+  you name `links` or save a new baseline. Anonymous scans are unchanged. See
+  [links of a signed-in page](docs/scan.md#links-of-a-signed-in-page).
 - MCP `generate_playwright_repro` asserts what the `scan_url` finding observed,
   such as the missing header, the cookie flag or the exceeded budget. It has
   templates for every scan category and refuses a finding none of them can
@@ -199,6 +219,12 @@ SDK versions.
 
 ### Fixed
 
+- `9l-prepare-biometric-avd` stops as soon as its emulator exits or fails to
+  start, instead of polling for the full boot limit, and that limit is now
+  elapsed time even when a device command hangs. It sends no further command
+  to a port whose emulator is gone.
+- Android gesture diagnostics no longer give a failed tap, fill, submit or
+  scroll the coordinates of an earlier `tapAt()`.
 - With `--sdk`, a declared `test.fail('title', ...)`, a suite-level
   `test.fail()` and `test.fail(true)` are no longer counted in
   `runtimeExpectedFailures`. Playwright keeps them as annotations until the
@@ -212,6 +238,18 @@ SDK versions.
   could exceed them. Such an attachment stays a reference.
 - The line for `skippedAfterAssertions` no longer says that the test body ran.
   A passed assertion step can come from a hook or fixture.
+- When `links` is named for a scan with a session, `9l scan` also skips links whose
+  name is a data change written as one word (`/deleteAccount`), an OIDC
+  `endsession`, or an action segment such as `/user/update` or
+  `/orders/7/cancel`. They are listed as not requested.
+- Page checks of a plain-HTTP site no longer fail when its cookies exceed
+  16 KiB together. The local proxy now accepts 1 MiB of request headers and
+  256 KiB of response headers, enough for what Chromium itself allows.
+- `9l inspect --android` reports a failed `adb devices` with adb's reason
+  instead of "no device is attached", and refuses a time limit that is not a
+  number. Handles are counted once per screen, so a dump of 20,000 controls is
+  ranked in well under a second instead of several; `--ios` counts the same
+  way. Rankings do not change.
 - On Windows, a directory junction inside the project could lead
   `generate_playwright_repro` to write outside it. `output_path`,
   `storage_state_path` and `baseline` now follow junctions before the check and

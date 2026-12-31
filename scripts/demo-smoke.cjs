@@ -5,6 +5,15 @@ const { resolve } = require('node:path');
 const { createServer } = require('node:http');
 const { chromium } = require('playwright');
 
+// One action, and the whole smoke. Nothing is retried.
+const ACTION_TIMEOUT = 10_000;
+const RUN_TIMEOUT = 120_000;
+
+const deadline = setTimeout(() => {
+  console.error(`Demo smoke did not finish within ${RUN_TIMEOUT / 1000} seconds`);
+  process.exit(1);
+}, RUN_TIMEOUT);
+
 (async () => {
   const root = resolve(__dirname, '..');
   mkdirSync(resolve(root, '.context'), { recursive: true });
@@ -22,6 +31,7 @@ const { chromium } = require('playwright');
     browser = await chromium.launch();
     const url = process.argv[2] || `http://127.0.0.1:${server.address().port}/demo.html`;
     const context = await browser.newContext({ colorScheme: 'light' });
+    context.setDefaultTimeout(ACTION_TIMEOUT);
     const page = await context.newPage();
     let errors = 0, externalRequests = 0;
     page.on('pageerror', () => errors++);
@@ -64,6 +74,7 @@ const { chromium } = require('playwright');
     assert.equal(errors, 0, 'No script, request or CSP errors');
     assert.equal(externalRequests, 0, 'Demo loads without external resources');
     const blocked = await browser.newContext({ colorScheme: 'dark' });
+    blocked.setDefaultTimeout(ACTION_TIMEOUT);
     await blocked.addInitScript(() => {
       Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('Disabled', 'SecurityError'); } });
     });
@@ -76,4 +87,4 @@ const { chromium } = require('playwright');
     if (browser) await browser.close();
     await new Promise(resolve => server.close(resolve));
   }
-})().catch(error => { console.error(error); process.exitCode = 1; });
+})().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => clearTimeout(deadline));

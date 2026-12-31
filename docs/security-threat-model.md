@@ -226,6 +226,7 @@ and system diagnostics are outside the worker's control. Use synthetic data.
 | Release sources and build jobs → GitHub Releases, npm, Go module consumers | GitHub distributes CLI archives, checksums and workflow attestations. npm distributes the SDK through trusted publishing. `go install` builds from a Go module version using the Go toolchain's module trust settings. These paths have distinct verification; the CLI archive attestation applies to the GitHub archive. [Release workflow](../.github/workflows/release.yml), [Install and verification](install.md) |
 | npm launcher → GitHub Releases and the local binary cache | The `@9l/cli` launcher, not published to npm yet, runs with the user's permissions and passes its environment to `9l`. On first launch it downloads `SHA256SUMS` and one archive for its own version over HTTPS, follows redirects only to GitHub hosts, and commits the binary to the cache after the checksum, archive members and reported version match. Later launches compare the binary with the digest stored beside it. That detects damage, not a writer who can change both files. The launcher does not check the archive's attestation, so it trusts the GitHub release for both files. [Launcher tests](../packages/cli/test/launch.test.cjs), [Launcher guide](install.md#version-pinned-launcher) |
 | Registry state check → npm registry and MCP Registry | A maintainer can run `node scripts/mcp-registry.cjs --state`. It sends anonymous GET requests that name the public package, server and version to `registry.npmjs.org` and `registry.modelcontextprotocol.io`, refuses redirects, and bounds each answer to 1 MiB and 30 seconds. An unreadable answer is an error, never "not published". It holds no credential and publishes nothing. No workflow runs it, and the `9l` CLI and MCP server never contact the MCP Registry. [Registry tests](../scripts/mcp-registry.test.cjs), [Registry entry](releases.md#mcp-registry-entry) |
+| Scheduled repository checks → npm registry, Go vulnerability database, GitHub code scanning | Hosted runners send the public lockfiles' package names and versions to `registry.npmjs.org` and fetch advisories from `vuln.go.dev`. CodeQL stores its results in this repository's code scanning. Another job installs and runs the newest published Playwright, SDK and CLI. None reads a secret, and only CodeQL's token has a write scope, `security-events`. The `9l` CLI and SDK contact none of these for the checks. [Workflow policy tests](../internal/workflowpolicy/workflows_test.go), [Repository canaries](repository-canaries.md) |
 
 ## Abuse cases and residual risks
 
@@ -240,6 +241,7 @@ the limits an operator must account for at that boundary.
 | A repository's committed settings ask for the caller's credentials | `.9lives/config.json` can only add environment variable names to `--pass-env`, never values, and name target projects of the Playwright configuration for `run` and `plan` (`run.targets`, never a device, URL or command), and is a closed, bounded schema that executes nothing; an invalid file stops the command. The names it adds go through the same forwarding, reporting and service-credential withholding as names on the command line, and `diagnose` and `heal` still refuse to forward the Jev credential. Each run records the file's path and SHA-256, and MCP approval digests bind the resulting names. [Project settings tests](../cmd/9l/project_settings_test.go) | Running a cloned repository's tests forwards whatever its file names that is set in the caller's environment, without a flag on the command line; the result lists those names only afterwards. The same tests run as the local user and can read local credential files directly, so review a repository's settings and specs before running them. |
 | A cancellation leaves owned processes running | MCP cancellation reaches the run. Windows tests verify Job Object ownership, and Unix tests exercise bounded process ownership and output drain. [MCP cancellation test](../cmd/9l/mcp_test.go#L356), [Windows process tree test](../internal/runner/process_windows_test.go#L85), [Unix cancellation test](../internal/runner/process_unix_test.go#L175) | Cleanup applies to processes the runner owns or tracks. Effects already committed by the application remain. |
 | A web scan follows DNS changes or redirects to a disallowed address | Node requests and the local Chromium proxy validate the address used for the connection. Each redirect is checked and explicit loopback consent is scoped to the approved origin. [Connect-time and proxy tests](../packages/browser-checks/test/network-pinning.test.cjs), [Chromium redirect tests](../packages/browser-checks/test/browser/redirect-policy.test.cjs), [closed #108](https://github.com/Quality-Max/9lives-runner/issues/108) | Public destinations and the consented loopback origin can still have side effects. Connect-time tests exercise Node and the proxy directly, and Chromium tests cover navigation redirects. Browser-level WebSocket coverage remains a test gap. |
+| A link check changes data or signs a user out | With a stored session, both CLI and MCP require the caller to name `links` before checking links. Otherwise the scan reports them as untested. [Session link consent test](../cmd/9l/scan_session_links_test.go) | An explicitly requested check can follow a neutral URL or a redirect that changes the signed-in account. Use a disposable session. |
 | An authenticated check discloses storage state or private account data | Loading state requires explicit acknowledgment and a confined path. `9l scan` refuses a report path that names the state file, also through symbolic or hard links and directories that do not exist yet, before it writes anything or starts a browser. New scan and inspection reports have mode 0600. A scan result says only that a state was provided, not that it signed in. [Storage-state path tests](../cmd/9l/scan_safety_test.go). Tests exercise argument refusal, authenticated inspection and bounded link behavior. [MCP input test](../cmd/9l/browser_test.go#L36), [Authenticated inspection test](../packages/browser-checks/test/browser/authenticated-inspect.test.cjs), [Authenticated link tests](../packages/browser-checks/test/browser/authenticated-links.test.cjs) | The state file remains a credential. The path check runs once at the start, so a link changed during the scan is not noticed, and `9l inspect --out` has no such check. `--out` keeps the mode of an existing file. Reports can include private page-derived data. Scan findings omit the query, fragment and userinfo of absolute URLs, also in console messages and page errors, and ids are made without them. Other URL paths and text the page logs are kept, with pattern-based redaction only. [Request correlation tests](../packages/browser-checks/test/browser/request-correlation.test.cjs). Skipping links with mutation-like names is heuristic, and ordinary navigation can have effects. |
 | A scanned page injects markup into a CI summary or report, or a report hides what was not checked | Page text is escaped in the Markdown report and encoded in JSON, JUnit and SARIF, without control characters; JUnit and SARIF text is also bounded and redacted again. Every report is rendered from one result that must have the published shape, and the tests compare verdict, checks, findings and movement across formats. Report paths are checked before a browser starts, only a JSON result may replace the baseline, and an incomplete scan never does. Reasons and limits come from a fixed list; any other text from the browser helper is replaced in every format. [Report tests](../cmd/9l/scan_report_test.go), [Path and wording tests](../cmd/9l/scan_safety_test.go), [Markdown tests](../packages/browser-checks/test/scan-checks.test.cjs) | The files keep page text, URL paths and selectors, and redaction is pattern-based. They are written where the caller names them, with mode 0600, and `9l` never deletes them. A step summary or an uploaded report has the readers and retention of the CI service. |
 | A scan baseline from another application, page or session makes a regression look fixed, or its comparison record discloses a secret | Go matches a versioned context before findings and withholds the comparison when it differs or is missing. The page an address led to is part of that match, so a sign-in page that answers 200 is not compared with the page behind it. A baseline without a context can establish a new finding, never a fixed one, and an incomplete comparison does not replace the baseline file. Only addresses the caller maps share an identity, and path case is kept. The record holds no storage-state path, mapped address, query, fragment or path-parameter value, and reasons do not name the page an address led to; labels have a closed form. Instance keys drop queries and recognized credentials before hashing. [Comparison tests](../cmd/9l/scan_comparison_test.go), [Measured page tests](../cmd/9l/scan_document_test.go), [Identity tests](../packages/browser-checks/test/identity.test.cjs) | The caller asserts that two addresses serve one application and which label a session has. A baseline file is unsigned, so anyone who can write it can change the result. URL paths are recorded, also of the page an address led to. A sign-in form shown at the requested address itself, without a change of address, is not noticed. |
@@ -282,15 +284,23 @@ reports and download the kept attachments while the dashboard runs.
 ## Application environment contract
 
 The [application-environment contract](app-environments.md) is a library, its
-schemas and a test kit. One experimental command, `9l env inspect`, uses it to
-draft or check a recipe. There is no MCP tool, outbound connection or
-credential source. The command starts no process; the library's only processes
-are the local Git listings of a capture, which receive `PATH` and no other
-caller variable. The only stored file is a draft the operator names with
-`--write`. A
-recipe holds references to environment variables; nothing resolves them yet.
-The controls below bind whoever implements a provider. Update this section
-when one is added.
+schemas and a test kit. `9l env inspect` drafts or checks a recipe and starts
+no process. The other experimental `9l env` commands are the
+[local provider](app-environments.md#run-it-locally), the only one so far.
+There is no MCP tool: an agent can use them only through a shell its operator
+gave it. The local provider adds:
+
+- **Processes.** Git listings, the Docker CLI and the approved smoke. The
+  Docker CLI gets `PATH`, a private configuration directory and a local Unix
+  socket. It does not get registry credentials, proxies or other variables.
+- **Persistence.** Approvals, preparations, lifecycle records, recipes and
+  smoke results without test titles or worker diagnostics, as mode 0600 files in a private
+  directory outside the checkout. Secret values are not stored there.
+- **Destinations.** Registries of the pinned images, contacted by the daemon
+  during `prepare`. This includes Docker's official BusyBox image, pinned in
+  the source, which `start` fetches again if it was deleted.
+- **Credential source.** The environment variables a recipe's secrets name,
+  read at `start`.
 
 Recipes, Compose files, Dockerfiles and stored records are untrusted input.
 An approved recipe is executable input: its build, services and smoke spec
@@ -309,6 +319,11 @@ run repository code.
 | An inspection reads or reveals a credential | Conventional `.env`, key and session files are never opened, `env_file` is not followed, and links are refused. Only named kinds of files are opened: neither a Compose file, a recipe nor an option can add another. Environment values, build arguments and command arguments are not repeated, apart from a short list of conventional ones, on either side of a comparison. [Inspection tests](../internal/appenv/inspect_test.go) | Names of services, packages, images, stages, paths and variables are repeated, so a secret inside a name that has no credential shape is reported and can be saved with `--write`. Reported SHA-256 digests let someone confirm a guess of a whole file. |
 | An inspection exhausts the host or writes outside the checkout | Time, entries, depth, files and bytes are bounded, and an exceeded bound gives no report. `--write` creates one new recipe-named file with mode 0600 below an opened root. It refuses existing files, links, `.git`, hidden and credential paths. [Inspection tests](../internal/appenv/inspect_test.go) | Bounds are per run. The mode does not protect the file on Windows or once it is committed, and a build context can include it. |
 | A comparison reports agreement about something it did not see | An open point stays open unless its code is on a closed list of questions a valid recipe answers. Refused members, unreadable or empty sources and unread Compose files are never settled. [Comparison tests](../internal/appenv/inspect_test.go) | `consistent` covers what the source states. It does not cover extra settings of the recipe or whether the application works. |
+| A local environment attaches to, or deletes, somebody else's Docker objects | Names contain a random ID, networks and volumes are new, and there are no host mounts, so no container has the Docker socket. Deletion selects by the exact label of the record's own ID and generations 1 to the current one; a record cannot add a target, and nothing is pruned. [Lifecycle tests](../internal/localenv/localenv_test.go), [generation tests](../internal/localenv/generations_test.go), [failure tests](../internal/localenv/failure_test.go), [Docker tests](../internal/localenv/docker_test.go) | Anyone who can use the daemon can copy the label or change the objects. |
+| A workload reaches the internet, the host or another environment | Services share one internal network in isolated gateway mode, and builds have none. Recipes with an egress list are refused. Published ports are on `127.0.0.1`. [Docker tests](../internal/localenv/docker_test.go) | Every local process and user can reach a loopback endpoint while it is open. The kernel and the daemon are shared. |
+| A killed or canceled start leaves resources behind, or cleanup is overstated | Resources are recorded before use, creates run to completion, and a process lease separates a live start from a dead one. `stopped` needs an empty listing and no unanswered create. `stop`, `reconcile` and a restart find late objects of every generation by label, and a restart waits for a confirmed cleanup. [Failure tests](../internal/localenv/failure_test.go), [generation tests](../internal/localenv/generations_test.go). A stop applies the recipe of the generation it finds under the lock, also after a concurrent restart. An interrupted build stays tracked, and its cleanup unknown, for seven days from the first recovery. | Nothing reconciles by itself. An image that an interrupted build publishes after that is not found. An object that appears after its record was removed, a week after the stop at the earliest, is not found. After the lifetime only the endpoints close; services run until `stop` or `reconcile`. |
+| Code changed after the approval runs as the smoke, or a contradictory result makes an environment ready | The approved inputs are captured again right before the worker starts and after it ended. The result must agree with the plan made in this process in identities, attempt limit, times, counts and a validated receipt. [Smoke tests](../internal/localenv/smoke_test.go) | A write between the last capture and Playwright's read is not seen. Installed packages, `package.json`, `tsconfig.json` and files loaded other than by static relative import are trusted. A smoke that lies in its own report is not detected. |
+| A secret leaks through the local provider | Values go to declared consumers through standard input, not arguments or files. Output is read only with `--show-output`, then bounded and redacted by exact value and shape. The smoke's live lines are redacted whole, before they are split; oversized lines and lines that lost a part are withheld. The kept smoke result has no test titles. [Confinement and diagnostics tests](../internal/localenv/localenv_test.go), [smoke tests](../internal/localenv/smoke_test.go), [live output tests](../internal/runner/live_secrets_test.go) | `docker inspect` shows a container's environment to every user of the daemon until it is deleted. An encoded secret in output is not recognized, nor one a test splits over lines. A test's digest can confirm a guess of its title. The smoke runs as the operator and can read what they can. |
 | A hostile repository escapes local Docker | Out of scope. Local Docker orchestration is not a security sandbox. | Run untrusted repositories in a disposable virtual machine or hosted isolation, away from credentials. |
 
 ## SDK origin policy and environment confirmation
@@ -377,6 +392,27 @@ commit SHA. The build sends no credentials, rejects redirects and fails when
 a source is unavailable. It trusts GitHub for those bytes. The renderer
 disables raw HTML. Reader searches stay in the browser.
 
+## Picture hunt leaderboard
+
+The website hunt keeps a public top ten in private Vercel Blob storage. The
+stored rows hold a random player id, the chosen nickname, the time, the score
+and the finish time; only nicknames and scores are returned. Storage also holds
+the signing key and one finish time per completed round.
+
+The server signs each checkpoint and round, checks every find against
+the round it issued, and measures the time itself. A finish without its finds,
+an altered checkpoint or a find from another round is refused. The first
+accepted finish time of a round is kept, so a retry returns the same result.
+Conditional writes merge concurrent winners, and other storage errors are
+reported. [Game tests](../website/app/api/hunt-board/game.test.ts),
+[Storage tests](../website/app/api/hunt-board/store.test.ts)
+
+The scores do not prove that a person played. The browser must know where the
+targets are, so a script that follows the same requests can earn a high score
+and displace players. Wrong-spot penalties are applied in the browser only.
+Nicknames are not verified, and round records have no automatic expiry. Do not
+use the ranking for prizes or as evidence.
+
 ## Ticket shop example
 
 The example serves a fixed page and synthetic orders on an ephemeral IPv4
@@ -407,6 +443,16 @@ secret receives no token. Output names where a match is, never the term.
 The checks do not contain someone with write access: a workflow on their own
 branch can read repository secrets or report a job under the required name.
 See the [maintainer steps](blocked-terms.md).
+
+### Scheduled canaries
+
+The upstream canary runs package versions nobody here has reviewed, so a
+compromised release would execute on its runner. The runner is disposable, the
+checkout keeps no token, and the job has read-only access and no secret. It
+neither restores nor saves a dependency cache, because a cache written on
+`main` can reach a release build. It still has open network access, as every
+hosted job does. A vulnerability without a published advisory, and code CodeQL
+has no query for, pass unnoticed.
 
 ## Review trigger
 

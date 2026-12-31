@@ -159,7 +159,7 @@ var mcpTools = []map[string]any{
 	{
 		"name":        "scan_url",
 		"title":       "Scan a URL",
-		"description": "Scan a page in Chromium for findings, score (0-100), repro steps and fixes. coverage.complete=false means unfinished checks. Vitals exclude INP. Cookies include trackers. Makes outbound requests.",
+		"description": "Scan a page in Chromium for findings, score (0-100), repro steps and fixes. coverage.complete=false means unfinished checks. Vitals exclude INP. Cookies include trackers. With stored state, links run only if named. Makes outbound requests.",
 		"annotations": map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": true},
 		"inputSchema": map[string]any{
 			"type": "object",

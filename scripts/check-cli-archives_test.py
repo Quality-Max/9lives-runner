@@ -20,7 +20,7 @@ spec.loader.exec_module(archives)
 
 
 class ArchiveAdmission(unittest.TestCase):
-    def bundles(self, directory, zip_override=None):
+    def bundles(self, directory, zip_override=None, unix_mode=0o755):
         for system in ('darwin', 'linux', 'windows'):
             for arch in ('amd64', 'arm64'):
                 bundle = f'9l-{system}-{arch}'
@@ -42,7 +42,7 @@ class ArchiveAdmission(unittest.TestCase):
                         tar.addfile(folder)
                         for name, content in files.items():
                             member = tarfile.TarInfo(bundle + '/' + name)
-                            member.mode = 0o755 if name == binary else 0o644
+                            member.mode = unix_mode if name == binary else 0o644
                             member.size = len(content)
                             tar.addfile(member, io.BytesIO(content))
 
@@ -68,6 +68,19 @@ class ArchiveAdmission(unittest.TestCase):
                 with self.assertRaises(AssertionError):
                     archives.check(directory)
                 self.assertFalse((directory / 'SHA256SUMS').exists())
+
+    def test_unix_executable_requires_the_owner_bit(self):
+        for mode, accepted in ((0o755, True), (0o700, True), (0o644, False), (0o001, False), (0o010, False), (0o655, False)):
+            with self.subTest(mode=oct(mode)), tempfile.TemporaryDirectory() as temporary:
+                directory = Path(temporary)
+                self.bundles(directory, unix_mode=mode)
+                if accepted:
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        archives.check(directory)
+                else:
+                    with self.assertRaisesRegex(AssertionError, 'Owner execute permission'):
+                        archives.check(directory)
+                self.assertEqual((directory / 'SHA256SUMS').exists(), accepted)
 
     def test_windows_unsafe_members_rejected(self):
         def mutate(kind):
