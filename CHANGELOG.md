@@ -50,6 +50,11 @@ SDK versions.
 
 ### Changed
 
+- `9l scan`, `9l inspect`, `scan_url` and `inspect_page` no longer report on a
+  page that answers HTTP 401 or 403, on the first load or on the reload a scan
+  reports on. Denied subresources and links are still findings. Such a page could score an A, and
+  `--fail-on-new` could pass on it after a session expired. They now end
+  with access guidance. The CLI exits 3 and a scan reports INCOMPLETE (#94).
 - `9l scan` exits 3 with an `INCOMPLETE` report when a requested check did
   not finish, also without a policy: the target answered with an HTTP error,
   the page never loaded, a check stopped or the browser gave no value for
@@ -59,9 +64,9 @@ SDK versions.
   `--out`. An unusable `--baseline` file is refused with exit 2 before a
   browser starts, instead of exit 3 after the page load. A scan with
   incomplete coverage never overwrites its own baseline (#81).
-- `9l scan` lists the first 20 failed requests, as before. When it leaves out
-  one that is not a harmless prefetch abort, the console check is now
-  incomplete. Baseline findings of a check that did not fully run are listed
+- `9l scan` lists up to 20 distinct failed requests. When others are
+  summarized, the console check is incomplete because their individual
+  identities cannot be compared. Baseline findings of a check that did not fully run are listed
   as not compared instead of fixed (#81).
 - The `@9l/cli` launcher source and its MCP client examples now pin 0.12.1
   instead of 0.8.3. The package also carries its license, notice and README,
@@ -88,9 +93,38 @@ SDK versions.
   [polling loops](docs/test-assessment.md#polling-loops). Policy is
   `assessment-source-v24` and the analyzer helper version is 21. Save a new
   assessment baseline after upgrading (#382).
+- `9l scan` and `scan_url` list every distinct failed request. Resources that
+  answered with an HTTP error used to share one console finding without a
+  URL, and requests that differ only in the query string shared another. Such
+  pages can score lower. Old baselines report these findings, console messages
+  with a URL query and telemetry findings with a credential as new once:
+  save a new scan baseline after upgrading (#88).
 
 ### Fixed
 
+- `9l assess` with `--baseline` or `--write-baseline` prints how many files
+  failed per error code, such as `timeout: 2`, when an incomplete assessment
+  stops it. It printed no cause before. Exit codes, budgets and retries are
+  unchanged (#232).
+- `9l scan` and `scan_url` report one failed request as one finding, one score
+  penalty and one exported issue. The failed-request event, the console
+  entries and a CORS or content security policy message about it are joined
+  and kept in `evidence.observations`. Absolute URLs in console messages and
+  page errors lose their query, fragment and userinfo, and a real telemetry
+  key is no longer shown, also when it is part of the path. Failures left over
+  from the first of the two loads a scan makes are no longer counted. See
+  [failed requests](docs/scan.md#failed-requests) (#88).
+- First-run errors name their next step, with the same text in the CLI and
+  MCP. A missing or too old Node is named by `scan`, `inspect` and `run`, which
+  reported a JSON parse error before. An installed browser that does not start
+  is explained without Playwright's launch log. Timeouts, TLS failures, refused
+  redirects and unknown hosts each say what to check. See
+  [first-run diagnostics](docs/setup-diagnostics.md#get-a-useful-result-without-an-account)
+  (#94).
+- `9l doctor` gives its full report on a Node too old for the installed
+  Playwright instead of stopping without one. An unqualified or mismatched
+  Playwright gets a step that can repair it, and a report that is not ready
+  ends by saying to apply the steps and run doctor again (#94).
 - Native iOS `browserState()` no longer keeps answering `other` after the app
   was relaunched outside the agent, or `app` after it was terminated there.
   The agent never let XCTest deliver the change while it waited for requests

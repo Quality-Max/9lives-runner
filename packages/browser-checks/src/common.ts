@@ -3,9 +3,9 @@ import { mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { browserInstallCommand } from './doctor';
-import type { Browser, BrowserContext, BrowserType, Page } from 'playwright';
-import { assertSafeNetworkUrl, type NetworkPolicyOptions } from './network-policy';
+import { assertNodeRunsPlaywright, browserInstallCommand, playwrightCommand } from './doctor';
+import type { Browser, BrowserContext, BrowserType, Page, Request, Response } from 'playwright';
+import { SAFE_REJECTION, assertSafeNetworkUrl, type NetworkPolicyOptions } from './network-policy';
 import { startPolicyProxy } from './policy-proxy';
 
 export type Viewport = {
@@ -119,6 +119,7 @@ type PlaywrightModule = Pick<typeof import('playwright'), 'chromium' | 'firefox'
  * re-exports the browser types for projects that only install the test runner.
  */
 export function loadPlaywright(root = process.cwd()): PlaywrightModule {
+  assertNodeRunsPlaywright(root);
   // The package's own installation is the fallback for its tests and other
   // callers in this repository.
   for (const load of [createRequire(path.join(root, 'package.json')), require]) {
@@ -132,7 +133,7 @@ export function loadPlaywright(root = process.cwd()): PlaywrightModule {
       return load(resolved) as PlaywrightModule;
     }
   }
-  throw new Error('Playwright is not installed in this project; install @playwright/test and its Chromium browser.');
+  throw new Error('Playwright is not installed in this project. Run 9l doctor in the project directory for the exact install commands.');
 }
 
 export function browserType(name = 'chromium'): BrowserType {
@@ -209,12 +210,157 @@ export function missingBrowserError(error: unknown, browserName: string): Error 
   );
 }
 
-/** A failed navigation as one message that echoes no target URL, query parameter or Playwright call log. */
-export function navigationError(error: unknown): unknown {
-  if (error instanceof Error && (error.name === 'TimeoutError' || /net::ERR_|NS_ERROR_|Navigation failed/.test(error.message))) {
-    return new Error('Target could not be reached. Start the application and check its URL and published port. For an explicit loopback URL, opt in with --allow-private-network (MCP: allow_private_network:true).');
+/**
+ * Say why an installed browser did not start, without Playwright's launch log.
+ *
+ * That log holds local paths and a page of launch arguments, and names no next
+ * step. The cause is read from it and only a shared-library file name is kept.
+ */
+export function browserLaunchError(error: unknown, browserName: string): Error {
+  const message = error instanceof Error ? error.message : String(error);
+  const install = browserInstallCommand(browserName);
+  const library = /error while loading shared libraries: (lib[\w.+-]{1,80})/.exec(message)?.[1];
+  if (library || /missing dependencies to run browsers/i.test(message)) {
+    return new Error(
+      `The installed ${browserName} cannot start because system libraries are missing${library ? ` (${library})` : ''}. ` +
+        `On Linux, install them with: ${install.replace(' install ', ' install --with-deps ')}.`
+    );
   }
-  return error;
+  if (/\bspawn [^\n]*\b(?:EACCES|EPERM)\b/.test(message)) {
+    return new Error(
+      `The operating system denied starting the installed ${browserName}. ` +
+        'Check that its files are executable and that no sandbox or security policy blocks it, then run 9l doctor.'
+    );
+  }
+  return new Error(
+    `The installed ${browserName} did not start; its files may be damaged or built for another system. ` +
+      `Reinstall the matching build with: ${install.replace(' install ', ' install --force ')}.`
+  );
+}
+
+export class DeniedAccessError extends Error {}
+
+/** A page that answered 401 or 403: nothing about the requested page was observed. */
+export function deniedAccessError(status: number, authenticated: boolean): DeniedAccessError {
+  const denied = `The target denied access (HTTP ${status}), so the requested page was not checked.`;
+  const save = playwrightCommand('open --save-storage=<file> <url>');
+  return new DeniedAccessError(
+    authenticated
+      ? `${denied} The supplied storage state may have expired or lack permission for this page. Sign in again and save a new one: ${save}.`
+      : `${denied} If it needs a login, sign in once and save the session inside the working directory: ${save}. ` +
+          'Then pass --storage-state <file> --acknowledge-private-content (MCP: storage_state_path and acknowledge_private_content:true). Keep that file out of version control.'
+  );
+}
+
+/** Why a navigation got no page. Never echoes the URL, its query or Playwright's call log. */
+function navigationError(error: unknown): Error {
+  const message = error instanceof Error ? error.message : '';
+  const unreachable = 'Target could not be reached.';
+  if (error instanceof Error && error.name === 'TimeoutError') {
+    return new Error(`${unreachable} It did not finish loading within 30 seconds. Check that the application has finished starting and responds at this URL.`);
+  }
+  if (/Download is starting/.test(message)) {
+    return new Error('The target answered with a file download, not a page. Use the URL of a page that a browser displays.');
+  }
+  if (/net::ERR_CERT_/.test(message)) {
+    return new Error(`${unreachable} Its TLS certificate is not trusted. Use a certificate this machine trusts, or the application's http:// URL for local development.`);
+  }
+  if (/net::ERR_SSL_/.test(message)) {
+    return new Error(`${unreachable} The TLS handshake failed. Check whether this port serves http:// rather than https://.`);
+  }
+  if (/net::ERR_|NS_ERROR_|Navigation failed/.test(message)) {
+    return new Error(
+      `${unreachable} Start the application and check its URL and published port. ` +
+        'A redirect to a private address, or to another local origin or port, is also refused; open that address directly.'
+    );
+  }
+  return new Error('The browser could not load the target. Check that its URL opens in a browser, then try again.');
+}
+
+/** Runs one navigation of the page under check; every failure has a fixed message. */
+export type LoadDocument = (navigate: () => Promise<Response | null>) => Promise<Response | null>;
+
+/**
+ * Refuse to report on a main document that answered 401 or 403.
+ *
+ * Checking the first load alone is not enough: a scan reloads the page, and a
+ * session or a rate limit can end in between. The status also has to come from
+ * the response itself, because a denied answer can end the navigation with an
+ * unrelated error (a download, or a timeout on a body that never ends).
+ *
+ * Only the main frame's document counts. Denied frames, subresources and
+ * checked links stay findings of the page that was loaded.
+ */
+function watchDocumentAccess(page: Page, authenticated: boolean): { load: LoadDocument; assertPermitted: () => void } {
+  const isDenied = (status: number) => status === 401 || status === 403;
+  const withoutHash = (url: string) => url.replace(/#.*$/, '');
+  let loading: { first?: Request; deny: (error: Error) => void } | undefined;
+  let latest: { status: number; url: string } | undefined;
+  let displayed: number | undefined;
+
+  // A navigation the page started itself counts once its document is shown;
+  // one that is not shown, such as a refused download, leaves the page as it was.
+  const noteDisplayed = () => {
+    if (latest && isDenied(latest.status) && withoutHash(page.url()) === withoutHash(latest.url)) displayed ??= latest.status;
+  };
+  page.on('response', (response) => {
+    const request = response.request();
+    if (!request.isNavigationRequest()) return;
+    try {
+      if (request.frame() !== page.mainFrame()) return;
+    } catch {
+      return; // A navigation without a frame yet belongs to another page.
+    }
+    let first = request;
+    for (let previous = first.redirectedFrom(); previous; previous = first.redirectedFrom()) first = previous;
+    latest = { status: response.status(), url: response.url() };
+    if (loading) {
+      loading.first ??= first;
+      if (loading.first === first && isDenied(latest.status)) loading.deny(deniedAccessError(latest.status, authenticated));
+    }
+    noteDisplayed();
+  });
+  page.on('framenavigated', (frame) => {
+    if (frame === page.mainFrame()) noteDisplayed();
+  });
+
+  const assertPermitted = () => {
+    if (displayed !== undefined) throw deniedAccessError(displayed, authenticated);
+  };
+  return {
+    assertPermitted,
+    async load(navigate) {
+      const denied = new Promise<never>((_resolve, reject) => {
+        loading = { deny: reject };
+      });
+      denied.catch(() => undefined);
+      const navigation = navigate();
+      navigation.catch(() => undefined);
+      try {
+        const response = await Promise.race([navigation, denied]);
+        if (response && isDenied(response.status())) throw deniedAccessError(response.status(), authenticated);
+        assertPermitted();
+        return response;
+      } catch (error) {
+        throw error instanceof DeniedAccessError ? error : navigationError(error);
+      } finally {
+        loading = undefined;
+      }
+    },
+  };
+}
+
+/**
+ * The bare refusal names no next step. It covers both a name that did not
+ * resolve and one that resolved privately, and has to keep reading the same
+ * for both, so the advice covers both too and discloses neither.
+ */
+function withDestinationAdvice(error: unknown): unknown {
+  if (!(error instanceof Error) || error.message !== SAFE_REJECTION) return error;
+  return new Error(
+    `${SAFE_REJECTION} The host did not resolve, or it is a private or reserved address. Check its spelling. ` +
+      'For an application on this machine use http://localhost:<port> with --allow-private-network (MCP: allow_private_network:true).'
+  );
 }
 
 export function browserContextOptions(viewport?: Viewport) {
@@ -231,9 +377,11 @@ export async function withPage<T>(
     storageStatePath?: string;
     acknowledgePrivateContent?: boolean;
   },
-  fn: (page: Page, browser: Browser) => Promise<T>
+  fn: (page: Page, browser: Browser, load: LoadDocument) => Promise<T>
 ): Promise<T> {
-  const initialUrl = await assertSafeNetworkUrl(options.url, { allowPrivateNetwork: options.allowPrivateNetwork });
+  const initialUrl = await assertSafeNetworkUrl(options.url, { allowPrivateNetwork: options.allowPrivateNetwork }).catch((error) => {
+    throw withDestinationAdvice(error);
+  });
   if (options.storageStatePath && options.acknowledgePrivateContent !== true) {
     throw new Error(
       'Authenticated inspection requires acknowledgePrivateContent:true because the result may contain private page content.'
@@ -243,19 +391,20 @@ export async function withPage<T>(
     ? await resolveWorkspaceStorageStatePath(options.storageStatePath)
     : undefined;
   const browserName = options.browser ?? 'chromium';
+  const launcher = browserType(browserName);
   const policy = { allowPrivateNetwork: options.allowPrivateNetwork, privateNetworkOrigin: initialUrl.origin };
   // Every connection the browser makes, redirects included, goes through the
   // policy proxy; `<-loopback>` keeps loopback destinations from bypassing it.
   const proxy = await startPolicyProxy(policy);
   let browser: Browser;
   try {
-    browser = await browserType(browserName).launch({
+    browser = await launcher.launch({
       headless: !options.headed,
       proxy: { server: proxy.server, bypass: '<-loopback>' },
     });
   } catch (error) {
     await proxy.close();
-    throw missingBrowserError(error, browserName) ?? error;
+    throw missingBrowserError(error, browserName) ?? browserLaunchError(error, browserName);
   }
   try {
     let context: BrowserContext;
@@ -266,19 +415,25 @@ export async function withPage<T>(
       });
     } catch (error) {
       if (storageStatePath) {
-        throw new Error('storageStatePath must contain valid Playwright storage-state JSON.');
+        throw new Error(
+          'storageStatePath must contain valid Playwright storage-state JSON. ' +
+            `Sign in and save a new one: ${playwrightCommand('open --save-storage=<file> <url>')}.`
+        );
       }
       throw error;
     }
     await enforceBrowserNetworkPolicy(context, policy);
     const page = await context.newPage();
     page.setDefaultTimeout(15_000);
+    const { load, assertPermitted } = watchDocumentAccess(page, storageStatePath !== undefined);
+    await load(() => page.goto(validateHttpUrl(options.url), { waitUntil: 'domcontentloaded', timeout: 30_000 }));
     try {
-      await page.goto(validateHttpUrl(options.url), { waitUntil: 'domcontentloaded', timeout: 30_000 });
-    } catch (error) {
-      throw navigationError(error);
+      return await fn(page, browser, load);
+    } finally {
+      // Replaces a result, or an error caused by the page changing underneath
+      // a check, when the document it describes was a denied one.
+      assertPermitted();
     }
-    return await fn(page, browser);
   } finally {
     await browser.close();
     await proxy.close();
@@ -417,6 +572,10 @@ export type DedupeOptions = {
  * for every link it prefetches, and eleven findings that differ only in URL
  * say the same thing eleven times. Those merge on message alone and list
  * their URLs instead of carrying one each.
+ *
+ * A finding that already has an `id` was told apart from its lookalikes by its
+ * own check and only merges with the same `id`: two failed requests whose
+ * display URLs match because the query was removed are two problems.
  */
 export function dedupeFindings(findings: Finding[], options: DedupeOptions = {}): Finding[] {
   const byKey = new Map<string, Finding>();
@@ -430,6 +589,7 @@ export function dedupeFindings(findings: Finding[], options: DedupeOptions = {})
       grouped ? null : finding.url,
       finding.selector,
       grouped,
+      finding.id,
     ]);
     const existing = byKey.get(key);
     if (existing) {

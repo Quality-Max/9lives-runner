@@ -625,7 +625,8 @@
   finding seen more than once carries `occurrences`; the page's own aborted
   prefetch and RSC requests are one `info` finding per page listing up to five
   distinct `urls`, with `omittedUrls` counting the rest, rather than one
-  finding per URL. Other failed requests stay one finding per URL. `--checks`
+  finding per URL. Other failed requests are grouped by request identity. A summary
+  beyond 20 distinct failures marks the console check incomplete. `--checks`
   selects checks by exact name (an unknown name is refused), `--format`
   is `markdown` (default), `json` or `issue` (one tracker-ready block per
   finding, filtered by `--min-severity`), and `--out` writes the report to a

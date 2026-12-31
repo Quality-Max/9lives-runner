@@ -93,11 +93,11 @@ func (adapter Adapter) Plan(path, input string, index int) (runner.Job, error) {
 	// and qualified should not be told to install it again.
 	switch {
 	case project == "":
-		return runner.Job{}, fmt.Errorf("the @9l/playwright engine is unavailable: no package.json above the spec declares @playwright/test; run --sdk, prove and confirm need it beside @9l/playwright")
+		return runner.Job{}, fmt.Errorf("the @9l/playwright engine is unavailable: no package.json above the spec declares @playwright/test; run --sdk, prove and confirm need it beside @9l/playwright; 9l doctor --sdk names the install command")
 	case binary == "":
-		return runner.Job{}, fmt.Errorf("the @9l/playwright engine is unavailable: @playwright/test is not installed in the project; run --sdk, prove and confirm need it beside @9l/playwright")
+		return runner.Job{}, fmt.Errorf("the @9l/playwright engine is unavailable: @playwright/test is not installed in the project; run --sdk, prove and confirm need it beside @9l/playwright; 9l doctor --sdk names the install command")
 	case reporter == "":
-		return runner.Job{}, fmt.Errorf("the @9l/playwright engine is unavailable: @9l/playwright is not installed in the project; run --sdk, prove and confirm need it beside @playwright/test")
+		return runner.Job{}, fmt.Errorf("the @9l/playwright engine is unavailable: @9l/playwright is not installed in the project; run --sdk, prove and confirm need it beside @playwright/test; 9l doctor --sdk names the install command")
 	}
 	relative, err := filepath.Rel(project, path)
 	if err != nil {

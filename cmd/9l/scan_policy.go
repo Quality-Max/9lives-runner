@@ -141,6 +141,8 @@ func scanFailureReason(err error) string {
 	case errors.As(err, &check):
 		for _, known := range []struct{ start, reason string }{
 			{"Target could not be reached.", "the target could not be reached"},
+			{"The target denied access (HTTP 401)", "the target denied access (HTTP 401)"},
+			{"The target denied access (HTTP 403)", "the target denied access (HTTP 403)"},
 			{"Playwright is not installed in this project", "Playwright is not installed in this project"},
 			{"The chromium build for this project's Playwright is not installed.", "the Chromium build for this project's Playwright is not installed"},
 			{"storageStatePath ", "the storage state could not be used"},

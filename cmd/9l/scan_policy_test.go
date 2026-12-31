@@ -324,6 +324,10 @@ var contradictions = map[string][]string{
 	"delta hides the new finding":            {`"new":[{"severity":"low","category":"seo","message":"m","id":"a1"}]`, `"new":[]`},
 	"delta about another finding":            {`"message":"m","id":"a1"}],"unchanged"`, `"message":"m","id":"b2"}],"unchanged"`},
 	"delta without new":                      {`"new":[{"severity":"low","category":"seo","message":"m","id":"a1"}],`, ``},
+	"delta changes severity":                 {`"new":[{"severity":"low"`, `"new":[{"severity":"high"`},
+	"fixed and still present":                {`"fixed":[]`, `"fixed":[{"severity":"low","category":"seo","message":"m","id":"a1"}]`},
+	"fixed unexamined link":                  {`"examined":2`, `"examined":1`, `"fixed":[]`, `"fixed":[{"severity":"low","category":"links","message":"m","id":"link"}]`},
+	"duplicate finding id":                   {`"findingCount":1`, `"findingCount":2`, `"findings":[`, `"findings":[{"severity":"high","category":"seo","message":"extra","id":"a1"},`},
 	"finding both new and unchanged":         {`"unchanged":[]`, `"unchanged":[{"severity":"low","category":"seo","message":"m","id":"a1"}]`},
 }
 
@@ -554,7 +558,7 @@ func TestCoverageReasonsMatchTheHelper(t *testing.T) {
 	for _, reason := range []string{
 		"the check timed out", "the page closed or crashed during the check", "the page navigated away during the check", "the check stopped with an error",
 		"the check never started", "the page load returned no response", "the page load returned no response headers", "the target answered HTTP 503",
-		"the page did not finish loading in 30 seconds", "3 failed requests were not examined",
+		"the page did not finish loading in 30 seconds", "additional failed requests were summarized",
 		"the browser reported no value for Largest Contentful Paint, First Contentful Paint",
 	} {
 		if safeCoverageReason(reason) != reason {

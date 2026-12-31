@@ -63,7 +63,7 @@ func (e CheckError) Error() string { return e.Message }
 
 // Errors for a helper that did not produce a result.
 var (
-	ErrNodeUnavailable = errors.New("node is required for browser checks and was not found on PATH")
+	ErrNodeUnavailable = errors.New("Node is missing from PATH. Install Node 24 LTS, then restart your terminal and MCP host.")
 	ErrTimeout         = errors.New("browser check exceeded its time limit")
 	ErrOutputLimit     = errors.New("browser check output exceeded its size limit")
 )

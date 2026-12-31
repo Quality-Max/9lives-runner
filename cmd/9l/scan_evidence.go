@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/Quality-Max/9lives-runner/internal/browsercheck"
 )
 
 // Reading a scan result, whether the helper just returned it or a baseline
@@ -51,9 +53,10 @@ type scanEvidence struct {
 	Findings     *[]*scanFinding `json:"findings"`
 	Coverage     *scanCoverage   `json:"coverage"`
 	Delta        *struct {
-		New       *[]*scanFinding `json:"new"`
-		Unchanged *[]*scanFinding `json:"unchanged"`
-		Fixed     *[]*scanFinding `json:"fixed"`
+		New         *[]*scanFinding `json:"new"`
+		Unchanged   *[]*scanFinding `json:"unchanged"`
+		Fixed       *[]*scanFinding `json:"fixed"`
+		NotCompared []*scanFinding  `json:"notCompared"`
 	} `json:"delta"`
 }
 
@@ -62,7 +65,7 @@ type scanEvidence struct {
 // spelling of one could replace it.
 var scanFieldNames = []string{
 	"version", "verdict", "verdictReasons", "policy", "checks", "coverage", "complete", "page", "served", "httpStatus", "loaded", "networkIdle",
-	"check", "status", "reason", "limits", "total", "examined", "findingCount", "findings", "id", "severity", "category", "message", "delta", "new", "unchanged", "fixed",
+	"check", "status", "reason", "limits", "total", "examined", "findingCount", "findings", "id", "severity", "category", "message", "delta", "new", "unchanged", "fixed", "notCompared",
 }
 
 // unambiguousJSON returns the top-level fields of the one object in data. It
@@ -126,19 +129,19 @@ func readScanEvidence(data []byte) (scanEvidence, error) {
 		return evidence, errScanEvidence
 	}
 	for index, check := range evidence.Checks {
-		if statuses[check] == "" || slices.Contains(evidence.Checks[:index], check) {
+		if !slices.Contains(browsercheck.Checks, check) || statuses[check] == "" || slices.Contains(evidence.Checks[:index], check) {
 			return evidence, errScanEvidence
 		}
 	}
-	ids := map[string]bool{}
+	ids := map[string]*scanFinding{}
 	for _, finding := range *evidence.Findings {
-		if !finding.valid() || finding.ID == nil {
+		if !finding.valid() || finding.ID == nil || ids[*finding.ID] != nil {
 			return evidence, errScanEvidence
 		}
 		if status := statuses[checkForCategory(finding.Category)]; status == "" || status == "not_run" {
 			return evidence, errScanEvidence
 		}
-		ids[*finding.ID] = true
+		ids[*finding.ID] = finding
 	}
 	if evidence.Delta != nil && !evidence.deltaAgrees(ids) {
 		return evidence, errScanEvidence
@@ -202,18 +205,42 @@ func (f *scanFinding) valid() bool {
 
 // deltaAgrees reports whether every current finding is either new or
 // unchanged, and nothing else is.
-func (e scanEvidence) deltaAgrees(current map[string]bool) bool {
+func (e scanEvidence) deltaAgrees(current map[string]*scanFinding) bool {
 	if e.Delta.New == nil || e.Delta.Unchanged == nil || e.Delta.Fixed == nil {
 		return false
 	}
 	compared := map[string]bool{}
 	for _, finding := range slices.Concat(*e.Delta.New, *e.Delta.Unchanged) {
-		if !finding.valid() || finding.ID == nil || !current[*finding.ID] || compared[*finding.ID] {
+		if !finding.valid() || finding.ID == nil || compared[*finding.ID] {
+			return false
+		}
+		actual := current[*finding.ID]
+		if actual == nil || actual.Category != finding.Category || actual.Message != finding.Message || actual.Severity != finding.Severity {
 			return false
 		}
 		compared[*finding.ID] = true
 	}
-	return len(compared) == len(current)
+	if len(compared) != len(current) {
+		return false
+	}
+	// A baseline item absent from this scan can only be fixed if its
+	// check ran to completion and examined the entire set.
+	covered := map[string]bool{}
+	for _, entry := range e.Coverage.Checks {
+		covered[entry.Check] = entry.Status == "completed" && (entry.Total == nil || *entry.Total == *entry.Examined)
+	}
+	for _, group := range []struct {
+		items []*scanFinding
+		fixed bool
+	}{{*e.Delta.Fixed, true}, {e.Delta.NotCompared, false}} {
+		for _, finding := range group.items {
+			if !finding.valid() || finding.ID == nil || compared[*finding.ID] || covered[checkForCategory(finding.Category)] != group.fixed {
+				return false
+			}
+			compared[*finding.ID] = true
+		}
+	}
+	return true
 }
 
 // checkForCategory names the check that produces findings of a category.
@@ -235,7 +262,7 @@ var coverageReason = regexp.MustCompile(`^(?:` + strings.Join([]string{
 	`the page load returned no response(?: headers)?`,
 	`the target answered HTTP [1-5][0-9]{2}`,
 	`the page did not finish loading in 30 seconds`,
-	`[0-9]{1,9} failed requests were not examined`,
+	`additional failed requests were summarized`,
 	`the browser reported no value for (?:(?:, )?(?:Largest Contentful Paint|Cumulative Layout Shift|Time to First Byte|First Contentful Paint)){1,4}`,
 }, "|") + `)$`)
 

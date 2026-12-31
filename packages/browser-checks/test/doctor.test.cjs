@@ -942,3 +942,45 @@ test('spec/config leaves testDir unverified for shorthand projects, spreads and 
     assert.match(verified.message, /outside its literal testDir/);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
+
+// Playwright packages with the given manifests. Loading any of them fails.
+function playwrightProject(packages) {
+  const files = { 'package.json': '{}' };
+  for (const [name, manifest] of Object.entries(packages)) {
+    files[`node_modules/${name}/package.json`] = JSON.stringify({ name, main: 'index.js', ...manifest });
+    files[`node_modules/${name}/index.js`] = 'throw new Error("fixture-package-entry-must-not-run")';
+    files[`node_modules/${name}/lib/coreBundle.js`] = 'throw new Error("fixture-registry-must-not-run")';
+  }
+  return specProject(files);
+}
+
+function browserCheck(packages) {
+  const root = playwrightProject(packages);
+  try {
+    const report = diagnose({ cliVersion: '0.4.9' }, root);
+    assert.equal(report.ready, false, 'an unverified browser is never ready');
+    assert.match(report.next, /then run 9l doctor again/);
+    return { test: byName(report.checks, 'playwright-test'), browser: byName(report.checks, 'run/browser') };
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+}
+
+test('a Playwright that this Node cannot run is reported without loading it', () => {
+  const engines = { node: '>=99' };
+  const { browser } = browserCheck({ '@playwright/test': { version: '1.66.0', engines }, 'playwright-core': { version: '1.66.0', engines } });
+  assert.match(browser.message, /not checked: Playwright 1\.66\.0 needs Node 99 or newer/);
+  assert.match(browser.fix, /Install Node 24 LTS/);
+});
+
+test('an incompatible Playwright gets a step that can repair it, never a downgrade', () => {
+  const pair = (version, core = version) => browserCheck({ '@playwright/test': { version }, 'playwright-core': { version: core } });
+  const old = pair('1.50.1');
+  assert.equal(old.test.fix, 'npm install --save-dev @playwright/test@1.66.0');
+  assert.match(old.browser.fix, /Update the project's Playwright packages to 1\.66\.0/);
+  const newer = pair('1.100.0');
+  assert.equal(newer.test.status, 'warning');
+  assert.equal(newer.test.fix, undefined);
+  assert.match(newer.browser.fix, /Update 9l/);
+  const mixed = pair('1.66.0', '1.65.2');
+  assert.match(mixed.browser.message, /Playwright 1\.66\.0 resolves playwright-core 1\.65\.2/);
+  assert.match(mixed.browser.fix, /Reinstall the project dependencies/);
+});

@@ -8,6 +8,11 @@ const page = (body) => `<!doctype html><html lang="en"><head><title>Coverage fix
 
 async function serve(t, routes) {
   const server = http.createServer((req, res) => {
+    if (req.url.startsWith('/missing/')) {
+      res.writeHead(404);
+      res.end();
+      return;
+    }
     const route = routes[req.url];
     if (route === 'hang') return;
     if (route === undefined) {
@@ -45,15 +50,28 @@ test('scan coverage', { concurrency: true }, async (t) => {
       assert.match(status(result, 'weight').reason, /did not finish loading/);
       assert.equal(status(result, 'security_headers').status, 'completed');
     }),
-    t.test('a real failure left out of the report makes the console check incomplete', async (t) => {
+    t.test('a summary beyond 20 distinct failures cannot establish an individual delta', async (t) => {
+      const failures = (n) => page(Array.from({ length: n }, (_, i) => `<img src="/missing/${i}">`).join(''));
+      const origin = await serve(t, { '/full': failures(20), '/overflow': failures(22) });
+      const scan = (route) => scanUrl({ url: origin + route, allowPrivateNetwork: true, checks: ['console'] });
+      const full = await scan('/full');
+      assert.equal(status(full, 'console').status, 'completed');
+      assert.equal(full.findings.length, 20);
+      const overflow = await scan('/overflow');
+      assert.equal(status(overflow, 'console').status, 'incomplete');
+      assert.equal(status(overflow, 'console').reason, 'additional failed requests were summarized');
+      assert.equal(overflow.findings.length, 21);
+      assert.equal(overflow.findings.find(f => f.message.startsWith('More requests failed'))?.occurrences, 2);
+    }),
+    t.test('many benign aborts do not hide a distinct real failure', async (t) => {
       const aborts = (last) => page(`<script>for (let i = 0; i < 40; i += 1) fetch('/hang', { signal: AbortSignal.timeout(50 + i), headers: i < 39 || ${last} ? { RSC: '1' } : {} }).catch(() => {})</script>`);
       const origin = await serve(t, { '/one': aborts(false), '/none': aborts(true), '/hang': 'hang' });
       const one = await scanUrl({ url: `${origin}/one`, allowPrivateNetwork: true, checks: ['console'] });
-      assert.equal(status(one, 'console').status, 'incomplete');
-      // The load before the scan's reload can leave one more.
-      assert.match(status(one, 'console').reason, /^\d+ failed requests were not examined$/);
+      assert.equal(status(one, 'console').status, 'completed');
+      assert.ok(one.findings.some(f => f.category === 'network' && f.severity !== 'info'));
       const none = await scanUrl({ url: `${origin}/none`, allowPrivateNetwork: true, checks: ['console'] });
       assert.equal(none.coverage.complete, true, JSON.stringify(none.coverage));
+      assert.ok(none.findings.every(f => f.category !== 'network' || f.severity === 'info'));
     }),
     t.test('a page with no LCP candidate was measured; one that painted nothing was not', async (t) => {
       const origin = await serve(t, {
