@@ -411,8 +411,10 @@ released. Binary archives include the root LICENSE and NOTICE.
 The `Verified CLI launcher` workflow downloads the stable release named by the
 package. Check that release on GitHub before changing the pin. In a separate
 pull request, run `node scripts/release-version.cjs --launcher` to align
-`packages/cli/package.json` and the examples in `docs/install.md` and
-`docs/mcp.md` with the declared stable version. The command edits local files
+`packages/cli/package.json`, `server.json` and the examples in
+`docs/install.md` and `docs/mcp.md` with the declared stable version.
+If the release added or removed an MCP tool, update `releasedTools` in
+`packages/cli/test/mcp-client.cjs` too. The command edits local files
 only. Verify the packed launcher on all six platforms in the workflow.
 
 Publishing `@9l/cli` requires separate maintainer approval and a reviewed
@@ -421,6 +423,45 @@ launcher. Do not publish it by hand. Keep the examples marked as proposed
 until the approved package has been verified from an empty directory and
 empty npm cache with the pinned `npx` command in the
 [MCP guide](mcp.md#use-an-exact-npm-launcher-version).
+
+## MCP Registry entry
+
+9lives is not in the MCP Registry, and no workflow publishes it there.
+[`server.json`](../server.json) is the proposed entry,
+`io.github.Quality-Max/9lives`. It names the `@9l/cli` launcher at one exact
+version with `mcp` as its argument, so it cannot be published before the
+launcher is on npm. These checks need no account and publish nothing:
+
+| Command | Checks |
+| --- | --- |
+| `node scripts/mcp-registry.cjs` | Offline: the entry's name, version, package and command match the launcher, whose `mcpName` lets the registry prove ownership |
+| `node scripts/mcp-registry.cjs --release` | Also that the entry has the declared CLI and SDK version and that every launcher pin agrees |
+| `node scripts/mcp-registry.cjs --state` | The `--release` checks, then anonymous reads of npm and the registry. Prints `publish` or `skip`, or fails with the reason |
+| `npm run smoke:contracts` | Offline: the entry against a [pinned copy of the registry's schema](../testdata/mcp-registry/README.md), and the launcher answering `initialize` and `tools/list` from a local stand-in release |
+| `node packages/cli/test/release-smoke.cjs` | The entry's command against the published CLI release. `launcher.yml` runs it on all six platforms |
+
+`--state` answers `skip` only when the registry holds the same entry and it
+is active. It refuses a version npm does not serve, a published package
+without the matching `mcpName`, an entry with other contents, an older
+version than the registry's latest, an inactive latest entry when the
+requested version is absent, and any answer it cannot read.
+
+`npm test` runs the first check, so a pull request or release fails when
+the entry and the launcher differ. The entry may be behind the declared
+version, because the launcher pin moves only after a release is published.
+Right after a release, `--release` therefore fails until the pin is updated.
+
+Publishing the entry needs a maintainer to approve each of these, in order:
+
+1. Publish `@9l/cli` with `mcpName` to npm, from a reviewed workflow.
+2. Decide when the pin moves: in the release preparation, so that the release
+   run can publish the entry, or after the release, with a separate run. The
+   first needs a launcher check that does not require the published release.
+3. Add the publication job. It needs `id-token: write` to sign in to the
+   registry as the `Quality-Max` GitHub organization, and must run after the
+   npm publication, only when `--state` prints `publish`.
+4. Install from the published entry on Linux, macOS and Windows, then mark
+   the older `io.github.Quality-Max/qmax-mcp` entry as superseded (#100).
 
 ## Repository rename checklist
 

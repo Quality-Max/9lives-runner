@@ -20,6 +20,11 @@ SDK versions.
   summarizes them by phase and boot mode. See
   [measuring native startup](docs/native-startup.md) (#430). Startup behavior,
   receipts and defaults are unchanged.
+- A proposed MCP Registry entry, `server.json`, with offline checks that it
+  matches the `@9l/cli` launcher, satisfies the registry's schema and starts a
+  server that answers `initialize` and `tools/list`. Neither the entry nor the
+  launcher is published. See
+  [MCP Registry entry](docs/releases.md#mcp-registry-entry) (#114).
 - Native iOS drivers expose `agentTimings()` for the start of `xcodebuild`,
   runner installation and launch observations, connection and identification.
   The iOS smoke prints these milestones to show how far startup progressed
