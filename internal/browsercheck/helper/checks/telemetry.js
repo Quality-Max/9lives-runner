@@ -1,26 +1,4 @@
 "use strict";
-/**
- * Recognise the request shapes that telemetry and analytics SDKs use for their
- * own transport.
- *
- * A stubbed-but-still-initialized SDK is a common test-environment failure mode:
- * given a placeholder DSN or token the SDK treats the credential as present,
- * initializes for real, and fires doomed requests on every page load. The scan
- * saw those as anonymous console errors and request failures and suggested
- * "fix runtime errors", which sends the reader into the application source for
- * something the request itself already identifies — `/api/0/envelope/` with
- * `sentry_key=stub` is not ambiguous.
- *
- * Matching is on path and query shape rather than hostname, because these
- * requests are frequently sent to a self-hosted, proxied, or stubbed origin:
- * in the session that motivated this, Sentry envelopes went to `localhost` and
- * PostHog config to the application's own port.
- *
- * Deliberately small and hand-maintained, like the tracker host list. It labels
- * observed requests; it never blocks them.
- *
- * Last reviewed: 2026-08-27.
- */
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.isPlaceholderCredential = isPlaceholderCredential;
 exports.redactTelemetryPath = redactTelemetryPath;
@@ -197,6 +175,7 @@ function describeTelemetryFailure(signature, displayUrl, failure) {
     return {
         severity: 'medium',
         category: 'telemetry',
+        rule: signature.placeholderCredential ? 'telemetry/placeholder-credential' : 'telemetry/request-failed',
         message: signature.placeholderCredential
             ? `${signature.name} is initialized with a placeholder credential and its requests fail.`
             : `${signature.name} telemetry requests fail on this page.`,

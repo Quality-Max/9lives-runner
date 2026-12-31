@@ -9,7 +9,10 @@ from jsonschema.validators import validator_for
 repository = Path(__file__).resolve().parent.parent
 root = repository / "docs" / "contracts"
 # Schemas owned by others, kept as pinned copies.
-external = {"mcp-registry": repository / "testdata" / "mcp-registry" / "server.schema.json"}
+external = {
+    "mcp-registry": repository / "testdata" / "mcp-registry" / "server.schema.json",
+    "sarif": repository / "testdata" / "sarif" / "sarif-schema-2.1.0.json",
+}
 # Resolve logical names only. Input never contributes a filesystem path.
 schemas = {
     path.name.removesuffix(".schema.json"): path

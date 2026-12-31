@@ -37,6 +37,9 @@
         },
         "runStatus": {
           "type": "integer"
+        },
+        "scanResult": {
+          "type": "integer"
         }
       },
       "required": [

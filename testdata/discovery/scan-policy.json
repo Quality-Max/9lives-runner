@@ -7,6 +7,7 @@
     {"intent": "Fail only on regressions against an accepted scan", "document": "docs/scan.md", "command": "9l scan <url> --allow-private-network --baseline baseline.json --fail-on-new", "page": "/broken", "baseline": "/broken", "exit": 0, "verdict": "PASS"},
     {"intent": "Fail on regressions and on any serious finding, accepted or not", "document": "docs/scan.md", "command": "9l scan <url> --allow-private-network --baseline baseline.json --fail-on-new --fail-on high", "page": "/broken", "baseline": "/broken", "exit": 1, "verdict": "FAIL"},
     {"intent": "Tell a broken deployment from a regression", "document": "docs/scan.md", "command": "9l scan <url> --allow-private-network --fail-on high", "page": "/unavailable", "exit": 3, "verdict": "INCOMPLETE"},
+    {"intent": "Give a CI dashboard and a code-quality tool the results of one scan", "document": "docs/scan.md", "command": "9l scan <url> --allow-private-network --fail-on high --json scan.json --junit scan.xml --sarif scan.sarif", "page": "/broken", "exit": 1, "verdict": "FAIL"},
     {"intent": "An agent reading llms.txt looks for a severity gate", "document": "website/public/llms.txt", "command": "9l scan <url> --allow-private-network --fail-on high", "page": "/broken", "exit": 1, "verdict": "FAIL"}
   ]
 }

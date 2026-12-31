@@ -212,6 +212,7 @@ function describe(request, pageUrl) {
         finding: {
             severity: texts.length > 0 ? 'high' : 'medium',
             category: served ? 'console' : 'network',
+            rule: served ? 'console/http-error' : 'network/request-failed',
             message,
             url,
             evidence,
@@ -277,6 +278,7 @@ function failedRequestFindings(failed, pageUrl) {
         {
             severity: omitted[0].severity,
             category: 'network',
+            rule: 'network/more-failed-requests',
             message: exports.OMITTED_REQUESTS_MESSAGE,
             occurrences: omitted.reduce((sum, finding) => sum + (finding.occurrences ?? 1), 0),
             repro: `1. Open ${pageUrl}\n2. Open DevTools → Network\n3. Filter for failed requests`,
