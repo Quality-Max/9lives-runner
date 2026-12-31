@@ -30,6 +30,17 @@ func CheckSpec(root, output string) error {
 	if err != nil {
 		return err
 	}
+	// Windows reports a path below a regular file as missing, so look at the
+	// nearest entry that exists.
+	parent := filepath.Join(root, directory)
+	info, err := os.Stat(parent)
+	for errors.Is(err, fs.ErrNotExist) && parent != root {
+		parent = filepath.Dir(parent)
+		info, err = os.Stat(parent)
+	}
+	if err != nil || !info.IsDir() {
+		return Error{"the path must be in a directory, or in one that can be created"}
+	}
 	_, err = os.Lstat(filepath.Join(root, directory, filepath.Base(candidate)))
 	switch {
 	case err == nil:
