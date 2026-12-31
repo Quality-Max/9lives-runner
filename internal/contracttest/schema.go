@@ -134,7 +134,9 @@ func nullable(schema map[string]any) map[string]any {
 // value returns the schema of t; mayBeNull marks a field whose nil value is
 // encoded rather than omitted.
 func (g *schemaGenerator) value(t reflect.Type, mayBeNull bool) (map[string]any, error) {
-	mayBeNull = mayBeNull && !g.closed
+	// A closed document has no null lists, but a pointer that is always
+	// written is null when it is nil.
+	mayBeNull = mayBeNull && (!g.closed || t.Kind() == reflect.Pointer)
 	if values, ok := g.enums[t]; ok {
 		return map[string]any{"type": "string", "enum": values}, nil
 	}

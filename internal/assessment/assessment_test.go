@@ -1413,7 +1413,7 @@ func readScreen(path string, limit int64) ([]byte, error) {
 func TestAssessChecksTestIDsAgainstInspectedScreens(t *testing.T) {
 	requireNode(t)
 	dir := t.TempDir()
-	home := screenFile(t, dir, "home.json", `{"platform":"android","apps":["com.example.app"],"controls":[],"testIds":{"booking_card":3,"booking_join":3,"home.title":1}}`)
+	home := screenFile(t, dir, "home.json", `{"version":1,"platform":"android","apps":["com.example.app"],"controls":[],"testIds":{"booking_card":3,"booking_join":3,"home.title":1}}`)
 	login := screenFile(t, dir, "login.json", `{"platform":"ios","apps":["Example"],"controls":[],"testIds":{"username":1,"password":1}}`)
 	screens, err := LoadScreens([]string{home, login, home}, readScreen)
 	if err != nil {
@@ -1467,6 +1467,9 @@ func TestLoadScreensRefusesWhatInspectDoesNotWrite(t *testing.T) {
 		{`{"platform":"web","controls":[],"testIds":{}}`, "not a `9l inspect"},
 		{`{"url":"https://example.com","interactive":[]}`, "not a `9l inspect"},
 		{`{"platform":"android","controls":[]}`, "has no testIds"},
+		{`{"version":2,"platform":"android","controls":[],"testIds":{}}`, "unsupported result version"},
+		{`{"version":"1","platform":"android","controls":[],"testIds":{}}`, "unsupported result version"},
+		{`{"version":null,"platform":"android","controls":[],"testIds":{}}`, "unsupported result version"},
 		{`{"platform":"android","controls":[],"testIds":{"../x":1}}`, "invalid test ID"},
 		{`{"platform":"android","controls":[],"testIds":{"ok":0}}`, "invalid test ID"},
 		{`not json`, "not a `9l inspect"},

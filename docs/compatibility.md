@@ -51,6 +51,15 @@ The 9lives native drivers use `9l.device/1` between the worker and device
 agent. The engine validates the protocol version and the digest format for
 the XCTest plug-in or Android instrumentation APK.
 
+## Saved scans and inspections
+
+Scan and inspection JSON states its `version` and the `9l` that wrote it. A
+baseline or inspected screen saved by a release that stated no version is
+still read; one with another version is refused with exit 2, never read as
+empty. [Scan and inspection documents](contracts.md#scan-and-inspection-documents)
+has the rules and schemas. `9l version --format json` lists the versions a
+binary writes.
+
 ## Appium target operations
 
 An experimental [shared target contract](targets.md) (`9l.target/7`)

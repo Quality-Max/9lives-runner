@@ -662,7 +662,9 @@
   testability verdict, as Markdown or `--format json`;
   `--accessibility-tree` adds Chromium's accessibility tree. A control is
   quoted by its accessible name only; a `name` attribute is shown as
-  `[name=…] (no accessible name)`.
+  `[name=…] (no accessible name)`. The JSON states its version, what was
+  requested and what was read; see
+  [scan and inspection documents](contracts.md#scan-and-inspection-documents).
 - `9l inspect --ios [--udid UDID] [--wda-products DIR]`: the same ranking
   for the app in front on a booted iOS Simulator, by the identifiers the iOS
   driver matches, through a private Appium session that names no app. Needs
