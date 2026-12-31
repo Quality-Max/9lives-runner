@@ -447,14 +447,15 @@ func TestPrintResultFlagsPassedTestsWithoutAssertionSteps(t *testing.T) {
 
 // Results Playwright relabeled while the test ran are printed under the job:
 // a failure that counts as expected only through a runtime test.fail(), and a
-// skip after the body had reported a passed assertion. Clean jobs add nothing.
+// skip after a passed assertion step, which can come from a hook or fixture, so
+// the line does not say that the body ran. Clean jobs add nothing.
 func TestPrintResultFlagsResultsRelabeledAtRunTime(t *testing.T) {
 	var out bytes.Buffer
 	printResult(&out, runner.RunSummary{Outcome: runner.OutcomePassed, Complete: true, Passed: 2, Receipts: []runner.Receipt{
 		{Status: runner.StatusPassed, Spec: "tests/hooks.spec.ts", ExecutedTests: 2, SkippedTests: 1, RuntimeExpectedFailures: 1, SkippedAfterAssertions: 1},
 		{Status: runner.StatusPassed, Spec: "tests/shop.spec.ts", ExecutedTests: 1, ReportedAssertions: 2},
 	}})
-	want := "  PASSED   tests/hooks.spec.ts\n           1 failed test(s) count as expected only because test.fail() ran during the test; Playwright reports them green\n           1 skipped test(s) had already reported a passed assertion step; the body ran before the skip\n  PASSED   tests/shop.spec.ts\n"
+	want := "  PASSED   tests/hooks.spec.ts\n           1 failed test(s) count as expected only because test.fail() ran during the test; Playwright reports them green\n           1 skipped test(s) had already reported a passed assertion step before the skip\n  PASSED   tests/shop.spec.ts\n"
 	if !strings.Contains(out.String(), want) || strings.Count(out.String(), "test.fail() ran") != 1 {
 		t.Fatalf("unexpected output:\n%s", out.String())
 	}
