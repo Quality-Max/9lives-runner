@@ -1,0 +1,741 @@
+{
+  "$defs": {
+    "Control": {
+      "additionalProperties": false,
+      "properties": {
+        "accessibleName": {
+          "type": "string"
+        },
+        "href": {
+          "type": "string"
+        },
+        "locatorNote": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "nameSource": {
+          "type": "string"
+        },
+        "recommendedLocator": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string"
+        },
+        "selector": {
+          "type": "string"
+        },
+        "stability": {
+          "enum": [
+            "stable",
+            "acceptable",
+            "fragile",
+            "none"
+          ],
+          "type": "string"
+        },
+        "tag": {
+          "type": "string"
+        },
+        "testId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "tag",
+        "role",
+        "name",
+        "accessibleName",
+        "stability",
+        "selector",
+        "testId",
+        "text"
+      ],
+      "type": "object"
+    },
+    "Coverage": {
+      "additionalProperties": false,
+      "properties": {
+        "complete": {
+          "type": "boolean"
+        },
+        "domSettled": {
+          "type": "boolean"
+        },
+        "parts": {
+          "items": {
+            "$ref": "#/$defs/Part"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "complete",
+        "domSettled",
+        "parts"
+      ],
+      "type": "object"
+    },
+    "Diagnostics": {
+      "additionalProperties": false,
+      "properties": {
+        "domNodeCount": {
+          "type": "integer"
+        },
+        "readyState": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "domNodeCount",
+        "readyState"
+      ],
+      "type": "object"
+    },
+    "Field": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "placeholder": {
+          "type": "string"
+        },
+        "selector": {
+          "type": "string"
+        },
+        "tag": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "tag",
+        "selector"
+      ],
+      "type": "object"
+    },
+    "Form": {
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "type": "string"
+        },
+        "fields": {
+          "items": {
+            "$ref": "#/$defs/Field"
+          },
+          "type": "array"
+        },
+        "index": {
+          "type": "integer"
+        },
+        "method": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "index",
+        "action",
+        "method",
+        "fields"
+      ],
+      "type": "object"
+    },
+    "Heading": {
+      "additionalProperties": false,
+      "properties": {
+        "level": {
+          "type": "integer"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "level",
+        "text"
+      ],
+      "type": "object"
+    },
+    "PageScope": {
+      "additionalProperties": false,
+      "properties": {
+        "accessibilityTree": {
+          "type": "boolean"
+        },
+        "forms": {
+          "type": "boolean"
+        },
+        "storageStateProvided": {
+          "type": "boolean"
+        },
+        "viewport": {
+          "$ref": "#/$defs/Viewport"
+        }
+      },
+      "required": [
+        "viewport",
+        "forms",
+        "accessibilityTree",
+        "storageStateProvided"
+      ],
+      "type": "object"
+    },
+    "PageTestability": {
+      "additionalProperties": false,
+      "properties": {
+        "acceptable": {
+          "type": "integer"
+        },
+        "controls": {
+          "type": "integer"
+        },
+        "fragile": {
+          "type": "integer"
+        },
+        "none": {
+          "type": "integer"
+        },
+        "note": {
+          "type": "string"
+        },
+        "score": {
+          "type": "integer"
+        },
+        "stable": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "controls",
+        "stable",
+        "acceptable",
+        "fragile",
+        "none",
+        "score"
+      ],
+      "type": "object"
+    },
+    "Part": {
+      "additionalProperties": false,
+      "properties": {
+        "examined": {
+          "type": "integer"
+        },
+        "part": {
+          "enum": [
+            "headings",
+            "controls",
+            "forms",
+            "accessibility_tree"
+          ],
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "completed",
+            "incomplete",
+            "not_run"
+          ],
+          "type": "string"
+        },
+        "total": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "part",
+        "status"
+      ],
+      "type": "object"
+    },
+    "Tool": {
+      "additionalProperties": false,
+      "properties": {
+        "browserCheckProtocol": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version",
+        "browserCheckProtocol"
+      ],
+      "type": "object"
+    },
+    "TreeNode": {
+      "additionalProperties": false,
+      "properties": {
+        "checked": {
+          "type": "string"
+        },
+        "depth": {
+          "type": "integer"
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "expanded": {
+          "type": "boolean"
+        },
+        "level": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "nameSource": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string"
+        },
+        "tag": {
+          "type": "string"
+        },
+        "unnamed": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "role",
+        "name",
+        "depth"
+      ],
+      "type": "object"
+    },
+    "Viewport": {
+      "additionalProperties": false,
+      "properties": {
+        "height": {
+          "type": "integer"
+        },
+        "width": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "width",
+        "height"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "https://github.com/Quality-Max/9lives-runner/blob/main/docs/contracts/inspect-result.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "properties": {
+        "coverage": {
+          "properties": {
+            "parts": {
+              "maxItems": 4,
+              "minItems": 4,
+              "prefixItems": [
+                {
+                  "else": {
+                    "not": {
+                      "required": [
+                        "reason"
+                      ]
+                    }
+                  },
+                  "if": {
+                    "properties": {
+                      "status": {
+                        "const": "incomplete"
+                      }
+                    }
+                  },
+                  "properties": {
+                    "part": {
+                      "const": "headings"
+                    }
+                  },
+                  "then": {
+                    "required": [
+                      "reason"
+                    ]
+                  }
+                },
+                {
+                  "else": {
+                    "not": {
+                      "required": [
+                        "reason"
+                      ]
+                    }
+                  },
+                  "if": {
+                    "properties": {
+                      "status": {
+                        "const": "incomplete"
+                      }
+                    }
+                  },
+                  "properties": {
+                    "part": {
+                      "const": "controls"
+                    }
+                  },
+                  "then": {
+                    "required": [
+                      "reason"
+                    ]
+                  }
+                },
+                {
+                  "else": {
+                    "not": {
+                      "required": [
+                        "reason"
+                      ]
+                    }
+                  },
+                  "if": {
+                    "properties": {
+                      "status": {
+                        "const": "incomplete"
+                      }
+                    }
+                  },
+                  "properties": {
+                    "part": {
+                      "const": "forms"
+                    }
+                  },
+                  "then": {
+                    "required": [
+                      "reason"
+                    ]
+                  }
+                },
+                {
+                  "else": {
+                    "not": {
+                      "required": [
+                        "reason"
+                      ]
+                    }
+                  },
+                  "if": {
+                    "properties": {
+                      "status": {
+                        "const": "incomplete"
+                      }
+                    }
+                  },
+                  "properties": {
+                    "part": {
+                      "const": "accessibility_tree"
+                    }
+                  },
+                  "then": {
+                    "required": [
+                      "reason"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "else": {
+        "properties": {
+          "coverage": {
+            "properties": {
+              "complete": {
+                "const": true
+              }
+            }
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "coverage": {
+            "properties": {
+              "parts": {
+                "contains": {
+                  "properties": {
+                    "status": {
+                      "const": "incomplete"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "coverage": {
+            "properties": {
+              "complete": {
+                "const": false
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "else": {
+        "not": {
+          "required": [
+            "accessibilityTree"
+          ]
+        }
+      },
+      "if": {
+        "properties": {
+          "coverage": {
+            "properties": {
+              "parts": {
+                "contains": {
+                  "properties": {
+                    "part": {
+                      "const": "accessibility_tree"
+                    },
+                    "status": {
+                      "const": "completed"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "accessibilityTree"
+        ]
+      }
+    },
+    {
+      "else": {
+        "properties": {
+          "coverage": {
+            "properties": {
+              "parts": {
+                "contains": {
+                  "properties": {
+                    "part": {
+                      "const": "forms"
+                    },
+                    "status": {
+                      "const": "not_run"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "scope": {
+            "properties": {
+              "forms": {
+                "const": true
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "coverage": {
+            "properties": {
+              "parts": {
+                "contains": {
+                  "properties": {
+                    "part": {
+                      "const": "forms"
+                    },
+                    "status": {
+                      "enum": [
+                        "completed",
+                        "incomplete"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "else": {
+        "properties": {
+          "coverage": {
+            "properties": {
+              "parts": {
+                "contains": {
+                  "properties": {
+                    "part": {
+                      "const": "accessibility_tree"
+                    },
+                    "status": {
+                      "const": "not_run"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "if": {
+        "properties": {
+          "scope": {
+            "properties": {
+              "accessibilityTree": {
+                "const": true
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "coverage": {
+            "properties": {
+              "parts": {
+                "contains": {
+                  "properties": {
+                    "part": {
+                      "const": "accessibility_tree"
+                    },
+                    "status": {
+                      "enum": [
+                        "completed",
+                        "incomplete"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
+  "description": "One page inspection: controls with ranked locators, what was requested and what was read. inspect_page returns the same document. Validate a document with the schema of the release named in tool.version.",
+  "properties": {
+    "accessibilityTree": {
+      "items": {
+        "$ref": "#/$defs/TreeNode"
+      },
+      "type": "array"
+    },
+    "coverage": {
+      "$ref": "#/$defs/Coverage"
+    },
+    "diagnostics": {
+      "$ref": "#/$defs/Diagnostics"
+    },
+    "forms": {
+      "items": {
+        "$ref": "#/$defs/Form"
+      },
+      "type": "array"
+    },
+    "headings": {
+      "items": {
+        "$ref": "#/$defs/Heading"
+      },
+      "type": "array"
+    },
+    "interactive": {
+      "items": {
+        "$ref": "#/$defs/Control"
+      },
+      "type": "array"
+    },
+    "scope": {
+      "$ref": "#/$defs/PageScope"
+    },
+    "selectorGuidance": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "testability": {
+      "$ref": "#/$defs/PageTestability"
+    },
+    "title": {
+      "type": "string"
+    },
+    "tool": {
+      "$ref": "#/$defs/Tool"
+    },
+    "url": {
+      "type": "string"
+    },
+    "version": {
+      "const": 1,
+      "type": "integer"
+    },
+    "warnings": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "version",
+    "tool",
+    "scope",
+    "url",
+    "title",
+    "coverage",
+    "testability",
+    "headings",
+    "interactive",
+    "forms",
+    "diagnostics",
+    "selectorGuidance"
+  ],
+  "title": "9l inspect \u003curl\u003e --format json",
+  "type": "object"
+}

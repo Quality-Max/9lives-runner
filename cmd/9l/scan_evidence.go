@@ -455,7 +455,7 @@ func checkBaseline(data []byte) error {
 	}
 	if raw, ok := fields["version"]; ok {
 		var version *int
-		if json.Unmarshal(raw, &version) != nil || version == nil || (*version != MCPToolResultVersion && *version != scanresult.Version) {
+		if json.Unmarshal(raw, &version) != nil || version == nil || (*version != scanresult.ObservationVersion && *version != scanresult.Version) {
 			return toolError{"baseline has an unsupported result version; create it again with this 9l"}
 		}
 	}

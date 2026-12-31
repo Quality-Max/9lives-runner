@@ -20,6 +20,18 @@ SDK versions.
   Only a JSON result may replace the baseline, and
   new report files, including those of `--out`, have mode 0600. See
   [reports for CI](docs/scan.md#reports-for-ci) (#82).
+- `9l inspect --format json` and the `inspect_page` and `inspect_screen` tools
+  return versioned documents with published schemas for a
+  [page](docs/contracts/inspect-result.schema.json) and a
+  [screen](docs/contracts/inspect-screen-result.schema.json). They add
+  `version`, `tool` and `scope`, and for a page `coverage`: which parts were
+  read, and how many controls the list leaves out. The `scan_url` result has a
+  [schema](docs/contracts/scan-observation.schema.json) and `tool` as well. A
+  result without the published shape is an error. `9l version --format json`
+  lists these contracts, the browser helper's protocol version and `mcpTools`,
+  and `9l assess --screens` refuses a screen of another version. See
+  [scan and inspection documents](docs/contracts.md#scan-and-inspection-documents)
+  (#102).
 - `9l scan --fail-on <severity>` exits 1 when any finding is at or above the
   severity, with or without a baseline. It is independent of
   `--fail-on-new`. Every scan report now states `PASS`, `FAIL` or
