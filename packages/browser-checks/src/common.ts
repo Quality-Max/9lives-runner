@@ -712,13 +712,14 @@ export type FindingDelta = {
  *
  * Findings are matched by `instance`. A baseline saved before that existed is
  * matched by `id`, which lowercases paths and changes with a finding's wording.
+ * Set `worded` to false for an accepted baseline without messages. In that
+ * case, only a severity change counts as a change.
  */
 export function diffFindings(
   current: Finding[],
   baseline: Finding[],
   covered: (finding: Finding) => boolean = () => true,
   gap = 'the check did not fully run',
-  /** False when the baseline keeps no wording: only another severity is then a change. */
   worded = true
 ): FindingDelta {
   const byInstance = [...current, ...baseline].every((finding) => finding.instance);

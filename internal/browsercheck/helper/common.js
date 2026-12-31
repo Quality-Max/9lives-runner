@@ -589,10 +589,10 @@ function withFingerprints(findings) {
  *
  * Findings are matched by `instance`. A baseline saved before that existed is
  * matched by `id`, which lowercases paths and changes with a finding's wording.
+ * Set `worded` to false for an accepted baseline without messages. In that
+ * case, only a severity change counts as a change.
  */
-function diffFindings(current, baseline, covered = () => true, gap = 'the check did not fully run', 
-/** False when the baseline keeps no wording: only another severity is then a change. */
-worded = true) {
+function diffFindings(current, baseline, covered = () => true, gap = 'the check did not fully run', worded = true) {
     const byInstance = [...current, ...baseline].every((finding) => finding.instance);
     const keyOf = (finding) => (byInstance ? finding.instance : finding.id);
     const now = withFingerprints(current);
