@@ -169,6 +169,9 @@ SDK versions.
 - With `--sdk`, a spec in which Playwright finds no test, such as one no
   `--grep` title matches, says so and names the selection. It was reported as
   an incompatible CLI and SDK pair. The run stays incomplete.
+- `--keep-attachments` applies its limits of 32 MiB per file and 128 MiB per
+  attempt to the redacted copy too. Redaction can lengthen text, so a copy
+  could exceed them. Such an attachment stays a reference.
 - On Windows, a directory junction inside the project could lead
   `generate_playwright_repro` to write outside it. `output_path`,
   `storage_state_path` and `baseline` now follow junctions before the check and
