@@ -69,6 +69,9 @@ func (p CLIProvider) DecisionInputOverhead() int {
 // max_tokens does, so the reported usage, output plus reasoning, is returned
 // and the goal engine stops the goal when it exceeds maxTokens.
 func (p CLIProvider) CompleteDecision(ctx context.Context, prompt, model string, maxTokens int) (Completion, error) {
+	if err := validateCLIModel(model); err != nil {
+		return Completion{}, err
+	}
 	if maxTokens < 1 || maxTokens > maxProviderTokens {
 		return Completion{}, errors.New("invalid decision token limit")
 	}
@@ -97,7 +100,7 @@ func (p CLIProvider) CompleteDecision(ctx context.Context, prompt, model string,
 		if err := os.WriteFile(schema, []byte(decisionSchema), 0o600); err != nil {
 			return Completion{}, errors.New("could not prepare provider workspace")
 		}
-		args := []string{"exec", "--skip-git-repo-check", "--sandbox", "read-only", "--color", "never", "--ephemeral", "--json", "--output-schema", schema}
+		args := append(codexArgs(), "--json", "--output-schema", schema)
 		if model != "" {
 			args = append(args, "--model", model)
 		}
@@ -191,6 +194,7 @@ func parseClaudeDecision(raw []byte) (Completion, error) {
 // is the answer and turn.completed carries usage.
 func parseCodexDecision(raw []byte) (Completion, error) {
 	var completion Completion
+	unexpected := false
 	scanner := bufio.NewScanner(bytes.NewReader(raw))
 	scanner.Buffer(make([]byte, 64<<10), maxResponseBytes)
 	for scanner.Scan() {
@@ -211,12 +215,20 @@ func parseCodexDecision(raw []byte) (Completion, error) {
 			} `json:"error"`
 		}
 		if json.Unmarshal(scanner.Bytes(), &event) != nil {
+			unexpected = unexpected || len(bytes.TrimSpace(scanner.Bytes())) > 0
 			continue
 		}
 		switch event.Type {
-		case "item.completed":
-			if event.Item.Type == "agent_message" {
-				completion.Text = event.Item.Text
+		case "item.started", "item.updated", "item.completed":
+			switch event.Item.Type {
+			case "reasoning":
+			case "agent_message":
+				if event.Type == "item.completed" {
+					completion.Text = event.Item.Text
+				}
+			default:
+				// Keep reading to charge any reported usage, even on refusal.
+				unexpected = true
 			}
 		case "turn.completed":
 			if u := event.Usage; u != nil && u.Input != nil && u.Output != nil {
@@ -231,6 +243,10 @@ func parseCodexDecision(raw []byte) (Completion, error) {
 			}
 			return completion, errors.New(cliDiagnostic(message))
 		}
+	}
+	if unexpected || scanner.Err() != nil {
+		completion.Text = ""
+		return completion, errors.New("codex returned an unexpected or malformed decision event")
 	}
 	return completion, nil
 }

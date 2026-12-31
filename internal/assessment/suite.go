@@ -203,7 +203,8 @@ type SuiteSummary struct {
 	Failed   int `json:"failed"`
 	// Unrecognized counts files whose `test` import assess does not
 	// recognise; they have a report but none of their tests were assessed.
-	Unrecognized int `json:"unrecognized"`
+	// Older version 1 reports predate this count. Keep emitting zero today.
+	Unrecognized int `json:"unrecognized" jsonschema:"optional"`
 	// NoTests counts files with a report in which no test declaration was
 	// recognized, such as a helper module given as a path. They are neither
 	// assessed nor failed.

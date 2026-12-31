@@ -85,7 +85,14 @@ try {
   assert.ok(decision(goal) && !('requests' in decision(goal)) && !('model' in decision(goal)));
   assert.equal(goal.goalProviderEgress, undefined);
   emit('assess', ['assess', 'testdata/sdk/tests/checkout.spec.ts']);
-  emit('assess-suite', ['assess', 'testdata/sdk/tests/checkout.spec.ts', 'testdata/sdk/tests/defect.spec.ts']);
+  const suite = emit('assess-suite', ['assess', 'testdata/sdk/tests/checkout.spec.ts', 'testdata/sdk/tests/defect.spec.ts']);
+  assert.equal(suite.summary.unrecognized, 0);
+  const legacySuite = structuredClone(suite);
+  delete legacySuite.summary.unrecognized;
+  samples.push({schema: 'assess-suite', document: legacySuite, valid: true});
+  const malformedSuite = structuredClone(suite);
+  malformedSuite.summary.unrecognized = 'unknown';
+  samples.push({schema: 'assess-suite', document: malformedSuite, valid: false});
   // A blocked inspection, then a draft from one Compose file and Dockerfile.
   const app = path.join(work, 'app');
   fs.mkdirSync(app);

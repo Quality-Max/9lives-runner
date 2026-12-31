@@ -94,6 +94,27 @@ func TestAriaAlternativeReFindsOnlyASingleRenamedCandidate(t *testing.T) {
 	}
 }
 
+func TestExactAccessibleNamesDoNotMatchPrefixesOrDifferentCase(t *testing.T) {
+	for _, call := range []editableLocator{
+		{method: "getByRole", role: "button", value: "Sign"},
+		{method: "getByLabel", value: "Sign"},
+	} {
+		for _, name := range []string{"Sign in", "sign", "Sign"} {
+			snapshot := "- button \"" + name + "\"\n- textbox \"" + name + "\"\n"
+			for _, exact := range []string{"true", "false", ""} {
+				call.exact = exact
+				want := ""
+				if exact == "true" && name != "Sign" {
+					want = name
+				}
+				if got := ariaAlternative(call, snapshot); got != want {
+					t.Errorf("%s exact=%q name=%q: got %q want %q", call.method, exact, name, got, want)
+				}
+			}
+		}
+	}
+}
+
 func TestTier1RepairsRenamedButtonFromAriaSnapshot(t *testing.T) {
 	source := "test('x', async ({ page }) => {\n  await page.getByRole('button', { name: 'Anmelden' }).click();\n});\n"
 	request := Request{Version: Version, Framework: "playwright", ErrorMessage: "TimeoutError: locator.click: Timeout 500ms exceeded.\nCall log:\n  - waiting for getByRole('button', { name: 'Anmelden' })", FailedSelector: "getByRole('button', { name: 'Anmelden' })", TestCode: source}

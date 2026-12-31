@@ -2770,7 +2770,7 @@ Policy `assessment-source-v10` covers all of the changes below; report version
   the same missing element, instead of spending a verification run on it.
   `9l tier1` still reports it.
 - Tier 2 no longer asks a provider when the spec has no source shape a
-  proposal could be admitted for, such as `page.fill('#id', …)` shorthand,
+  proposal could be admitted for, such as a locator stored in a variable,
   a locator used twice or an action sharing its line. Those sessions end
   `unverified` with a reason naming the boundary and make no provider call;
   before, the call was made and its answer always discarded.

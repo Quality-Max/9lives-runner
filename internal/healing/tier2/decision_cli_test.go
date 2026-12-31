@@ -10,6 +10,61 @@ import (
 	"testing"
 )
 
+func TestCLIRejectsModelOptionsBeforeLaunch(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	for _, name := range []string{"claude", "codex", "opencode"} {
+		p := CLIProvider{name: name, timeout: cliTestTimeout}
+		for _, model := range []string{"--help", " -x", "invalid\nmodel"} {
+			_, heal := p.Complete(t.Context(), "test", model)
+			_, goal := p.CompleteDecision(t.Context(), "test", model, 512)
+			for _, err := range []error{heal, goal} {
+				if err == nil || err.Error() != "invalid provider model" {
+					t.Errorf("%s accepted a model option or attempted a launch", name)
+				}
+			}
+		}
+	}
+}
+
+func TestCodexDecisionIsolatesUntrustedInput(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX shell fixture")
+	}
+	dir := t.TempDir()
+	script := `#!/bin/sh
+for flag in '--ignore-user-config' '--ignore-rules' '--no-subagents' '--sandbox read-only' '--ephemeral' '--json' '--output-schema' '--model fixture' 'mcp_servers={}' 'web_search="disabled"'; do
+ case " $* " in *" $flag "*) ;; *) exit 5 ;; esac
+done
+for feature in apps view_image shell_tool hooks plugins remote_plugin browser_use computer_use image_generation skill_mcp_dependency_install memories goals; do
+ case " $* " in *" --disable $feature "*) ;; *) exit 6 ;; esac
+done
+case "$*" in *fixture-page*) exit 7 ;; esac
+grep -q 'fixture-page' || exit 8
+printf '%s\n' '{"type":"item.completed","item":{"type":"agent_message","text":"decision"}}' '{"type":"turn.completed","usage":{"input_tokens":8,"output_tokens":4}}'
+`
+	if err := os.WriteFile(filepath.Join(dir, "codex"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	p := CLIProvider{name: "codex", timeout: cliTestTimeout}
+	got, err := p.CompleteDecision(context.Background(), "fixture-page", "fixture", 512)
+	if err != nil || got.Text != "decision" || !got.UsageAvailable {
+		t.Fatal("decision was not isolated or lost its output", err)
+	}
+}
+
+func TestCodexDecisionRejectsUnexpectedTools(t *testing.T) {
+	for _, kind := range []string{"command_execution", "mcp_tool_call", "web_search", "new_tool"} {
+		raw := `{"type":"item.started","item":{"type":"` + kind + `"}}
+{"type":"item.completed","item":{"type":"agent_message","text":"decision"}}
+{"type":"turn.completed","usage":{"input_tokens":8,"output_tokens":4}}`
+		got, err := parseCodexDecision([]byte(raw))
+		if err == nil || got.Text != "" || !got.UsageAvailable {
+			t.Errorf("%s: unexpected tool use was accepted or usage was lost", kind)
+		}
+	}
+}
+
 func TestDecisionParsersReadAnswerAndUsage(t *testing.T) {
 	claude, err := parseClaudeDecision([]byte(`{"type":"result","is_error":false,"result":"{\"action\":\"wait\"}","usage":{"input_tokens":2,"cache_creation_input_tokens":730,"cache_read_input_tokens":8,"output_tokens":26}}`))
 	if err != nil || claude.Text != `{"action":"wait"}` || claude.InputTokens != 740 || claude.OutputTokens != 26 || !claude.UsageAvailable {
