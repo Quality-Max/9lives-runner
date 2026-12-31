@@ -62,7 +62,7 @@ func fakeHosted(calls *[]string, status int) http.RoundTripper {
 		case "initialize":
 			answer(`{"protocolVersion":"2025-06-18"}`)
 		case "tools/list":
-			answer(`{"tools":[{"name":"get_execution","description":"` + strings.Repeat("d", 300) + `","inputSchema":{"type":"object","required":["id"]},"annotations":{"readOnlyHint":true}},{"name":"run_tests"}]}`)
+			answer(`{"tools":[{"name":"get_execution","description":"` + strings.Repeat("d", 300) + `","inputSchema":{"type":"object","required":["id"]},"annotations":{"readOnlyHint":true}},{"name":"run_tests"},{"name":"twice"},{"name":"twice"}]}`)
 		case "tools/call":
 			if calls != nil {
 				*calls = append(*calls, string(message.Params))
@@ -293,7 +293,7 @@ func TestMCPHostedToolsReturnBoundedResults(t *testing.T) {
 	h := startMCP(t, t.TempDir(), withHosted(hostedCanary, fakeHosted(&calls, http.StatusOK)))
 	list, failed := h.toolCall(t, 1, hostedListTool, map[string]any{})
 	tools, _ := list["tools"].([]any)
-	if failed || list["service"] != hostedmcp.Service || len(tools) != 2 {
+	if failed || list["service"] != hostedmcp.Service || len(tools) != 4 {
 		t.Fatalf("list %v", list)
 	}
 	first := tools[0].(map[string]any)
@@ -310,6 +310,9 @@ func TestMCPHostedToolsReturnBoundedResults(t *testing.T) {
 	}
 	if missing, failed := h.toolCall(t, 3, hostedListTool, map[string]any{"tool": "absent"}); !failed || !strings.Contains(missing["error"].(string), "no tool with that name") {
 		t.Errorf("missing tool %v", missing)
+	}
+	if twice, failed := h.toolCall(t, 6, hostedListTool, map[string]any{"tool": "twice"}); !failed || !strings.Contains(twice["error"].(string), "more than once") {
+		t.Errorf("ambiguous tool %v", twice)
 	}
 	result, failed := h.toolCall(t, 4, hostedCallTool, map[string]any{"tool": "get_execution", "arguments": map[string]any{"id": 7}})
 	want := map[string]any{"version": 1.0, "service": hostedmcp.Service, "tool": "get_execution", "text": []any{"echo [REDACTED]"}, "omittedContent": 1.0}
@@ -386,6 +389,60 @@ func TestMCPHostedCallNeedsConsentInElicitMode(t *testing.T) {
 	}
 	answerApprovalTest(t, h, prompt, "decline", false)
 	h.next(t)
+}
+
+// A hosted call that two readers could understand differently is refused
+// before the form opens. Local tools keep reading such messages as before.
+func TestMCPHostedAmbiguousCallIsRefusedBeforeConsent(t *testing.T) {
+	var calls []string
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "a.spec.ts"), []byte(weakSpec), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := startMCP(t, root, withHosted(hostedCanary, fakeHosted(&calls, http.StatusOK)), func(s *mcpServer) { s.approval.mode = approvalElicit })
+	initializeApprovalTest(t, h, `{"elicitation":{}}`)
+	call := func(id int, params string) map[string]any {
+		t.Helper()
+		h.send(t, `{"jsonrpc":"2.0","id":`+jsonInt(id)+`,"method":"tools/call","params":`+params+`}`)
+		return h.next(t)
+	}
+	hosted := func(arguments string) string {
+		return `{"name":"` + hostedCallTool + `","arguments":` + arguments + `}`
+	}
+	id := 10
+	for name, params := range map[string]string{
+		"argument":        hosted(`{"tool":"x","arguments":{"private-word":false,"private-word":true}}`),
+		"nested argument": hosted(`{"tool":"x","arguments":{"a":[{"private-word":1,"private-\u0077ord":2}]}}`),
+		"tool":            hosted(`{"tool":"x","tool":"private-word"}`),
+		"tool alias":      hosted(`{"tool":"x","Tool":"private-word"}`),
+		"arguments":       hosted(`{"tool":"x","arguments":{},"arguments":{"a":"private-word"}}`),
+		"arguments alias": hosted(`{"tool":"x","ARGUMENTS":{"a":"private-word"}}`),
+		"outer arguments": `{"name":"` + hostedCallTool + `","arguments":{"tool":"x"},"arguments":{"tool":"private-word"}}`,
+		"name":            `{"name":"run_test","name":"` + hostedCallTool + `","arguments":{"tool":"x"}}`,
+		"list":            `{"name":"` + hostedListTool + `","arguments":{"tool":"x","TOOL":"private-word"}}`,
+	} {
+		id++
+		message := call(id, params)
+		if message["method"] != nil {
+			t.Fatalf("%s: consent was asked for", name)
+		}
+		if text := approvalToolText(t, message); !strings.Contains(text, "nothing was sent") || strings.Contains(text, "private-word") {
+			t.Errorf("%s: %s", name, text)
+		}
+	}
+	if len(calls) != 0 {
+		t.Fatalf("sent %v", calls)
+	}
+	if text := approvalToolText(t, call(50, `{"name":"assess_test","arguments":{"path":"absent.spec.ts","path":"a.spec.ts"}}`)); !strings.Contains(text, `"report"`) {
+		t.Errorf("a local tool changed: %.200s", text)
+	}
+	// Null, nesting and names that differ only by case are ordinary arguments.
+	valid := `{"id":1,"ID":null,"a":{"b":[{"c":null}]}}`
+	prompt := call(51, hosted(`{"tool":"get_execution","arguments":`+valid+`}`))
+	answerApprovalTest(t, h, prompt, "accept", true)
+	if text := approvalToolText(t, h.next(t)); !strings.Contains(text, "echo") || !slices.Equal(calls, []string{`{"arguments":` + valid + `,"name":"get_execution"}`}) {
+		t.Fatalf("%s, sent %v", text, calls)
+	}
 }
 
 // The worker writes its environment to standard output, which the runner keeps

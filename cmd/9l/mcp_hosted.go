@@ -95,8 +95,10 @@ func (s *mcpServer) tools() []map[string]any {
 }
 
 func (s *mcpServer) hasTool(name string) bool {
-	return mcpToolNames[name] || s.hosted != nil && (name == hostedListTool || name == hostedCallTool)
+	return mcpToolNames[name] || s.hosted != nil && isHostedTool(name)
 }
+
+func isHostedTool(name string) bool { return name == hostedListTool || name == hostedCallTool }
 
 func (s *mcpServer) hostedInstructions() string {
 	if s.hosted == nil {
@@ -190,21 +192,19 @@ func (s *mcpServer) hostedCatalog(ctx context.Context, name string) (any, error)
 		return nil, hostedError(err)
 	}
 	list := hostedList{Version: MCPToolResultVersion, Service: hostedmcp.Service, Tools: make([]hostedSummary, 0, len(tools)), Truncated: truncated}
-	for _, tool := range tools {
-		if name != "" {
-			if tool.Name == name {
-				return hostedDefinition{Version: MCPToolResultVersion, Service: hostedmcp.Service, Tool: tool}, nil
-			}
-			continue
-		}
-		var hints struct {
-			ReadOnly *bool `json:"readOnlyHint"`
-		}
-		_ = json.Unmarshal(tool.Annotations, &hints)
-		list.Tools = append(list.Tools, hostedSummary{Name: tool.Name, Description: boundedTo(tool.Description, hostedMaxSummary), ReadOnly: hints.ReadOnly})
-	}
 	if name != "" {
-		return nil, toolError{"the hosted catalog has no tool with that name; call " + hostedListTool + " without tool to list them"}
+		tools = slices.DeleteFunc(tools, func(tool hostedmcp.Tool) bool { return tool.Name != name })
+		switch len(tools) {
+		case 0:
+			return nil, toolError{"the hosted catalog has no tool with that name; call " + hostedListTool + " without tool to list them"}
+		case 1:
+			return hostedDefinition{Version: MCPToolResultVersion, Service: hostedmcp.Service, Tool: tools[0]}, nil
+		default:
+			return nil, toolError{"the hosted catalog lists that name more than once, so its definition is ambiguous"}
+		}
+	}
+	for _, tool := range tools {
+		list.Tools = append(list.Tools, hostedSummary{Name: tool.Name, Description: boundedTo(tool.Description, hostedMaxSummary), ReadOnly: tool.ReadOnly})
 	}
 	return list, nil
 }

@@ -574,7 +574,7 @@ func (s *mcpServer) handle(ctx context.Context, line []byte) {
 		if notification {
 			return
 		}
-		s.call(ctx, message)
+		s.call(ctx, message, line)
 	case "notifications/cancelled":
 		var params struct {
 			RequestID json.RawMessage `json:"requestId"`
@@ -595,7 +595,7 @@ func (s *mcpServer) handle(ctx context.Context, line []byte) {
 
 // call runs a tool in its own goroutine so cancellation and other requests
 // are still read while it runs. A canceled call gets no response.
-func (s *mcpServer) call(ctx context.Context, message mcpMessage) {
+func (s *mcpServer) call(ctx context.Context, message mcpMessage, line []byte) {
 	var params struct {
 		Name      string          `json:"name"`
 		Arguments json.RawMessage `json:"arguments"`
@@ -603,6 +603,12 @@ func (s *mcpServer) call(ctx context.Context, message mcpMessage) {
 	if json.Unmarshal(message.Params, &params) != nil || !s.hasTool(params.Name) {
 		s.send(map[string]any{"jsonrpc": "2.0", "id": message.ID, "error": map[string]any{"code": -32602, "message": "Unknown tool"}})
 		return
+	}
+	if isHostedTool(params.Name) {
+		if err := hostedmcp.CheckRequest(line); err != nil {
+			s.toolResult(message.ID, map[string]any{"version": MCPToolResultVersion, "error": err.Error()}, true)
+			return
+		}
 	}
 	key := string(message.ID)
 	callCtx, cancel := context.WithCancel(ctx)

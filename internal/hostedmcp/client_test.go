@@ -232,7 +232,8 @@ func TestFailuresAreBoundedAndNotRetried(t *testing.T) {
 		"empty result":      {raw("application/json", `{"jsonrpc":"2.0","id":ID,"result":{}}`), "not valid MCP", true},
 		"truncated stream":  {raw("text/event-stream", "data: {\"jsonrpc\":\"2.0\",\"id\":ID"), "closed the connection", true},
 		"unanswered stream": {raw("text/event-stream", ": nothing\n\n"), "closed the connection", true},
-		"JSON-RPC error":    {raw("application/json", `{"jsonrpc":"2.0","id":ID,"error":{"code":-32602,"message":"no project for `+canary+`"}}`), "returned error -32602: no project for [REDACTED]", false},
+		"JSON-RPC error":    {raw("application/json", `{"jsonrpc":"2.0","id":ID,"error":{"code":-32602,"message":"raw-body `+canary+`"}}`), "refused the request as invalid (error -32602)", false},
+		"JSON-RPC failure":  {raw("application/json", `{"jsonrpc":"2.0","id":ID,"error":{"code":-32603,"message":"raw-body"}}`), "returned error -32603", true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			client, transport := service(t, tc.handle)

@@ -275,6 +275,16 @@ Reading the catalog does not ask. In the other modes calls run without a form.
   service refuses gives an error with HTTP 401.
 - Arguments are limited to 256 KiB, each response to 1 MiB and each call to
   60 seconds. The four-call limit covers local and hosted calls together.
+- A hosted call whose message or `arguments` repeat a member name at any level,
+  spell `tool` or `arguments` in another case, or nest more than 100 levels is
+  refused before consent. Nothing is sent. Names inside `arguments` may differ
+  only by case. This does not apply to local tools.
+- A response that is not valid MCP is an error, never a success. Examples are
+  a repeated member, a field of the wrong type (including `null`), another
+  spelling of a field name, a text block without text, or both a result and an
+  error. `structuredContent` must be an object; its members may be `null`.
+- Errors never quote the call, the response or the service's error message;
+  they give the HTTP status or the JSON-RPC error code.
 - Nothing is retried. When the hosted tool may have run although no result
   arrived, the error says so. Check the account before calling it again.
 - Cancelling a call stops waiting for it. It does not stop work the service

@@ -42,7 +42,6 @@ const (
 	maxPages        = 20
 	maxKeyBytes     = 4 << 10
 	maxHeaderBytes  = 1 << 10
-	maxErrorText    = 1 << 10
 )
 
 var (
@@ -99,6 +98,48 @@ type Tool struct {
 	Description string          `json:"description,omitempty"`
 	InputSchema json.RawMessage `json:"inputSchema,omitempty"`
 	Annotations json.RawMessage `json:"annotations,omitempty"`
+	// ReadOnly is the service's own readOnlyHint, nil when it makes none.
+	ReadOnly *bool `json:"-"`
+}
+
+// decodeTool checks one catalog entry. Members it does not know are dropped.
+func decodeTool(value any) (tool Tool, ok bool) {
+	object, ok := protocolObject(value, "name", "title", "description", "inputSchema", "annotations")
+	if !ok {
+		return tool, false
+	}
+	name, _, nameOK := optional[string](object, "name")
+	title, _, titleOK := optional[string](object, "title")
+	description, _, descriptionOK := optional[string](object, "description")
+	schema, hasSchema, schemaOK := optional[map[string]any](object, "inputSchema")
+	_, hasAnnotations, annotationsOK := optional[map[string]any](object, "annotations")
+	if name == "" || !nameOK || !titleOK || !descriptionOK || !schemaOK || !annotationsOK {
+		return tool, false
+	}
+	tool = Tool{Name: name, Title: title, Description: description}
+	var err error
+	if hasSchema {
+		if tool.InputSchema, err = encode(schema); err != nil {
+			return tool, false
+		}
+	}
+	if hasAnnotations {
+		annotations, ok := protocolObject(object["annotations"], "readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint")
+		if !ok {
+			return tool, false
+		}
+		readOnly, present, valid := optional[bool](annotations, "readOnlyHint")
+		if !valid {
+			return tool, false
+		}
+		if present {
+			tool.ReadOnly = &readOnly
+		}
+		if tool.Annotations, err = encode(annotations); err != nil {
+			return tool, false
+		}
+	}
+	return tool, true
 }
 
 // ListTools reads the hosted catalog. It reports truncated when the service
@@ -115,21 +156,29 @@ func (c *Client) ListTools(ctx context.Context) (tools []Tool, truncated bool, e
 			if err != nil {
 				return explain(err, false)
 			}
-			var page struct {
-				Tools      []Tool `json:"tools"`
-				NextCursor string `json:"nextCursor"`
-			}
-			if json.Unmarshal(raw, &page) != nil || page.Tools == nil {
+			page, ok := protocolObject(raw, "tools", "nextCursor")
+			if !ok {
 				return explain(errMalformed, false)
 			}
-			tools = append(tools, page.Tools...)
-			if page.NextCursor == "" {
+			entries, present, valid := optional[[]any](page, "tools")
+			next, _, nextValid := optional[string](page, "nextCursor")
+			if !present || !valid || !nextValid {
+				return explain(errMalformed, false)
+			}
+			for _, entry := range entries {
+				tool, ok := decodeTool(entry)
+				if !ok {
+					return explain(errMalformed, false)
+				}
+				tools = append(tools, tool)
+			}
+			if next == "" {
 				return nil
 			}
-			if seen[page.NextCursor] {
+			if seen[next] {
 				return explain(errMalformed, false)
 			}
-			cursor = page.NextCursor
+			cursor = next
 			seen[cursor] = true
 		}
 		truncated = true
@@ -143,12 +192,54 @@ func (c *Client) ListTools(ctx context.Context) (tools []Tool, truncated bool, e
 
 // Result is what a hosted tool returned.
 type Result struct {
-	Content []struct {
-		Type string `json:"type"`
-		Text string `json:"text"`
-	} `json:"content"`
-	Structured json.RawMessage `json:"structuredContent"`
-	IsError    bool            `json:"isError"`
+	Content    []Content
+	Structured json.RawMessage
+	IsError    bool
+}
+
+// Content is one block of a result. Text is set only for the type "text".
+type Content struct{ Type, Text string }
+
+// decodeResult checks a tools/call result. A field of the wrong type, null
+// included, is refused rather than read as absent: it could be a failure the
+// service reported badly.
+func decodeResult(value any) (result Result, ok bool) {
+	object, ok := protocolObject(value, "content", "structuredContent", "isError")
+	if !ok {
+		return result, false
+	}
+	blocks, hasContent, contentOK := optional[[]any](object, "content")
+	structured, hasStructured, structuredOK := optional[map[string]any](object, "structuredContent")
+	isError, _, isErrorOK := optional[bool](object, "isError")
+	if !contentOK || !structuredOK || !isErrorOK || !hasContent && !hasStructured {
+		return result, false
+	}
+	result.IsError = isError
+	for _, value := range blocks {
+		block, ok := protocolObject(value, "type", "text")
+		if !ok {
+			return Result{}, false
+		}
+		kind, _, _ := optional[string](block, "type")
+		if kind == "" {
+			return Result{}, false
+		}
+		content := Content{Type: kind}
+		if kind == "text" {
+			var present, valid bool
+			if content.Text, present, valid = optional[string](block, "text"); !present || !valid {
+				return Result{}, false
+			}
+		}
+		result.Content = append(result.Content, content)
+	}
+	if hasStructured {
+		var err error
+		if result.Structured, err = encode(structured); err != nil {
+			return Result{}, false
+		}
+	}
+	return result, true
 }
 
 // CheckCall validates a call before consent is asked for or anything is sent,
@@ -167,6 +258,9 @@ func CheckCall(tool string, arguments json.RawMessage) (json.RawMessage, error) 
 	if compact.Len() > MaxArgumentBytes {
 		return nil, &Error{fmt.Sprintf("arguments exceed the %d KiB limit of a hosted call; nothing was sent", MaxArgumentBytes>>10)}
 	}
+	if _, err := parse(compact.Bytes()); err != nil {
+		return nil, &Error{"arguments must not repeat a member name, nest too deeply or hold invalid UTF-8; nothing was sent"}
+	}
 	return compact.Bytes(), nil
 }
 
@@ -182,7 +276,8 @@ func (c *Client) CallTool(ctx context.Context, tool string, arguments json.RawMe
 		if err != nil {
 			return explain(err, true)
 		}
-		if json.Unmarshal(raw, &result) != nil || (result.Content == nil && len(result.Structured) == 0) {
+		var ok bool
+		if result, ok = decodeResult(raw); !ok {
 			return explain(errMalformed, true)
 		}
 		return nil
@@ -199,11 +294,9 @@ var (
 	errRequest   = errors.New("request failed")
 )
 
-// rpcError is a JSON-RPC error the service answered with, already redacted.
-type rpcError struct {
-	Code    int64
-	Message string
-}
+// rpcError is the code of a JSON-RPC error the service answered with. Its
+// message is remote text and is not kept.
+type rpcError struct{ Code int64 }
 
 func (*rpcError) Error() string { return "hosted error" }
 
@@ -234,11 +327,14 @@ func explain(err error, called bool) error {
 			return &Error{fmt.Sprintf("%srefused the request (HTTP %d)", service, code)}
 		}
 	case errors.As(err, &remote):
-		message := fmt.Sprintf("%sreturned error %d", service, remote.Code)
-		if remote.Message != "" {
-			message += ": " + remote.Message
+		switch remote.Code {
+		case -32602:
+			return &Error{service + "refused the request as invalid (error -32602); check the hosted tool's name and arguments against its definition"}
+		case -32700, -32600, -32601:
+			return &Error{fmt.Sprintf("%srefused the request (error %d)", service, remote.Code)}
+		default:
+			return &Error{fmt.Sprintf("%sreturned error %d%s", service, remote.Code, unknown)}
 		}
-		return &Error{message}
 	case errors.Is(err, context.Canceled):
 		return &Error{"the hosted call was canceled" + unknown}
 	case errors.Is(err, context.DeadlineExceeded):
@@ -277,13 +373,15 @@ func (c *Client) session(ctx context.Context, use func(*session) error) error {
 	if err != nil {
 		return explain(err, false)
 	}
-	var initialized struct {
-		ProtocolVersion string `json:"protocolVersion"`
-	}
-	if json.Unmarshal(raw, &initialized) != nil || !protocols[initialized.ProtocolVersion] {
+	initialized, ok := protocolObject(raw, "protocolVersion")
+	if !ok {
 		return explain(errMalformed, false)
 	}
-	s.protocol = initialized.ProtocolVersion
+	protocol, _ := initialized["protocolVersion"].(string)
+	if !protocols[protocol] {
+		return explain(errMalformed, false)
+	}
+	s.protocol = protocol
 	response, err := s.post(map[string]any{"jsonrpc": "2.0", "method": "notifications/initialized"})
 	if err != nil {
 		return explain(err, false)
@@ -335,7 +433,7 @@ func (s *session) post(message any) (*http.Response, error) {
 }
 
 // request sends one JSON-RPC request and returns its redacted result.
-func (s *session) request(method string, params any) (json.RawMessage, error) {
+func (s *session) request(method string, params any) (any, error) {
 	s.next++
 	response, err := s.post(map[string]any{"jsonrpc": "2.0", "id": s.next, "method": method, "params": params})
 	if err != nil {
@@ -360,7 +458,7 @@ func (s *session) request(method string, params any) (json.RawMessage, error) {
 	return raw, err
 }
 
-func (s *session) read(contentType string, body io.Reader) (json.RawMessage, error) {
+func (s *session) read(contentType string, body io.Reader) (any, error) {
 	media, _, _ := mime.ParseMediaType(contentType)
 	switch media {
 	case "application/json":
@@ -401,70 +499,62 @@ func (s *session) read(contentType string, body io.Reader) (json.RawMessage, err
 	}
 }
 
-// decode reads one JSON-RPC message. matched is false for a notification, a
-// server request or another request's response.
-func (s *session) decode(raw []byte) (result json.RawMessage, matched bool, err error) {
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-	var tree any
-	if decoder.Decode(&tree) != nil {
+// decode reads one JSON-RPC message and returns its redacted result. matched
+// is false for a notification, a server request or another request's response.
+func (s *session) decode(raw []byte) (result any, matched bool, err error) {
+	tree, err := parse(raw)
+	if err != nil {
 		return nil, false, errMalformed
 	}
-	if _, err := decoder.Token(); err != io.EOF {
+	message, ok := protocolObject(tree, "jsonrpc", "id", "method", "params", "result", "error")
+	if !ok || message["jsonrpc"] != "2.0" {
 		return nil, false, errMalformed
 	}
-	// Redact decoded strings, so an escaped spelling of the key is found too.
-	var clean bytes.Buffer
-	encoder := json.NewEncoder(&clean)
-	encoder.SetEscapeHTML(false)
-	if encoder.Encode(s.client.redact(tree)) != nil {
-		return nil, false, errMalformed
-	}
-	var message struct {
-		JSONRPC string          `json:"jsonrpc"`
-		ID      json.RawMessage `json:"id"`
-		Method  string          `json:"method"`
-		Result  json.RawMessage `json:"result"`
-		Error   *struct {
-			Code    int64  `json:"code"`
-			Message string `json:"message"`
-		} `json:"error"`
-	}
-	if json.Unmarshal(clean.Bytes(), &message) != nil || message.JSONRPC != "2.0" {
-		return nil, false, errMalformed
-	}
-	if message.Method != "" || string(message.ID) != fmt.Sprint(s.next) {
+	failure, failed := message["error"]
+	result, succeeded := message["result"]
+	id, hasID := message["id"]
+	if method, isCall := message["method"]; isCall {
+		if name, _ := method.(string); name == "" || failed || succeeded {
+			return nil, false, errMalformed
+		}
 		return nil, false, nil
 	}
-	if message.Error != nil {
-		text := message.Error.Message
-		if len(text) > maxErrorText {
-			text = strings.ToValidUTF8(text[:maxErrorText], "") + "…"
-		}
-		return nil, true, &rpcError{Code: message.Error.Code, Message: text}
-	}
-	if len(message.Result) == 0 || message.Result[0] != '{' {
+	// A response has an ID and either a result or an error, never both.
+	if !hasID || failed == succeeded {
 		return nil, false, errMalformed
 	}
-	return message.Result, true, nil
-}
-
-// redact replaces the credential in every string and member name, in case the
-// service echoes a request.
-func (c *Client) redact(value any) any {
-	switch value := value.(type) {
-	case string:
-		return strings.ReplaceAll(value, c.key, "[REDACTED]")
-	case []any:
-		for i := range value {
-			value[i] = c.redact(value[i])
+	switch id := id.(type) {
+	case json.Number:
+		if id.String() != fmt.Sprint(s.next) {
+			return nil, false, nil
 		}
-	case map[string]any:
-		clean := make(map[string]any, len(value))
-		for name, member := range value {
-			clean[strings.ReplaceAll(name, c.key, "[REDACTED]")] = c.redact(member)
-		}
-		return clean
+	case string, nil:
+		return nil, false, nil
+	default:
+		return nil, false, errMalformed
 	}
-	return value
+	if failed {
+		// Redacted first, so that not even the code can repeat a numeric key.
+		clean, ok := s.client.redact(failure)
+		if !ok {
+			return nil, false, errMalformed
+		}
+		object, ok := protocolObject(clean, "code", "message", "data")
+		if !ok {
+			return nil, false, errMalformed
+		}
+		number, _ := object["code"].(json.Number)
+		code, err := number.Int64()
+		if _, hasMessage := object["message"].(string); err != nil || !hasMessage {
+			return nil, false, errMalformed
+		}
+		return nil, true, &rpcError{Code: code}
+	}
+	if _, ok := result.(map[string]any); !ok {
+		return nil, false, errMalformed
+	}
+	if result, ok = s.client.redact(result); !ok {
+		return nil, false, errMalformed
+	}
+	return result, true, nil
 }
