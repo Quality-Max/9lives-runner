@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -26,6 +27,10 @@ const (
 	// liveQueueChunks and liveQueueBytes bound what waits for the writer.
 	liveQueueChunks = 256
 	liveQueueBytes  = 1 << 20
+	// liveSecretLine bounds a line of a run with exact secret values, which
+	// is held back until it is complete. A longer one is withheld. It leaves
+	// room for a value of 32 KiB and the text around it.
+	liveSecretLine = 64 << 10
 )
 
 // liveCloseWait bounds how long an attempt waits for its queued lines to reach
@@ -41,13 +46,16 @@ var liveCloseWait = 2 * time.Second
 type liveSink struct {
 	mu       sync.Mutex
 	w        io.Writer
+	secrets  []string // exact values that no line may show
 	disabled atomic.Bool
 	// writing is when the write in progress started, in Unix nanoseconds, or
 	// zero; it tells a stuck writer from a slow one.
 	writing atomic.Int64
 }
 
-func newLiveSink(w io.Writer) *liveSink { return &liveSink{w: w} }
+func newLiveSink(w io.Writer, secrets ...string) *liveSink {
+	return &liveSink{w: w, secrets: slices.DeleteFunc(slices.Clone(secrets), func(value string) bool { return value == "" })}
+}
 
 func (s *liveSink) writeLine(line []byte) {
 	if s.disabled.Load() {
@@ -75,7 +83,17 @@ func (s *liveSink) stuck(d time.Duration) bool {
 type liveChunk struct {
 	stream int
 	data   []byte
+	// gap says that output of this stream was dropped before data, and
+	// midline that the dropped part ended inside a line.
+	gap, midline bool
 }
+
+// Why the drain skips the rest of a line.
+const (
+	skipNothing = iota
+	skipAfterDrop
+	skipOversized
+)
 
 // liveAttempt is one worker's live view: a stdout and a stderr writer that
 // queue bytes, and a goroutine that turns them into prefixed, sanitized lines.
@@ -93,6 +111,10 @@ type liveAttempt struct {
 	done      chan struct{}
 	// pending holds each stream's unfinished line; only the drain uses it.
 	pending [2][]byte
+	skip    [2]int
+	// gaps describe what was dropped since a stream's last queued chunk.
+	gapsMu sync.Mutex
+	gaps   [2]struct{ open, midline bool }
 }
 
 // startAttempt begins a live view for one job's worker. Call close when the
@@ -128,18 +150,20 @@ func (a *liveAttempt) enqueue(index int, p []byte) {
 	if len(p) == 0 || a.sink.disabled.Load() || a.stopped.Load() {
 		return
 	}
-	n := int64(len(p))
-	if a.queued.Add(n) > liveQueueBytes {
-		a.queued.Add(-n)
-		a.dropped.Add(n)
-		return
+	a.gapsMu.Lock() // held for a moment only: nothing below waits
+	defer a.gapsMu.Unlock()
+	gap, n := &a.gaps[index], int64(len(p))
+	if a.queued.Add(n) <= liveQueueBytes {
+		select {
+		case a.queue <- liveChunk{stream: index, data: bytes.Clone(p), gap: gap.open, midline: gap.midline}:
+			gap.open, gap.midline = false, false
+			return
+		default:
+		}
 	}
-	select {
-	case a.queue <- liveChunk{stream: index, data: bytes.Clone(p)}:
-	default:
-		a.queued.Add(-n)
-		a.dropped.Add(n)
-	}
+	a.queued.Add(-n)
+	a.dropped.Add(n)
+	gap.open, gap.midline = true, p[len(p)-1] != '\n'
 }
 
 func (a *liveAttempt) run() {
@@ -171,7 +195,27 @@ func (a *liveAttempt) consume(chunk liveChunk) {
 	if a.abandoned.Load() {
 		return
 	}
-	buffer := append(a.pending[chunk.stream], chunk.data...)
+	if chunk.gap {
+		a.withholdPending(chunk.stream)
+		a.skip[chunk.stream] = skipNothing
+		if chunk.midline {
+			a.skip[chunk.stream] = skipAfterDrop
+		}
+	}
+	data := chunk.data
+	if reason := a.skip[chunk.stream]; reason != skipNothing {
+		end := bytes.IndexByte(data, '\n') + 1
+		if end > 0 {
+			a.skip[chunk.stream] = skipNothing
+		} else {
+			end = len(data)
+		}
+		if reason == skipAfterDrop {
+			a.dropped.Add(int64(end))
+		}
+		data = data[end:]
+	}
+	buffer := append(a.pending[chunk.stream], data...)
 	for {
 		end := bytes.IndexByte(buffer, '\n')
 		if end < 0 {
@@ -180,7 +224,12 @@ func (a *liveAttempt) consume(chunk liveChunk) {
 		a.emit(chunk.stream, buffer[:end])
 		buffer = buffer[end+1:]
 	}
-	for len(buffer) >= liveLineLimit {
+	if len(a.sink.secrets) > 0 && len(buffer) > liveSecretLine {
+		// Its parts cannot be checked for a value that spans them.
+		a.emit(chunk.stream, buffer)
+		buffer, a.skip[chunk.stream] = nil, skipOversized
+	}
+	for len(a.sink.secrets) == 0 && len(buffer) >= liveLineLimit {
 		cut := runeBoundary(buffer, liveLineLimit)
 		a.emit(chunk.stream, buffer[:cut])
 		buffer = buffer[cut:]
@@ -192,11 +241,27 @@ func (a *liveAttempt) consume(chunk liveChunk) {
 	}
 }
 
+// withholdPending counts the start of a line whose rest was dropped as
+// dropped. Half a line can hold half a secret, which no redaction finds.
+func (a *liveAttempt) withholdPending(stream int) {
+	a.dropped.Add(int64(len(a.pending[stream])))
+	a.pending[stream] = nil
+}
+
 // flush writes a stream's unfinished line, as at the end of the process.
 func (a *liveAttempt) flush(stream int) {
-	if len(a.pending[stream]) > 0 {
-		a.emit(stream, a.pending[stream])
+	a.gapsMu.Lock()
+	gap := a.gaps[stream].open
+	a.gapsMu.Unlock()
+	if gap {
+		a.withholdPending(stream)
+	}
+	if line := a.pending[stream]; len(line) > 0 {
 		a.pending[stream] = nil
+		if len(a.sink.secrets) > 0 && len(line) <= liveSecretLine {
+			line = []byte(RedactValues(string(line), a.sink.secrets, true))
+		}
+		a.emit(stream, line)
 	}
 }
 
@@ -209,6 +274,10 @@ func (a *liveAttempt) reportDropped() {
 
 // emit writes one line, at most liveLineLimit bytes per written line.
 func (a *liveAttempt) emit(stream int, line []byte) {
+	if len(a.sink.secrets) > 0 {
+		a.emitChecked(stream, line)
+		return
+	}
 	for !a.abandoned.Load() {
 		piece := line
 		if len(piece) > liveLineLimit {
@@ -217,6 +286,30 @@ func (a *liveAttempt) emit(stream int, line []byte) {
 		a.sink.writeLine([]byte(a.prefixes[stream] + sanitizeLiveLine(piece) + "\n"))
 		line = line[len(piece):]
 		if len(line) == 0 {
+			return
+		}
+	}
+}
+
+// emitChecked removes exact secret values from a whole line before it is
+// split. A line above the bound is replaced by a note.
+func (a *liveAttempt) emitChecked(stream int, line []byte) {
+	var text string
+	if len(line) > liveSecretLine {
+		text = fmt.Sprintf("[9l: a line longer than %d KiB was withheld]", liveSecretLine>>10)
+	} else {
+		// Escape sequences are removed in between: one can hide a value, or
+		// swallow its first characters.
+		text = RedactValues(string(line), a.sink.secrets, false)
+		text = RedactText(RedactValues(sanitizeLiveLine([]byte(text)), a.sink.secrets, false))
+	}
+	for !a.abandoned.Load() {
+		cut := len(text)
+		if cut > liveLineLimit {
+			cut = runeBoundary([]byte(text), liveLineLimit)
+		}
+		a.sink.writeLine([]byte(a.prefixes[stream] + text[:cut] + "\n"))
+		if text = text[cut:]; text == "" {
 			return
 		}
 	}
@@ -285,4 +378,59 @@ func sanitizeLiveLine(line []byte) string {
 		return -1
 	}, text)
 	return RedactText(text)
+}
+
+// minimumPartialValue is the shortest start of a value that RedactValues
+// removes from the end of unfinished text. Shorter ones match by chance.
+const minimumPartialValue = 4
+
+// RedactValues replaces every occurrence of the exact values, including
+// occurrences that overlap. unfinished text can end inside a value; its start
+// is then removed too. If the match list would exceed its budget, withhold
+// the whole diagnostic instead of printing a partly checked result.
+func RedactValues(text string, values []string, unfinished bool) string {
+	// A repeated single byte can match at every position for every entry
+	// in the recipe. Keep at most 64 KiB of spans on 64-bit hosts.
+	const maxMatches = 4096
+	type span struct{ start, end int }
+	var spans []span
+	for _, value := range values {
+		if value == "" {
+			continue
+		}
+		for from := 0; ; {
+			at := strings.Index(text[from:], value)
+			if at < 0 {
+				break
+			}
+			if len(spans) == maxMatches {
+				return "[REDACTED]"
+			}
+			spans = append(spans, span{from + at, from + at + len(value)})
+			from += at + 1
+		}
+		if unfinished {
+			for size := min(len(value)-1, len(text)); size >= minimumPartialValue; size-- {
+				if strings.HasSuffix(text, value[:size]) {
+					if len(spans) == maxMatches {
+						return "[REDACTED]"
+					}
+					spans = append(spans, span{len(text) - size, len(text)})
+					break
+				}
+			}
+		}
+	}
+	slices.SortFunc(spans, func(a, b span) int { return a.start - b.start })
+	var redacted strings.Builder
+	end := 0
+	for index, s := range spans {
+		if index == 0 || s.start > end {
+			redacted.WriteString(text[end:s.start])
+			redacted.WriteString("[REDACTED]")
+		}
+		end = max(end, s.end)
+	}
+	redacted.WriteString(text[end:])
+	return redacted.String()
 }

@@ -361,7 +361,10 @@ independent validation in the SDK job:
 
 Four more schemas describe documents of the
 [application-environment contract](app-environments.md). `9l env inspect`
-drafts and reads recipes; no command uses the other three yet, and
+drafts and reads recipes, and the experimental
+[local lifecycle](app-environments.md#run-it-locally) prints the other three
+with `--format json`; `9l env prepare` puts the preparation in the
+`preparation` member of an envelope, beside the `id` for `9l env discard`.
 `9l version` lists none of them:
 [recipe](contracts/app-environment-recipe.schema.json),
 [approval](contracts/app-environment-approval.schema.json),

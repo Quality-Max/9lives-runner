@@ -155,6 +155,13 @@ Usage:
           # exit 0 PASS, 1 FAIL (an expectation was not met), 2 invalid arguments, 3 INCOMPLETE (such as no request matched)
   9l env inspect [DIR] [--source FILE] [--recipe FILE | --write recipe.json] [--format text|json]
           # experimental: propose an application-environment recipe from a checkout, or compare one; reads files, runs nothing
+  9l env approve --recipe FILE [--inputs SHA256 [--valid-for D]] [--directory DIR] [--format text|json]
+          # experimental: review what a recipe runs, then approve exactly those inputs for this machine
+  9l env prepare --recipe FILE [--directory DIR] [--show-output] [--format text|json]
+  9l env start --recipe FILE [--restart ID] [--directory DIR] [--show-output] [--format text|json]
+  9l env status [ID] | stop ID | reconcile [ID] [--format text|json]
+  9l env discard PREPARATION
+          # experimental: build, start, observe and delete an approved application in local Docker
   9l tier1 --format json  # one offline version:1 JSON proposal request on stdin
   9l assess <spec|dir|'glob'>... [--requirements <contract.json>] [--format text|json] [--titles] [--limits]
                [--baseline <file> [--fail-on-new]] [--since <git-ref>] [--write-baseline <file>]

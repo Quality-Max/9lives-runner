@@ -1,7 +1,10 @@
 package appenv
 
 import (
+	"archive/tar"
+	"bytes"
 	"context"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -314,4 +317,46 @@ func TestContextDigestFormat(t *testing.T) {
 	if got := sha256Of([]byte(lines)); got != inputs.Contexts[0].SHA256 {
 		t.Fatalf("context digest %s, want %s", inputs.Contexts[0].SHA256, got)
 	}
+}
+
+func TestWriteContextSendsExactlyTheApprovedFiles(t *testing.T) {
+	dir := checkout(t)
+	write(t, dir, "app/.env", "SECRET=canary\n") // ignored by a committed rule
+	write(t, dir, "app/node_modules/x.js", "canary\n")
+	_, inputs := mustCapture(t, options(dir))
+	var archive bytes.Buffer
+	if err := WriteContext(context.Background(), dir, inputs, "app", &archive); err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	reader := tar.NewReader(bytes.NewReader(archive.Bytes()))
+	for {
+		header, err := reader.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil || header.Typeflag != tar.TypeReg {
+			t.Fatal(header, err)
+		}
+		raw, err := io.ReadAll(reader)
+		want, wantErr := os.ReadFile(filepath.Join(dir, "app", filepath.FromSlash(header.Name)))
+		if err != nil || wantErr != nil || !bytes.Equal(raw, want) {
+			t.Fatalf("%s differs", header.Name)
+		}
+		names = append(names, header.Name)
+	}
+	if want := []string{".gitignore", "Dockerfile", "fixtures/seed.json", "package-lock.json", "server.js"}; !slices.Equal(names, want) {
+		t.Fatalf("archive holds %v", names)
+	}
+	refused := func(service, want string) {
+		t.Helper()
+		if err := WriteContext(context.Background(), dir, inputs, service, io.Discard); err == nil || !strings.HasSuffix(err.Error(), want) {
+			t.Errorf("%s: %v", want, err)
+		}
+	}
+	refused("db", "unknown-reference at service")
+	write(t, dir, "app/server.js", "// changed\n")
+	refused("app", "approval-stale at context:app")
+	commitAll(t, dir)
+	refused("app", "approval-stale at commit")
 }

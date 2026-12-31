@@ -331,7 +331,8 @@ A driver may also implement `diagnose(failure, context)`, called once per
 test when an operation fails, while the driver is still open, to return a
 bounded `TargetDiagnostic`: operation, stop reason, elapsed time, the
 requested point of a touch, the viewport and the app's window count/focus at
-the last gesture and after the failure. It is attached as
+the last gesture and after the failure. A later failed read or assertion keeps
+the point of the touch before it; any other input drops it. It is attached as
 `9l.target-diagnostic`, reaches Go as one `target_diagnostic` frame per
 attempt and is kept as `targetDiagnostics`; a passed test cannot carry one.
 `recheck` receives the failed operation, and a driver may answer it with the

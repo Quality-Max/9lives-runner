@@ -49,6 +49,16 @@ was 480 seconds and the MCP run timeout was 540 seconds.
   with a 15-second wait for each, without submitting the form. Repeating this
   workload on the exact build requires access to the private fixture.
 
+## What this manifest does not pin
+
+These details are missing, so the setup cannot be reproduced exactly from this
+page alone:
+
+- The SHA-256 of the QM-Lynx APK. That app is a private fixture.
+- The revision and build fingerprint of the Android 15 system image.
+- The harness source. The SHA-256 values above identify `bench.py` and
+  `series.py`, but the files are not published.
+
 ## Recomputing results
 
 Use the [session ledger](android-gpu-sessions.csv) and [journey ledger](android-gpu-journeys.csv).
