@@ -244,6 +244,13 @@ also require the receipt's layer record to say the status was still on screen
 at each deliberate failure, and the fixture app's own log to say what each
 launch since the last data clearing drew: signed out after a real reset,
 signed in with reset disabled. A log that could not be read does not qualify.
+Each deliberate failure must also end on a completed read. Once the previous
+step has confirmed the status, the assertion compares it once (`{poll: false}`).
+Polling a known mismatch can leave a later read unanswered at the deadline.
+The assertion can still end with `assertion_failed` while the driver stops the
+emulator before the smoke can read the app log. If qualification fails, the
+message identifies the missing control, completed read or app layer. The result
+keeps the corresponding fields in `layers`.
 A clear that did not succeed fails as `reset_failed`, and a relaunch that did
 not bring the app to the front as `relaunch_failed` or `relaunch_focus_*`,
 before any session is read. This covers state on the device only: the fixture

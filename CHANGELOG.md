@@ -8,6 +8,12 @@ SDK versions.
 
 ### Added
 
+- `9l scan --fail-on <severity>` exits 1 when any finding is at or above the
+  severity, with or without a baseline. It is independent of
+  `--fail-on-new`. Every scan report now states `PASS`, `FAIL` or
+  `INCOMPLETE`, and scan results, including `scan_url`, carry `coverage`:
+  what happened to each requested check. See
+  [gate a pipeline](docs/scan.md#gate-a-pipeline) (#81).
 - The opt-in `save-password` smoke checks the sheet iOS presents after login.
   The native agent's `declineSavePassword()` and Appium's
   `answerAlert('Not Now')` both declined it on an iOS 27.2 Simulator
@@ -60,17 +66,50 @@ SDK versions.
 
 - Contract only: a versioned recipe for preparing an application under test,
   with approval, preparation and lifecycle records, published schemas and a
-  data-only compatibility kit. No `9l` command uses it yet, and nothing
-  builds or starts an application. See
+  data-only compatibility kit. Nothing builds or starts an application. See
   [application environments](docs/app-environments.md) (#153).
+
+- Experimental: `9l env inspect [DIR]` reads a checkout's Compose file or
+  Dockerfile and related files, and drafts a recipe for review. It names the
+  evidence and confidence of each field, and leaves ambiguous or missing ones
+  open. `--recipe` compares an existing recipe instead; `--write` saves the
+  draft as one new private file. Environment values and build arguments are
+  named, not repeated. It executes nothing, opens no connection and does not
+  read `.env`, key or session files. See
+  [inspecting a checkout](docs/app-environments.md#inspect-a-checkout) (#154).
 
 ### Changed
 
+- MCP `generate_playwright_repro` asserts what the `scan_url` finding observed,
+  such as the missing header, the cookie flag or the exceeded budget. It has
+  templates for every scan category and refuses a finding none of them can
+  assert, and a `url` or `goal` without a finding, instead of writing a spec
+  that passes on the broken page. `finding` is now required. Without
+  `output_path` the spec goes into the project's Playwright `testDir`, read
+  from the config as text, and falls back to `.9lives/repros` when the text
+  does not tell the directory. A failed request is matched by URL and method,
+  and one that a finding does not tell apart from others is refused. Neither
+  the spec nor its failure output holds the queries a scan removes from console
+  text. The result adds the spec's `assessment`. See
+  [reproduce a finding](docs/scan.md#reproduce-a-finding) (#103).
 - `9l scan`, `9l inspect`, `scan_url` and `inspect_page` no longer report on a
   page that answers HTTP 401 or 403, on the first load or on the reload a scan
   reports on. Denied subresources and links are still findings. Such a page could score an A, and
   `--fail-on-new` could pass on it after a session expired. They now end
-  without a result (exit 3) and say how to save and pass a session (#94).
+  with access guidance. The CLI exits 3 and a scan reports INCOMPLETE (#94).
+- `9l scan` exits 3 with an `INCOMPLETE` report when a requested check did
+  not finish, also without a policy: the target answered with an HTTP error,
+  the page never loaded, a check stopped or the browser gave no value for
+  CLS, TTFB or FCP. Error pages used to be scanned as if they were the
+  target, and one stopped check used to discard the whole report. A scan
+  without a usable result now also writes an `INCOMPLETE` report to stdout or
+  `--out`. An unusable `--baseline` file is refused with exit 2 before a
+  browser starts, instead of exit 3 after the page load. A scan with
+  incomplete coverage never overwrites its own baseline (#81).
+- `9l scan` lists up to 20 distinct failed requests. When others are
+  summarized, the console check is incomplete because their individual
+  identities cannot be compared. Baseline findings of a check that did not fully run are listed
+  as not compared instead of fixed (#81).
 - The `@9l/cli` launcher source and its MCP client examples now pin 0.12.1
   instead of 0.8.3. The package also carries its license, notice and README,
   and the metadata a public npm package needs. It is still not published to
@@ -110,6 +149,9 @@ SDK versions.
 
 ### Fixed
 
+- `generate_playwright_repro` no longer writes TypeScript annotations into a
+  `.js`, `.mjs` or `.cjs` file, and creates no directories outside the project
+  when `output_path` crosses a symbolic link (#103).
 - `9l assess` with `--baseline` or `--write-baseline` prints how many files
   failed per error code, such as `timeout: 2`, when an incomplete assessment
   stops it. It printed no cause before. Exit codes, budgets and retries are

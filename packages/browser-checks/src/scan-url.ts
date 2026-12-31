@@ -1,4 +1,4 @@
-import type { Request } from 'playwright';
+import type { Request, Response } from 'playwright';
 import {
   DeniedAccessError,
   dedupeFindings,
@@ -14,11 +14,13 @@ import {
   type Finding,
   type Viewport,
 } from './common';
+import { type CheckCoverage, CoverageRecorder, type ScanCoverage } from './coverage';
 import { analyzeCookies, toCookieSignal } from './checks/cookies';
 import {
   consoleText,
   correlateFailedRequests,
   failedRequestFindings,
+  MAX_FAILED_REQUEST_FINDINGS,
   type ConsoleObservation,
   type RequestObservation,
 } from './checks/request-failures';
@@ -30,7 +32,7 @@ import {
   type ResourceTimingObservation,
   type ResponseObservation,
 } from './checks/signals';
-import { analyzeVitals, installVitalsObservers, readVitals, type VitalsMetrics } from './checks/vitals';
+import { analyzeVitals, installVitalsObservers, readVitals, unavailableVitals, type VitalsMetrics } from './checks/vitals';
 import { analyzeWeight, type WeightBudget, type WeightMetrics } from './checks/weight';
 import { safeFetch, safeUrlForDisplay } from './network-policy';
 import { redactSensitiveData } from './redact';
@@ -82,6 +84,11 @@ export function resolveChecks(requested: readonly string[] | undefined): Set<str
   }
 
   return new Set(normalized);
+}
+
+/** The check that produces findings of this category. */
+export function checkForCategory(category: string): string {
+  return category === 'network' || category === 'telemetry' ? 'console' : category;
 }
 
 /** Checks that need the page's own network and markup inventory. */
@@ -193,6 +200,7 @@ export async function scanUrl(args: ScanUrlArgs, screenshotFile?: string) {
   let mainHeaders: Record<string, string> = {};
   let screenshotPath: string | undefined;
   const metrics: ScanMetrics = {};
+  const recorder = new CoverageRecorder(checks);
   const wantsInventory = PAGE_INVENTORY_CHECKS.some((check) => checks.has(check));
 
   await withPage(
@@ -282,18 +290,34 @@ export async function scanUrl(args: ScanUrlArgs, screenshotFile?: string) {
       });
     });
 
+    // The document response, also when a navigation returns none, as a goto to
+    // the current URL with a fragment does.
+    let documentResponse: Response | null = null;
+    page.on('response', (candidate) => {
+      if (candidate.request().isNavigationRequest() && candidate.frame() === page.mainFrame()) documentResponse = candidate;
+    });
+    let loaded = true;
+    let networkIdle = true;
     load = 'reloading';
-    const response = await loadDocument(() => page.reload({ waitUntil: 'networkidle', timeout: 30_000 })).catch(async (error) => {
+    const reloaded = await loadDocument(() => page.reload({ waitUntil: 'networkidle', timeout: 30_000 })).catch(async (error) => {
       // Retrying a denied reload could hide a session that just expired.
       if (error instanceof DeniedAccessError) throw error;
-      // A page that never goes idle was observed for the whole wait. Keep that
-      // and leave out what opening it again cancels or repeats.
+      // Keep failures from one reported load, excluding fallback cancellations.
       if (load === 'reported') load = 'over';
-      return await loadDocument(() => page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30_000 }));
+      // A page that keeps polling never goes idle, so read it once it has
+      // loaded, after the same quiet half second. One that does not even load
+      // was only partly observed.
+      networkIdle = false;
+      const answered = await loadDocument(() => page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30_000 }));
+      loaded = await page.waitForLoadState('load', { timeout: 30_000 }).then(() => true, () => false);
+      if (loaded) await page.waitForTimeout(500);
+      return answered;
     });
+    const response = reloaded ?? (documentResponse as Response | null);
     mainHeaders = response?.headers() ?? {};
+    recorder.page(response?.status(), loaded, networkIdle);
 
-    if (checks.has('console')) {
+    await recorder.run('console', () => {
       const { failed, unrelated } = correlateFailedRequests(consoleMessages, Array.from(requests.values()));
       for (const message of unrelated) {
         // A message located at a telemetry endpoint is about that SDK, and the
@@ -314,7 +338,8 @@ export async function scanUrl(args: ScanUrlArgs, screenshotFile?: string) {
         });
       }
       const isBenign = (request: (typeof failed)[number]) => request.benign === true && request.console.length === 0;
-      findings.push(...failedRequestFindings(failed.filter((request) => !isBenign(request)), displayUrl));
+      const failures = failedRequestFindings(failed.filter((request) => !isBenign(request)), displayUrl);
+      findings.push(...failures);
       for (const aborted of failed.filter(isBenign)) {
         // Grouped with the others across URLs, so the repro names the
         // behaviour rather than this one request.
@@ -327,50 +352,52 @@ export async function scanUrl(args: ScanUrlArgs, screenshotFile?: string) {
           suggestion: 'No action needed: routers abort superseded prefetch and RSC requests by design.',
         });
       }
-    }
+      // The summary preserves the count but lacks the IDs needed for a delta.
+      if (failures.length > MAX_FAILED_REQUEST_FINDINGS) return { reason: 'additional failed requests were summarized' };
+    });
 
-    if (checks.has('links')) {
-      findings.push(
-        ...(await checkLinks(
-          pageUrl(url),
-          await page.locator('a[href]').evaluateAll((els) => els.map((el) => (el as HTMLAnchorElement).href)),
-          args.maxLinks ?? 50,
-          Boolean(args.allowPrivateNetwork),
-          new URL(url).origin,
-          async (targetUrl) =>
-            await page.evaluate(async (href) => {
-              const fetchStatus = async (method: 'HEAD' | 'GET') => {
-                const controller = new AbortController();
-                const timeout = setTimeout(() => controller.abort(), 10_000);
-                try {
-                  const response = await fetch(href, {
-                    method,
-                    credentials: 'same-origin',
-                    redirect: 'follow',
-                    signal: controller.signal,
-                  });
-                  const status = response.status;
-                  await response.body?.cancel().catch(() => undefined);
-                  return status;
-                } finally {
-                  clearTimeout(timeout);
-                }
-              };
+    await recorder.run('links', async () => {
+      const links = await checkLinks(
+        pageUrl(url),
+        await page.locator('a[href]').evaluateAll((els) => els.map((el) => (el as HTMLAnchorElement).href)),
+        args.maxLinks ?? 50,
+        Boolean(args.allowPrivateNetwork),
+        new URL(url).origin,
+        async (targetUrl) =>
+          await page.evaluate(async (href) => {
+            const fetchStatus = async (method: 'HEAD' | 'GET') => {
+              const controller = new AbortController();
+              const timeout = setTimeout(() => controller.abort(), 10_000);
               try {
-                return await fetchStatus('HEAD');
-              } catch {
-                try {
-                  return await fetchStatus('GET');
-                } catch {
-                  return undefined;
-                }
+                const response = await fetch(href, {
+                  method,
+                  credentials: 'same-origin',
+                  redirect: 'follow',
+                  signal: controller.signal,
+                });
+                const status = response.status;
+                await response.body?.cancel().catch(() => undefined);
+                return status;
+              } finally {
+                clearTimeout(timeout);
               }
-            }, targetUrl)
-        ))
+            };
+            try {
+              return await fetchStatus('HEAD');
+            } catch {
+              try {
+                return await fetchStatus('GET');
+              } catch {
+                return undefined;
+              }
+            }
+          }, targetUrl)
       );
-    }
+      findings.push(...links.findings);
+      return links.coverage;
+    }, args.maxLinks === 0 ? 'max_links is 0' : undefined);
 
-    if (checks.has('accessibility')) {
+    await recorder.run('accessibility', async () => {
       const a11yIssues = await page.evaluate(() => {
         const issues: Finding[] = [];
         const selectorFor = (el: Element) => {
@@ -533,9 +560,9 @@ export async function scanUrl(args: ScanUrlArgs, screenshotFile?: string) {
             : `1. Open ${displayUrl}\n2. ${issue.message}`,
         });
       }
-    }
+    });
 
-    if (checks.has('seo')) {
+    await recorder.run('seo', async () => {
       const seo = await page.evaluate(() => ({
         title: document.title,
         description: document.querySelector('meta[name="description"]')?.getAttribute('content') || '',
@@ -559,24 +586,37 @@ export async function scanUrl(args: ScanUrlArgs, screenshotFile?: string) {
           suggestion: 'Add a <meta name="description"> (50–160 chars).',
         });
       }
-    }
+    });
 
-    if (checks.has('performance')) {
+    await recorder.run('performance', async () => {
       const vitals = analyzeVitals(await page.evaluate(readVitals), displayUrl);
       findings.push(...vitals.findings);
       metrics.vitals = vitals.metrics;
-    }
+      const missing = unavailableVitals(vitals.metrics);
+      // Chromium names no LCP candidate on a page that paints only a canvas or
+      // an SVG. The page was measured, so that is a limit and not a gap.
+      if (missing.length === 1 && vitals.metrics.lcpMs === null) {
+        return { limits: ['the browser named no Largest Contentful Paint candidate, so LCP was not graded'] };
+      }
+      if (missing.length > 0) return { reason: `the browser reported no value for ${missing.join(', ')}` };
+    });
 
-    if (checks.has('security_headers')) {
+    await recorder.run('security_headers', () => {
+      if (!response) return { reason: 'the page load returned no response headers' };
       findings.push(...checkSecurityHeaders(mainHeaders, displayUrl));
-    }
+    });
 
     if (wantsInventory) {
-      const inventory = await page.evaluate(collectPageInventory);
-      const timings = await page.evaluate(readResourceTimings);
-      const resources = mergeResourceSignals(responses, timings, safeUrlForDisplay);
+      // Read once for the three checks that share it; a failure stops each of them.
+      const reading = (async () => {
+        const inventory = await page.evaluate(collectPageInventory);
+        const timings = await page.evaluate(readResourceTimings);
+        return { inventory, resources: mergeResourceSignals(responses, timings, safeUrlForDisplay) };
+      })();
+      reading.catch(() => undefined);
 
-      if (checks.has('cookies')) {
+      await recorder.run('cookies', async () => {
+        const { inventory, resources } = await reading;
         findings.push(
           ...analyzeCookies({
             pageUrl: displayUrl,
@@ -585,9 +625,10 @@ export async function scanUrl(args: ScanUrlArgs, screenshotFile?: string) {
             consentBanner: inventory.consentBanner,
           })
         );
-      }
+      });
 
-      if (checks.has('mixed_content')) {
+      await recorder.run('mixed_content', async () => {
+        const { inventory, resources } = await reading;
         findings.push(
           ...analyzeMixedContent({
             pageUrl: displayUrl,
@@ -595,9 +636,10 @@ export async function scanUrl(args: ScanUrlArgs, screenshotFile?: string) {
             resources,
           })
         );
-      }
+      });
 
-      if (checks.has('weight')) {
+      await recorder.run('weight', async () => {
+        const { inventory, resources } = await reading;
         const weight = analyzeWeight({
           pageUrl: displayUrl,
           resources,
@@ -606,7 +648,8 @@ export async function scanUrl(args: ScanUrlArgs, screenshotFile?: string) {
         });
         findings.push(...weight.findings);
         metrics.weight = weight.metrics;
-      }
+        if (!weight.metrics.totalBytesComplete) return { limits: ['some responses did not disclose their size, so byte totals are a lower bound'] };
+      });
     }
 
     if (args.screenshot) {
@@ -626,8 +669,9 @@ export async function scanUrl(args: ScanUrlArgs, screenshotFile?: string) {
   // boundary would report every redacted finding as both fixed and new.
   let delta: FindingDelta | undefined;
   if (args.baseline !== undefined) {
-    delta = diffFindings(redacted, await loadBaselineFindings(args.baseline));
+    delta = diffFindings(redacted, await loadBaselineFindings(args.baseline), (finding) => recorder.covers(checkForCategory(finding.category)));
   }
+  const coverage: ScanCoverage = recorder.result();
 
   const score = scoreFromFindings(deduped);
   return {
@@ -635,6 +679,7 @@ export async function scanUrl(args: ScanUrlArgs, screenshotFile?: string) {
     score,
     scoring: describeScoring(score),
     checks: Array.from(checks),
+    coverage,
     findingCount: deduped.length,
     findings: redacted,
     delta,
@@ -742,11 +787,12 @@ async function checkLinks(
   allowPrivateNetwork: boolean,
   privateNetworkOrigin: string,
   authenticatedSameOriginStatus?: (url: string) => Promise<number | undefined>
-): Promise<Finding[]> {
+): Promise<{ findings: Finding[]; coverage: Partial<CheckCoverage> }> {
   const findings: Finding[] = [];
-  const unique = Array.from(new Set(hrefs))
-    .filter((href) => href.startsWith('http://') || href.startsWith('https://'))
-    .slice(0, Math.max(0, maxLinks));
+  const all = Array.from(new Set(hrefs)).filter((href) => href.startsWith('http://') || href.startsWith('https://'));
+  const unique = all.slice(0, Math.max(0, maxLinks));
+  let skipped = 0;
+  let unanswered = 0;
 
   await withConcurrency(unique, 5, async (href) => {
     try {
@@ -758,6 +804,7 @@ async function checkLinks(
         // it). Requesting such a link would act as the user, so it is skipped
         // and reported instead of checked.
         if (looksStateChanging(url)) {
+          skipped += 1;
           findings.push({
             severity: 'info',
             category: 'links',
@@ -786,6 +833,7 @@ async function checkLinks(
         });
       }
     } catch (err) {
+      unanswered += 1;
       findings.push({
         severity: 'medium',
         category: 'links',
@@ -795,7 +843,11 @@ async function checkLinks(
     }
   });
 
-  return findings;
+  const limits: string[] = [];
+  if (unique.length < all.length) limits.push(`${unique.length} of ${all.length} links checked (max_links ${maxLinks})`);
+  if (skipped > 0) limits.push(`${skipped} not requested because they look like they sign out or change data`);
+  if (unanswered > 0) limits.push(`${unanswered} gave no HTTP answer and are reported as findings`);
+  return { findings, coverage: { total: all.length, examined: unique.length, ...(limits.length > 0 ? { limits } : {}) } };
 }
 
 const STATE_CHANGING_LINK = /(?:^|[/_.?=&-])(?:log-?out|log_out|log-?off|sign-?out|sign_out|delete|destroy|remove|unsubscribe|revoke|deactivate|disable)(?:$|[/_.?=&-])/i;

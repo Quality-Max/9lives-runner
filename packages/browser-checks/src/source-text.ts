@@ -188,7 +188,7 @@ const opens: { [key: string]: string } = { '(': ')', '[': ']', '{': '}' };
 const closes = new Set([')', ']', '}']);
 
 // The index of the bracket closing the one at `start`, within `limit` characters.
-function matching(code: string, start: number, limit = 4096): number | undefined {
+export function matching(code: string, start: number, limit = 4096): number | undefined {
   let depth = 0;
   for (let j = start; j < Math.min(code.length, start + limit); j++) {
     if (opens[code[j]]) depth++;
@@ -213,7 +213,7 @@ function enclosingCall(code: string, start: number, limit = 4096): number | unde
 }
 
 // The nearest bracket that is still open at `start`, at any distance.
-function enclosing(code: string, start: number): number | undefined {
+export function enclosing(code: string, start: number): number | undefined {
   let depth = 0;
   for (let j = start - 1; j >= 0; j--) {
     if (closes.has(code[j])) depth++;

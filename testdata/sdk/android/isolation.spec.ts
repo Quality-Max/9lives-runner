@@ -77,7 +77,10 @@ test('native isolation: fail while still signed in', async ({app}) => {
   // The ordinary bound, not 1 s: a bound that ends before any read completed
   // is an operation timeout, and one lookup alone took up to 1.8 s on the
   // hosted emulator, which ended this step `operation_timeout` (#323).
-  await app.getByTestId('session.status').toHaveText('Signed out');
+  // One comparison: the step above settled the status, so polling could only
+  // repeat the mismatch until a read stalls at the bound, which stops the
+  // emulator before its app log is read (#244, 2026-12-31).
+  await app.getByTestId('session.status').toHaveText('Signed out', undefined, {poll: false});
 });
 
 test('native isolation: reset after the previous failure clears persisted login', async ({app}) => {
@@ -95,6 +98,7 @@ test('native isolation: reset after the previous failure clears persisted login'
   // screen, signed in, and this assertion can only fail. Polling it for the
   // 90 s allowance ran into the 240 s test budget on a slow hosted emulator,
   // where the steps before it had taken more than 150 s, so the test timed
-  // out instead of failing here (#278). It keeps the ordinary bound instead.
-  await app.getByTestId('session.status').toHaveText('Signed out', defect ? undefined : 90000);
+  // out instead of failing here (#278). It keeps the ordinary bound instead,
+  // and compares once like the deliberate failure above.
+  await app.getByTestId('session.status').toHaveText('Signed out', defect ? undefined : 90000, {poll: !defect});
 });

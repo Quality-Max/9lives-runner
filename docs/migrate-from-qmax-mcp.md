@@ -90,7 +90,10 @@ their names.
 | `generate_playwright_repro` | `testName` | `test_name` |
 | `generate_playwright_repro` | `outputPath` | `output_path` |
 
-New reproductions go to `.9lives/repros` instead of `.qmax-mcp/repros`.
+`generate_playwright_repro` requires a `finding` from `scan_url` and refuses a
+`url` or `goal` alone. New reproductions go to the Playwright `testDir`, or to
+`.9lives/repros` when the [config does not show it](mcp.md), instead of
+`.qmax-mcp/repros`.
 `output_path` is relative to the directory the server started in and must name
 a `.spec` or `.test` file.
 

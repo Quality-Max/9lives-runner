@@ -70,6 +70,12 @@ func proveCommand(args []string, out, errOut io.Writer) int {
 	if len(args) > 0 && args[0] == "--wrong-target" {
 		return wrongTargetCommand(args[1:], out, errOut)
 	}
+	return proveFaultsCommand(args, out, errOut, func() (context.Context, context.CancelFunc) {
+		return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	})
+}
+
+func proveFaultsCommand(args []string, out, errOut io.Writer, start func() (context.Context, context.CancelFunc)) int {
 	fs := flag.NewFlagSet("prove", flag.ContinueOnError)
 	fs.SetOutput(errOut)
 	fs.Usage = func() {
@@ -151,7 +157,7 @@ func proveCommand(args []string, out, errOut io.Writer) int {
 	sweepOnStart(*receiptDir)
 	settings := proveSettings{spec: fs.Arg(0), adapter: adapter.WithOrigins(originFlags.origins), workers: *workers, timeout: *timeout, maxOutputBytes: *maxOutputBytes, passEnv: passEnv, receiptDir: *receiptDir, config: config, projects: projects}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := start()
 	defer stop()
 	if *deadline > 0 {
 		var cancel context.CancelFunc

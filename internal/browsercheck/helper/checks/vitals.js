@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.installVitalsObservers = installVitalsObservers;
 exports.readVitals = readVitals;
+exports.unavailableVitals = unavailableVitals;
 exports.analyzeVitals = analyzeVitals;
 /**
  * Registered before navigation so the observers see buffered entries from the very first paint.
@@ -81,6 +82,10 @@ const THRESHOLDS = [
         suggestion: 'Reduce render-blocking CSS and JavaScript so the browser can paint sooner.',
     },
 ];
+/** Labels of the graded metrics the browser reported no value for, which were therefore not assessed. */
+function unavailableVitals(sample) {
+    return THRESHOLDS.filter((threshold) => sample[threshold.key] === null).map((threshold) => threshold.label);
+}
 /**
  * Grade Core Web Vitals sampled during the scan.
  *

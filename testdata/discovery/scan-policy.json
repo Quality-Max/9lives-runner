@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "about": "What a developer or coding agent wants from the scan gate, the documentation they would read, the command it must lead to, and the exit that command must give on the fixture page. <url> is the fixture page; baseline.json is an accepted scan of <baseline>.",
+  "cases": [
+    {"intent": "First CI run, no baseline yet: fail on serious findings", "document": "docs/scan.md", "command": "9l scan <url> --allow-private-network --fail-on high", "page": "/broken", "exit": 1, "verdict": "FAIL"},
+    {"intent": "First CI run on a page with only minor findings", "document": "docs/scan.md", "command": "9l scan <url> --allow-private-network --fail-on high", "page": "/clean", "exit": 0, "verdict": "PASS"},
+    {"intent": "Fail only on regressions against an accepted scan", "document": "docs/scan.md", "command": "9l scan <url> --allow-private-network --baseline baseline.json --fail-on-new", "page": "/broken", "baseline": "/broken", "exit": 0, "verdict": "PASS"},
+    {"intent": "Fail on regressions and on any serious finding, accepted or not", "document": "docs/scan.md", "command": "9l scan <url> --allow-private-network --baseline baseline.json --fail-on-new --fail-on high", "page": "/broken", "baseline": "/broken", "exit": 1, "verdict": "FAIL"},
+    {"intent": "Tell a broken deployment from a regression", "document": "docs/scan.md", "command": "9l scan <url> --allow-private-network --fail-on high", "page": "/unavailable", "exit": 3, "verdict": "INCOMPLETE"},
+    {"intent": "An agent reading llms.txt looks for a severity gate", "document": "website/public/llms.txt", "command": "9l scan <url> --allow-private-network --fail-on high", "page": "/broken", "exit": 1, "verdict": "FAIL"}
+  ]
+}

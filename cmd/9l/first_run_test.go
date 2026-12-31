@@ -194,7 +194,13 @@ func TestFirstRunFailuresShareTheirNextStep(t *testing.T) {
 	}
 	// A denied page is not a clean page: no grade, and no pass for a gate.
 	var out, errOut bytes.Buffer
-	if code := run([]string{"scan", server.URL + "/forbidden", "--allow-private-network", "--checks", "seo"}, &out, &errOut); code != exitIncomplete || out.Len() != 0 {
+	deniedReport := func(status int) bool {
+		var report scanDocument
+		return json.Unmarshal(out.Bytes(), &report) == nil && report.Verdict == scanIncomplete &&
+			report.Score == nil && report.Findings == nil && !report.Coverage.Complete &&
+			len(report.VerdictReasons) == 1 && report.VerdictReasons[0] == fmt.Sprintf("the target denied access (HTTP %d)", status)
+	}
+	if code := run([]string{"scan", server.URL + "/forbidden", "--allow-private-network", "--checks", "seo", "--format", "json"}, &out, &errOut); code != exitIncomplete || !deniedReport(http.StatusForbidden) {
 		t.Fatalf("scan of a denied page: exit %d %s", code, out.String())
 	}
 	// Nor is a page that was permitted once and denied on the load the scan
@@ -212,12 +218,14 @@ func TestFirstRunFailuresShareTheirNextStep(t *testing.T) {
 		out.Reset()
 		errOut.Reset()
 		want := fmt.Sprintf("denied access (HTTP %d)", status)
-		if code := run([]string{"scan", later.URL + "/", "--allow-private-network", "--checks", "console"}, &out, &errOut); code != exitIncomplete || out.Len() != 0 || !strings.Contains(errOut.String(), want) {
+		if code := run([]string{"scan", later.URL + "/", "--allow-private-network", "--checks", "console", "--format", "json"}, &out, &errOut); code != exitIncomplete || !deniedReport(status) || !strings.Contains(errOut.String(), want) {
 			t.Fatalf("scan denied on reload: exit %d %s %s", code, out.String(), errOut.String())
 		}
 		payload, isError := h.toolCall(t, 100+i, "scan_url", map[string]any{"url": later.URL + "/", "allow_private_network": true, "checks": []string{"console"}})
-		if message, _ := payload["error"].(string); !isError || "9l: "+message != strings.TrimSpace(errOut.String()) || visits.Load() != 4 {
-			t.Fatalf("scan_url denied on reload after %d loads: %v", visits.Load(), payload)
+		// The CLI adds its own verdict after the shared diagnostic.
+		diagnostic, verdict, _ := strings.Cut(errOut.String(), "\n9l: scan ")
+		if message, _ := payload["error"].(string); !isError || "9l: "+message != diagnostic || !strings.HasPrefix(verdict, scanIncomplete) || visits.Load() != 4 {
+			t.Fatalf("scan_url denied on reload after %d loads: want the same access advice and an incomplete CLI verdict", visits.Load())
 		}
 	}
 	out.Reset()

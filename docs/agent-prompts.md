@@ -141,9 +141,11 @@ which injected fetch/XHR failures its assertions catch; see [prove](prove.md).
 ```text
 Use the 9lives MCP tools to confirm the fix for: {bug description}.
 
-1. Before changing any code, write a reproduction with
-   generate_playwright_repro, sdk true and an output_path inside the
-   Playwright testDir. Review it so it asserts the reported behavior.
+1. Before changing any code, write a reproduction inside the Playwright
+   testDir that imports test from @9l/playwright. For a scan_url finding use
+   generate_playwright_repro with sdk true; if it refuses, or the bug is not
+   a scan finding, write the spec yourself. Review it so it asserts the
+   reported behavior.
 2. run_test it and show me that it fails on an assertion.
 3. Apply the fix in the working tree without committing it.
 4. confirm_finding with the spec and unfixed set to HEAD.
